@@ -1,0 +1,96 @@
+{
+  "seed": 7419,
+  "capacity": 100,
+  "max_party": 3,
+  "base_maintenance": 20,
+  "maintenance_per_capacity": 3,
+  "base_storage": 5,
+  "storage_per_capacity": 2,
+  "initial_maintenance_allocation": 1,
+  "initial_storage_allocation": 2,
+  "initial_budgets": {
+    "hardware": 50, "software": 50,
+    "maintenance": 12, "components": 24, "storage": 8, "facility": 6,
+    "skill": 20, "tactical": 30
+  },
+  "reveal_radius": 1,
+  "move_cost": 2,
+  "debris_cost": 4,
+  "door_cost": 3,
+  "recovery_cost": 1,
+  "recovery_hp": 4,
+  "base_slots": 3,
+  "base_trigger_slots": 0,
+  "trigger_hp_percent": 50,
+  "guard_reduction": 3,
+  "low_hp_percent": 50,
+  "normal_battle_seconds": 1.15,
+  "fast_battle_seconds": 0.09,
+  "map": [
+    "#################",
+    "#B.CX.F..A#######",
+    "#.###.##D.#######",
+    "#..C..R...##....#",
+    "#.##D.###.#C.##.#",
+    "#.F..C....D.....#",
+    "#####...C.#######",
+    "######.##.#######",
+    "######....#######",
+    "########.########",
+    "########C########",
+    "#################"
+  ],
+  "facilities": {
+    "1,1": {"name":"中継拠点 01","connection_cost":1,"recruit":""},
+    "6,1": {"name":"観測施設","connection_cost":2,"recruit":"pulse"},
+    "2,5": {"name":"修復施設","connection_cost":3,"recruit":"patch"}
+  },
+  "chests": {
+    "3,1":["force","mesh","actions"],
+    "3,3":["maintenance_cell","slots","patch_kit"],
+    "5,5":["scatter","force","cells"],
+    "8,6":["slots","cells"],
+    "11,4":["clock","patch_kit"],
+    "8,10":["cells","patch_kit"]
+  },
+  "characters": {
+    "sift":{"name":"SIFT","call":"回収義体","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"skill":""},
+    "pulse":{"name":"PULSE","call":"観測義体","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"skill":"surge"},
+    "patch":{"name":"PATCH","call":"医療義体","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"skill":"mend"}
+  },
+  "skills": {
+    "surge":{"name":"過負荷","effect":"attack","power":8,"cost":0},
+    "mend":{"name":"修復パルス","effect":"heal","power":9,"cost":1},
+    "kit":{"name":"簡易修復","effect":"heal","power":5,"cost":2}
+  },
+  "field_heal":{"power":6,"cost":2},
+  "items": {
+    "cutter":{"name":"切断ブレード","kind":"gear","cost":4,"stat":"power","value":5},
+    "scatter":{"name":"散弾投射器","kind":"gear","cost":6,"stat":"power","value":8},
+    "force":{"name":"筋力コア","kind":"stat","cost":3,"stat":"attack","value":2},
+    "cells":{"name":"増設セル","kind":"stat","cost":2,"stat":"hp","value":5},
+    "clock":{"name":"加速セル","kind":"stat","cost":2,"stat":"speed","value":3},
+    "mesh":{"name":"積層メッシュ","kind":"gear","cost":3,"stat":"armor","value":2},
+    "maintenance_cell":{"name":"エネルギーセル","kind":"maintenance","cost":4,"stat":"maintenance","value":6},
+    "slots":{"name":"行メモリ","kind":"slots","cost":2,"stat":"slots","value":1},
+    "actions":{"name":"トリガーメモリ","kind":"triggers","cost":6,"stat":"triggers","value":1},
+    "patch_kit":{"name":"修復ルーチン","kind":"skill","cost":2,"stat":"skill","value":"kit"}
+  },
+  "starting_items": [
+    {"item":"cutter","owner":"sift"},
+    {"item":"mesh","owner":"sift"},
+    {"item":"maintenance_cell","owner":""},
+    {"item":"slots","owner":""}
+  ],
+  "regions": [
+    {"name":"外周区","min_x":0,"chance":0.40,"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
+    {"name":"制御区","min_x":5,"chance":0.43,"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]}
+  ],
+  "enemies": {
+    "scout":{"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5},
+    "runner":{"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8},
+    "drone":{"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4},
+    "ai":{"name":"旧人類 AI","hp":42,"attack":9,"attack_power":3,"armor":3,"speed":6}
+  },
+  "boss_group":["ai","drone"]
+}

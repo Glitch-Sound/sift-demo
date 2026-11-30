@@ -1,0 +1,28 @@
+#!/bin/sh
+# 実行時エラーや途中終了も検出し、両方の検査が完走した場合だけ成功を返す。
+set -eu
+
+project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+test_dir=$(mktemp -d "${TMPDIR:-/tmp}/sift-check.XXXXXX")
+trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log"; rmdir "$test_dir"' EXIT
+
+run_case() {
+    test_name=$1
+    completion=$2
+    test_log="$test_dir/$test_name.log"
+    test_status=0
+    godot --headless --path "$project_dir" --log-file "$test_log" --quit-after 1800 \
+        --script "res://tests/test_$test_name.gd" || test_status=$?
+    if [ "$test_status" -ne 0 ] || grep -q 'SCRIPT ERROR:' "$test_log"; then
+        return 1
+    fi
+    grep -q "$completion" "$test_log"
+}
+
+godot --headless --path "$project_dir" --editor --import --log-file "$test_dir/import.log"
+if grep -q 'SCRIPT ERROR:' "$test_dir/import.log"; then
+    exit 1
+fi
+
+run_case rules 'ルール検証: .*失敗 0 件'
+run_case playthrough '起動画面から走破: 成功'

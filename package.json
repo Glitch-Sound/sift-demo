@@ -1,0 +1,11 @@
+{
+  "name": "sift",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "check": "sh tests/check.sh && OPENSPEC_TELEMETRY=0 npx --no-install openspec validate --specs --strict && node scripts/openspec-trace.mjs check && node scripts/openspec-trace.mjs generate"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "1.16.0"
+  }
+}

@@ -1,0 +1,238 @@
+extends RefCounted
+## 試遊データを読み込み、起動前に設定の整合を検査する。
+
+const Capacity := preload("res://game/capacity.gd")
+const PATH := "res://data/tuning.json"
+const NUMBERS := {
+	"seed": 0, "capacity": 1, "max_party": 1, "base_maintenance": 1, "maintenance_per_capacity": 1,
+	"base_storage": 0, "storage_per_capacity": 1, "initial_maintenance_allocation": 0, "initial_storage_allocation": 0,
+	"reveal_radius": 1, "move_cost": 1,
+	"debris_cost": 1, "door_cost": 1, "recovery_cost": 1, "recovery_hp": 1,
+	"base_slots": 1, "base_trigger_slots": 0, "trigger_hp_percent": 1, "guard_reduction": 0, "low_hp_percent": 1,
+}
+
+## path の JSON を読み、成功時は data、失敗時は error に理由を返す。
+static func read(path := PATH) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {"error": "調整ファイルを開けない: " + path}
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK:
+		return {"error": "%d 行目: %s" % [json.get_error_line(), json.get_error_message()]}
+	if not json.data is Dictionary:
+		return {"error": "調整ファイルの先頭はオブジェクトにする"}
+	_upgrade_gear(json.data)
+	_upgrade_tactics(json.data)
+	_upgrade_budget(json.data)
+	var error := _validate(json.data)
+	if error.is_empty() and json.data.has("initial_budgets"):
+		for key in json.data.initial_budgets:
+			json.data.initial_budgets[key] = int(json.data.initial_budgets[key])
+	return {"data": json.data, "error": error}
+
+static func _upgrade_gear(config: Dictionary) -> void:
+	var items: Variant = config.get("items")
+	if items is Dictionary:
+		for item in items.values():
+			if item is Dictionary and item.get("kind") in ["weapon","armor"]:
+				item.kind = "gear"
+		var cell: Variant = items.get("maintenance_cell")
+		if cell is Dictionary and cell.get("name") == "保守セル":
+			cell.name = "エネルギーセル"
+	var enemies: Variant = config.get("enemies")
+	if enemies is Dictionary:
+		for enemy in enemies.values():
+			if enemy is Dictionary and enemy.has("weapon") and not enemy.has("attack_power"):
+				enemy.attack_power = enemy.weapon
+				enemy.erase("weapon")
+
+static func _upgrade_tactics(config: Dictionary) -> void:
+	if config.has("base_actions"):
+		if not config.has("base_trigger_slots"):
+			config.base_trigger_slots = 0
+		if not config.has("trigger_hp_percent"):
+			config.trigger_hp_percent = 50
+		config.erase("base_actions")
+	var items: Variant = config.get("items")
+	if items is Dictionary:
+		for item in items.values():
+			if item is Dictionary and item.get("kind") == "actions" and item.get("stat") == "actions":
+				item.kind = "triggers"
+				item.stat = "triggers"
+				if item.get("name") == "並列コア":
+					item.name = "トリガーメモリ"
+
+static func _upgrade_budget(config: Dictionary) -> void:
+	var budget: Variant = config.get("initial_budgets")
+	if not budget is Dictionary or budget.has("tactical"):
+		return
+	if budget.has("protocol_actions"):
+		budget.tactical = budget.protocol_actions
+		budget.erase("protocol_actions")
+		return
+	if budget.size() != 9 or not _integer(config.get("capacity"),1):
+		return
+	if not _numeric_fields(budget,{"hardware":0,"software":0,"maintenance":0,"components":0,"storage":0,
+		"facility":0,"skill":0,"slots":0,"actions":0}):
+		return
+	if budget.hardware + budget.software > int(config.capacity) or (
+		budget.maintenance + budget.components + budget.storage + budget.facility > budget.hardware
+		or budget.skill + budget.slots + budget.actions > budget.software):
+		return
+	budget.tactical = int(budget.slots) + int(budget.actions)
+	budget.erase("slots")
+	budget.erase("actions")
+	config.initial_budgets = Capacity.complete_legacy_budget(budget,int(config.capacity))
+
+static func _integer(value: Variant, minimum: int) -> bool:
+	return (value is float or value is int) and value >= minimum and value <= 2147483647 and value == floor(value)
+
+static func _numeric_fields(record: Dictionary, fields: Dictionary) -> bool:
+	for field in fields:
+		if not _integer(record.get(field), fields[field]):
+			return false
+	return true
+
+static func _refs(values: Variant, options: Dictionary, minimum := 1) -> bool:
+	if not values is Array or values.size() < minimum:
+		return false
+	for key in values:
+		if not key is String or not options.has(key):
+			return false
+	return true
+
+static func _validate(data: Dictionary) -> String:
+	if not _numeric_fields(data, NUMBERS):
+		return "シード、容量または行動費の整数設定を確認する"
+	if data.max_party > 3 or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
+		return "最大編成は3人、回復対象の閾値は100%まで"
+	if not _seconds(data.get("normal_battle_seconds")) or not _seconds(data.get("fast_battle_seconds")):
+		return "戦闘の表示間隔は正の秒数にする"
+	for section in ["facilities","chests","characters","skills","items","enemies","field_heal"]:
+		if not data.get(section) is Dictionary:
+			return section + " の定義がない"
+	for section in ["map","starting_items","regions","boss_group"]:
+		if not data.get(section) is Array or data[section].is_empty():
+			return section + " を空にできない"
+	if not _numeric_fields(data.field_heal, {"power":1,"cost":1}):
+		return "回復の威力と消費を確認する"
+	for skill in data.skills.values():
+		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal"] or not _numeric_fields(skill, {"power":1,"cost":0}):
+			return "スキルの定義を確認する"
+		if (skill.effect == "heal" and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
+			return "エネルギー消費は回復スキルだけに設定する"
+	for character in data.characters.values():
+		if not _actor(character) or not _numeric_fields(character, {"cost":1,"skill_cost":0}) or not character.get("call") is String or (character.get("skill") != "" and not data.skills.has(character.get("skill"))):
+			return "キャラの能力または固有スキルを確認する"
+		if character.skill.is_empty() and character.skill_cost != 0:
+			return "固有スキルがない義体のスキル容量は0にする"
+	if not data.characters.has("sift"):
+		return "初期キャラ sift が必要"
+	for enemy in data.enemies.values():
+		if not _actor(enemy) or not _numeric_fields(enemy, {"attack_power":1}):
+			return "敵の能力を確認する"
+	var item_stats := {"gear":["power","hp","attack","armor","speed"],"stat":["hp","attack","armor","speed"],
+		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
+	for item in data.items.values():
+		if not item is Dictionary or not item.get("name") is String or not _integer(item.get("cost"), 1):
+			return "部品の名称と容量を確認する"
+		var kind: Variant = item.get("kind")
+		if not item_stats.has(kind) or item.get("stat") not in item_stats[kind]:
+			return "部品の種別と効果先を確認する"
+		if kind == "skill" and not data.skills.has(item.get("value")):
+			return "部品スキルの参照先がない"
+		if kind != "skill" and not _integer(item.get("value"), 1):
+			return "部品の効果は正の整数にする"
+	var inventory: Array = []
+	var reserves := 0
+	var gear_count := 0
+	for item in data.starting_items:
+		if not item is Dictionary or not data.items.has(item.get("item")) or item.get("owner") not in ["sift","party",""]:
+			return "初期部品の参照先と採用先を確認する"
+		inventory.append({"key":item.item,"owner":item.owner})
+		if item.owner.is_empty():
+			reserves += 1
+			continue
+		var definition: Dictionary = data.items[item.item]
+		if (item.owner == "party") != (definition.kind == "maintenance"):
+			return "エネルギーセルを共通枠に設定する"
+		if definition.kind == "gear":
+			gear_count += 1
+			if gear_count > Capacity.GEAR_SLOTS:
+				return "初期ギアが共通枠の上限を超える"
+	var shared := Capacity.initial(data)
+	var starting_amounts := Capacity.distribute(data,["sift"],inventory,shared,0)
+	if data.has("initial_budgets") and not data.initial_budgets is Dictionary:
+		return "初期予算をオブジェクトで指定する"
+	if reserves > Capacity.storage_limit(data,shared.storage):
+		return "初期の予備品がストレージを超える"
+	if not _refs(data.boss_group, data.enemies) or not data.boss_group.has("ai"):
+		return "最終戦の敵と ai の指定を確認する"
+	var previous_x := -1
+	for region in data.regions:
+		if not region is Dictionary or not region.get("name") is String or not _integer(region.get("min_x"), 0):
+			return "地域の名前と開始座標を確認する"
+		var chance: Variant = region.get("chance")
+		if (not chance is float and not chance is int) or chance < 0 or chance > 1:
+			return "遭遇率は0以上1以下にする"
+		if ((previous_x < 0 and region.min_x != 0) or region.min_x <= previous_x
+				or not region.get("groups") is Array or region.groups.is_empty()
+				or not _refs(region.get("drops"), data.items)):
+			return "地域の順序、遭遇グループ、報酬表を確認する"
+		for group in region.groups:
+			if not _refs(group, data.enemies):
+				return "遭遇グループの敵が見つからない"
+		previous_x = int(region.min_x)
+	return _map_error(data,starting_amounts)
+
+static func _seconds(value: Variant) -> bool:
+	return (value is float or value is int) and value > 0.0 and value <= 30.0
+
+static func _actor(value: Variant) -> bool:
+	return value is Dictionary and value.get("name") is String and _numeric_fields(value, {"hp":1,"attack":0,"armor":0,"speed":0})
+
+static func _map_error(data: Dictionary, starting_amounts: Dictionary) -> String:
+	var rows: Array = data.map
+	if not rows[0] is String or rows[0].is_empty():
+		return "地図の最初の行が不正"
+	var width: int = rows[0].length()
+	var starts := 0
+	var bosses := 0
+	var facilities := 0
+	var chests := 0
+	for y in rows.size():
+		if not rows[y] is String or rows[y].length() != width:
+			return "地図の行幅をそろえる"
+		for x in width:
+			var tile: String = rows[y][x]
+			var key := "%d,%d" % [x,y]
+			match tile:
+				"B", "F":
+					var site: Variant = data.facilities.get(key)
+					if not site is Dictionary or not site.get("name") is String:
+						return "施設情報がない: " + key
+					if not _integer(site.get("connection_cost"),1):
+						return "接続容量は正の整数にする: " + key
+					if tile == "B":
+						starting_amounts.facility = int(site.connection_cost)
+						var issue := Capacity.budget_issue(int(data.capacity),Capacity.initial_budget(data,starting_amounts),starting_amounts)
+						if not issue.is_empty():
+							return "初期予算: " + issue
+						if site.get("recruit") != "":
+							return "開始拠点の固有キャラは空にする"
+						starts += 1
+					elif site.get("recruit") == "sift" or not data.characters.has(site.get("recruit")):
+						return "施設の固有キャラ参照を確認する: " + key
+					facilities += 1
+				"C":
+					if not _refs(data.chests.get(key), data.items):
+						return "宝箱の品が見つからない: " + key
+					chests += 1
+				"A":
+					bosses += 1
+				"#", ".", "R", "X", "D":
+					pass
+				_:
+					return "不明な地図記号: " + tile
+	if starts != 1 or bosses != 1 or facilities != data.facilities.size() or chests != data.chests.size():
+		return "地図と拠点、宝箱、最終AIの定義を一致させる"
+	return ""

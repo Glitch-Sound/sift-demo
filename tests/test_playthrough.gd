@@ -1,0 +1,2045 @@
+extends SceneTree
+
+const Crest := preload("res://game/crest.gd")
+const Combat := preload("res://game/combat.gd")
+const Capacity := preload("res://game/capacity.gd")
+const CapacityRing := preload("res://game/capacity_ring.gd")
+
+var screen: Control
+var failed := false
+var capture_dir := ""
+var display_probe := false
+var window_probe := false
+var reports: Array[String] = []
+var roster_marks := {}
+var initial_mark: Array = []
+var enemy_marks := {}
+var checked_actions := {}
+var captured_trigger := false
+
+func _initialize() -> void:
+	call_deferred("_play")
+
+# REQ-010-S01
+func _play() -> void:
+	if not ResourceLoader.exists("res://game/main.tscn"):
+		_expect(false,"起動画面を読み込めない")
+		quit(1)
+		return
+	display_probe = OS.get_cmdline_user_args().has("--probe-display")
+	window_probe = OS.get_cmdline_user_args().has("--probe-windowed")
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--capture-dir="):
+			capture_dir = argument.trim_prefix("--capture-dir=")
+	var entry: String = ProjectSettings.get_setting("application/run/main_scene")
+	if change_scene_to_file(entry) != OK:
+		_expect(false,"プロジェクトの起動画面を実行できない")
+		quit(1)
+		return
+	await _frames()
+	screen = current_scene
+	_expect(screen != null and screen.game != null,"初回起動")
+	if failed:
+		quit(1)
+		return
+	var game = screen.game
+	_expect(game.seed == int(game.data.seed),"既定シードを画面の入口から読む")
+	if window_probe:
+		if not _expect(OS.get_name() == "macOS" and DisplayServer.get_name() != "headless","Mac の独立ウィンドウで起動する"):
+			quit(1)
+			return
+		if root.focus_entered.is_connected(screen._enter_fullscreen):
+			root.focus_entered.disconnect(screen._enter_fullscreen)
+		root.mode = Window.MODE_WINDOWED
+		screen._sync_display_button()
+		await _resize_for_probe(Vector2i(800,540))
+		_expect(DisplayServer.window_get_mode(root.get_window_id()) == Window.MODE_WINDOWED,"最小の独立ウィンドウで資源を確認する")
+		_check_field_layout()
+		await _check_resource_help()
+		await _check_tool_keyboard()
+	elif display_probe:
+		if not await _probe_start():
+			quit(1)
+			return
+	elif OS.get_name() == "macOS" and DisplayServer.get_name() != "headless":
+		_expect(await _wait_for_display(Window.MODE_FULLSCREEN),"ゲーム入力の前に全画面の切替を待つ")
+	await _check_exploration_map()
+	_check_field_layout()
+	if DisplayServer.get_name() == "headless":
+		await _check_map_outside()
+	_check_resource_gauges()
+	_check_capacity_legend()
+	if DisplayServer.get_name() == "headless":
+		var test_host := VBoxContainer.new()
+		screen._capacity_legend(test_host,game.capacity_budget(),game.capacity_breakdown(),[0,0])
+		var rate := test_host.find_child("CapacityRate_maintenance",true,false) as Label
+		_expect(rate != null and rate.text == "—","エネルギー最大量が0では割り算をせず比率なしを示す")
+		test_host.free()
+	var initial_budget: Dictionary = game.capacity_budget()
+	_expect(initial_budget == game.data.initial_budgets and initial_budget.hardware == 50 and initial_budget.software == 50
+		and _label("CapacityReading") == "15 / 100" and _label("CapacityRate_maintenance") == "100%",
+		"起動時の投入と装備を維持したまま新しい初期予算を適用する")
+	await _capture("01-start")
+	await _check_field_protocol("sift",true)
+	if window_probe:
+		await _check_gear_reference_ui()
+	await _click("Loadout")
+	_expect(screen.find_child("Equip_3",true,false) is Button,"通常の編成ボタンは部品タブから開く")
+	initial_mark = _crest_shape("RosterCrest_sift")
+	_expect(not initial_mark.is_empty(),"起動時に義体の紋を作る")
+	_expect(_crest_shape("PartyCrestField") == _crest_shape("PartyCrestEditor")
+		and _label("PartyNameEditor") == str(ProjectSettings.get_setting("application/config/name")),"編成は従来の見出しと共用の家紋を表示する")
+	print("SIFT の紋 %s" % str(initial_mark).sha256_text().left(12))
+	if display_probe:
+		await _probe_overlay_sizes("LoadoutPanel",["CloseLoadout","PartsTab","Equip_3"],"loadout")
+		_expect(_crest_shape("RosterCrest_sift") == initial_mark,"リサイズしても同じ義体の紋を描く")
+		await _resize_for_probe(Vector2i(800,540))
+		_check_visible_controls(["CloseLoadout","PartsTab","Equip_3","ToggleDisplayMode"])
+		await _capture("display-02-narrow-loadout")
+		await _round_trip("CloseLoadout")
+		await _send_key(KEY_ESCAPE)
+		_expect(screen.find_child("CloseLoadout",true,false) == null,"ウィンドウ往復後も Esc で編成を閉じる")
+		await _check_exploration_map()
+		await _capture("field-narrow-map")
+		await _click("Loadout")
+	_check_first_part_preview()
+	if display_probe or window_probe:
+		await _check_allocation_ui()
+	await _click("CloseLoadout")
+	_expect(game.move_cost() == int(game.data.move_cost),"初期のまま固定移動費で走破する")
+	if display_probe:
+		await _click("ToggleDisplayMode")
+		_expect(await _wait_for_display(Window.MODE_FULLSCREEN),"全画面で探索と最初の戦闘を操作する")
+	await _tile(2,1)
+	await _battle(true)
+	_check_resource_gauges()
+	if display_probe:
+		await _click("ToggleDisplayMode")
+		_expect(await _wait_for_display(Window.MODE_WINDOWED),"狭いウィンドウに戻って探索を続ける")
+		_expect(root.size == Vector2i(800,540),"全画面から戻った後に狭いクライアントを維持する")
+	_check_tile_mark("Tile_3_1","crate","固定宝箱")
+	_check_tile_mark("Tile_1_1","return","帰還先")
+	await _tile(3,1)
+	await _confirm_first_chest()
+	_expect(game.inventory.size() == 7 and game.reserve_count() == 5,"回収と見送りが編成用の予備に反映される")
+	await _click("Return")
+	_expect(game.position == Vector2i(1,1) and game.cycles == 1,"中継拠点で第1周期を終える")
+	_check_resource_gauges()
+	await _capture("deadline-after-return")
+	await _click("Loadout")
+	await _click("Equip_6")
+	await _click("Equip_7")
+	await _capture("02-loadout")
+	await _click("CloseLoadout")
+	_expect(game.stats("sift").attack == int(game.data.characters.sift.attack + game.data.items.force.value) and game.stats("sift").triggers == int(game.data.base_trigger_slots + game.data.items.actions.value),"拠点で能力値とトリガー枠を組み替える")
+
+	await _tile(2,1)
+	await _battle(false)
+	await _tile(3,1)
+	_check_tile_mark("Tile_4_1","barrier","障害物")
+	await _capture("map-barrier")
+	await _click("Tile_4_1")
+	_expect(game.opened.has(Vector2i(4,1)) and game.position == Vector2i(3,1),"障害物を選択しエネルギーで開通する")
+	await _tile(4,1)
+	await _tile(5,1)
+	_check_tile_mark("Tile_6_1","site","未確保")
+	await _facility_join("pulse",Vector2i(6,1),"PULSE","観測施設","過負荷")
+	_check_tile_mark("Tile_1_1","base","接続中")
+	await _click("Active_pulse")
+	_expect(game.active.has("pulse") and game.used_capacity() == 30,"筋力コアを残し、2施設とPULSEに容量を配分する")
+	_record_roster_marks()
+	if display_probe or window_probe:
+		await _capture_partial_capacity()
+	await _capture("rings-crew")
+	await _click("Member_pulse")
+	await _click("LinesTab")
+	await _select("Target_0",0)
+	await _select("Action_0",game.available_actions("pulse").find("skill:surge"))
+	_expect(game.protocols.pulse[0] == {"target":"enemy","action":"skill:surge"},"固有スキルを対象と組み合わせて最優先行に設定する")
+	await _click("Member_sift")
+	await _click("AddTrigger")
+	_expect(_label("TriggerCount") == "トリガー  1 / 1","北経路の宝箱の部品で回復トリガーを設定する")
+	await _click("LineUp_1")
+	await _click("CloseLoadout")
+	_check_resource_gauges()
+	var held: Array = game.inventory.duplicate(true)
+	await _click("Return")
+	_expect(game.cycles == 2 and game.position == Vector2i(6,1) and game.inventory == held,"接続した観測施設へ帰還しても予備品を保持する")
+	_check_resource_gauges()
+	await _capture("05-maintenance")
+
+	await _tile(7,1)
+	await _tile(8,1)
+	await _battle(false)
+	_check_tile_mark("Tile_8_2","door","扉")
+	_check_tile_mark("Tile_9_1","ai","旧人類 AI")
+	await _capture("map-ai-door")
+	await _tile(9,1)
+	if window_probe:
+		await _resize_for_probe(Vector2i(1200,800))
+	await _click("Interact")
+	await _battle(true,true)
+	_expect(game.completed and game.position == Vector2i(9,1),"ゲーム画面経由で旧人類 AI を停止する")
+	_expect(_label("RunState") == "走破完了","決着表示が探索画面に残る")
+	_check_resource_gauges()
+	await _capture("08-complete")
+	print("既定シード %d / 容量 %d/%d / 帰還 %d / 最終エネルギー %d / 接続 %d" % [game.seed,game.used_capacity(),game.data.capacity,game.cycles,game.maintenance,game.connected_facilities.size()])
+	for line in reports:
+		print(line)
+	await _check_wipe_details()
+	await _check_escape_details()
+	await _check_forced_return()
+	await _reach_repair_facility()
+	if window_probe:
+		await _check_facility_map_states()
+		await _check_three_member_hud()
+	if display_probe:
+		await _check_large_chest()
+	await _check_depleted_recruitment()
+	await _check_enemy_identity()
+	await _check_long_battle_log()
+	for kind in ["attack","heal","guard","pass"]:
+		_expect(checked_actions.has(kind),"行動者の紋を確認した行動: " + kind)
+	if display_probe:
+		await _check_marker_cues()
+		await _check_depleted_battle_rewards()
+		await _check_skip_all_chest()
+	print("起動画面から走破: " + ("失敗" if failed else "成功"))
+	quit(int(failed))
+
+# REQ-017-S01, REQ-017-S09
+func _battle(inspect_result: bool, boss := false) -> void:
+	var game = screen.game
+	if not _expect(game.combat != null,"交戦画面を表示"):
+		return
+	_check_enemy_marks(game.combat.enemies)
+	if reports.is_empty():
+		await _check_normal_battle()
+	else:
+		await _click("PauseBattle")
+		if boss:
+			await _click("BattleSpeed")
+			var speed := screen.find_child("BattleSpeed",true,false) as Button
+			_expect(speed != null and speed.text == "標準速度","一時停止中に高速を選べる")
+			await _click("BattleSpeed")
+	if boss:
+		_check_roster_marks("BattleCrest_")
+	if boss and display_probe:
+		await _probe_overlay_sizes("BattlePanel",["PauseBattle","StepBattle","BattleSpeed"],"combat")
+		await _resize_for_probe(Vector2i(1280,640))
+		_check_visible_controls(["PauseBattle","StepBattle","ToggleDisplayMode"])
+		await _round_trip("PauseBattle")
+		await _capture("display-03-wide-combat")
+	for index in range(150):
+		if game.combat == null:
+			break
+		await _click("StepBattle")
+		_check_latest_actor_crest()
+		if boss and game.combat != null and not game.combat.history.is_empty():
+			var latest: Dictionary = game.combat.history.back()
+			if latest.get("source") == "trigger":
+				_expect(_label("LatestBattleEvent").contains("トリガー") and _label("LatestBattleEvent").contains("回復 +%d" % latest.heal),
+					"トリガー回復を通常の行番号にせず効果とともに表示する")
+				if not captured_trigger:
+					await _capture("trigger-battle-1200x800")
+					if window_probe:
+						await _resize_for_probe(Vector2i(800,540))
+						_check_visible_controls(["PauseBattle","StepBattle","BattleSpeed","LatestBattleEvent"])
+						_check_battle_log_layout()
+						await _capture("trigger-battle-800x540")
+						await _resize_for_probe(Vector2i(1200,800))
+					captured_trigger = true
+		if index == 0 and boss:
+			var live := _label("LatestBattleEvent")
+			_expect(live.contains("→") and live.contains("行") and live.contains("ダメージ"),"行動者、対象、行、攻撃効果を交戦中に表示")
+			await _capture("06-battle")
+	if not _expect(game.combat == null and not game.summary.is_empty(),"戦闘が決着する"):
+		return
+	var report: Dictionary = game.summary
+	_expect(_label("BattleResult") == ("旧人類 AI 停止" if boss else "勝利"),"短い結果サマリーを表示")
+	reports.append("%s / %dラウンド / 撃破 %d / 候補 %d / エネルギー %d + %d / トリガー %s" % [
+		Combat.RESULTS[report.result],report.round,report.defeated.size(),game.loot.size(),report.battle_spend,report.after_spend,str(report.triggered)])
+	if boss:
+		_expect(captured_trigger and report.triggered.sift > 0
+			and _label("TriggerReport_sift") == "トリガー発動 %d 回" % report.triggered.sift,"発動回数を結果で通常行動と別に集計する")
+	var count: int = game.loot.size()
+	var inventory_before: int = game.inventory.size()
+	_check_reward_list(count)
+	if display_probe and (boss or reports.size() == 1):
+		await _capture("rewards-battle-%s" % ("boss" if boss else "first"))
+	if boss and (display_probe or window_probe):
+		await _resize_for_probe(Vector2i(800,540))
+		_check_visible_controls(["BattleResult","ReportRound","ExpenseBreakdown","LootCount","ContinueBattle","ClaimAllLoot"])
+		var list := screen.find_child("ReportScroll",true,false) as ScrollContainer
+		var last := screen.find_child("LootChoice_%d" % (count-1),true,false) as Button
+		_expect(list != null and last != null and list.get_global_rect().encloses(last.get_global_rect()),
+			"最小ウィンドウでも通常量の候補が見切れずに並ぶ")
+		for key in report.metrics:
+			var graph := screen.find_child("MetricBar_%s_damage" % key,true,false) as Control
+			_expect(graph != null and list.get_global_rect().encloses(graph.get_global_rect()),"最小画面で義体の棒が候補と同時に見える")
+		await _capture("rewards-battle-narrow")
+		await _resize_for_probe(Vector2i(1200,800))
+		_check_visible_controls(["BattleResult","ReportRound","ExpenseBreakdown","LootCount","ContinueBattle","ClaimAllLoot"])
+		await _capture("rewards-battle-standard")
+	if boss:
+		await _click("LootChoice_0")
+		_expect(_label("LootCount") == "獲得候補 %d 個中 %d 個を取得予定" % [count,count-1],"ボス報酬を一操作で見送りにする")
+		_expect(not game.completed,"報酬確定前は走破完了にしない")
+	if boss:
+		_check_battle_supply(report)
+	if inspect_result:
+		_check_report_metrics(report)
+		_expect(screen.find_child("BattleDetails",true,false) == null,"結果に詳細の切替操作がない")
+		_expect(_label("ReportRound").contains("%02d ラウンド" % report.round),"結果にラウンド数を表示")
+		_expect(_label("ExpenseBreakdown").contains("戦闘中回復 %d   /   戦後回復 %d   /   合計 %d" % [report.battle_spend,report.after_spend,report.total_spend]),"実際のエネルギー消費の内訳を表示")
+		_expect(not _has_text("全行動ログ") and _label("LatestBattleEvent").is_empty(),"結果詳細に戦闘ログを再掲しない")
+		for heading in ["与ダメージ","被ダメージ","回復","プロトコル別実行回数","行動見送り 0 回"]:
+			_expect(_has_text(heading),"結果詳細に「%s」を表示" % heading)
+		if boss:
+			_expect(_has_text("切断ブレード #01で攻撃") and not _has_text("gear:1"),
+				"結果のプロトコル集計で攻撃ギアの個体名を読める")
+			_check_roster_marks("ReportCrest_")
+			if window_probe:
+				await _check_scroll_end("ReportScroll",false)
+				var list := screen.find_child("ReportScroll",true,false) as ScrollContainer
+				var count_label := screen.find_child("TriggerReport_sift",true,false) as Label
+				_expect(list.get_global_rect().encloses(count_label.get_global_rect()),"結果をスクロールすると発動回数が視界に入る")
+				await _capture("trigger-result-1200x800")
+			if display_probe:
+				await _probe_overlay_sizes("ReportPanel",["BattleResult","ExpenseBreakdown","LootCount","ContinueBattle"],"report")
+				await _resize_for_probe(Vector2i(920,840))
+				_check_visible_controls(["BattleResult","ExpenseBreakdown","LootCount","ContinueBattle","ToggleDisplayMode"])
+				await _round_trip("ContinueBattle")
+				await _check_scroll_end("ReportScroll",false)
+				await _capture("display-04-tall-result")
+			await _capture("07-result")
+	if boss:
+		var first := screen.find_child("LootChoice_0",true,false) as Button
+		_expect(first != null and first.text == "見送り","統計へのスクロールとサイズ変更をまたいで選択を保つ")
+	_expect(game.inventory.size() == inventory_before,"結果や一覧の表示だけで所持品を変更しない")
+	var free: int = game.reserve_free()
+	var take_all := boss and count <= free
+	var taken := count if take_all else count - int(boss)
+	if not take_all:
+		for index in range(int(boss),count-free):
+			await _click("LootChoice_%d" % index)
+			taken -= 1
+	await _click("ClaimAllLoot" if take_all else "ContinueBattle")
+	_expect(game.summary.is_empty() and game.loot.is_empty() and game.inventory.size() == inventory_before + taken,
+		"ストレージに合わせて戦闘報酬を一度で確定する")
+
+# REQ-003-S02
+func _confirm_first_chest() -> void:
+	var game = screen.game
+	var previous_rate := _label("CapacityRate_storage")
+	_check_reward_list(3)
+	_expect(_label("LootItem_0") == "筋力コア" and _label("LootItem_1") == "積層メッシュ","宝箱の全候補を同時に表示する")
+	_expect(_label("LootEffect_0").contains("攻撃") and _label("LootEffect_0").contains("容量"),"候補の効果と容量が読める")
+	await _capture("rewards-chest-narrow")
+	await _click("LootChoice_1")
+	_expect(game.inventory.size() == 5 and _label("LootCount") == "獲得候補 3 個中 2 個を取得予定","見送りを切り替えても確定まで所持品を変更しない")
+	await _capture("rewards-chest-mixed")
+	await _click("ConfirmLoot")
+	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度で宝箱を閉じて探索へ戻る")
+	_check_capacity_legend()
+	_expect(previous_rate == _label("CapacityRate_storage"),"取得した予備品の増加でストレージへの投入は変わらない")
+
+# REQ-017-S07, REQ-003-S02
+func _check_reward_list(count: int) -> void:
+	_expect((screen.find_child("ClaimAllLoot",true,false) != null) == (count > 0),"候補がある結果でだけ全取得を表示する")
+	if count == 0:
+		_expect(_label("LootCount") == "獲得候補なし","報酬なしを結果で示す")
+		return
+	_expect(_label("LootCount") == "獲得候補 %d 個中 %d 個を取得予定" % [count,count],"獲得候補はすべて取得予定から始まる")
+	for index in count:
+		var button := screen.find_child("LootChoice_%d" % index,true,false) as Button
+		_expect(button != null and button.text == "取得","全候補の取得操作を同じ画面に出す")
+
+# REQ-003-S01, REQ-021-S01
+func _check_large_chest() -> void:
+	await _click("Restart")
+	await _click("ConfirmRestart")
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	game.data.chests["3,1"] = []
+	game.data.chests["3,1"].resize(16)
+	game.data.chests["3,1"].fill("force")
+	await _tile(2,1)
+	await _tile(3,1)
+	_check_reward_list(16)
+	var all := screen.find_child("ClaimAllLoot",true,false) as Button
+	var next := screen.find_child("ConfirmLoot",true,false) as Button
+	_expect(all.disabled and next.disabled and _label("RewardSpace").contains("ストレージが不足"),"候補が収まらないとき不足理由を表示し全取得と次へを無効にする")
+	if display_probe:
+		await _resize_for_probe(Vector2i(800,540))
+		await _check_scroll_end("LootScroll")
+		await _capture("storage-full-candidates")
+		await _click("LootChoice_15")
+		await _click("RewardStorage")
+		await _click("Discard_3")
+		_expect(_label("DiscardTarget").contains("エネルギーセル #03"),"破棄する個体を番号と名前で確認する")
+		await _capture("storage-confirmation")
+		await _click("CloseStorage")
+		_expect(game.reserve_count() == 2,"破棄確認を取消しても所持品を変更しない")
+		await _click("Discard_3")
+		await _click("ConfirmDiscard")
+		await _click("CloseStorage")
+		var last := screen.find_child("LootChoice_15",true,false) as Button
+		_expect(last.text == "見送り" and game.reserve_count() == 1,"整理後も候補の個別選択を維持する")
+		var free: int = game.reserve_free()
+		for index in range(free,15):
+			await _click("LootChoice_%d" % index)
+		await _click("ConfirmLoot")
+		_expect(game.reserve_count() == game.reserve_limit() and game.loot.is_empty(),"空きに合う個体だけをまとめて取得する")
+		for point in [Vector2i(2,1),Vector2i(1,1),Vector2i(1,2),Vector2i(1,3),Vector2i(2,3),Vector2i(3,3)]:
+			await _tile(point.x,point.y)
+		for index in game.loot.size():
+			await _click("LootChoice_%d" % index)
+		await _click("ConfirmLoot")
+		_expect(game.loot.is_empty() and game.reserve_free() == 0,"満杯でもすべて見送って探索を続けられる")
+
+# REQ-001-S02, REQ-001-S04
+func _check_allocation_ui() -> void:
+	var game = screen.game
+	var supply: int = game.maintenance
+	var limit: int = game.maintenance_limit()
+	var slots: int = game.reserve_limit()
+	var initial: Dictionary = game.capacity_budget()
+	await _click("AllocationTab")
+	await _enter_budget("Budget_hardware",int(initial.hardware)+1)
+	_expect((screen.find_child("ApplyBudget",true,false) as Button).disabled
+		and _label("BudgetMessage").contains("総容量を 1 超過") and game.capacity_budget() == initial,
+		"総容量の超過理由を表示し、適用前に予算を変えない")
+	await _enter_budget("Budget_hardware",int(initial.hardware)-1)
+	_expect((screen.find_child("ApplyBudget",true,false) as Button).disabled
+		and _label("BudgetMessage").contains("総容量に 1 未配分"),"総容量の未配分を画面で拒否する")
+	await _enter_budget("Budget_hardware",int(initial.hardware))
+	await _enter_budget("Budget_components",int(initial.components)-1)
+	_expect((screen.find_child("ApplyBudget",true,false) as Button).disabled
+		and _label("BudgetMessage").contains("HW予算に 1 未配分"),"親予算の未配分を画面で拒否する")
+	await _enter_budget("Budget_components",int(initial.components)+1)
+	_expect((screen.find_child("ApplyBudget",true,false) as Button).disabled
+		and _label("BudgetMessage").contains("HW予算を 1 超過"),"親予算の超過を画面で拒否する")
+	await _enter_budget("Budget_maintenance",int(initial.maintenance)+int(initial.components)-10)
+	await _enter_budget("Budget_components",10)
+	_expect((screen.find_child("ApplyBudget",true,false) as Button).disabled
+		and _label("BudgetMessage").contains("コンポーネント予算")
+		and _label("BudgetMessage").contains("必要 11"),"採用品に必要な容量を編集画面に示す")
+	await _enter_budget("Budget_components",int(initial.components)-2)
+	await _enter_budget("Budget_maintenance",int(initial.maintenance)+1)
+	await _enter_budget("Budget_storage",int(initial.storage)+1)
+	await _enter_budget("Allocation_maintenance",2)
+	await _enter_budget("Allocation_storage",3)
+	_expect(game.capacity_budget() == initial and game.reserve_limit() == slots,"編集中の投入は適用の前に変えない")
+	_check_visible_controls(["Budget_hardware","Budget_software","Allocation_storage","BudgetMessage","ApplyBudget","Budget_tactical"])
+	if window_probe:
+		await _capture("budget-edit-800x540")
+	await _click("ApplyBudget")
+	_expect(game.maintenance == supply and game.maintenance_limit() == limit + int(game.data.maintenance_per_capacity)
+		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),
+		"適用で予算と両方の投入を変更し、残量を補充しない")
+
+	var budget: Dictionary = game.capacity_budget()
+	var energy: int = game.allocation("maintenance")
+	await _enter_budget("Budget_maintenance",energy)
+	await _enter_budget("Budget_components",int(budget.components)+int(budget.maintenance)-energy)
+	await _click("ApplyBudget")
+	await _click("PartsTab")
+	await _check_over_capacity_preview()
+	await _click("AllocationTab")
+
+	for key in ["components","maintenance","storage"]:
+		await _enter_budget("Budget_" + key,int(initial[key]))
+	await _enter_budget("Allocation_maintenance",1)
+	await _enter_budget("Allocation_storage",2)
+	await _click("ApplyBudget")
+	_expect(game.capacity_budget() == initial,"通常の北ルート用の予算に戻す")
+	await _click("PartsTab")
+
+func _enter_budget(identifier: String, amount: int) -> void:
+	var input := screen.find_child(identifier,true,false) as SpinBox
+	if not _expect(input != null and input.editable,"予算の入力欄を操作できる: " + identifier):
+		return
+	var line := input.get_line_edit()
+	await _mouse(line.get_global_rect().get_center())
+	line.select_all()
+	for digit in str(amount):
+		var event := InputEventKey.new()
+		event.keycode = digit.unicode_at(0)
+		event.unicode = digit.unicode_at(0)
+		event.pressed = true
+		root.push_input(event,true)
+		event = event.duplicate()
+		event.pressed = false
+		root.push_input(event,true)
+	await _send_key(KEY_ENTER)
+	_expect(input.value == amount,"入力欄に指定値を入れる: %s (%s/%d)" % [identifier,input.value,amount])
+
+# REQ-023-S01
+func _check_normal_battle() -> void:
+	var game = screen.game
+	var interval := float(game.data.normal_battle_seconds)
+	await _frames()
+	var start := screen.find_child("BattleLogStart",true,false) as Label
+	var panel := screen.find_child("BattlePanel",true,false) as Control
+	var start_x := start.get_global_rect().position.x - panel.get_global_rect().position.x if start != null else -1.0
+	_expect(start != null and start.get_parent().get_parent().find_child("BattleActorCrest",true,false) == null,"交戦開始は紋を描かず同じ欄を使う")
+	var previous := 0
+	var last_ms := Time.get_ticks_msec()
+	var deadline := last_ms + 12000
+	var measured: Array[int] = []
+	_expect(interval >= 1.0,"通常速度を1秒以上の表示間隔にする")
+	while game.combat != null and Time.get_ticks_msec() < deadline:
+		await process_frame
+		if game.combat == null or game.combat.history.size() == previous:
+			continue
+		previous = game.combat.history.size()
+		var now := Time.get_ticks_msec()
+		measured.append(now - last_ms)
+		last_ms = now
+		_expect(_label("LatestBattleEvent").contains("ダメージ"),"自動実行の最新行を末尾に表示する")
+		_check_attack_cue(previous - 1)
+		_check_latest_actor_crest()
+		if previous == 1:
+			await _frames()
+			var headline := screen.find_child("LatestBattleEvent",true,false) as Label
+			panel = screen.find_child("BattlePanel",true,false) as Control
+			_expect(headline != null and is_equal_approx(headline.get_global_rect().position.x-panel.get_global_rect().position.x,start_x),
+				"交戦開始と実行行の本文位置が戦闘欄の中で一致する")
+			_expect(_has_text("瀕死の味方なし"),"攻撃ギアに切り替えた理由を戦闘中に表示する")
+		elif previous == 3:
+			await _frames()
+			_check_battle_log_layout()
+			await _capture("field-latest-action")
+	_expect(game.combat == null and previous == 3,"最初の交戦を通常速度で最後まで自動進行する")
+	measured.append(Time.get_ticks_msec() - last_ms)
+	for elapsed in measured:
+		_expect(elapsed >= interval * 1000.0 - 110.0,"通常の行動と結果切替の間隔を確保する: %d ms" % elapsed)
+	print("通常速度の表示間隔と最後の保持 %s ms" % [measured])
+
+# REQ-008-S01, REQ-008-S02, REQ-008-S03, REQ-019-S01
+func _facility_join(key: String, site: Vector2i, name: String, facility: String, skill: String) -> void:
+	var game = screen.game
+	var before: Vector2i = game.registered_base
+	var cost: int = game.facility_cost(site)
+	var initial_capacity: int = game.used_capacity()
+	var target := screen.find_child("Tile_%d_%d" % [site.x,site.y],true,false) as Button
+	_expect(target != null and target.tooltip_text.contains("加入  %s（%s）" % [name,skill])
+		and target.tooltip_text.contains("帰還先 " + game.base_name(before))
+		and target.tooltip_text.contains("別途登録")
+		and target.tooltip_text.contains("容量 %d" % cost),"マスに入る前に加入、帰還先と接続容量を確認する")
+	_expect(not game.recruited.has(key) and not game.owned_facilities.has(site),"表示だけで加入や確保をしない")
+	var original := await _measure_facility_layouts(key,"before-entry")
+	await _tile(site.x,site.y)
+	_expect(game.registered_base == before and game.recruited.has(key) and game.owned_facilities.has(site)
+		and not game.connected_facilities.has(site) and game.used_capacity() == initial_capacity,"到着で加入し、接続と容量と帰還先は変更しない")
+	_expect(_label("ConfirmedFacility") == "%sを確保" % facility,"確保した施設名を通知する")
+	_expect(_label("JoinedMember") == "%s（%s）" % [name,skill],"確保直後に義体の名前と固有スキルを表示する")
+	_expect(_crest_shape("JoinedCrest") == Crest.shape_for(key,Crest.Kind.UNIT),"加入した義体の紋を表示する")
+	var showing := await _measure_facility_layouts(key,"notice")
+	_expect(showing == original,"加入通知を開いても同一寸法で枠、グリッド、マスを維持する")
+	var previous := screen.find_child("Tile_%d_%d" % [site.x-1,site.y],true,false) as Control
+	await _send_key(KEY_LEFT)
+	await _send_key(KEY_E)
+	await _send_key(KEY_I)
+	await _mouse(previous.get_global_rect().get_center())
+	var return_button := screen.find_child("Return",true,false) as Control
+	await _mouse(return_button.get_global_rect().get_center())
+	_expect(game.position == site and game.registered_base == before and _label("JoinedMember").contains(name)
+		and screen.find_child("CloseLoadout",true,false) == null,"通知中にキーボードとマウスで背後を操作できない")
+	await _click("DismissRecruitment")
+	var closed := await _measure_facility_layouts(key,"closed")
+	_expect(closed == original,"通知を閉じても地図の配置とセル寸法を維持する")
+	_expect(screen.find_child("Interact",true,false) == null and not game.can_edit("gear"),"未接続施設では登録とHW変更を制限する")
+	var before_maintenance: int = game.maintenance
+	var before_cycles: int = game.cycles
+	if window_probe and key == "pulse":
+		_check_field_tools()
+		await _capture("field-facility-toolbar-800x540")
+	await _click("Facilities")
+	var connect := "FacilityConnect_%d_%d" % [site.x,site.y]
+	_check_visible_controls(["FacilityPanel","FacilityBudget",connect,"CloseFacilities"])
+	if window_probe and key == "pulse":
+		for dims in [Vector2i(800,540),Vector2i(1200,800)]:
+			await _resize_for_probe(dims)
+			_check_visible_controls(["FacilityPanel","FacilityBudget",connect,"CloseFacilities"])
+			await _capture("facility-operations-%dx%d" % [dims.x,dims.y])
+		await _resize_for_probe(Vector2i(800,540))
+	await _click(connect)
+	_expect(game.used_capacity() == initial_capacity + cost and game.connected_facilities.has(site) and game.registered_base == before
+		and game.maintenance == before_maintenance and game.cycles == before_cycles,"接続を選んだときだけ容量を使う")
+	var locked := screen.find_child("FacilityDisconnect_%d_%d" % [before.x,before.y],true,false) as Button
+	_expect(locked != null and locked.disabled and _has_text("帰還先に登録中"),"施設管理で登録先の解除が使えない理由を表示する")
+	await _click("CloseFacilities")
+	var register := screen.find_child("Interact",true,false) as Button
+	_expect(register != null and register.text == "帰還先に登録","接続後に独立した登録操作がある")
+	await _click("Interact")
+	_expect(game.registered_base == site and screen.find_child("RegisteredBase",true,false) == null,
+		"帰還先を更新し、地図で確認する")
+	_check_tile_mark("Tile_%d_%d" % [site.x,site.y],"current","帰還先")
+	var registered := await _measure_facility_layouts(key,"registered")
+	_expect(registered == original,"帰還先を登録しても地図の配置とセル寸法を維持する")
+	await _click("Loadout")
+	var member := screen.find_child("Member_" + key,true,false) as Button
+	_expect(member != null and member.text == name and not _crest_shape("RosterCrest_" + key).is_empty(),"新メンバーが編成画面に名前と紋で並ぶ: " + name)
+
+func _measure_facility_layouts(key: String, phase: String) -> Dictionary:
+	var measurements := {}
+	if not display_probe and not window_probe:
+		await _frames()
+		measurements[root.size] = _map_geometry()
+		return measurements
+	for dims in [Vector2i(1200,800),Vector2i(800,540)]:
+		await _resize_for_probe(dims)
+		measurements[root.size] = _map_geometry()
+		await _capture("arrival-%s-%s-%dx%d" % [key,phase,dims.x,dims.y])
+	if display_probe and key == "pulse":
+		await _click("ToggleDisplayMode")
+		_expect(await _wait_for_display(Window.MODE_FULLSCREEN),"加入の段階を全画面で測定できる")
+		measurements[root.size] = _map_geometry()
+		await _capture("arrival-%s-%s-fullscreen" % [key,phase])
+		await _click("ToggleDisplayMode")
+		_expect(await _wait_for_display(Window.MODE_WINDOWED),"同じウィンドウ寸法に戻る")
+		_expect(root.size == Vector2i(800,540),"加入の測定後に最小サイズへ戻る")
+	_check_facility_tile()
+	if phase == "notice":
+		_check_visible_controls(["JoinedCrest","JoinedMember","DismissRecruitment"])
+		_check_join_text("JoinedMember",key)
+	print("地図実測 %s / %s / %s" % [key,phase,measurements])
+	return measurements
+
+func _map_geometry() -> Array:
+	var values: Array = []
+	for id in ["MapPanel","MapArea","MapGrid","Tile_0_0"]:
+		var control := screen.find_child(id,true,false) as Control
+		values.append(control.get_global_rect())
+	return values
+
+# REQ-022-S01
+func _check_facility_tile() -> void:
+	var point: Vector2i = screen.game.position
+	var current := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
+	var map := screen.find_child("MapArea",true,false) as ScrollContainer
+	_expect(current != null and map != null and map.get_global_rect().encloses(current.get_global_rect()),
+		"施設の表示を出していても現在地のマスに到達できる")
+	if current != null:
+		_expect(is_equal_approx(current.size.x,current.size.y),"施設の表示を出していてもマスが正方形")
+
+# REQ-008-S03
+func _check_join_text(identifier: String, key: String) -> void:
+	var label := screen.find_child(identifier,true,false) as Label
+	if not _expect(label != null,"加入表示が存在する: " + key):
+		return
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	var natural := font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size)
+	print("加入ラベル %s / %s / %s / 論理幅 %.1fpx / 一行に必要 %.1fpx / 行 %d" % [key,identifier,root.size,label.size.x,natural.x,label.get_line_count()])
+	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入する義体の名前と固有スキルを一行で表示する: " + key)
+
+func _reach_repair_facility() -> void:
+	await _click("Restart")
+	await _click("ConfirmRestart")
+	for point in [Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5)]:
+		await _tile(point.x,point.y)
+		if screen.game.combat != null:
+			await _battle(false)
+	await _facility_join("patch",Vector2i(2,5),"PATCH","修復施設","修復パルス")
+	await _click("CloseLoadout")
+
+# REQ-025-S01, REQ-022-S05
+func _check_facility_map_states() -> void:
+	await _click("Restart")
+	await _click("ConfirmRestart")
+	var game = screen.game
+	# 状態表示を検証する経路では戦闘を無効にする。
+	for region in game.data.regions:
+		region.chance = 0
+	await _tile(2,1)
+	await _tile(3,1)
+	await _click("ConfirmLoot")
+	await _click("Tile_4_1")
+	for x in range(4,7):
+		await _tile(x,1)
+	await _click("DismissRecruitment")
+	await _click("Return")
+	await _click("Facilities")
+	var remote := screen.find_child("FacilityConnect_6_1",true,false) as Button
+	_expect(remote != null and remote.disabled and _has_text("現地で接続"),"離れた未接続施設は現地限定と明示する")
+	await _click("CloseFacilities")
+	for y in range(2,5):
+		await _tile(1,y)
+	await _check_maintenance_move()
+	for dims in [Vector2i(800,540),Vector2i(1200,800)]:
+		await _resize_for_probe(dims)
+		_check_field_layout()
+		_check_facility_tile()
+		_check_tile_mark("Tile_1_1","return","帰還先")
+		_check_tile_mark("Tile_6_1","offline","確保済み・未接続")
+		_check_tile_mark("Tile_2_5","site","未確保")
+		var cell := screen.find_child("Tile_6_1",true,false)
+		_expect(cell.find_child("OfflineSlash",true,false) != null,"マスにも未接続の斜線を描く")
+		await _capture("facility-map-%dx%d" % [dims.x,dims.y])
+	await _resize_for_probe(Vector2i(800,540))
+	await _tile(2,5)
+	await _click("DismissRecruitment")
+	await _click("Facilities")
+	await _click("FacilityConnect_2_5")
+	await _click("CloseFacilities")
+	await _click("Interact")
+	await _click("Facilities")
+	var used: int = game.used_capacity()
+	await _click("FacilityDisconnect_1_1")
+	_expect(game.used_capacity() == used - game.facility_cost(Vector2i(1,1)) and game.registered_base == Vector2i(2,5)
+		and not game.connected_facilities.has(Vector2i(1,1)) and game.owned_facilities.has(Vector2i(1,1)),
+		"施設管理の解除ボタンで旧帰還先の空きを確保する")
+	await _capture("facility-disconnected-800x540")
+	await _click("CloseFacilities")
+
+# REQ-022-S06
+func _check_three_member_hud() -> void:
+	var game = screen.game
+	await _resize_for_probe(Vector2i(1200,800))
+	await _click("Loadout")
+	await _click("AllocationTab")
+	await _enter_budget("Allocation_storage",1)
+	_check_visible_controls(["ApplyBudget","Budget_skill","Allocation_storage"])
+	await _capture("budget-edit-1200x800")
+	await _click("ApplyBudget")
+	_expect(game.capacity_budget() == game.data.initial_budgets and game.allocation("storage") == 1,
+		"標準サイズで予算を保ったままストレージの投入を適用する")
+	await _click("Active_patch")
+	await _click("Active_pulse")
+	await _click("PartsTab")
+	await _click("Equip_5")
+	await _click("CloseLoadout")
+	_expect(game.active == ["sift","patch","pulse"],"加入順と異なる出撃順で3体を編成する")
+	_check_party_hud()
+
+	await _tile(3,5)
+	# エネルギーがなく負傷が残る交戦を再現する。
+	game.maintenance = 0
+	game.start_battle(["runner"],false)
+	screen._render()
+	await _frames()
+	var blocked := screen.find_child("FieldUnit_patch",true,false) as Button
+	_expect(blocked != null and blocked.disabled,"戦闘中は背後の出撃義体を選べない")
+	await _battle(false)
+	await _click("DismissReturn")
+	_expect(game.active.any(func(key): return game.hp[key] > 0 and game.hp[key] < game.stats(key).hp),
+		"勝利してもエネルギーが尽き、負傷を保持した帰還を再現する")
+	await _click("Loadout")
+	await _click("PartsTab")
+	await _click("Equip_4")
+	await _click("Equip_7")
+	await _click("CloseLoadout")
+	await _tile(3,5)
+	_check_tile_mark("Tile_2_5","return","帰還先")
+	await _compare_map_densities()
+	for dims in [Vector2i(800,540),Vector2i(1200,800),Vector2i(1720,560)]:
+		await _resize_for_probe(dims)
+		_check_field_layout()
+		_check_facility_tile()
+		_check_visible_controls(["Tile_2_5","Tile_3_5","Tile_4_5"])
+		_check_dense_map()
+		await _check_map_outside()
+		if dims.x <= 1200:
+			await _check_capacity_ring_pixels()
+		await _capture("field-party-three-%dx%d" % [dims.x,dims.y])
+		if dims == Vector2i(800,540):
+			await _check_field_protocol("patch",false,"field-protocol-patch-800x540")
+			await _check_trigger_panel(dims)
+		elif dims == Vector2i(1200,800):
+			await _capture_hardware_panels()
+			await _check_trigger_panel(dims)
+			await _check_field_protocol("pulse",true,"field-protocol-pulse-1200x800")
+	await _resize_for_probe(Vector2i(800,540))
+	await _click("Return")
+	for dims in [Vector2i(800,540),Vector2i(1200,800)]:
+		await _resize_for_probe(dims)
+		_check_capacity_legend()
+		_expect(game.maintenance == game.maintenance_limit() and _label("CapacityRate_maintenance") == "100%",
+			"任意帰還後は凡例で満量を表示する")
+		await _check_capacity_ring_pixels()
+		await _capture("energy-full-%dx%d" % [dims.x,dims.y])
+	await _resize_for_probe(Vector2i(800,540))
+	await _explore_new_branch()
+	await _click("Loadout")
+	await _click("Active_patch")
+	await _click("CloseLoadout")
+	_check_party_hud()
+	_expect(screen.find_child("FieldUnit_patch",true,false) == null,"待機にすると探索の一覧から外れる")
+
+# REQ-004-S03
+func _check_trigger_panel(dims: Vector2i) -> void:
+	var game = screen.game
+	await _click("FieldUnit_sift")
+	_expect(_label("TriggerCount") == "トリガー  0 / 1","探索から義体の空きトリガーを開ける")
+	await _click("AddTrigger")
+	_check_visible_controls(["RemoveTrigger","CloseLoadout"])
+	_expect(_label("TriggerCount") == "トリガー  1 / 1" and _has_text("味方 HP が %d%% 未満になった瞬間 → 回復" % game.data.trigger_hp_percent),
+		"狭幅と標準で条件、行動、設定数が読める")
+	await _capture("trigger-setup-%dx%d" % [dims.x,dims.y])
+	await _click("RemoveTrigger")
+	_expect(game.triggers.sift.is_empty() and _label("TriggerCount") == "トリガー  0 / 1","探索中に設定を解除できる")
+	await _click("CloseLoadout")
+
+# REQ-013-S03
+func _check_gear_reference_ui() -> void:
+	await _click("Loadout")
+	await _click("Remove_1")
+	await _click("LinesTab")
+	var attack := screen.find_child("Action_1",true,false) as OptionButton
+	if _expect(attack != null and attack.selected >= 0,"外したギアも行に残す"):
+		_expect(attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃（使用不可）"
+			and attack.is_item_disabled(attack.selected),"別のギアに置き換えず使用不可を示す")
+	_check_visible_controls(["Action_1","CloseLoadout"])
+	await _capture("gear-unavailable-800x540")
+	await _click("PartsTab")
+	await _click("Equip_1")
+	await _click("LinesTab")
+	attack = screen.find_child("Action_1",true,false) as OptionButton
+	if _expect(attack != null and attack.selected >= 0,"同じ個体を再採用すると行を使える"):
+		_expect(attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃"
+			and not attack.is_item_disabled(attack.selected),"選んだ個体での攻撃が復帰する")
+	await _click("PartsTab")
+	await _click("CloseLoadout")
+
+# REQ-022-S03, REQ-001-S03, REQ-013-S03
+func _capture_hardware_panels() -> void:
+	var focus := root.gui_get_focus_owner()
+	if focus != null:
+		focus.release_focus()
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(8,8)
+	motion.global_position = motion.position
+	root.push_input(motion,true)
+	await _frames()
+	var game = screen.game
+	_expect(game.position == Vector2i(3,5) and game.maintenance == 21 and game.used_capacity() == 35,
+		"3体の探索をこれまでと同じ位置、エネルギーと総容量で表示する")
+	for member: String in game.active:
+		var row := screen.find_child("FieldUnit_" + member,true,false) as Button
+		_expect(row != null and not row.is_hovered() and not row.has_focus(),"義体の強調を外して撮影する")
+	var graph := screen.find_child("CapacityGauge",true,false) as Control
+	var layers: Array = graph.call("sectors")
+	var inner: Array = layers[0]
+	var outside: Array = layers[2]
+	var unused := 0.0
+	for sector in outside:
+		if sector.kind == "empty":
+			unused += float(sector.end) - float(sector.start)
+	var middle: Array = layers[1]
+	var expected_gap := 1.0 - 34.0 / 100 - 0.12 * 21.0 / 23
+	_expect(_label("CapacityReading") == "35 / 100" and inner.size() == 2
+		and is_equal_approx(inner[0].end,0.5) and is_equal_approx(inner[1].start,0.5)
+		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical"]
+		and is_equal_approx(unused,expected_gap),"50:50の内周と全周の中周、エネルギーと他の弧の空きを描く")
+	_expect(_label("CapacityRate_slots") == "7%" and _label("CapacityRate_triggers") == "20%",
+		"2種類の投入を共通予算30に対する比率で表示する")
+	_expect(game.maintenance == 21 and game.maintenance_limit() == 23 and _label("CapacityRate_maintenance") == "91%",
+		"3体の探索でエネルギー21/23を凡例の91%で示す")
+	await _capture("energy-field-1200x800")
+	await _click("Loadout")
+	await _click("Member_sift")
+	await _click("PartsTab")
+	_expect(_has_text("ギア   攻撃 威力 +5") and _has_text("ギア   防御 +2")
+		and _label("GearProtocolLimits").contains("ギア 2/2"),"攻撃と防御の品を同じギア枠と効果で表示する")
+	_check_visible_controls(["GearProtocolLimits","Remove_1","Remove_2","CloseLoadout"])
+	await _capture("hardware-gear-1200x800")
+	await _click("LinesTab")
+	var attack := screen.find_child("Action_1",true,false) as OptionButton
+	_expect(attack != null and attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃"
+		and _label("GearProtocolLimits").contains("プロトコル 4行  ·  トリガー 1枠"),
+		"攻撃の個体名と2種類の上限を同時に表示する")
+	_check_visible_controls(["GearProtocolLimits","Action_1","CloseLoadout"])
+	await _capture("hardware-protocol-1200x800")
+	await _click("PartsTab")
+	await _click("CloseLoadout")
+
+# REQ-022-S01
+func _compare_map_densities() -> void:
+	var map: Array = screen.game.data.map
+	for dims in [Vector2i(15,10),Vector2i(16,11),Vector2i(17,12)]:
+		var sample: Array = map.slice(0,dims.y)
+		for y in sample.size():
+			sample[y] = sample[y].left(dims.x)
+		screen.game.data.map = sample
+		screen._render()
+		await _frames()
+		var area := screen.find_child("MapArea",true,false) as Control
+		var grid := screen.find_child("MapGrid",true,false) as Control
+		var scale := root.get_stretch_transform().get_scale().x
+		var tile := grid.get_child(0) as Control
+		_expect(area.get_global_rect().grow(1).encloses(grid.get_global_rect()),"候補グリッドが全体で収まる: %s" % dims)
+		print("最小で候補 %s / セル %.1f px / 地図 %.1f × %.1f px" % [
+			dims,tile.size.x * scale,grid.size.x * scale,grid.size.y * scale])
+	screen.game.data.map = map
+	screen._render()
+	await _frames()
+
+# REQ-022-S02
+func _explore_new_branch() -> void:
+	var game = screen.game
+	var before: int = game.maintenance
+	var steps := [Vector2i(3,5),Vector2i(4,5),Vector2i(5,5),Vector2i(6,5),Vector2i(6,6),
+		Vector2i(6,7),Vector2i(6,8),Vector2i(7,8),Vector2i(8,8),Vector2i(8,9)]
+	for point: Vector2i in steps:
+		await _tile(point.x,point.y)
+		if point == Vector2i(5,5):
+			for index in game.loot.size():
+				await _click("LootChoice_%d" % index)
+			await _click("ConfirmLoot")
+	_check_tile_mark("Tile_8_10","crate","固定宝箱")
+	_check_visible_controls(["Tile_8_9","Tile_8_10","MapLegend","CapacityGauge","Loadout","Return"])
+	await _capture("south-cache-approach-800x540")
+	await _tile(8,10)
+	_expect(game.maintenance == before - (steps.size() + 1) * game.move_cost(),"追加区画も歩数分のエネルギーで探索する")
+	_expect(game.loot == ["cells","patch_kit"],"新しい区画の宝箱で2候補を開く")
+	_check_reward_list(2)
+	_check_visible_controls(["LootChoice_0","LootChoice_1","ConfirmLoot"])
+	await _capture("south-cache-loot-800x540")
+	var inventory_before: int = game.inventory.size()
+	await _click("LootChoice_1")
+	await _click("ConfirmLoot")
+	_expect(game.inventory.size() == inventory_before+1 and game.inventory.back().key == "cells",
+		"選んだ増設セルだけを新しい箱から取得する")
+	await _click("Return")
+	_expect(game.position == Vector2i(2,5) and game.discovered.has(Vector2i(8,10))
+		and game.emptied_chests.has(Vector2i(8,10)),"帰還後も新しいマスの発見と開封を保持する")
+
+# REQ-022-S01
+func _check_dense_map() -> void:
+	var area := screen.find_child("MapArea",true,false) as Control
+	var grid := screen.find_child("MapGrid",true,false) as GridContainer
+	var tile := screen.find_child("Tile_2_5",true,false) as Control
+	var icon := tile.find_child("Symbol",true,false) as TextureRect
+	var scale := root.get_stretch_transform().get_scale().x
+	var edge := 42.0 if root.size == Vector2i(1720,560) else 33.0
+	_expect(is_equal_approx(tile.size.x,edge),"左欄が縮んでも既存のセル寸法を保つ")
+	_expect(area.get_global_rect().grow(1).encloses(grid.get_global_rect()),"地図全体が凡例とともに画面に収まる")
+	_expect(is_equal_approx(tile.size.x,tile.size.y) and tile.size.x < 52.0
+		and tile.size.x * scale >= 21.0,"前のマスより小さく、実寸21px以上の正方形")
+	_expect(icon != null and icon.size.x >= tile.size.x * 0.5
+		and icon.size.x < 24.0 and icon.size.x * scale >= 13.0,"小さな記号でマスを広く使う")
+	var party := screen.find_child("FieldTools",true,false) as Control
+	var resources := screen.find_child("ResourcePanel",true,false) as Control
+	print("密度 %dx%d / セル %.1f px / 記号 %.1f px / 左 %.1f px / 右 %.1f px" % [
+		grid.columns,grid.get_child_count() / grid.columns,tile.size.x * scale,icon.size.x * scale,
+		party.size.x * scale,resources.size.x * scale])
+
+# REQ-022-S01
+func _check_map_outside() -> void:
+	if not _expect(screen.has_method("_map_outside_cells"),"地図の周りに範囲外セルを描く"):
+		return
+	var area := screen.find_child("MapArea",true,false) as Control
+	var grid := screen.find_child("MapGrid",true,false) as GridContainer
+	var pitch := (grid.get_child(0) as Control).size.x + 2.0
+	var core := Rect2(grid.global_position - area.global_position,grid.size)
+	var cells: Array = screen.call("_map_outside_cells",area,grid)
+	var left := floori(core.position.x/pitch)
+	var right := floori((area.size.x-core.end.x)/pitch)
+	var above := floori(core.position.y/pitch)
+	var below := floori((area.size.y-core.end.y)/pitch)
+	_expect(grid.columns == 17 and grid.get_child_count() == 204
+		and cells.size() == (17+left+right)*(12+above+below)-204 and not cells.is_empty(),
+		"17×12の地図の外側で、収まる範囲の全マスを描く")
+	var seen := {}
+	for cell: Rect2 in cells:
+		var step := (cell.position-core.position)/pitch
+		_expect(step.is_equal_approx(step.round()) and cell.size == Vector2.ONE*(pitch-2.0)
+			and Rect2(Vector2.ZERO,area.size).encloses(cell) and not cell.intersects(core) and not seen.has(cell.position),
+			"範囲外も同じ正方形で、地図に揃い表示領域内にある")
+		seen[cell.position] = true
+	if cells.is_empty():
+		return
+	var game = screen.game
+	var before := [game.position,game.maintenance,game.discovered.duplicate(),_map_geometry()]
+	await _mouse(area.global_position + cells[0].get_center())
+	_expect(before == [game.position,game.maintenance,game.discovered,_map_geometry()],
+		"範囲外の中央をクリックしても位置、エネルギー、発見と地図の表示が変わらない")
+	print("範囲外 %s / %dマス / 左右上下 %s" % [root.size,cells.size(),[left,right,above,below]])
+
+# REQ-006-S04
+func _check_forced_return() -> void:
+	await _click("ContinueBattle")
+	var game = screen.game
+	var cycles: int = game.cycles
+	game.maintenance = game.move_cost()
+	await _tile(3,1)
+	_check_capacity_legend()
+	_expect(_label("CapacityRate_maintenance") == "0%","宝箱の確定を待っている間は枯渇した0%を示す")
+	_expect(_label("LootCount").contains("取得予定") and game.maintenance == 0 and game.return_alert.is_empty() and game.cycles == cycles,
+		"エネルギー0の歩でも宝箱を開け、帰還通知を一覧のあとにする")
+	await _click("LootChoice_0")
+	var before: int = game.inventory.size()
+	var count: int = game.loot.size()
+	await _capture("all-loot-depleted-chest")
+	await _click("ClaimAllLoot")
+	_expect(game.position == Vector2i(1,1) and game.cycles == cycles+1 and game.inventory.size() == before + count,"宝箱の全取得で見送り分も保管し、一度帰還する")
+	_expect(_label("ForcedReturnReason").contains("使い切った") and _label("ForcedReturnDestination").contains("中継拠点 01"),"ダイアログに資材と登録先の理由を表示する")
+	await _capture("field-forced-return")
+	await _click("DismissReturn")
+	_check_capacity_legend()
+	_expect(_label("CapacityRate_maintenance") == "100%","枯渇での帰還後は凡例が満量に戻る")
+	_expect(_label("ForcedReturnReason").is_empty() and game.cycles == cycles+1,"通知を確認した後に周期は増えない")
+	game.maintenance = game.move_cost() - 1
+	await _click("Tile_2_1")
+	_expect(_label("ForcedReturnReason").contains("足りない") and _label("ForcedReturnBudget") == "必要 %d   ·   残り %d" % [game.move_cost(),game.move_cost()-1],"残りが正で不足した場合の必要額と残額を示す")
+	_expect(game.position == Vector2i(1,1) and game.cycles == cycles+2,"エネルギー不足の操作でも登録先へ自動帰還する")
+	await _capture("field-forced-shortage")
+	await _click("DismissReturn")
+	_check_capacity_legend()
+	_expect(_label("CapacityRate_maintenance") == "100%","不足での帰還後は凡例が満量に戻る")
+
+# REQ-022-S01
+func _check_exploration_map() -> void:
+	await _frames()
+	_check_visible_controls(["Tile_1_1","Tile_2_1","CapacityReading","Loadout","Return"])
+	var area := screen.find_child("MapArea",true,false) as ScrollContainer
+	_expect(area != null,"地図の表示範囲を確認できる")
+	var grid := screen.find_child("MapGrid",true,false) as GridContainer
+	_expect(grid != null and grid.columns == 17 and grid.get_child_count() == 17 * 12,"17列×12行のマスを表示する")
+	for key in ["Tile_1_1","Tile_2_1","Tile_1_2"]:
+		var cell := screen.find_child(key,true,false) as Control
+		if cell != null:
+			_expect(absf(cell.size.x - cell.size.y) < 0.1,"正方形のセル " + key)
+			if area != null:
+				_expect(area.get_global_rect().encloses(cell.get_global_rect()),"地図内で現在地と隣を操作できる " + key)
+	_check_tile_mark("Tile_1_0","wall","壁")
+	_check_tile_mark("Tile_1_1","current","現在地")
+	_check_tile_mark("Tile_2_1","trail","通路")
+	_check_map_legend()
+	_check_tile_mark("Tile_4_1","unknown","未踏")
+	_check_party_hud()
+
+# REQ-022-S04
+func _check_map_legend() -> void:
+	var legend := screen.find_child("MapLegend",true,false) as Control
+	if not _expect(legend != null,"地図の下に図柄とラベルの凡例がある"):
+		return
+	var area := screen.find_child("MapArea",true,false) as Control
+	_expect(legend.get_global_rect().position.y >= area.get_global_rect().end.y - 1.0,"凡例は地図の下に置く")
+	var seen := {}
+	for kind in ["current","wall","barrier","door","crate","site","base","return","ai"]:
+		var badge := screen.find_child("Legend_" + kind,true,false) as Control
+		var icon := badge.find_child("Symbol",true,false) as TextureRect if badge != null else null
+		if _expect(icon != null and icon.texture != null,"マップ用 SVG を表示する: " + kind):
+			_expect(not seen.has(icon.texture),"意味が違う記号を別の図柄で示す")
+			seen[icon.texture] = true
+			_expect(legend.get_global_rect().encloses(badge.get_global_rect()),"凡例の図柄と名前が収まる: " + kind)
+	_check_visible_controls(["MapLegend","Loadout","Return"])
+	for kind in ["unknown","trail"]:
+		_expect(screen.find_child("Legend_" + kind,true,false) != null,"未踏と通路の見本がある")
+	_expect(_legend_uses_svg("base","map-pin"),"接続中の拠点と凡例に地図ピンを使う")
+	_expect(_legend_uses_svg("return","house"),"登録した帰還先と凡例に家を使う")
+	var offline := screen.find_child("Legend_offline",true,false) as Control
+	_expect(offline != null and offline.find_child("OfflineSlash",true,false) != null,
+		"未接続と接続中はピンに重なる斜線で区別する")
+
+# REQ-022-S03
+func _check_resource_gauges() -> void:
+	var game = screen.game
+	var graph := screen.find_child("CapacityGauge",true,false) as Control
+	if _expect(graph != null and graph.has_method("sectors"),"総容量は3層のグラフを使う"):
+		var title := graph.find_child("CapacityTitle",true,false) as Label
+		var total := graph.find_child("CapacityReading",true,false) as Label
+		if _expect(title != null and total != null,"中央に総容量の見出しと値を表示する"):
+			_expect(total.get_parent().get_children() == [title,total] and title.text == "総容量"
+				and total.text.replace("\n"," ") == "%d / %d" % [game.used_capacity(),game.data.capacity],
+				"中央の文字は総容量の見出しと値の2つ")
+			_expect(title.get_global_rect().end.y <= total.get_global_rect().position.y
+				and total.get_theme_font_size("font_size") > title.get_theme_font_size("font_size"),
+				"見出しの下に大きな値を表示する")
+			var ring := graph.get_global_rect()
+			var labels := (total.get_parent() as Control).get_global_rect()
+			var center := ring.get_center()
+			var corner := (labels.position-center).abs().max((labels.end-center).abs())
+			var inner := minf(ring.size.x,ring.size.y)*0.5*(float(CapacityRing.RADIUS_RATIOS[0])-CapacityRing.STROKE_RATIO*0.5)
+			_expect(corner.length() < inner - 2 and labels.get_center().distance_to(center) <= 1.0,
+				"中央のラベルをリングの中心に揃える")
+		var layers: Array = graph.call("sectors")
+		var ratio: float = float(game.connection_capacity()) / game.data.capacity
+		var connected: Array = layers[2].filter(func(sector): return sector.kind == "facility")
+		_expect(connected.size() == 1 and is_equal_approx(connected[0].end-connected[0].start,ratio),
+			"施設接続をハードウェアの扇に反映する")
+		_expect(layers.size() == 3 and _label("CapacityReading") == "%d / %d" % [game.used_capacity(),game.data.capacity],"三層と中央の総容量を表示する")
+		var allocation: Dictionary = game.capacity_breakdown()
+		if int(allocation.maintenance) > 0:
+			_expect(layers[1][0].kind == "maintenance" and layers[2][0].kind == "maintenance"
+				and layers[1][0].start == 0.0 and layers[2][0].start == 0.0
+				and layers[1][1].kind == "components"
+				and layers[2].any(func(sector): return sector.kind == "stat"),
+				"12時から時計回りに最大エネルギー、能力値が並ぶ")
+			var radius := minf(graph.size.x,graph.size.y) * 0.5 * 0.811
+			for index in [0,1]:
+				var sector: Dictionary = layers[1][index]
+				var angle := TAU * (float(sector.start)+float(sector.end))*0.5 - PI*0.5
+				var point := graph.size * 0.5 + Vector2.from_angle(angle) * radius
+				var hint: String = graph.call("_get_tooltip",point)
+				_expect(hint.contains(Capacity.LABELS[sector.kind]) and hint.contains("予算"),
+					"先頭から2つの扇で種別と配分を読める: " + str(sector.kind))
+
+# REQ-022-S03
+func _check_maintenance_move() -> void:
+	var game = screen.game
+	var graph := screen.find_child("CapacityGauge",true,false) as Control
+	var before: Array = graph.call("sectors")
+	var map := _map_geometry()
+	var capacity: Dictionary = game.capacity_breakdown()
+	var capacity_reading := _label("CapacityReading")
+	var remaining: int = game.maintenance
+	var previous_rate := _label("CapacityRate_maintenance")
+	await _tile(1,5)
+	_check_resource_gauges()
+	_check_capacity_legend()
+	_expect(previous_rate != _label("CapacityRate_maintenance"),"消費に合わせて凡例のエネルギー残量割合を更新する")
+	graph = screen.find_child("CapacityGauge",true,false) as Control
+	var after: Array = graph.call("sectors")
+	_expect(_map_geometry() == map and game.capacity_breakdown() == capacity and _label("CapacityReading") == capacity_reading,
+		"1歩のエネルギー消費で総容量の配分と地図の寸法が変わらない")
+	_expect(game.maintenance == remaining-game.move_cost() and before[0] == after[0] and before[1] == after[1],
+		"エネルギーだけを消費して内周と中周を維持する")
+	var energy_end: float = before[1][0].end
+	var other_arcs := func(sector): return sector.start >= energy_end
+	_expect(after[2].filter(other_arcs) == before[2].filter(other_arcs) and after[2][0].end < before[2][0].end,
+		"エネルギーを消費しても他の弧は変わらず、エネルギー弧だけ短くなる")
+
+# REQ-022-S03
+func _capture_partial_capacity() -> void:
+	var game = screen.game
+	var before: int = game.used_capacity()
+	await _click("Remove_7")
+	await _click("CloseLoadout")
+	await _resize_for_probe(Vector2i(800,540))
+	_expect(game.used_capacity() == before - int(game.data.items.actions.cost) and game.capacity_breakdown().triggers == 0
+		and game.capacity_breakdown().skill == 1,"トリガー部品を外した分だけ投入が減り両分類を保つ")
+	_check_resource_gauges()
+	_check_field_layout()
+	var graph := screen.find_child("CapacityGauge",true,false) as Control
+	var layers: Array = graph.call("sectors")
+	var inner: Array = layers[0]
+	var budget: Dictionary = game.capacity_budget()
+	if _expect(inner.size() == 2,"内周にHWとSWの予算を表示する"):
+		_expect(is_equal_approx(inner[0].end,float(budget.hardware)/game.data.capacity) and inner[1].end == 1.0,
+			"投入を外しても固定総容量を分母にした親予算を保つ")
+		var radius := minf(graph.size.x,graph.size.y) * 0.5 * 0.742
+		var point := graph.size * 0.5 + Vector2.from_angle(TAU*0.98 - PI*0.5) * radius
+		var hint: String = graph.call("_get_tooltip",point)
+		_expect(hint.contains("SW予算 %d / 総容量 %d" % [budget.software,game.data.capacity]),"内周を指すと予算と固定総容量が分かる")
+	await _capture("capacity-mixed-800x540")
+	if window_probe:
+		await _resize_for_probe(Vector2i(1200,800))
+		_check_field_layout()
+		_check_resource_gauges()
+		await _capture("capacity-mixed-1200x800")
+		await _resize_for_probe(Vector2i(800,540))
+	await _click("Loadout")
+	await _click("Equip_7")
+
+# REQ-022-S03
+func _check_resource_help() -> void:
+	var button := screen.find_child("ResourceHelp",true,false) as Button
+	if not _expect(button != null and screen.find_child("ResourceHelpPanel",true,false) == null,"内訳は初期画面に出さない"):
+		return
+	button.grab_focus()
+	await _send_key(KEY_ENTER)
+	var panel := screen.find_child("ResourceHelpPanel",true,false) as Control
+	if _expect(panel != null and _has_text("ベース") and _has_text("中周　カテゴリ予算")
+		and _has_text("外周　投入容量 / エネルギーは残量"),"キーボードで全層の内訳を開く"):
+		_check_visible_controls(["ResourceHelpPanel"])
+		_expect(_has_text("空白　未投入 / エネルギー消費分") and _has_text("エネルギー %は残量 / 最大") and _has_text("—は分母なし"),"未配分と予算なしを補足する")
+		_expect(_has_text("移動1歩 %d" % screen.game.move_cost()) and _has_text("開通と回復"),
+			"エネルギーの用途と移動費は補足から確認できる")
+		await _capture("resource-help")
+	await _send_key(KEY_ESCAPE)
+	_expect(screen.find_child("ResourceHelpPanel",true,false) == null and button.has_focus(),"Escで補助を閉じてフォーカスを維持する")
+
+# REQ-024-S01
+func _record_roster_marks() -> void:
+	for key in ["sift","pulse"]:
+		roster_marks[key] = _crest_shape("RosterCrest_" + key)
+	_expect(not roster_marks.sift.is_empty() and not roster_marks.pulse.is_empty() and roster_marks.sift != roster_marks.pulse,"並んでいる義体の紋を形で区別する")
+	var patch := Crest.shape_for("patch",Crest.Kind.UNIT)
+	_expect(patch != roster_marks.sift and patch != roster_marks.pulse,"修復義体を含む既定の3体を区別する")
+	var group := _crest_shape("PartyCrestEditor")
+	_expect(not group.is_empty() and group != roster_marks.sift and group != roster_marks.pulse and group != patch,"編成の紋は義体の紋と形が異なる")
+
+func _check_roster_marks(prefix: String) -> void:
+	for key in roster_marks:
+		_expect(not roster_marks[key].is_empty() and roster_marks[key] == _crest_shape(prefix + key),"別の画面でも義体 %s の紋を照合する" % key)
+
+# REQ-024-S02
+func _crest_shape(identifier: String) -> Array:
+	var mark := screen.find_child(identifier,true,false) as Control
+	if mark == null:
+		return []
+	var polygons: Variant = mark.get("polygons")
+	return polygons if polygons is Array else []
+
+# REQ-017-S08
+func _check_report_metrics(report: Dictionary) -> void:
+	var maximum := 1
+	for actor in report.metrics.values():
+		maximum = maxi(maximum,maxi(actor.damage,maxi(actor.taken,actor.healing)))
+	var fields := {"damage":"与ダメージ","taken":"被ダメージ","healing":"回復"}
+	for key in report.metrics:
+		for field in fields:
+			var tag := "%s_%s" % [key,field]
+			var value: int = report.metrics[key][field]
+			var meter := screen.find_child("MetricBar_" + tag,true,false) as ProgressBar
+			_expect(meter != null and meter.value == value and meter.min_value == 0 and meter.max_value == maximum,"実績の棒が共通目盛で正しい値を示す: " + tag)
+			_expect(_label("MetricValue_" + tag) == "%s %d" % [fields[field],value],"0 を含む実績の正確な数値と単位を表示する")
+
+# REQ-017-S06
+func _check_battle_supply(report: Dictionary) -> void:
+	var bar := screen.find_child("BattleSupplyBar",true,false) as HBoxContainer
+	if not _expect(bar != null and bar.get_child_count() == 3,"戦闘中、戦後、残りを同じ棒に表示する"):
+		return
+	var expected: Array = [report.battle_spend,report.after_spend,screen.game.maintenance]
+	var total: int = report.total_spend + int(screen.game.maintenance)
+	var usable := bar.size.x - 2.0 * bar.get_theme_constant("separation")
+	for i in expected.size():
+		var part := bar.get_child(i) as Control
+		_expect(absf(part.size.x - usable * expected[i] / total) < 2.0,"エネルギーの棒が実測値の比率を示す")
+	_expect(_label("ExpenseBreakdown").contains("残り %d" % screen.game.maintenance),"棒の残りに対応する数値を表示する")
+
+func _check_tile_mark(identifier: String, kind: String, meaning: String) -> void:
+	var cell := screen.find_child(identifier,true,false) as Button
+	var legend := screen.find_child("Legend_" + kind,true,false) as Control
+	if not _expect(cell != null and legend != null and cell.tooltip_text.contains(meaning),"地図で識別できる " + meaning):
+		return
+	var icon := cell.find_child("Symbol",true,false) as TextureRect
+	var sample := legend.find_child("Symbol",true,false) as TextureRect
+	if kind in ["unknown","trail"]:
+		_expect(icon == null and cell.text == ("·" if kind == "trail" else ""),"未踏と通路の記号を区別する")
+	else:
+		_expect(icon != null and sample != null and icon.texture == sample.texture and minf(icon.size.x,icon.size.y) >= 20.0,
+			"マスと凡例が同じ SVG を使う: " + meaning)
+
+# REQ-018-S01
+func _check_first_part_preview() -> void:
+	var game = screen.game
+	var starting := int(game.data.characters.sift.cost + game.data.items.cutter.cost + game.data.items.mesh.cost + game.allocation("maintenance") + game.allocation("storage") + game.connection_capacity())
+	var limit := int(game.data.capacity)
+	var after := starting + int(game.data.items.maintenance_cell.cost)
+	_expect(_label("CapacityPreview_3").begins_with("採用後 %d/%d · 残り %d" % [after,limit,limit-after]), "予備品の採用後と残り容量が操作前に読める")
+
+# REQ-018-S01
+func _check_over_capacity_preview() -> void:
+	var game = screen.game
+	var used: int = game.used_capacity()
+	var limit := int(game.data.capacity)
+	var after := used + int(game.data.items.maintenance_cell.cost)
+	var warning := _label("CapacityPreview_3")
+	_expect(warning.begins_with("採用後 %d/%d · 残り %d" % [after,limit,limit-after])
+		and warning.contains("エネルギー予算"),"総容量に空きがあってもカテゴリ予算の超過を表示する")
+	await _click("Equip_3")
+	_expect(game.used_capacity() == used and game.notice.contains("エネルギー予算") and _label("CapacityPreview_3").contains("エネルギー予算"), "容量超過の表示どおり採用を拒否する")
+	await _capture("04-capacity-limit")
+	if display_probe:
+		await _check_scroll_end("PartsScroll")
+
+# REQ-017-S04
+func _check_wipe_details() -> void:
+	await _click("Restart")
+	await _click("ConfirmRestart")
+	await _click("Loadout")
+	_expect(not initial_mark.is_empty() and _crest_shape("RosterCrest_sift") == initial_mark,"ゲームを最初から始めても義体の紋が一致する")
+	await _click("LinesTab")
+	await _select("Target_0",2)
+	await _select("Action_0",0)
+	await _select("Action_1",2)
+	await _click("DeleteLine_2")
+	await _click("CloseLoadout")
+	await _tile(2,1)
+	var game = screen.game
+	if not _expect(game.combat != null,"検証用の交戦を開始する"):
+		return
+	await _click("PauseBattle")
+	for tick in range(60):
+		if game.combat == null:
+			break
+		await _click("StepBattle")
+		_check_latest_actor_crest()
+	if not _expect(_label("BattleResult") == "全滅", "全滅の短い要約"):
+		return
+	_check_reward_list(0)
+	var cause := _label("OutcomeDetails")
+	_expect(cause.contains("味方が全滅したため帰還。") and _label("LastHit").contains("回収兵 → SIFT"), "敗因、最後の被弾と帰還を詳細に表示する")
+	var enemy: Dictionary = game.data.enemies.scout
+	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
+	var passes := ceili(float(game.data.characters.sift.hp) / damage)
+	_expect(_has_text("行動見送り %d 回" % passes), "戦闘結果に手番ごとに1回の見送りを集計する")
+	_expect(_has_text("1行 攻撃は敵のみ / 2行 回復は味方のみ"), "見送りの複数の理由が詳細に残る")
+	_expect(_crest_shape("LastAttackerCrest") == enemy_marks.get("scout",[]),"全滅結果でも同じ敵種の紋を使う")
+	await _capture("09-wipe-details")
+
+# REQ-017-S05
+func _check_escape_details() -> void:
+	await _click("ContinueBattle")
+	_check_capacity_legend()
+	_expect(_label("CapacityRate_maintenance") == "100%","全滅結果を閉じた後は凡例が満量を示す")
+	await _click("Restart")
+	await _click("ConfirmRestart")
+	await _click("Loadout")
+	await _click("LinesTab")
+	await _click("DeleteLine_1")
+	await _click("DeleteLine_0")
+	await _click("CloseLoadout")
+	await _tile(2,1)
+	if not _expect(screen.game.combat != null,"防御だけの交戦を開始する"):
+		return
+	await _click("PauseBattle")
+	for tick in range(3):
+		await _click("StepBattle")
+		_check_latest_actor_crest()
+	if not _expect(_label("BattleResult") == "敵逃走","膠着した交戦の短い要約"):
+		return
+	_expect(_label("OutcomeDetails").contains("HP とエネルギーが変わらず、敵が逃走"), "膠着による決着を詳細で確認する")
+
+# REQ-024-S03
+func _check_enemy_marks(actors: Array) -> void:
+	for index in actors.size():
+		var key: String = actors[index].key
+		var shape := _crest_shape("EnemyCrest_%d" % index)
+		_expect(not shape.is_empty() and shape != initial_mark,"敵の名前横に敵用の紋がある: " + key)
+		if enemy_marks.has(key):
+			_expect(shape == enemy_marks[key],"同じ敵種で紋が一致する: " + key)
+		else:
+			_expect(not enemy_marks.values().has(shape),"既定の敵種ごとに紋が異なる: " + key)
+			enemy_marks[key] = shape
+		_expect(_label("FighterName_enemy_%d" % index).begins_with(actors[index].name),"既存の敵名と同種の番号が読める")
+		_expect(_label("FighterHp_enemy_%d" % index) == "HP %d/%d" % [actors[index].hp,actors[index].max_hp],"敵の HP を表示する")
+
+func _check_enemy_identity() -> void:
+	var data: Dictionary = screen.game.data.duplicate(true)
+	data.enemies.scout.name = "別名の回収兵"
+	var session: Script = screen.game.get_script()
+	screen.game = session.new(data,int(data.seed) + 1)
+	screen.game.start_battle(["runner","scout","scout"],false)
+	screen._paused = true
+	screen._render()
+	await _frames()
+	_check_enemy_marks(screen.game.combat.enemies)
+	if display_probe:
+		for dims in [Vector2i(1200,800),Vector2i(800,540)]:
+			await _resize_for_probe(dims)
+			_check_enemy_marks(screen.game.combat.enemies)
+			_check_visible_controls(["FighterHp_enemy_0","FighterHp_enemy_1","FighterHp_enemy_2","StepBattle","BattleSpeed"])
+			await _capture("enemy-crests-%dx%d" % [dims.x,dims.y])
+		for index in range(4):
+			await _click("StepBattle")
+		_check_battle_log_layout()
+		var events: Array = screen.game.combat.history
+		var numbered := events.filter(func(event): return event.team == "enemy" and event.actor_key == "scout")
+		_expect(numbered.size() == 2 and numbered[0].actor != numbered[1].actor,"同種の敵は番号の異なる行に同じ紋を使う")
+		await _capture("logs-numbered-enemies")
+
+# REQ-003-S03, REQ-006-S03
+func _check_depleted_battle_rewards() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	await _tile(2,1)
+	game.maintenance = 0
+	game.cycles = 1
+	game.data.enemies.scout.hp = 1
+	game.start_battle(["scout","scout"],false)
+	screen._paused = true
+	screen._render()
+	await _frames()
+	await _resize_for_probe(Vector2i(800,540))
+	for index in range(8):
+		if game.combat == null:
+			break
+		await _click("StepBattle")
+	_expect(game.loot.size() == 2 and game.return_alert.is_empty(),"戦闘後に枯渇しても候補とサマリーを先に出す")
+	await _click("LootChoice_0")
+	var before: int = game.inventory.size()
+	await _capture("depleted-result")
+	for index in range(18):
+		game.summary.passed.sift["表示の検証用の行動見送り理由 %02d" % index] = 1
+	screen._render()
+	await _frames()
+	await _check_scroll_end("ReportScroll")
+	_check_visible_controls(["ClaimAllLoot","ContinueBattle"])
+	await _capture("scrolled-result")
+	await _click("ClaimAllLoot")
+	_expect(game.inventory.size() == before + 2 and game.position == Vector2i(1,1) and game.cycles == 2
+		and _label("ForcedReturnReason").contains("使い切った"),"戦闘の全取得後に一度だけ帰還する")
+	await _capture("depleted-result-return")
+	await _click("DismissReturn")
+	_expect(game.cycles == 2,"帰還通知の確認で周期を繰り返し進めない")
+
+# REQ-003-S01
+func _check_skip_all_chest() -> void:
+	var game = screen.game
+	await _tile(2,1)
+	await _tile(3,1)
+	var before: int = game.inventory.size()
+	for index in game.loot.size():
+		await _click("LootChoice_%d" % index)
+	_expect(_label("LootCount").contains("中 0 個を取得予定"),"宝箱の全見送りを画面で確認できる")
+	await _click("ConfirmLoot")
+	_expect(game.loot.is_empty() and game.inventory.size() == before and game.position == Vector2i(3,1),"次へで全候補を見送り、探索に戻る")
+
+# REQ-006-S05
+func _check_depleted_recruitment() -> void:
+	await _click("Restart")
+	await _click("ConfirmRestart")
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	for y in range(2,6):
+		await _tile(1,y)
+	game.maintenance = game.move_cost()
+	await _tile(2,5)
+	_expect(game.maintenance == 0 and _label("JoinedMember").contains("PATCH") and game.return_alert.is_empty() and game.cycles == 0,
+		"エネルギー0の歩でも加入通知を先に読む")
+	await _capture("arrival-depleted-recruitment")
+	await _click("DismissRecruitment")
+	_expect(_label("JoinedMember").is_empty() and _label("ForcedReturnReason").contains("使い切った")
+		and game.position == Vector2i(1,1) and game.cycles == 1,"加入通知を閉じて帰還と枯渇通知が一度出る")
+	await _capture("arrival-depleted-return")
+	await _click("DismissReturn")
+	_expect(game.cycles == 1 and game.recruited.count("patch") == 1,"通知を閉じても加入と帰還を繰り返さない")
+
+# REQ-023-S02
+func _check_long_battle_log() -> void:
+	var data: Dictionary = screen.game.data.duplicate(true)
+	data.characters.sift.hp = 500
+	data.enemies.scout.hp = 500
+	data.enemies.scout.name = "長い表示名を持つ回収兵・前線の回収と資材輸送を担当する試験用の義体・狭い画面で戦闘ログの折り返しを確認するための長い名前"
+	var session: Script = screen.game.get_script()
+	var game = session.new(data,int(data.seed))
+	screen.game = game
+	game.start_battle(["scout"],false)
+	screen._paused = true
+	screen._render()
+	await _frames()
+	if display_probe:
+		await _resize_for_probe(Vector2i(800,540))
+	var scroll := screen.find_child("BattleLogScroll",true,false) as ScrollContainer
+	for index in 20:
+		await _click("StepBattle")
+	_check_battle_log_layout()
+	_expect(screen.find_child("BattleLogScroll",true,false) == scroll,"戦闘中に同じログ領域に追加する")
+	var bottom := floori(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)
+	print("戦闘ログ / 最下段 %d / スクロール位置 %d" % [bottom,scroll.scroll_vertical])
+	_expect(bottom > 0 and scroll.scroll_vertical >= bottom - 1,"長いログは最新が見える最下段まで追う")
+	var wrapped := false
+	var rows := screen.find_child("BattleLogRows",true,false)
+	for row in rows.get_children():
+		for label in row.get_node("BattleEventBody").get_children():
+			if label is Label and label.get_line_count() > 1:
+				wrapped = true
+	_expect(wrapped or not display_probe,"狭幅で長い本文または子情報が折り返す")
+	await _capture("battle-log-long")
+	scroll.scroll_vertical = 0
+	await _frames()
+	await _click("StepBattle")
+	_expect(scroll.scroll_vertical == 0,"過去を読んでいるときは先頭を保つ")
+	_check_battle_log_layout(false)
+
+func _check_battle_log_layout(latest_visible := true) -> void:
+	var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
+	if not _expect(rows != null and rows.get_child_count() >= 2,"時系列のログ行がある"):
+		return
+	var events: Array = screen.game.combat.history
+	_expect(rows.get_child_count() == events.size(),"古い行を含めてすべて並べる")
+	var first_x := -1.0
+	var first_color := Color.TRANSPARENT
+	for index in rows.get_child_count():
+		var row := rows.get_child(index) as HBoxContainer
+		var marker := row.get_node("BattleEventMarker") as ColorRect
+		var headline := row.get_node("BattleEventBody").get_child(0) as Label
+		if index == 0:
+			first_x = headline.get_global_rect().position.x
+			first_color = headline.get_theme_color("font_color")
+		_expect((marker.color.a > 0.0) == (index == rows.get_child_count() - 1),"最新にだけ左罫線を表示する")
+		_expect(is_equal_approx(headline.get_global_rect().position.x,first_x) and headline.get_theme_color("font_color") == first_color,
+			"罫線にかかわらず本文の横位置と文字色が一致する")
+		_expect(headline.text.begins_with("R%02d  %s" % [events[index].round,events[index].actor]),"古い行動から順に表示する")
+		_check_actor_crest(row,events[index])
+		for detail in row.get_node("BattleEventBody").get_children().slice(1):
+			_expect(is_equal_approx(detail.get_global_rect().position.x,first_x),"子情報にも罫線による横ずれがない")
+	if latest_visible:
+		var scroll := rows.get_parent() as ScrollContainer
+		var last := rows.get_child(-1) as Control
+		_expect(scroll.get_global_rect().encloses(last.get_global_rect()),"最新行とその子情報がスクロール領域内にある")
+
+# REQ-023-S04
+func _check_latest_actor_crest() -> void:
+	var combat = screen.game.combat
+	if combat == null or combat.history.is_empty():
+		return
+	var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
+	if _expect(rows != null and rows.get_child_count() == combat.history.size(),"行動と紋の履歴が対応する"):
+		_check_actor_crest(rows.get_child(-1),combat.history.back())
+
+func _check_actor_crest(row: Control, event: Dictionary) -> void:
+	var slot := row.get_node("BattleCrestSlot") as Control
+	var mark := slot.get_node_or_null("BattleActorCrest") as Control
+	var kind := Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT
+	_expect(mark != null and mark.get("polygons") == Crest.shape_for(event.actor_key,kind),"行動ログの紋が行動者と一致する: " + event.actor)
+	_expect(mark != null and slot.size.x == mark.custom_minimum_size.x,"家紋の欄を全行で固定する")
+	checked_actions[event.kind] = true
+
+# REQ-022-S05, REQ-023-S03
+func _check_marker_cues() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	for y in range(2,6):
+		await _tile(1,y)
+	await _tile(2,5)
+	await _click("DismissRecruitment")
+	await _click("Facilities")
+	await _click("FacilityConnect_2_5")
+	await _click("CloseFacilities")
+	await _click("Interact")
+	await _tile(3,5)
+	_check_tile_mark("Tile_1_1","base","接続中")
+	_check_tile_mark("Tile_2_5","return","帰還先")
+	_expect(_legend_uses_svg("base","map-pin"),"接続中の拠点と凡例に地図ピンを使う")
+	_expect(_legend_uses_svg("return","house"),"登録した帰還先と凡例に家を使う")
+	await _capture_marker_sizes("markers-map")
+
+	game.start_battle(["scout"],false)
+	screen._paused = true
+	screen._render()
+	await _frames()
+	for index in 3:
+		await _click("StepBattle")
+		_check_attack_cue(index)
+		if index > 0:
+			_check_battle_log_layout()
+		await _capture_marker_sizes("markers-battle-%d" % (index+1))
+
+# REQ-023-S03
+func _check_attack_cue(index: int) -> void:
+	var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
+	if not _expect(rows != null and rows.get_child_count() == index + 1,"攻撃3段階を時系列で表示する"):
+		return
+	var event: Dictionary = screen.game.combat.history[index]
+	var team := "enemy" if index == 1 else "ally"
+	_expect(event.team == team and event.kind == "attack","味方、敵、味方の順に攻撃する")
+	var cue := rows.get_child(-1).get_node("BattleEventMarker") as ColorRect
+	var hp := screen.find_child("FighterHp_%s_0" % team,true,false) as Label
+	_expect(cue.color == hp.get_theme_color("font_color"),"最新攻撃の罫線は該当陣営の HP と同じ色")
+
+func _legend_uses_svg(kind: String, asset: String) -> bool:
+	var badge := screen.find_child("Legend_" + kind,true,false) as Control
+	var picture := badge.find_child("Symbol",true,false) as TextureRect if badge != null else null
+	if picture == null or picture.texture == null:
+		return false
+	var source := FileAccess.get_file_as_string("res://assets/lucide/%s.svg" % asset)
+	var image := Image.new()
+	return image.load_svg_from_string(source.replace("currentColor","#ffffff"),2.0) == OK and image.get_data() == picture.texture.get_image().get_data()
+
+func _capture_marker_sizes(tag: String) -> void:
+	if display_probe:
+		for dims in [Vector2i(1200,800),Vector2i(800,540)]:
+			await _resize_for_probe(dims)
+			await _capture("%s-%dx%d" % [tag,dims.x,dims.y])
+
+# REQ-020-S01
+func _probe_start() -> bool:
+	if not _expect(OS.get_name() == "macOS" and DisplayServer.get_name() != "headless","Mac の独立ウィンドウで起動する"):
+		return false
+	var fullscreen := await _wait_for_display(Window.MODE_FULLSCREEN)
+	if not _expect(fullscreen and _display_caption() == "ウィンドウ表示","起動時は全画面でウィンドウ表示に切り替えられる"):
+		return false
+	print("全画面クライアント %s / 画面 %s" % [root.size,DisplayServer.screen_get_size(root.current_screen)])
+	_expect(DisplayServer.window_get_min_size(root.get_window_id()) == Vector2i(800,540),"実ウィンドウの最小寸法を設定する")
+	_check_viewport_fit()
+	_check_visible_controls(["RunState","Loadout","Tile_2_1","ToggleDisplayMode"])
+	await _check_exploration_map()
+	_check_resource_gauges()
+	_check_field_layout()
+	await _capture("display-00-fullscreen")
+	await _click("ToggleDisplayMode")
+	_expect(await _wait_for_display(Window.MODE_WINDOWED),"探索からウィンドウ表示へ切り替える")
+	var same_map := screen.find_child("MapArea",true,false)
+	for dims in [Vector2i(1720,560),Vector2i(800,1150),Vector2i(800,540),Vector2i(1200,800)]:
+		await _resize_for_probe(dims)
+		await _check_exploration_map()
+		_check_resource_gauges()
+		_expect(screen.find_child("MapArea",true,false) == same_map,"途中でリサイズしても探索画面を組み直さない")
+		_check_field_layout()
+		await _capture("resize-map-%dx%d" % [dims.x,dims.y])
+		if dims == Vector2i(800,540):
+			await _check_resource_help()
+	_check_visible_controls(["RunState","Loadout","Tile_2_1","ToggleDisplayMode"])
+	await _capture("display-01-standard")
+	return not failed
+
+# REQ-021-S01
+func _check_field_layout() -> void:
+	var resource := screen.find_child("ResourcePanel",true,false) as Control
+	var map_panel := screen.find_child("MapPanel",true,false) as Control
+	if not _expect(resource != null and map_panel != null,"探索の構造を測定する"):
+		return
+	var left := screen.find_child("FieldTools",true,false) as Control
+	_expect(resource.get_global_rect().position.x >= map_panel.get_global_rect().end.x - 1.0,"常に資源欄を地図の右に置く")
+	_expect(left != null and left.get_global_rect().end.x <= map_panel.get_global_rect().position.x,
+		"縦操作メニューを地図の左に置く")
+	_expect(left != null and is_equal_approx(left.size.x,50.0),"左の縦メニューは論理幅50px")
+	_expect(is_equal_approx(resource.size.x,clampf(250.0+(screen.size.x-1200.0)*0.15,250.0,320.0)),
+		"右の資源欄は従来の幅")
+	_check_field_tools()
+	_expect(screen.find_child("RegisteredBase",true,false) == null,"帰還先の常設情報は地図で示す")
+	_check_visible_controls(["FieldTools","Loadout","Return","CapacityGauge","CapacityLegend","CapacityReading","ResourceHelp","MapLegend"])
+	_check_capacity_legend()
+	_check_map_legend_rows()
+	_check_party_hud()
+
+# REQ-022-S08
+func _check_field_tools() -> void:
+	var tools := screen.find_child("FieldTools",true,false) as VBoxContainer
+	if not _expect(tools != null,"地図の左に縦のアイコンメニューを表示する"):
+		return
+	var game = screen.game
+	var expected := ["Loadout","Return"]
+	if game.owned_facilities.has(game.position) and not game.completed:
+		expected.insert(1,"Facilities")
+	_expect(tools.get_children().map(func(button): return str(button.name)) == expected,
+		"現在地に応じて編成、施設管理、帰還を表示する")
+	var names := {"Loadout":"編成・タクティカル","Facilities":"施設管理","Return":"帰還"}
+	var icons := {}
+	for key in expected:
+		var button := tools.get_node_or_null(key) as Button
+		if not _expect(button != null,"メニュー内の操作を確認する: " + key):
+			continue
+		_expect(button.text.is_empty() and button.icon != null and not icons.has(button.icon)
+			and button.tooltip_text == names[key] and button.accessibility_name == names[key],
+			"図柄を区別でき、ホバーとアクセシビリティに名前がある: " + key)
+		icons[button.icon] = true
+		_expect(screen.find_children(key,"Button",true,false).size() == 1,"同じ操作を重複表示しない: " + key)
+	var return_button := tools.get_node_or_null("Return") as Button
+	_expect(return_button != null and return_button.disabled == (not game.underway or game.completed),"帰還の有効条件を保つ")
+	_check_visible_controls(expected + ["Restart"])
+	if DisplayServer.get_name() != "headless":
+		_check_visible_controls(["ToggleDisplayMode"])
+
+# REQ-022-S08
+func _check_tool_keyboard() -> void:
+	var entry := screen.find_child("Loadout",true,false) as Button
+	var motion := InputEventMouseMotion.new()
+	motion.position = entry.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.push_input(motion,true)
+	await _frames()
+	_expect(root.gui_get_hovered_control() == entry and entry.get_tooltip() == "編成・タクティカル",
+		"マウスをアイコンへ合わせると既存のヒントに操作名が渡る")
+	motion.position = Vector2(8,8)
+	motion.global_position = motion.position
+	root.push_input(motion,true)
+	var member := screen.find_child("FieldUnit_sift",true,false) as Button
+	member.grab_focus()
+	await _send_key(KEY_TAB)
+	_expect(root.gui_get_focus_owner() == entry,"Tabで義体の次に左の編成アイコンへ移る")
+	var hint := entry.get_node_or_null("FocusHint") as Control
+	_expect(hint != null and hint.visible and _has_text("編成・タクティカル"),"キーボードフォーカスで操作名が表示される")
+	_check_visible_controls(["FocusHint"])
+	await _capture("field-tool-keyboard-800x540")
+	await _send_key(KEY_ENTER)
+	_expect(screen.find_child("CloseLoadout",true,false) != null,"左のアイコンをEnterで開ける")
+	await _send_key(KEY_ESCAPE)
+	_expect(screen.find_child("CloseLoadout",true,false) == null,"Escで探索へ戻る")
+	var site := screen.find_child("Facilities",true,false) as Button
+	site.grab_focus()
+	await _send_key(KEY_ENTER)
+	_expect(screen.find_child("CloseFacilities",true,false) != null,"施設管理のアイコンをEnterで開ける")
+	await _send_key(KEY_ESCAPE)
+
+# REQ-022-S04
+func _check_map_legend_rows() -> void:
+	var legend := screen.find_child("MapLegend",true,false) as Control
+	if not _expect(legend != null and legend.get_child_count() == 2,"地図の凡例を明示的に2段に分ける"):
+		return
+	var expected := [
+		["unknown","trail","wall","barrier","door","crate","ai"],
+		["current","site","base","offline","return"],
+	]
+	var bounds := legend.get_global_rect()
+	var previous_bottom := bounds.position.y
+	for index in expected.size():
+		var row := legend.get_child(index) as Control
+		var items := row.get_children()
+		if not _expect(items.map(func(item): return str(item.name).trim_prefix("Legend_")) == expected[index],"凡例の分類と順序が揃う"):
+			continue
+		var first := (items.front() as Control).get_global_rect()
+		var last := (items.back() as Control).get_global_rect()
+		_expect(absf((first.position.x + last.end.x) * 0.5 - bounds.get_center().x) <= 1.0
+			and first.position.y >= previous_bottom,"各段を中央に揃え、上下が重ならない")
+		previous_bottom = first.end.y
+		var right := bounds.position.x
+		for item: Control in items:
+			var rect := item.get_global_rect()
+			_expect(bounds.encloses(rect) and absf(rect.get_center().y - first.get_center().y) <= 1.0
+				and rect.position.x >= right,"同じ段に全項目が見切れず並ぶ: " + str(item.name))
+			right = rect.end.x
+
+# REQ-022-S06
+func _check_party_hud() -> void:
+	var game = screen.game
+	var roster := screen.find_child("FieldRoster",true,false) as Control
+	if not _expect(roster != null and roster.get_child_count() > 0,"探索に出撃一覧がある"):
+		return
+	_expect(roster.get_children().map(func(member): return str(member.name).trim_prefix("FieldUnit_")) == game.active,
+		"探索の一覧には出撃中の義体を出撃順に並べる")
+	var header := screen.find_child("FieldHeader",true,false) as HBoxContainer
+	var title := screen.find_child("FieldTitle",true,false) as Label
+	var party_crest := screen.find_child("PartyCrestField",true,false) as Control
+	var party_name := screen.find_child("PartyNameField",true,false) as Control
+	if not _expect(header != null and title != null and party_crest != null and party_name != null,
+		"SIFT、パーティと義体を一行のヘッダーに置く"):
+		return
+	_expect(header.get_child_count() == 3 and title.text == "SIFT" and _label("PartyNameField") == "パーティ"
+		and _crest_shape("PartyCrestField") == Crest.shape_for("sift-team",Crest.Kind.PARTY),
+		"タイトル、パーティ名、共用の紋、義体以外の見出しや区切りがない")
+	var header_bounds := header.get_global_rect()
+	_expect(header_bounds.size.y <= 36.0,"ヘッダーは1行の高さに保つ")
+	_check_visible_controls(["FieldHeader","FieldTitle","PartyCrestField","PartyNameField","FieldRoster"])
+	_expect(title.get_global_rect().end.x < party_crest.global_position.x
+		and party_name.get_global_rect().end.x < roster.global_position.x,"グループは左から並べて余白だけで分ける")
+	var previous_right := roster.global_position.x
+	for key: String in game.active:
+		var button := roster.get_node_or_null("FieldUnit_" + key) as Button
+		if not _expect(button != null and button.focus_mode == Control.FOCUS_ALL,"義体の行をキーボードで選べる"):
+			continue
+		for state in ["normal","disabled"]:
+			var frame := button.get_theme_stylebox(state) as StyleBoxFlat
+			_expect(frame != null and not frame.draw_center
+				and frame.border_width_left == 0 and frame.border_width_right == 0
+				and frame.border_width_top == 0 and frame.border_width_bottom == 0,"通常時と無効時の枠と背景は描かない")
+		for state in ["focus","hover"]:
+			var highlight := button.get_theme_stylebox(state) as StyleBoxFlat
+			_expect(highlight != null and highlight.get_border_width_min() > 0
+				and highlight.border_color.get_luminance() > 0.45,"ホバーとフォーカスの輪郭は明瞭")
+		_expect(button.text == game.stats(key).name and button.get_child_count() == 1
+			and _crest_shape("FieldCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),
+			"出撃義体の家紋と名前だけを表示する: " + key)
+		_check_visible_controls(["FieldUnit_" + key,"FieldCrest_" + key])
+		var crest := button.get_child(0) as Control
+		_expect(crest != null and absf(crest.get_global_rect().get_center().y-button.get_global_rect().get_center().y) <= 1.0,
+			"家紋はクリック領域の中央の高さに揃う")
+		var frame := button.get_theme_stylebox("normal")
+		var start := button.global_position.x + frame.get_margin(SIDE_LEFT)
+		var font := button.get_theme_font("font")
+		var name_width := font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+		_expect(crest != null and button.global_position.x >= previous_right
+			and start > crest.get_global_rect().end.x
+			and absf(button.get_global_rect().get_center().y-header_bounds.get_center().y) <= 1.0,
+			"家紋と名前を重ねず、義体を左から同じ高さに並べる")
+		previous_right = button.get_global_rect().end.x
+		_expect(start + name_width <= button.get_global_rect().end.x-frame.get_margin(SIDE_RIGHT),
+			"義体の名前全体がボタンの中に収まる: " + key)
+
+# REQ-022-S07
+func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
+	var identifier := "FieldUnit_" + key
+	var button := screen.find_child(identifier,true,false) as Button
+	if not _expect(button != null and not button.disabled,"探索の義体を選べる: " + key):
+		return
+	var game = screen.game
+	var before := [game.position,game.maintenance,screen._member,screen._tab]
+	var previous: Dictionary = game.protocols.duplicate(true)
+	if keyboard:
+		button.grab_focus()
+		await _send_key(KEY_ENTER)
+	else:
+		await _click(identifier)
+	if not _expect(screen._member == key and screen._tab == "lines"
+		and screen.find_child("Target_0",true,false) is OptionButton,"指定した義体のプロトコルを直接開く: " + key):
+		return
+	_expect((screen.find_child(identifier,true,false) as Button).disabled,"編成ダイアログの背後から再選択できない")
+	_check_visible_controls(["DetailCrest_" + key,"Target_0","CloseLoadout"])
+	if not tag.is_empty():
+		await _capture(tag)
+	await _click("LineDown_0")
+	var expected: Dictionary = previous.duplicate(true)
+	var first: Dictionary = expected[key].pop_front()
+	expected[key].insert(1,first)
+	_expect(game.protocols == expected,"選んだ義体の実行順だけを変更できる")
+	await _click("LineUp_1")
+	_expect(game.protocols == previous,"選んだ義体の実行順を元に戻せる")
+	if not game.connected_facilities.has(game.position):
+		await _click("AllocationTab")
+		var allocate := screen.find_child("Allocation_storage",true,false) as SpinBox
+		_expect(allocate != null and not allocate.editable,"探索中は従来どおり容量を変更できない")
+	if keyboard:
+		await _send_key(KEY_ESCAPE)
+	else:
+		await _click("CloseLoadout")
+	button = screen.find_child(identifier,true,false) as Button
+	_expect(screen.find_child("CloseLoadout",true,false) == null and button != null and button.has_focus()
+		and before == [game.position,game.maintenance,screen._member,screen._tab],
+		"閉じると探索位置、入口のフォーカスと編成の状態を維持する")
+
+# REQ-022-S03
+func _check_capacity_ring_pixels() -> void:
+	var graph := screen.find_child("CapacityGauge",true,false) as Control
+	var layers: Array = graph.call("sectors")
+	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	var transform := root.get_stretch_transform() * graph.get_global_transform()
+	var radius := minf(graph.size.x,graph.size.y) * 0.5
+	var center := graph.size * 0.5
+	var radii := [0.742,0.811,0.88]
+	var levels := []
+	var blanks := 0
+	for layer in range(3):
+		var lightness: Array[float] = []
+		for sector in layers[layer]:
+			var angle := TAU * (float(sector.start) + float(sector.end)) * 0.5 - PI * 0.5
+			var direction := Vector2.from_angle(angle)
+			var pixel := frame.get_pixelv(Vector2i(transform * (center + direction * radius * radii[layer])))
+			var background := frame.get_pixelv(Vector2i(transform * (center + direction * radius * 0.94)))
+			if sector.kind == "empty":
+				blanks += 1
+				_expect(pixel == background,"未投入区間は外周より外と同じ背景色")
+			else:
+				_expect(pixel.get_luminance() > background.get_luminance() + 0.12,"投入と予算の弧を暗い背景から識別する")
+				lightness.append(pixel.get_luminance())
+		levels.append([lightness.min(),lightness.max()])
+	_expect(blanks > 0 and levels[0][1] < levels[1][0] and levels[1][1] < levels[2][0],
+		"描画した弧を内周、中周、外周の順で明るくする")
+	var energy: Dictionary = layers[1][0]
+	var game = screen.game
+	var ratio := float(game.maintenance) / int(game.maintenance_limit())
+	var arc: Dictionary = layers[2][0]
+	var portion := (float(arc.end) - float(arc.start)) / (float(energy.end) - float(energy.start))
+	_expect(arc.kind == "maintenance" and arc.start == energy.start and is_equal_approx(portion,ratio),
+		"外周エネルギーが実残量の割合で中周区間を埋める")
+	var tail_angle := TAU * lerpf(energy.start,energy.end,0.95) - PI * 0.5
+	var tail := Vector2.from_angle(tail_angle)
+	var tail_point := center + tail * radius * 0.88
+	var tail_pixel := frame.get_pixelv(Vector2i(transform * tail_point))
+	var panel_pixel := frame.get_pixelv(Vector2i(transform * (center + tail * radius * 0.94)))
+	_expect((tail_pixel != panel_pixel) == (ratio > 0.95),"末尾は消費後に背景、満量でエネルギー色")
+	var hint: String = graph.call("_get_tooltip",tail_point)
+	_expect(hint == "エネルギー残量 %d / %d\n容量投入 %d / 予算 %d" % [
+		game.maintenance,game.maintenance_limit(),game.capacity_breakdown().maintenance,game.capacity_budget().maintenance],
+		"外周のエネルギーは色付きと空白の両方で残量、投入と予算を示す")
+	print("容量リング実画素 %s / 充足率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
+
+# REQ-022-S03
+func _check_capacity_legend() -> void:
+	var legend := screen.find_child("CapacityLegend",true,false) as Control
+	if not _expect(legend != null,"総容量の凡例が見える"):
+		return
+	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
+	var labels := ["HW","エネルギー","コンポーネント","ステータス","ギア","ストレージ","ベース","SW","スキル","タクティカル","プロトコル","トリガー"]
+	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
+		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
+	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")
+	var amounts: Dictionary = screen.game.capacity_breakdown()
+	var budget: Dictionary = screen.game.capacity_budget()
+	var bottom := legend.get_global_rect().position.y
+	for index in keys.size():
+		var key: String = keys[index]
+		var entry := legend.find_child("CapacityKey_" + key,true,false) as Control
+		if not _expect(entry != null,"予算ゼロの種別も凡例に載せる: " + key):
+			return
+		var swatch := entry.get_node("Swatch") as ColorRect
+		var caption := entry.get_child(1) as Label
+		var rect := entry.get_global_rect()
+		var layer := 2 if categories.has(key) else (0 if key in ["hardware","software"] else 1)
+		_expect(caption != null and caption.text == labels[index] and rect.position.y >= bottom
+			and swatch.color == CapacityRing.PALETTES[layer][key] and legend.get_global_rect().encloses(rect),
+			"凡例の色、名前、順序と領域: " + key)
+		bottom = rect.end.y
+		if categories.has(key):
+			var rate := entry.get_node("CapacityRate_" + key) as Label
+			var limit: int = budget[categories[key]]
+			var amount: int = amounts[key]
+			if key == "maintenance":
+				limit = int(screen.game.maintenance_limit())
+				amount = int(screen.game.maintenance)
+				var fraction := "%d / %d" % [amount,limit]
+				_expect(entry.tooltip_text == "エネルギー残量 " + fraction,"凡例のホバーにエネルギー残量と最大量を示す")
+			var expected := "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
+			_expect(rate.text == expected and rate.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
+				and is_equal_approx(rate.get_global_rect().end.x,legend.get_global_rect().end.x),
+				"百分率と凡例の右端が揃う: " + key)
+
+func _probe_overlay_sizes(panel_name: String, controls: Array, tag: String) -> void:
+	var original := screen.find_child(controls[0],true,false)
+	var dims_to_check := [Vector2i(1720,560),Vector2i(800,1150),Vector2i(800,540)]
+	for dims in dims_to_check:
+		await _resize_for_probe(dims)
+		_expect(screen.find_child(controls[0],true,false) == original,"リサイズで開いている画面を保つ: " + tag)
+		_check_visible_controls(controls)
+		var panel := screen.find_child(panel_name,true,false) as Control
+		if not _expect(panel != null and screen.get_global_rect().encloses(panel.get_global_rect()),"表示パネルがクライアント領域内に収まる: " + tag):
+			continue
+		var actual_size := panel.size * root.get_stretch_transform().get_scale()
+		if dims.x > dims.y * 2:
+			_expect(actual_size.x >= dims.x * 0.70,"横長で内容幅がクライアントの70%以上になる: " + tag)
+		print("内容幅 %s / %s / %.1fx%.1f" % [tag,dims,actual_size.x,actual_size.y])
+		await _capture("resize-%s-%dx%d" % [tag,dims.x,dims.y])
+
+# REQ-020-S02
+func _round_trip(control_name: String) -> void:
+	var original := screen.find_child(control_name,true,false)
+	var session: RefCounted = screen.game
+	for mode in [Window.MODE_FULLSCREEN,Window.MODE_WINDOWED]:
+		await _click("ToggleDisplayMode")
+		_expect(await _wait_for_display(mode),"画面 %s から表示切替が完了し、Mac のフォーカスが戻る" % control_name)
+		_expect(screen.find_child(control_name,true,false) == original and screen.game == session,"表示中の画面とセッションを保持する")
+		_check_viewport_fit()
+		_check_visible_controls([control_name,"ToggleDisplayMode"])
+		var caption := "ウィンドウ表示" if mode == Window.MODE_FULLSCREEN else "全画面表示"
+		_expect(_display_caption() == caption,"ボタンが切替先の表示名を示す")
+
+func _wait_for_display(mode: Window.Mode) -> bool:
+	var deadline := Time.get_ticks_msec() + 5000
+	var stable_since := 0
+	var last_size := Vector2i.ZERO
+	while Time.get_ticks_msec() < deadline:
+		var desktop := DisplayServer.screen_get_size(root.current_screen)
+		var size_matches := (root.size == desktop) == (mode == Window.MODE_FULLSCREEN)
+		var mode_matches := DisplayServer.window_get_mode(root.get_window_id()) == int(mode)
+		if mode_matches and size_matches and root.has_focus() and root.size == last_size:
+			if stable_since == 0:
+				stable_since = Time.get_ticks_msec()
+			elif Time.get_ticks_msec() - stable_since >= 900:
+				return true
+		else:
+			stable_since = 0
+		last_size = root.size
+		await process_frame
+	print("表示切替の待機終了 / モード %s / 実寸 %s / フォーカス %s" % [root.mode,root.size,root.has_focus()])
+	return false
+
+func _display_caption() -> String:
+	var button := screen.find_child("ToggleDisplayMode",true,false) as Button
+	return "" if button == null else button.text
+
+func _send_key(code: Key) -> void:
+	for pressed in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = pressed
+		root.push_input(event,true)
+	await _frames()
+
+# REQ-021-S01
+func _resize_for_probe(requested: Vector2i) -> void:
+	var previous := root.size
+	for ratio in [0.33,0.66,1.0]:
+		root.size = Vector2i(Vector2(previous).lerp(Vector2(requested),ratio).round())
+		await _frames()
+		_check_viewport_fit()
+	var desktop := DisplayServer.screen_get_usable_rect(root.current_screen)
+	root.position = desktop.position + Vector2i((desktop.size - requested) / 2.0)
+	var deadline := Time.get_ticks_msec() + 2000
+	while root.size != requested and Time.get_ticks_msec() < deadline:
+		await process_frame
+	await _frames()
+	_expect(root.size == requested,"ウィンドウの実クライアントが %s になる (観測 %s)" % [requested,root.size])
+	_check_viewport_fit()
+	print("ウィンドウ実寸 %s / 論理領域 %s" % [root.size,screen.size])
+
+func _check_viewport_fit() -> void:
+	var stretch := root.get_stretch_transform().get_scale()
+	_expect(absf(stretch.x - stretch.y) < 0.002,"表示を均等に拡縮する")
+	_expect((screen.size * stretch - Vector2(root.size)).abs().length() < 3.0,"ゲームの表示がクライアントの幅と高さを使う")
+
+func _check_visible_controls(identifiers: Array) -> void:
+	for identifier in identifiers:
+		var component := screen.find_child(identifier,true,false) as Control
+		_expect(component != null and screen.get_global_rect().encloses(component.get_global_rect()),"表示領域内: " + identifier)
+
+func _check_scroll_end(identifier: String, requires_scroll := true) -> void:
+	var scroll := screen.find_child(identifier,true,false) as ScrollContainer
+	if not _expect(scroll != null,"スクロール領域 " + identifier):
+		return
+	var bar := scroll.get_v_scroll_bar()
+	var bottom := floori(bar.max_value - bar.page)
+	scroll.scroll_vertical = bottom
+	await _frames()
+	_expect((bottom > 0 or not requires_scroll) and absf(float(scroll.scroll_vertical) - bottom) <= 1.0,"スクロール領域の末尾に到達する: " + identifier)
+	var content := scroll.get_child(0) as Container
+	if content != null and content.get_child_count() > 0:
+		var last := content.get_child(-1) as Control
+		_expect(last.get_global_rect().end.y <= scroll.get_global_rect().end.y + 1.0,"一覧の最後の内容を表示できる: " + identifier)
+
+func _tile(x: int, y: int) -> void:
+	await _click("Tile_%d_%d" % [x,y])
+	_expect(screen.game.position == Vector2i(x,y),"探索位置 %d,%d" % [x,y])
+
+func _click(identifier: String) -> void:
+	var control = screen.find_child(identifier,true,false)
+	if not _expect(control is Button and not control.disabled,"操作できるボタン " + identifier):
+		return
+	var ancestor: Node = control.get_parent()
+	while ancestor != null and not ancestor is ScrollContainer:
+		ancestor = ancestor.get_parent()
+	if ancestor is ScrollContainer:
+		ancestor.ensure_control_visible(control)
+		await _frames()
+	await _mouse(control.get_global_rect().get_center())
+
+func _select(identifier: String, index: int) -> void:
+	var option := screen.find_child(identifier,true,false) as OptionButton
+	if not _expect(option != null,"選択欄 " + identifier):
+		return
+	await _mouse(option.get_global_rect().get_center())
+	var popup := option.get_popup()
+	if not _expect(popup.visible,"選択肢を開く " + identifier):
+		return
+	var panel := popup.get_theme_stylebox("panel")
+	var top := panel.get_margin(SIDE_TOP)
+	var row_height := (popup.size.y - panel.get_minimum_size().y) / popup.item_count
+	var point := Vector2(popup.position) + Vector2(popup.size.x * 0.5, top + row_height * (index + 0.5))
+	await _mouse(point)
+
+func _mouse(point: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	root.push_input(motion,true)
+	for pressed in [true,false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = point
+		event.global_position = point
+		root.push_input(event,true)
+	await _frames()
+
+func _frames() -> void:
+	await process_frame
+	await process_frame
+
+func _label(identifier: String) -> String:
+	var label := screen.find_child(identifier,true,false) as Label
+	return "" if label == null else label.text
+
+func _has_text(needle: String) -> bool:
+	for node in screen.find_children("*","Label",true,false):
+		if node.text.contains(needle):
+			return true
+	return false
+
+func _expect(condition: bool, message: String) -> bool:
+	if not condition:
+		failed = true
+		push_error(message)
+	return condition
+
+func _capture(id: String) -> void:
+	if capture_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var file := capture_dir.path_join(id + ".png")
+	var status: int = root.get_texture().get_image().save_png(file)
+	_expect(status == OK,"画面を保存する: " + file)
