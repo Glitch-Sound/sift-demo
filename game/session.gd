@@ -467,7 +467,7 @@ func remove_trigger(character: String, index: int) -> bool:
 	notice = ""
 	return true
 
-## 上下左右へ1歩移動し、宝箱、施設や遭遇の到着処理を行う。
+## 上下左右へ1歩移動し、アーカイブ、施設や遭遇の到着処理を行う。
 func move(direction: Vector2i) -> bool:
 	if not _can_explore():
 		return false
@@ -491,7 +491,7 @@ func move(direction: Vector2i) -> bool:
 				emptied_chests[position] = true
 				loot = data.chests[_key(position)].duplicate()
 				compute_pending = _roll_compute("chest")
-				_log("固定宝箱に%d個の部品。" % loot.size())
+				_log("固定アーカイブに%d個の部品。" % loot.size())
 		"F":
 			var site := facility_offer(position)
 			if not site.is_empty():
@@ -548,7 +548,7 @@ func dismiss_recruitment() -> bool:
 	_finish_if_empty()
 	return true
 
-## 戦闘または宝箱の候補をすべて確定する。候補がなければ何もしない。
+## 戦闘またはアーカイブの候補をすべて確定する。候補がなければ何もしない。
 func confirm_all_loot() -> bool:
 	if loot.is_empty():
 		return false

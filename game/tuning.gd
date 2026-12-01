@@ -242,7 +242,7 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 					facilities += 1
 				"C":
 					if not _refs(data.chests.get(key), data.items):
-						return "宝箱の品が見つからない: " + key
+						return "アーカイブの品が見つからない: " + key
 					chests += 1
 				"A":
 					bosses += 1
@@ -251,5 +251,5 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 				_:
 					return "不明な地図記号: " + tile
 	if starts != 1 or bosses != 1 or facilities != data.facilities.size() or chests != data.chests.size():
-		return "地図と拠点、宝箱、最終AIの定義を一致させる"
+		return "地図と拠点、アーカイブ、最終AIの定義を一致させる"
 	return ""

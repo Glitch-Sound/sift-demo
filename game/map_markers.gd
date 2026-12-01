@@ -9,7 +9,7 @@ const STYLE := {
 	"wall": {"name":"壁","icon":"brick-wall","fill":Color("#2d353d"),"ink":Color("#a6b2b9")},
 	"barrier": {"name":"障害物","icon":"construction","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"door": {"name":"扉","icon":"door-closed","fill":Color("#292017"),"ink":Color("#ffc782")},
-	"crate": {"name":"宝箱","icon":"package","fill":Color("#15292e"),"ink":Color("#8be3de")},
+	"crate": {"name":"アーカイブ","icon":"package","fill":Color("#15292e"),"ink":Color("#8be3de")},
 	"site": {"name":"未確保施設","icon":"flag","fill":Color("#18252a"),"ink":Color("#8be3de")},
 	"base": {"name":"接続中","icon":"map-pin","fill":Color("#142728"),"ink":Color("#d9ef9e")},
 	"offline": {"name":"未接続","icon":"map-pin","strike":true,"fill":Color("#292017"),"ink":Color("#e7b28a")},

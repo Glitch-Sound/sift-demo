@@ -359,7 +359,7 @@ func _show_coach() -> void:
 		restore = "CloseResources"
 	elif game.combat != null:
 		key = "battle"
-		message = "戦闘は自動で進む。\nプロトコルは自分の手番で実行する。\nトリガーは条件を満たすと割り込んで発動する。\n探索の左メニューで「編成管理」を開く。\n「タクティカル」で両方を設定できる。"
+		message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
 		target_names = ["BattleAllies"]
 		restore = "PauseBattle"
 	elif not game.summary.is_empty() and not _organize:
@@ -372,11 +372,11 @@ func _show_coach() -> void:
 			or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
 		if _coach_seen.has("map"):
 			key = "compute"
-			message = "演算資源は敵や宝箱から手に入る。\n集めた演算資源で施設を維持する。\n「残周期」は次の取込までの帰還回数。\n目標に届かないと予備品を失うことがある。"
+			message = "演算資源は敵対勢力やアーカイブから取得可能\nネットワーク維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
 			target_names = ["ComputeReadings"]
 		else:
 			key = "map"
-			message = "明るい枠で示された隣のマスへ進む。\n奥にいる最終AIを倒す。"
+			message = "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標"
 			var current := game.position
 			target_names = ["Tile_%d_%d" % [current.x,current.y]]
 			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
@@ -398,7 +398,7 @@ func _show_coach() -> void:
 	for child in _screen.get_children():
 		_coach_modes[child] = child.process_mode
 		child.process_mode = Node.PROCESS_MODE_DISABLED
-	var overlay := CoachOverlay.new(targets,560.0) if key == "resources" else CoachOverlay.new(targets)
+	var overlay := CoachOverlay.new(targets,560.0) if key in ["resources","compute","battle"] else CoachOverlay.new(targets)
 	_coach_overlay = overlay
 	overlay.set_meta("screen",key)
 	overlay.set_meta("restore",restore)
@@ -956,7 +956,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 		"C":
 			var emptied := game.emptied_chests.has(point)
 			kind = "trail" if emptied else "crate"
-			description = "回収済みの宝箱" if emptied else "固定宝箱"
+			description = "回収済みのアーカイブ" if emptied else MapMarkers.STYLE.crate.name
 		"A":
 			kind = "ai"
 			description = "旧人類 AI"
@@ -1023,7 +1023,7 @@ func _dismiss_return_alert() -> void:
 
 func _pickup() -> void:
 	var panel := _overlay(760,425)
-	_label(panel,"宝箱",27,TEXT)
+	_label(panel,MapMarkers.STYLE.crate.name,27,TEXT).name = "ArchiveTitle"
 	_compute_reward(panel)
 	var count := _reward_count(panel)
 	var list := _scroll(panel)
@@ -1328,7 +1328,7 @@ func _resource_panel() -> void:
 	var list := _scroll(content)
 	list.get_parent().name = "BudgetScroll"
 	var footer := _row(panel,8)
-	var message := _wrap(footer,"",14,MUTED)
+	var message := _wrap(footer,"",14,AMBER)
 	message.name = "BudgetMessage"
 	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var apply := _button(footer,"適用",_apply_budget_edit,"ApplyBudget",true)
@@ -1442,8 +1442,7 @@ func _review_budget(ring: BudgetRing, inputs: Dictionary, message: Label, apply:
 		_refresh_budget_input(inputs[key],int(_draft_budget[key]))
 	var issue := game.capacity_plan_issue(_draft_budget)
 	var dirty := _draft_budget != game.capacity_budget()
-	message.text = issue if not issue.is_empty() else ("適用前の変更" if dirty else "適用済み")
-	message.add_theme_color_override("font_color",AMBER if not issue.is_empty() else MUTED)
+	message.text = issue
 	apply.disabled = not issue.is_empty() or not dirty
 
 func _refresh_budget_input(input: SpinBox, value: int) -> void:
@@ -1602,8 +1601,13 @@ func _battle() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_label(heading,"エネルギー残量 %d" % game.maintenance,16,LIME)
 	var formation := _row(panel,10)
-	_fighters(formation,"味方",battle.allies,CYAN,true)
-	_fighters(formation,"敵",battle.enemies,RED)
+	var digits := 1
+	for actor: Dictionary in battle.allies + battle.enemies:
+		digits = maxi(digits,str(actor.max_hp).length())
+	var hp_font := get_theme_default_font()
+	var hp_width := ceilf(hp_font.get_string_size("0".repeat(digits),HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
+	_fighters(formation,battle.allies,CYAN,hp_width,true)
+	_fighters(formation,battle.enemies,RED,hp_width)
 	var card := _card(panel,PANEL,EDGE,12)
 	card.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if battle.history.is_empty():
@@ -1655,14 +1659,14 @@ func _restore_battle_scroll(parent: Control, scroll: ScrollContainer, offset: in
 	if is_instance_valid(scroll) and scroll.get_parent() == parent:
 		scroll.scroll_vertical = ceili(scroll.get_v_scroll_bar().max_value) if offset < 0 else offset
 
-func _fighters(parent: Control, heading: String, actors: Array, color: Color, allied := false) -> void:
+func _fighters(parent: Control, actors: Array, color: Color, hp_width: float, allied := false) -> void:
 	var card := _card(parent,PANEL,EDGE,10)
 	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var title := _row(card,6)
+	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
+	var band := _row(card,6)
+	band.custom_minimum_size.y = 20
 	if allied:
-		card.get_parent().name = "BattleAllies"
-		_crest(title,PARTY_CREST_KEY,Crest.Kind.PARTY,"PartyCrestBattle",20)
-	_label(title,heading,15,color)
+		_crest(band,PARTY_CREST_KEY,Crest.Kind.PARTY,"PartyCrestBattle",20)
 	for actor in actors:
 		var line := _row(card,7)
 		var is_alive: bool = actor.hp > 0
@@ -1675,30 +1679,62 @@ func _fighters(parent: Control, heading: String, actors: Array, color: Color, al
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var health := _label(line,"HP %d/%d" % [actor.hp,actor.max_hp],14,color)
+		var hp := _row(line,4)
+		var health := _label(hp,"HP",14,color)
 		health.name = "FighterHp_" + suffix
 		health.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		for value_key in ["Current","Divider","Max"]:
+			var number := "/" if value_key == "Divider" else str(actor.hp if value_key == "Current" else actor.max_hp)
+			var value := _label(hp,number,14,color)
+			value.name = "FighterHp%s_%s" % [value_key,suffix]
+			value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			if value_key != "Divider":
+				value.custom_minimum_size.x = hp_width
+				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_meter(card,actor.hp,actor.max_hp,color)
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool) -> void:
-	var headline: String
+	var action := game.action_name(event.action)
+	var outcome := ""
+	var extra := ""
 	match event.kind:
 		"pass":
-			headline = "R%02d  %s   |   実行なし・順番送り" % [event.round,event.actor]
+			action = ""
+			outcome = "行動なし"
+			extra = "順番送り"
 		"attack":
-			headline = "R%02d  %s → %s   |   %d行 %s   ·   ダメージ %d" % [event.round,event.actor,event.target,event.line,game.action_name(event.action),event.damage]
+			outcome = "ダメージ %d" % event.damage
+			if event.get("defeated",false):
+				extra = "撃破"
+			elif event.damage == 0:
+				extra = "効果なし"
+			elif event.get("guarded",false):
+				extra = "防御で軽減"
 		"heal":
-			var origin := "トリガー" if event.get("source") == "trigger" else "%d行 %s" % [event.line,game.action_name(event.action)]
-			headline = "R%02d  %s → %s   |   %s   ·   回復 +%d   ·   エネルギー −%d" % [event.round,event.actor,event.target,origin,event.heal,event.spend]
-		_:
-			headline = "R%02d  %s → %s   |   %d行 防御" % [event.round,event.actor,event.target,event.line]
+			if event.get("source") == "trigger":
+				action = "トリガー · " + action
+			outcome = "回復 +%d" % event.heal
+			extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
+		"guard":
+			outcome = "防御態勢"
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else CYAN) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
-	_wrap(body,headline,16,TEXT).name = "LatestBattleEvent" if latest else "BattleEventHeadline"
-	for skip in event.skips:
-		var detail: String = skip.reason if skip.line == 0 else "%d行 不成立  ·  %s → %s  ·  %s" % [skip.line,game.action_name(skip.action),skip.target,skip.reason]
-		_wrap(body,detail,12,FAINT)
+	var columns := _row(body,10)
+	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
+	_battle_log_cell(columns,event.actor,124,TEXT).name = "LogActor"
+	_battle_log_cell(columns,event.target,124,TEXT).name = "LogTarget"
+	_battle_log_cell(columns,action,192,TEXT).name = "LogAction"
+	_battle_log_cell(columns,outcome,102,TEXT).name = "LogResult"
+	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
+
+func _battle_log_cell(parent: Control, value: String, width: float, color: Color) -> Label:
+	var cell := _wrap(parent,value,15,color)
+	cell.custom_minimum_size.x = width
+	cell.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	if width == 0.0:
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return cell
 
 func _battle_log_row(parent: Control, color: Color, event := {}) -> VBoxContainer:
 	var row := _row(parent,8)

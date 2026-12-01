@@ -804,9 +804,9 @@ func _test_south_loop() -> void:
 	var cache := Vector2i(8,10)
 	var branch := [Vector2i(3,5),Vector2i(4,5),Vector2i(5,5),Vector2i(6,5),Vector2i(6,6),
 		Vector2i(6,7),Vector2i(6,8),Vector2i(7,8),Vector2i(8,8),Vector2i(8,9)]
-	_expect(not game.discovered.has(cache),"南の新しい固定宝箱は最初は未踏")
+	_expect(not game.discovered.has(cache),"南の新しい固定アーカイブは最初は未踏")
 	_expect(_walk_steps(game,branch) and game.move(cache - game.position) and game.position == cache,
-		"修復施設から11歩で南の追加宝箱に到達する")
+		"修復施設から11歩で南の追加アーカイブに到達する")
 	_expect(game.loot == ["cells","patch_kit"],"南の新しい箱に増設セルと修復ルーチンがある")
 	_skip_loot(game)
 	game.return_to_base()
@@ -841,13 +841,13 @@ func _test_encounters() -> void:
 	_expect(not game.loot.is_empty() and game.data.regions[0].drops.has(game.loot[0]), "撃破報酬は現在の地域の候補から得る")
 	_take_all(game)
 	game.move(Vector2i.RIGHT)
-	_expect(game.loot == game.data.chests["3,1"], "宝箱は固定の品揃え")
+	_expect(game.loot == game.data.chests["3,1"], "アーカイブは固定の品揃え")
 
 	_take_all(game)
 	var held: int = game.inventory.size()
 	game.data.regions[0].chance = 0
 	_expect(game.move(Vector2i.LEFT) and game.move(Vector2i.RIGHT) and not game.interact() and game.loot.is_empty() and game.inventory.size() == held,
-		"宝箱を再訪しても候補を出さず手動でも開かない")
+		"アーカイブを再訪しても候補を出さず手動でも開かない")
 
 # REQ-008-S01
 func _test_facility() -> void:
@@ -900,12 +900,12 @@ func _test_site_depletion() -> void:
 	game.maintenance = game.move_cost()
 	var start: int = game.inventory.size()
 	_expect(game.move(Vector2i.RIGHT) and game.position == Vector2i(3,1) and game.loot.size() == 3 and game.inventory.size() == start
-		and game.return_alert.is_empty(), "宝箱に入った時点で付与せず候補を出し、枯渇帰還を待つ")
+		and game.return_alert.is_empty(), "アーカイブに入った時点で付与せず候補を出し、枯渇帰還を待つ")
 	if game.loot.size() != 3:
 		return
-	_expect(not game.move(Vector2i.LEFT) and not game.interact() and not game.return_to_base(), "宝箱一覧で探索操作を止める")
+	_expect(not game.move(Vector2i.LEFT) and not game.interact() and not game.return_to_base(), "アーカイブ一覧で探索操作を止める")
 	_expect(game.confirm_loot([true,false,false]) and game.inventory.size() == start + 1 and game.position == Vector2i(1,1)
-		and game.return_alert.destination == Vector2i(1,1) and game.cycles == 1, "宝箱を確定して一度だけ帰還する")
+		and game.return_alert.destination == Vector2i(1,1) and game.cycles == 1, "アーカイブを確定して一度だけ帰還する")
 	_expect(not game.confirm_loot([]) and game.dismiss_return_alert() and game.cycles == 1, "二重入力で帰還と付与を繰り返さない")
 	game = _session()
 	_walk_to_observatory(game,false)
@@ -976,7 +976,7 @@ func _test_compute_drops() -> void:
 	var game = session_script.new(config,31)
 	game.move(Vector2i.RIGHT)
 	game.move(Vector2i.RIGHT)
-	_expect(game.compute_pending == int(config.compute.chest_amount) and game.compute_held == 0,"宝箱の演算資源は確定を待つ")
+	_expect(game.compute_pending == int(config.compute.chest_amount) and game.compute_held == 0,"アーカイブの演算資源は確定を待つ")
 	var starting_reserves: int = game.reserve_count()
 	game.compute_held = int(config.compute.max_amount) - 1
 	_expect(game.confirm_loot([false,false,false]) and game.compute_held == int(config.compute.max_amount)

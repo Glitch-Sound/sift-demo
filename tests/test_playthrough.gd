@@ -132,7 +132,7 @@ func _play() -> void:
 		root.mode = Window.MODE_WINDOWED
 		_expect(await _wait_for_display(Window.MODE_WINDOWED),"狭いウィンドウに戻って探索を続ける")
 		_expect(root.size == Vector2i(800,540),"全画面から戻った後に狭いクライアントを維持する")
-	_check_tile_mark("Tile_3_1","crate","固定宝箱")
+	_check_tile_mark("Tile_3_1","crate","アーカイブ")
 	_check_tile_mark("Tile_1_1","return","帰還先")
 	await _tile(3,1)
 	await _confirm_first_chest()
@@ -173,7 +173,7 @@ func _play() -> void:
 	_expect(game.protocols.pulse[0] == {"target":"enemy","action":"skill:surge"},"固有スキルを対象と組み合わせて最優先行に設定する")
 	await _click("Member_sift")
 	await _click("AddTrigger")
-	_expect(_label("TriggerCount") == "トリガー  1 / 1","北経路の宝箱の部品で回復トリガーを設定する")
+	_expect(_label("TriggerCount") == "トリガー  1 / 1","北経路のアーカイブの部品で回復トリガーを設定する")
 	await _click("LineUp_1")
 	await _click("CloseLoadout")
 	_check_resource_gauges()
@@ -333,15 +333,23 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		if key == "resources":
 			_expect(copy.text == "リソースの総容量は決まっている\n自分のスタイルに合わせ、各リソース要素の上限を調整すること\n総容量はユニットのレベルが上がれば増えていく",
 				"リソース管理の案内は指定の3行で句点を付けない")
+		elif key == "map":
+			_expect(copy.text == "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標",
+				"探索の案内は移動方法と最終目標を指定の2行で示す")
+		elif key == "compute":
+			_expect(copy.text == "演算資源は敵対勢力やアーカイブから取得可能\nネットワーク維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる",
+				"演算資源の取得方法、期限、不足時の説明を指定の3行で示す")
+		elif key == "battle":
+			_expect(copy.text == "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること","戦闘の案内を指定の2行で表示する")
 		else:
 			for line in lines:
 				_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
 		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
 	var terms := {
 		"resources":[],
-		"map":["隣のマス","最終AI"],
-		"compute":["演算資源","残周期","帰還","予備品"],
-		"battle":["プロトコル","トリガー","左メニュー","編成管理"],
+		"map":[],
+		"compute":[],
+		"battle":[],
 		"report":["次へ","空き","左メニュー","編成管理","部品と採用"]
 	}
 	for term: String in terms[key]:
@@ -385,7 +393,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		if boss and game.combat != null and not game.combat.history.is_empty():
 			var latest: Dictionary = game.combat.history.back()
 			if latest.get("source") == "trigger":
-				_expect(_label("LatestBattleEvent").contains("トリガー") and _label("LatestBattleEvent").contains("回復 +%d" % latest.heal),
+				_expect(_latest_log("Action").contains("トリガー") and _latest_log("Result") == "回復 +%d" % latest.heal,
 					"トリガー回復を通常の行番号にせず効果とともに表示する")
 				if not captured_trigger:
 					await _capture("trigger-battle-1200x800")
@@ -397,8 +405,8 @@ func _battle(inspect_result: bool, boss := false) -> void:
 						await _resize_for_probe(Vector2i(1200,800))
 					captured_trigger = true
 		if index == 0 and boss:
-			var live := _label("LatestBattleEvent")
-			_expect(live.contains("→") and live.contains("行") and live.contains("ダメージ"),"行動者、対象、行、攻撃効果を交戦中に表示")
+			_expect(not _latest_log("Actor").is_empty() and not _latest_log("Target").is_empty()
+				and not _latest_log("Action").is_empty() and _latest_log("Result").contains("ダメージ"),"交戦中に行動者、対象、行動と結果を別の列で表示する")
 			await _capture("06-battle")
 	if not _expect(game.combat == null and not game.summary.is_empty(),"戦闘が決着する"):
 		return
@@ -452,7 +460,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		_expect(screen.find_child("BattleDetails",true,false) == null,"結果に詳細の切替操作がない")
 		_expect(_label("ReportRound").contains("%02d ラウンド" % report.round),"結果にラウンド数を表示")
 		_expect(_label("ExpenseBreakdown").contains("戦闘中回復 %d   /   戦後回復 %d   /   合計 %d" % [report.battle_spend,report.after_spend,report.total_spend]),"実際のエネルギー消費の内訳を表示")
-		_expect(not _has_text("全行動ログ") and _label("LatestBattleEvent").is_empty(),"結果詳細に戦闘ログを再掲しない")
+		_expect(not _has_text("全行動ログ") and screen.find_child("LatestBattleEvent",true,false) == null,"結果詳細に戦闘ログを再掲しない")
 		for heading in ["与ダメージ","被ダメージ","回復","行動の集計","種別","内容","回数"]:
 			_expect(_has_text(heading),"結果詳細に「%s」を表示" % heading)
 		if boss:
@@ -494,7 +502,8 @@ func _confirm_first_chest() -> void:
 	var game = screen.game
 	var previous_rate := _label("CapacityRate_storage")
 	_check_reward_list(3)
-	_expect(_label("LootItem_0") == "筋力コア" and _label("LootItem_1") == "積層メッシュ","宝箱の全候補を同時に表示する")
+	_expect(_label("ArchiveTitle") == "アーカイブ","回収ダイアログの見出しもアーカイブを使う")
+	_expect(_label("LootItem_0") == "筋力コア" and _label("LootItem_1") == "積層メッシュ","アーカイブの全候補を同時に表示する")
 	_expect(_label("LootEffect_0").contains("攻撃") and _label("LootEffect_0").contains("容量"),"候補の効果と容量が読める")
 	await _capture("rewards-chest-narrow")
 	var switch := screen.find_child("LootChoice_1",true,false) as CheckButton
@@ -505,11 +514,11 @@ func _confirm_first_chest() -> void:
 	_check_item_switch_focus(switch,"ConfirmLoot")
 	await _send_key(KEY_SPACE)
 	_expect(not switch.button_pressed and switch.text.is_empty() and switch.has_focus() and switch.size.x == width,
-		"宝箱のスイッチをキーで切り替え、OFFは空ラベル、幅とフォーカスは維持する")
+		"アーカイブのスイッチをキーで切り替え、OFFは空ラベル、幅とフォーカスは維持する")
 	_expect(game.inventory.size() == 5 and _label("LootCount") == "獲得候補 3 個中 2 個を取得予定","見送りを切り替えても確定まで所持品を変更しない")
 	await _capture_focused_switch("rewards-chest-mixed")
 	await _click("ConfirmLoot")
-	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度で宝箱を閉じて探索へ戻る")
+	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度でアーカイブを閉じて探索へ戻る")
 	_check_capacity_legend()
 	_expect(previous_rate != _label("CapacityRate_storage") and _label("CapacityRate_storage") == "5 / 9 枠","取得した予備品の数を保管欄へ反映する")
 
@@ -656,6 +665,9 @@ func _check_allocation_ui() -> void:
 	_expect(game.capacity_budget() == initial and game.reserve_limit() == slots
 		and _budget_value("Budget_maintenance") == int(initial.maintenance)+1 and _budget_value("Budget_storage") == int(initial.storage)+1,
 		"中円の入力に配分案を表示し、適用前の実状態を維持する")
+	var pending_apply := screen.find_child("ApplyBudget",true,false) as Button
+	_expect(_label("BudgetMessage").is_empty() and pending_apply != null and not pending_apply.disabled,
+		"適用可能な変更は状態ラベルを出さず適用ボタンを有効にする")
 	var pending_ring := screen.find_child("BudgetRing",true,false) as Control
 	var pending_outer: Array = pending_ring.call("sectors")[2]
 	var pending_share := float(int(initial.maintenance)+1)/int(game.data.capacity)*supply/(limit+int(game.data.maintenance_per_capacity))
@@ -827,16 +839,16 @@ func _check_normal_battle() -> void:
 		var now := Time.get_ticks_msec()
 		measured.append(now - last_ms)
 		last_ms = now
-		_expect(_label("LatestBattleEvent").contains("ダメージ"),"自動実行の最新行を末尾に表示する")
+		_expect(_latest_log("Result").contains("ダメージ"),"自動実行の最新行を末尾に表示する")
 		_check_attack_cue(previous - 1)
 		_check_latest_actor_crest()
 		if previous == 1:
 			await _frames()
-			var headline := screen.find_child("LatestBattleEvent",true,false) as Label
+			var headline := screen.find_child("LatestBattleEvent",true,false) as Control
 			panel = screen.find_child("BattlePanel",true,false) as Control
 			_expect(headline != null and is_equal_approx(headline.get_global_rect().position.x-panel.get_global_rect().position.x,start_x),
 				"交戦開始と実行行の本文位置が戦闘欄の中で一致する")
-			_expect(_has_text("瀕死の味方なし"),"攻撃ギアに切り替えた理由を戦闘中に表示する")
+			_expect(not _has_text("瀕死の味方なし") and not _has_text("不成立"),"読み飛ばした条件は戦闘中に表示しない")
 		elif previous == 3:
 			await _frames()
 			_check_battle_log_layout()
@@ -1352,12 +1364,12 @@ func _explore_new_branch() -> void:
 			for index in game.loot.size():
 				await _click("LootChoice_%d" % index)
 			await _click("ConfirmLoot")
-	_check_tile_mark("Tile_8_10","crate","固定宝箱")
+	_check_tile_mark("Tile_8_10","crate","アーカイブ")
 	_check_visible_controls(["Tile_8_9","Tile_8_10","MapLegend","CapacityGauge","Loadout","Return"])
 	await _capture("south-cache-approach-800x540")
 	await _tile(8,10)
 	_expect(game.maintenance == before - (steps.size() + 1) * game.move_cost(),"追加区画も歩数分のエネルギーで探索する")
-	_expect(game.loot == ["cells","patch_kit"],"新しい区画の宝箱で2候補を開く")
+	_expect(game.loot == ["cells","patch_kit"],"新しい区画のアーカイブで2候補を開く")
 	_check_reward_list(2)
 	_check_visible_controls(["LootChoice_0","LootChoice_1","ConfirmLoot"])
 	await _capture("south-cache-loot-800x540")
@@ -1430,15 +1442,15 @@ func _check_forced_return() -> void:
 	game.maintenance = game.move_cost()
 	await _tile(3,1)
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "0 / %d" % game.maintenance_limit(),"宝箱の確定を待っている間は枯渇した残量を示す")
+	_expect(_label("CapacityRate_maintenance") == "0 / %d" % game.maintenance_limit(),"アーカイブの確定を待っている間は枯渇した残量を示す")
 	_expect(_label("LootCount").contains("取得予定") and game.maintenance == 0 and game.return_alert.is_empty() and game.cycles == cycles,
-		"エネルギー0の歩でも宝箱を開け、帰還通知を一覧のあとにする")
+		"エネルギー0の歩でもアーカイブを開け、帰還通知を一覧のあとにする")
 	await _click("LootChoice_0")
 	var before: int = game.inventory.size()
 	var count: int = game.loot.size()
 	await _capture("all-loot-depleted-chest")
 	await _click("ClaimAllLoot")
-	_expect(game.position == Vector2i(1,1) and game.cycles == cycles+1 and game.inventory.size() == before + count,"宝箱の全取得で見送り分も保管し、一度帰還する")
+	_expect(game.position == Vector2i(1,1) and game.cycles == cycles+1 and game.inventory.size() == before + count,"アーカイブの全取得で見送り分も保管し、一度帰還する")
 	_expect(_label("ForcedReturnReason").contains("使い切った") and _label("ForcedReturnDestination").contains("中継拠点 01"),"ダイアログに資材と登録先の理由を表示する")
 	await _capture("field-forced-return")
 	await _click("DismissReturn")
@@ -1846,6 +1858,9 @@ func _check_escape_details() -> void:
 	for tick in range(3):
 		await _click("StepBattle")
 		_check_latest_actor_crest()
+		if screen.game.combat != null and screen.game.combat.history.back().kind == "pass":
+			_expect(_latest_log("Result") == "行動なし" and _latest_log("Extra") == "順番送り"
+				and not _has_text("設定行なし"),"順番送りは実際の結果だけを表示する")
 	if not _expect(_label("BattleResult") == "敵逃走","膠着した交戦の短い要約"):
 		return
 	_expect(_label("OutcomeDetails").contains("HP とエネルギーが変わらず、敵が逃走"), "膠着による決着を詳細で確認する")
@@ -1862,11 +1877,23 @@ func _check_enemy_marks(actors: Array) -> void:
 			_expect(not enemy_marks.values().has(shape),"既定の敵種ごとに紋が異なる: " + key)
 			enemy_marks[key] = shape
 		_expect(_label("FighterName_enemy_%d" % index).begins_with(actors[index].name),"既存の敵名と同種の番号が読める")
-		_expect(_label("FighterHp_enemy_%d" % index) == "HP %d/%d" % [actors[index].hp,actors[index].max_hp],"敵の HP を表示する")
+		var suffix := "enemy_%d" % index
+		_expect(_label("FighterHp_"+suffix) == "HP" and _label("FighterHpCurrent_"+suffix) == str(actors[index].hp)
+			and _label("FighterHpMax_"+suffix) == str(actors[index].max_hp),"HP のラベルと数値を別々に表示する")
+		if index > 0:
+			for prefix: String in ["FighterHp_","FighterHpCurrent_","FighterHpDivider_","FighterHpMax_"]:
+				var current := screen.find_child(prefix+suffix,true,false) as Control
+				var first := screen.find_child(prefix+"enemy_0",true,false) as Control
+				_expect(current != null and first != null and is_equal_approx(current.get_global_rect().position.x,first.get_global_rect().position.x),"HP の各項目を同じ位置に揃える: "+prefix)
+	var battle_panel := screen.find_child("BattlePanel",true,false) as Control
+	if battle_panel != null:
+		for label in battle_panel.find_children("*","Label",true,false):
+			_expect(label.text not in ["味方","敵"],"戦闘画面に味方や敵の陣営見出しを置かない")
 
 func _check_enemy_identity() -> void:
 	var data: Dictionary = screen.game.data.duplicate(true)
 	data.enemies.scout.name = "別名の回収兵"
+	data.enemies.runner.hp = 9
 	var session: Script = screen.game.get_script()
 	screen.game = session.new(data,int(data.seed) + 1)
 	screen.game.start_battle(["runner","scout","scout"],false)
@@ -1955,7 +1982,7 @@ func _check_skip_all_chest() -> void:
 	var before: int = game.inventory.size()
 	for index in game.loot.size():
 		await _click("LootChoice_%d" % index)
-	_expect(_label("LootCount").contains("中 0 個を取得予定"),"宝箱の全見送りを画面で確認できる")
+	_expect(_label("LootCount").contains("中 0 個を取得予定"),"アーカイブの全見送りを画面で確認できる")
 	await _click("ConfirmLoot")
 	_expect(game.loot.is_empty() and game.inventory.size() == before and game.position == Vector2i(3,1),"次へで全候補を見送り、探索に戻る")
 
@@ -2006,7 +2033,7 @@ func _check_long_battle_log() -> void:
 	var wrapped := false
 	var rows := screen.find_child("BattleLogRows",true,false)
 	for row in rows.get_children():
-		for label in row.get_node("BattleEventBody").get_children():
+		for label in row.find_children("*","Label",true,false):
 			if label is Label and label.get_line_count() > 1:
 				wrapped = true
 	_expect(wrapped or not display_probe,"狭幅で長い本文または子情報が折り返す")
@@ -2023,26 +2050,57 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 		return
 	var events: Array = screen.game.combat.history
 	_expect(rows.get_child_count() == events.size(),"古い行を含めてすべて並べる")
-	var first_x := -1.0
-	var first_color := Color.TRANSPARENT
+	var positions := {}
+	var keys := ["Actor","Target","Action","Result","Extra"]
 	for index in rows.get_child_count():
 		var row := rows.get_child(index) as HBoxContainer
 		var marker := row.get_node("BattleEventMarker") as ColorRect
-		var headline := row.get_node("BattleEventBody").get_child(0) as Label
-		if index == 0:
-			first_x = headline.get_global_rect().position.x
-			first_color = headline.get_theme_color("font_color")
+		var event: Dictionary = events[index]
+		var columns := row.get_node("BattleEventBody").get_child(0)
+		_expect(columns.get_children().map(func(cell): return str(cell.name)) == ["LogActor","LogTarget","LogAction","LogResult","LogExtra"],
+			"ラウンド番号を表示せず行動ログは5列にする")
 		_expect((marker.color.a > 0.0) == (index == rows.get_child_count() - 1),"最新にだけ左罫線を表示する")
-		_expect(is_equal_approx(headline.get_global_rect().position.x,first_x) and headline.get_theme_color("font_color") == first_color,
-			"罫線にかかわらず本文の横位置と文字色が一致する")
-		_expect(headline.text.begins_with("R%02d  %s" % [events[index].round,events[index].actor]),"古い行動から順に表示する")
-		_check_actor_crest(row,events[index])
-		for detail in row.get_node("BattleEventBody").get_children().slice(1):
-			_expect(is_equal_approx(detail.get_global_rect().position.x,first_x),"子情報にも罫線による横ずれがない")
+		_check_actor_crest(row,event)
+		for key: String in keys:
+			var label := row.find_child("Log"+key,true,false) as Label
+			if not _expect(label != null,"行動ログに列がある: "+key):
+				continue
+			var x := label.get_global_rect().position.x
+			if index == 0:
+				positions[key] = x
+			elif positions.has(key):
+				_expect(is_equal_approx(x,positions[key]),"ログの各列は行で横ずれしない: "+key)
+			if key == "Actor":
+				_expect(label.text == event.actor,"行動者を時系列で表示する")
+			elif key == "Target":
+				_expect(label.text == event.target,"実際の対象を別の列に表示する")
+			elif key == "Action":
+				_expect(not label.text.contains("1行") and not label.text.contains("2行"),"実行した行の番号は表示しない")
+			elif key == "Extra":
+				var expected := ""
+				if event.kind == "attack":
+					if event.get("defeated",false):
+						expected = "撃破"
+					elif event.damage == 0:
+						expected = "効果なし"
+					elif event.get("guarded",false):
+						expected = "防御で軽減"
+				elif event.kind == "pass":
+					expected = "順番送り"
+				elif event.kind == "heal" and event.spend > 0:
+					expected = "エネルギー −%d" % event.spend
+				_expect(label.text == expected,"補足欄には不成立の理由でなく実際の結果を表示する")
 	if latest_visible:
 		var scroll := rows.get_parent() as ScrollContainer
 		var last := rows.get_child(-1) as Control
 		_expect(scroll.get_global_rect().encloses(last.get_global_rect()),"最新行とその子情報がスクロール領域内にある")
+
+func _latest_log(column: String) -> String:
+	var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
+	if rows == null or rows.get_child_count() == 0:
+		return ""
+	var label := rows.get_child(-1).find_child("Log"+column,true,false) as Label
+	return label.text if label != null else ""
 
 # REQ-023-S04
 func _check_latest_actor_crest() -> void:
@@ -2236,7 +2294,9 @@ func _check_first_start(path: String) -> void:
 	_expect(screen.find_child("ResourceManager",true,false) != null,"初回起動ではリソース管理を開く")
 	_expect(screen.find_child("BudgetApplyHint",true,false) == null
 		and screen.find_child("AllocationStorage",true,false) == null,"確定の説明文と予備品整理ボタンを置かない")
-	_expect(_label("BudgetMessage") == "適用済み","配分の確定状態を示す")
+	var untouched_apply := screen.find_child("ApplyBudget",true,false) as Button
+	_expect(_label("BudgetMessage").is_empty() and untouched_apply != null and untouched_apply.disabled,
+		"未変更の配分は状態ラベルを出さず適用ボタンを無効にする")
 	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
 	var terms := {"hardware":["義体","探索"],"software":["スキル","戦闘"],"maintenance":["移動","回復"],
 		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["施設"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}

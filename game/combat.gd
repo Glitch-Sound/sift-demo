@@ -298,6 +298,8 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			var damage := mini(int(target.hp), maxi(0, int(effect.power) + int(actor.attack) - int(target.armor) - reduction))
 			event.damage = damage
 			target.hp -= damage
+			event.defeated = target.hp == 0
+			event.guarded = reduction > 0
 			_round_changed = _round_changed or damage > 0
 			if actor.team == "ally":
 				metrics[actor.key].damage += damage
