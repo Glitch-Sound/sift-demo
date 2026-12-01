@@ -330,15 +330,19 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		for paren in ["(",")","（","）"]:
 			_expect(not copy.text.contains(paren),"案内にカッコ書きを含めない: " + key)
 		var lines := copy.text.split("\n",false)
-		for line in lines:
-			_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
+		if key == "resources":
+			_expect(copy.text == "リソースの総容量は決まっている\n自分のスタイルに合わせ、各リソース要素の上限を調整すること\n総容量はユニットのレベルが上がれば増えていく",
+				"リソース管理の案内は指定の3行で句点を付けない")
+		else:
+			for line in lines:
+				_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
 		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
 	var terms := {
-		"resources":["内周","中周","外周","エネルギー","保管","装備","適用"],
+		"resources":[],
 		"map":["隣のマス","最終AI"],
 		"compute":["演算資源","残周期","帰還","予備品"],
 		"battle":["プロトコル","トリガー","左メニュー","編成管理"],
-		"report":["次へ","空き","左メニュー","リソース管理"]
+		"report":["次へ","空き","左メニュー","編成管理","部品と採用"]
 	}
 	for term: String in terms[key]:
 		_expect(_label("CoachText").contains(term),"案内に必要な語を含める: %s / %s" % [key,term])
@@ -650,8 +654,13 @@ func _check_allocation_ui() -> void:
 	await _enter_budget("Budget_maintenance",int(initial.maintenance)+1)
 	await _enter_budget("Budget_storage",int(initial.storage)+1)
 	_expect(game.capacity_budget() == initial and game.reserve_limit() == slots
-		and _label("BudgetLabel_maintenance").contains("上限 24") and _label("BudgetLabel_storage").contains("上限 10"),
-		"中円の予算で上限をプレビューし、適用前の実状態を維持する")
+		and _budget_value("Budget_maintenance") == int(initial.maintenance)+1 and _budget_value("Budget_storage") == int(initial.storage)+1,
+		"中円の入力に配分案を表示し、適用前の実状態を維持する")
+	var pending_ring := screen.find_child("BudgetRing",true,false) as Control
+	var pending_outer: Array = pending_ring.call("sectors")[2]
+	var pending_share := float(int(initial.maintenance)+1)/int(game.data.capacity)*supply/(limit+int(game.data.maintenance_per_capacity))
+	_expect(pending_outer[0].kind == "maintenance" and is_equal_approx(float(pending_outer[0].end),pending_share),
+		"未適用のエネルギー配分案もリングで確認できる")
 	await _click("ApplyBudget")
 	_expect(game.maintenance == supply and game.maintenance_limit() == limit + int(game.data.maintenance_per_capacity)
 		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),"中円の予算適用で上限を変え、残量を補充しない")
@@ -885,6 +894,7 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	_expect(_label("FacilityRegistrationHint") == "接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。","施設接続と帰還先登録の違いを表示する")
 	var connect := "FacilityConnect_%d_%d" % [site.x,site.y]
 	_check_visible_controls(["FacilityPanel","FacilityBudget","FacilityRegistrationHint",connect,"CloseFacilities"])
+	_expect(_label("FacilityBudget").contains("ネットワーク"),"施設管理でもネットワークと表示する")
 	if key == "pulse":
 		await _capture("ux-facility")
 	if window_probe and key == "pulse":
@@ -2220,12 +2230,22 @@ func _check_compute_progress_pixels() -> void:
 		and filled.get_luminance() > empty.get_luminance()+0.1,"保有分を赤系で描き暗い空き部分と区別する")
 
 
-# REQ-027-S01, REQ-030-S01
+# REQ-027-S01, REQ-030-S01, REQ-030-S03
 func _check_first_start(path: String) -> void:
 	var before: Dictionary = screen.game.capacity_budget()
 	_expect(screen.find_child("ResourceManager",true,false) != null,"初回起動ではリソース管理を開く")
-	_expect(_label("BudgetApplyHint") == "配分の変更は「適用」で確定。","配分の確定時点を示す")
-	_check_visible_controls(["ResourceManager","CloseResources","BudgetApplyHint","BudgetRing","ApplyBudget"])
+	_expect(screen.find_child("BudgetApplyHint",true,false) == null
+		and screen.find_child("AllocationStorage",true,false) == null,"確定の説明文と予備品整理ボタンを置かない")
+	_expect(_label("BudgetMessage") == "適用済み","配分の確定状態を示す")
+	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
+	var terms := {"hardware":["義体","探索"],"software":["スキル","戦闘"],"maintenance":["移動","回復"],
+		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["施設"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}
+	for key: String in terms:
+		var title_text := _label("BudgetLabel_"+key)
+		var help := _label("BudgetGuide_"+key)
+		_expect(title_text == Capacity.LABELS[key] and not help.contains("。"),"項目名だけを表示し説明は句点を使わない: " + key)
+		for term: String in terms[key]:
+			_expect(help.contains(term),"項目の影響を説明する: %s / %s" % [key,term])
 	await _capture("ux-first-resources")
 	if screen.find_child("CloseResources",true,false) != null:
 		await _click("CloseResources")
@@ -2619,7 +2639,7 @@ func _check_capacity_legend() -> void:
 			and sw.global_position.y > hw.get_global_rect().end.y,"同じ列のHWの下にSWを置く"):
 		return
 	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
-	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","保管","ベース","SW","スキル","タクティカル","プロトコル","トリガー"]
+	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","保管","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
 	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
 		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
 	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")

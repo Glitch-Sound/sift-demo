@@ -212,7 +212,7 @@ func connection_issue(point: Vector2i) -> String:
 	var free := int(_budgets.facility) - connection_capacity()
 	var cost := facility_cost(point)
 	if cost > free:
-		return "ベース予算の容量が %d 不足。必要 %d / 空き %d。" % [cost-free,cost,free]
+		return "%s予算の容量が %d 不足。必要 %d / 空き %d。" % [Capacity.LABELS.facility,cost-free,cost,free]
 	return ""
 
 ## 接続中の施設を解除できない理由を返す。操作可能なら空文字。

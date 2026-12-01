@@ -299,13 +299,13 @@ func _test_capacity_budget_transfer() -> void:
 	game.dismiss_recruitment()
 	_expect(not game.apply_capacity_plan(before) and game.capacity_budget() == before,
 		"未接続の施設では予算を適用できない")
-	_expect(not game.connect_facility(observer) and game.notice.contains("必要 2 / 空き 1"),
-		"ベース3に投入2の場合は容量2の接続を拒否する")
+	_expect(not game.connect_facility(observer) and game.notice == "ネットワーク予算の容量が 1 不足。必要 2 / 空き 1。",
+		"ネットワーク3に投入2の場合は容量2の接続を拒否する")
 	game.return_to_base()
 	var draft := before.duplicate()
 	draft.components -= 1
 	draft.facility += 1
-	_expect(game.apply_capacity_plan(draft) and game.capacity_budget() == draft,"コンポーネントの空き1をベースへ振り替える")
+	_expect(game.apply_capacity_plan(draft) and game.capacity_budget() == draft,"コンポーネントの空き1をネットワークへ振り替える")
 	for point in [Vector2i(2,1),Vector2i(3,1),Vector2i(4,1),Vector2i(5,1),observer]:
 		game.move(point-game.position)
 	_expect(game.connect_facility(observer) and game.register_base(),"振り替え後に現地で接続して登録できる")
@@ -512,7 +512,7 @@ func _test_facility_capacity_ring() -> void:
 	var after := _ring_for(game)
 	var sector: Array = after[2].filter(func(part): return part.kind == "facility")
 	_expect(sector.size() == 1 and is_equal_approx(sector[0].end - sector[0].start,float(game.connection_capacity())/game.data.capacity),
-		"接続容量をベースの外周で示す")
+		"接続容量をネットワークの外周で示す")
 	_expect(before[1] == after[1] and before[0] == after[0] and before[2] != after[2],
 		"施設接続で内周と中周の予算は維持する")
 

@@ -27,6 +27,18 @@ const AMBER := Color("#ffc782")
 const RED := Color("#ff9b91")
 const LOG_CREST_EDGE := 22
 const KIND := Capacity.LABELS
+const BUDGET_GUIDE_INDENT := 20
+const BUDGET_GUIDE_GROUP_SPACE := 18
+const BUDGET_GUIDE := {
+	"hardware":"義体や探索に使う容量の合計",
+	"maintenance":"移動や回復に使えるエネルギーの最大量",
+	"components":"ステータス強化やギアの採用に使う容量",
+	"storage":"保管できる予備品の数",
+	"facility":"施設を接続するために使える容量",
+	"software":"スキルや戦闘時の行動設定に使う容量の合計",
+	"skill":"戦闘で使うスキルを採用するための容量",
+	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
+}
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
 const DIRECTIONS := {KEY_UP:Vector2i.UP,KEY_DOWN:Vector2i.DOWN,KEY_LEFT:Vector2i.LEFT,KEY_RIGHT:Vector2i.RIGHT,
@@ -307,20 +319,21 @@ func _show_prologue() -> void:
 	var panel := card.get_parent() as PanelContainer
 	panel.name = "Prologue"
 	var title := _label(card,"SIFT",38,TEXT)
-	var passages := _column(card,16)
+	var passages := _column(card,0)
 	var labels: Array[Label] = []
 	for i in range(PROLOGUE_PARAGRAPHS.size()):
-		var label := _wrap(passages,"",20,CYAN if i == 0 else TEXT)
+		var label := _wrap(passages,"",20,TEXT)
 		label.name = "PrologueParagraph%d" % i
 		labels.append(label)
 	var actions := _row(card,10)
 	actions.alignment = BoxContainer.ALIGNMENT_END
-	var next := _button(actions,"OK",_start.bind(true),"PrologueContinue",true)
+	var next := _guide_confirm(actions,_start.bind(true),"PrologueContinue")
+	var screen := _screen
 	var fit := func():
-		var portrait := center.size.x < center.size.y
+		var portrait := screen.size.x < screen.size.y
 		panel.custom_minimum_size.x = 1080 if portrait else 760
 		card.add_theme_constant_override("separation",36 if portrait else 22)
-		passages.add_theme_constant_override("separation",28 if portrait else 16)
+		passages.add_theme_constant_override("separation",54 if portrait else 29)
 		title.add_theme_font_size_override("font_size",62 if portrait else 38)
 		for i in range(labels.size()):
 			labels[i].text = PROLOGUE_PARAGRAPHS[i].replace("|","\n" if portrait else "")
@@ -328,7 +341,7 @@ func _show_prologue() -> void:
 			labels[i].add_theme_constant_override("line_spacing",10 if portrait else 7)
 		next.custom_minimum_size = Vector2(160,128) if portrait else Vector2(88,40)
 		next.add_theme_font_size_override("font_size",38 if portrait else 16)
-	center.resized.connect(fit)
+	screen.resized.connect(fit)
 	fit.call()
 	next.grab_focus()
 
@@ -341,7 +354,7 @@ func _show_coach() -> void:
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
 		key = "resources"
-		message = "内周はHWとSWの予算を示す。\n中周は項目ごとの予算、外周は投入量を示す。\n外周のエネルギーは残量を示す。\n拠点ではエネルギー、保管、装備を調整できる。\n円の境界か右の数値を動かし、「適用」を押す。"
+		message = "リソースの総容量は決まっている\n自分のスタイルに合わせ、各リソース要素の上限を調整すること\n総容量はユニットのレベルが上がれば増えていく"
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif game.combat != null:
@@ -352,7 +365,7 @@ func _show_coach() -> void:
 	elif not game.summary.is_empty() and not _organize:
 		key = "report"
 		message = "欲しい報酬を選び、「次へ」で探索に戻る。" if not game.loot.is_empty() else "「次へ」で探索に戻る。"
-		message += "\n左メニューの「リソース管理」を開く。\n予備品を整理すると保管の空きを作れる。"
+		message += "\n左メニューの「編成管理」を開く。\n「部品と採用」で予備品を整理して空きを作る。"
 		target_names.append("LootChoice_0" if not game.loot.is_empty() else "ContinueBattle")
 		restore = "ContinueBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or game.completed
@@ -385,18 +398,18 @@ func _show_coach() -> void:
 	for child in _screen.get_children():
 		_coach_modes[child] = child.process_mode
 		child.process_mode = Node.PROCESS_MODE_DISABLED
-	var overlay := CoachOverlay.new(targets)
+	var overlay := CoachOverlay.new(targets,560.0) if key == "resources" else CoachOverlay.new(targets)
 	_coach_overlay = overlay
 	overlay.set_meta("screen",key)
 	overlay.set_meta("restore",restore)
 	_screen.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _card(overlay,LIFT,CYAN,16)
+	var card := _card(overlay,LIFT,EDGE,16)
 	card.get_parent().name = "CoachCard"
 	_wrap(card,message,17,TEXT).name = "CoachText"
 	var actions := _row(card,10)
 	actions.alignment = BoxContainer.ALIGNMENT_END
-	var done := _button(actions,"OK",_finish_coach,"CoachDone",true)
+	var done := _guide_confirm(actions,_finish_coach,"CoachDone")
 	done.custom_minimum_size.x = 76
 	done.focus_next = NodePath(".")
 	done.focus_previous = NodePath(".")
@@ -832,8 +845,8 @@ func _facility_panel() -> void:
 	_label(panel,"施設管理",26,TEXT)
 	var budget := int(game.capacity_budget().facility)
 	var used := game.connection_capacity()
-	_label(panel,"接続 %d　　ベース %d / %d　　空き %d" % [
-		game.connected_facilities.size(),used,budget,budget-used
+	_label(panel,"接続 %d　　%s %d / %d　　空き %d" % [
+		game.connected_facilities.size(),KIND.facility,used,budget,budget-used
 	],16,CYAN).name = "FacilityBudget"
 	_wrap(panel,"接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。",14,MUTED).name = "FacilityRegistrationHint"
 	var list := _scroll(panel)
@@ -1299,9 +1312,6 @@ func _resource_panel() -> void:
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(title,"探索に戻る",_close_resources,"CloseResources")
 	var editable := game.can_edit("allocation")
-	if editable:
-		var hint_text := "配分の変更は「適用」で確定。"
-		_wrap(panel,hint_text,14,MUTED).name = "BudgetApplyHint"
 	var content := _row(panel,18)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
@@ -1325,25 +1335,47 @@ func _resource_panel() -> void:
 	apply.custom_minimum_size.x = 76
 
 	var inputs := {}
-	var labels := {}
-	var preview := _review_budget.bind(ring,inputs,labels,message,apply)
+	var preview := _review_budget.bind(ring,inputs,message,apply)
 	var groups := _row(list,8)
 	for group in Capacity.GROUPS:
 		var card := _card(groups,LIFT,EDGE,8)
 		(card.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_budget_input(card,group,KIND[group],editable,inputs,labels,preview)
+		_budget_input(card,group,KIND[group],editable,inputs,preview)
 		for category in Capacity.GROUPS[group]:
-			_budget_input(card,category,KIND[category],editable,inputs,labels,preview)
+			_budget_input(card,category,KIND[category],editable,inputs,preview)
 
-	_button(list,"予備品を整理",_open_storage,"AllocationStorage").disabled = game.reserve_count() == 0
+	_show_budget_guide(list)
 
 	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
 	ring.boundary_moved.connect(_drag_boundary.bind(preview))
 	ring.drag_finished.connect(func(): _drag_budget.clear())
 	preview.call()
 
+func _show_budget_guide(parent: Control) -> void:
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_left",BUDGET_GUIDE_INDENT)
+	parent.add_child(inset)
+	var guide := _column(inset,4)
+	guide.name = "BudgetGuide"
+	var bold := FontVariation.new()
+	bold.base_font = WEB_FONT.base_font
+	bold.variation_opentype = {2003265652:700.0}
+	for key: String in BUDGET_GUIDE:
+		if Capacity.GROUPS.has(key):
+			var space := Control.new()
+			space.custom_minimum_size.y = BUDGET_GUIDE_GROUP_SPACE
+			guide.add_child(space)
+		var row := _row(guide,12)
+		var title := _label(row,KIND[key],14,TEXT)
+		if Capacity.GROUPS.has(key):
+			title.add_theme_font_override("font",bold)
+		title.custom_minimum_size.x = 128
+		var description := _wrap(row,BUDGET_GUIDE[key],14,MUTED)
+		description.name = "BudgetGuide_"+key
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
 func _budget_input(parent: Control, key: String, title: String, editable: bool,
-		inputs: Dictionary, labels: Dictionary, preview: Callable) -> void:
+		inputs: Dictionary, preview: Callable) -> void:
 	var row := _row(parent,6)
 	var layer := CapacityRing.Layer.INNER if Capacity.GROUPS.has(key) else CapacityRing.Layer.MIDDLE
 	var swatch := ColorRect.new()
@@ -1366,7 +1398,6 @@ func _budget_input(parent: Control, key: String, title: String, editable: bool,
 	input.get_line_edit().accessibility_name = title
 	row.add_child(input)
 	inputs[key] = input
-	labels[key] = label
 	input.value_changed.connect(_change_budget_input.bind(key,preview))
 
 func _draft_energy() -> Array:
@@ -1403,21 +1434,12 @@ func _change_budget_input(value: float, key: String, preview: Callable) -> void:
 			break
 	preview.call()
 
-func _review_budget(ring: BudgetRing, inputs: Dictionary, labels: Dictionary, message: Label, apply: Button) -> void:
+func _review_budget(ring: BudgetRing, inputs: Dictionary, message: Label, apply: Button) -> void:
 	var amounts := game.capacity_breakdown(_draft_budget)
-	var minimum := Capacity.minimum_budget(amounts)
 	var energy := _draft_energy()
 	ring.refresh(_draft_budget,amounts,int(game.data.capacity),energy)
 	for key in _draft_budget:
 		_refresh_budget_input(inputs[key],int(_draft_budget[key]))
-		var label: Label = labels[key]
-		match key:
-			"maintenance":
-				label.text = "%s · 上限 %d" % [KIND[key],energy[1]]
-			"storage":
-				label.text = "%s · 上限 %d" % [KIND[key],Capacity.storage_limit(game.data,int(_draft_budget.storage))]
-			_:
-				label.text = "%s · 投入 %d" % [KIND[key],minimum[key]]
 	var issue := game.capacity_plan_issue(_draft_budget)
 	var dirty := _draft_budget != game.capacity_budget()
 	message.text = issue if not issue.is_empty() else ("適用前の変更" if dirty else "適用済み")
@@ -1952,6 +1974,17 @@ func _button(parent: Control, title: String, action: Callable, identifier := "",
 		_button_colors(button,LIME,INK)
 	parent.add_child(button)
 	button.pressed.connect(action)
+	return button
+
+func _guide_confirm(parent: Control, action: Callable, identifier: String) -> Button:
+	var button := _button(parent,"OK",action,identifier)
+	var rim := Color("#64777c")
+	button.add_theme_stylebox_override("normal",_style(Color("#202b30"),EDGE,5,1,9))
+	button.add_theme_stylebox_override("hover",_style(Color("#2d3b42"),rim,5,1,9))
+	button.add_theme_stylebox_override("pressed",_style(Color("#151e22"),rim,5,1,9))
+	button.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,rim,5))
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		button.add_theme_color_override(state,TEXT)
 	return button
 
 func _button_colors(button: Button, fill: Color, color: Color) -> void:

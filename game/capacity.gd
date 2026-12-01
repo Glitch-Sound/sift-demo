@@ -12,7 +12,7 @@ const GEAR_SLOTS := 2
 const LABELS := {
 	"hardware":"HW","software":"SW","components":"コンポーネント","tactical":"タクティカル",
 	"maintenance":"エネルギー","stat":"ステータス","gear":"ギア","slots":"プロトコル",
-	"triggers":"トリガー","storage":"ストレージ","facility":"ベース","skill":"スキル",
+	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル",
 }
 
 ## 出撃義体、装備と施設接続から、8種類それぞれの総容量負担を返す。
