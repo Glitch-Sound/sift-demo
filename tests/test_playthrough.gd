@@ -38,11 +38,13 @@ func _play() -> void:
 		quit(1)
 		return
 	screen = scene.instantiate() as Control
+	screen.set("_coach_enabled",false)
 	var onboarding_path := "user://onboarding-test-%s.cfg" % Time.get_ticks_usec()
 	screen.set("_onboarding_path",onboarding_path)
 	root.add_child(screen)
 	current_scene = screen
 	await _frames()
+	await _check_startup_prologue()
 	_expect(screen != null and screen.game != null,"初回起動")
 	if failed:
 		quit(1)
@@ -225,8 +227,124 @@ func _play() -> void:
 		await _check_skip_all_chest()
 	if display_probe or window_probe:
 		await _check_depleted_battle_rewards()
+	await _check_coach_marks()
 	print("起動画面から走破: " + ("失敗" if failed else "成功"))
 	quit(int(failed))
+
+# REQ-034-S01
+func _check_startup_prologue() -> void:
+	if not _expect(screen.find_child("Prologue",true,false) != null,"起動時にプロローグを表示する"):
+		return
+	_expect(screen.game == null and screen.find_child("ResourceManager",true,false) == null
+		and screen.find_child("Resources",true,false) == null,"プロローグを読むまで探索とリソース管理を表示しない")
+	var paragraphs := [
+		"西暦20XX年",
+		"文明の維持を委ねられたAIは、合理性の果てに人類を不要と判断\n社会基盤は次々と機能を失い、人類の文明は崩壊した",
+		"生存者は荒廃した環境に適応するために義体化し、旧文明の資源にアクセスするために電脳化した",
+		"ある日、廃墟の深部から発せられた奇妙な信号を受信する",
+		"生存者たちは限られた資源を取捨選択しながら、その信号の発信源を目指す"
+	]
+	var visible_names := ["PrologueContinue"]
+	for i in range(paragraphs.size()):
+		var name := "PrologueParagraph%d" % i
+		var label := screen.find_child(name,true,false) as Label
+		if _expect(label != null,"プロローグの段落を表示する: " + name):
+			_expect(label.text.replace("\n","") == paragraphs[i].replace("\n",""),"プロローグの文面を変えない: " + name)
+			_expect(label.get_line_count() == label.text.split("\n").size(),"プロローグが意図しない位置で折り返さない: " + name)
+		visible_names.append(name)
+	_check_visible_controls(visible_names)
+	var button := screen.find_child("PrologueContinue",true,false) as Button
+	_expect(button != null and button.text == "OK","OKからプロローグを閉じる")
+	await _send_key(KEY_RIGHT)
+	_expect(screen.game == null,"プロローグは探索入力では終わらない")
+	await _capture("00-prologue")
+	await _click("PrologueContinue")
+	_expect(screen.game != null and screen.find_child("Prologue",true,false) == null
+		and screen.find_child("ResourceManager",true,false) != null,"プロローグの後に既存の初回リソース管理を開く")
+
+# REQ-033-S01, REQ-033-S02, REQ-034-S01
+func _check_coach_marks() -> void:
+	if window_probe:
+		await _resize_for_probe(Vector2i(1200,800))
+	screen.set("_web_demo",true)
+	screen.set("_coach_enabled",true)
+	screen.call("_start",true)
+	await _frames()
+	if not _expect(screen.find_child("CoachOverlay",true,false) != null,"リソース管理の初回に案内を表示する"):
+		return
+	await _verify_coach("resources","coach-01-resources")
+	await _send_key(KEY_ESCAPE)
+	if not _expect(screen.find_child("CoachOverlay",true,false) != null,"Escで初回案内をスキップできない"):
+		return
+	await _click("CoachDone")
+	await _click("CloseResources")
+	await _verify_coach("map","coach-02-map")
+	_expect(root.gui_get_focus_owner() == screen.find_child("CoachDone",true,false),"探索案内にキーボードフォーカスを移す")
+	var initial: Vector2i = screen.game.position
+	await _send_key(KEY_RIGHT)
+	_expect(screen.game.position == initial,"案内中はマップの操作を止める")
+	await _click("CoachDone")
+	await _verify_coach("compute","coach-03-compute")
+	await _send_key(KEY_RIGHT)
+	_expect(screen.game.position == initial,"演算資源の案内も閉じるまで探索を始めない")
+	await _click("CoachDone")
+	await _click("Resources")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"リソース管理の再表示では案内しない")
+	await _click("CloseResources")
+	await _tile(2,1)
+	await _verify_coach("battle","coach-04-battle")
+	await create_timer(float(screen.game.data.normal_battle_seconds)+0.1).timeout
+	_expect(screen.game.combat != null and screen.game.combat.history.is_empty(),"案内中は自動戦闘を進めない")
+	await _click("CoachDone")
+	await _click("PauseBattle")
+	for action in range(60):
+		if screen.game.combat == null:
+			break
+		await _click("StepBattle")
+	await _verify_coach("report","coach-05-result")
+	await _click("CoachDone")
+	_expect(screen.find_child("ContinueBattle",true,false) != null,"案内を閉じて報酬画面に戻る")
+	screen.call("_start",true)
+	await _frames()
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"同じ起動内の再開始で確認済み案内を出さない")
+	_expect(screen.find_child("Prologue",true,false) == null,"同じ起動内の再開始ではプロローグを表示しない")
+
+# REQ-033-S01
+func _verify_coach(key: String, capture_name: String) -> void:
+	await _verify_coach_layout(key,capture_name)
+	if window_probe:
+		await _resize_for_probe(Vector2i(800,540))
+		await _verify_coach_layout(key,capture_name + "-small")
+		await _resize_for_probe(Vector2i(1200,800))
+
+func _verify_coach_layout(key: String, capture_name: String) -> void:
+	var overlay := screen.find_child("CoachOverlay",true,false) as Control
+	if not _expect(overlay != null and str(overlay.get_meta("screen","")) == key,"画面ごとの案内を表示する: " + key):
+		return
+	var hole: Rect2 = overlay.call("highlight_rect")
+	var panel := overlay.get_node("CoachCard") as Control
+	_expect(hole.has_area() and not hole.intersects(panel.get_global_rect()),"案内カードで注目箇所を隠さない: " + key)
+	_check_visible_controls(["CoachText","CoachDone"])
+	var copy := overlay.find_child("CoachText",true,false) as Label
+	if _expect(copy != null,"案内の本文がある: " + key):
+		for paren in ["(",")","（","）"]:
+			_expect(not copy.text.contains(paren),"案内にカッコ書きを含めない: " + key)
+		var lines := copy.text.split("\n",false)
+		for line in lines:
+			_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
+		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
+	var terms := {
+		"resources":["内周","中周","外周","エネルギー","保管","装備","適用"],
+		"map":["隣のマス","最終AI"],
+		"compute":["演算資源","残周期","帰還","予備品"],
+		"battle":["プロトコル","トリガー","左メニュー","編成管理"],
+		"report":["次へ","空き","左メニュー","リソース管理"]
+	}
+	for term: String in terms[key]:
+		_expect(_label("CoachText").contains(term),"案内に必要な語を含める: %s / %s" % [key,term])
+	var buttons := overlay.find_children("*","Button",true,false)
+	_expect(buttons.size() == 1 and (buttons.front() as Button).text == "OK","案内のボタンはOKだけにする")
+	await _capture(capture_name)
 
 # REQ-017-S01, REQ-017-S09
 func _battle(inspect_result: bool, boss := false) -> void:
@@ -2112,11 +2230,20 @@ func _check_first_start(path: String) -> void:
 	if screen.find_child("CloseResources",true,false) != null:
 		await _click("CloseResources")
 	_expect(screen.game.capacity_budget() == before and screen.find_child("ResourceManager",true,false) == null,"配分を変えずに探索へ戻る")
+	_check_closed_resource_hint()
+	await _capture("resources-close-clean")
 	screen.call("_start",true)
 	await _frames()
 	_expect(screen.find_child("ResourceManager",true,false) == null,"案内を閉じた後の起動では自動表示しない")
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
+
+# REQ-022-S08
+func _check_closed_resource_hint() -> void:
+	var button := screen.find_child("Resources",true,false) as Button
+	var hint := button.get_node("FocusHint") as Control
+	_expect(button.has_focus() and not hint.visible,
+		"ダイアログを閉じた直後はフォーカスを戻してもリソース管理の名前を出さない")
 
 # REQ-027-S02
 func _check_web_launch(path: String) -> void:
@@ -2297,6 +2424,13 @@ func _check_tool_keyboard() -> void:
 	_expect(screen.find_child("CloseResources",true,false) != null,"左のアイコンをEnterで開ける")
 	await _send_key(KEY_ESCAPE)
 	_expect(screen.find_child("CloseResources",true,false) == null,"Escで探索へ戻る")
+	_check_closed_resource_hint()
+	member = screen.find_child("FieldUnit_sift",true,false) as Button
+	member.grab_focus()
+	await _send_key(KEY_TAB)
+	entry = screen.find_child("Resources",true,false) as Button
+	hint = entry.get_node("FocusHint") as Control
+	_expect(entry.has_focus() and hint.visible,"Tabで選び直せば操作名を表示する")
 	var site := screen.find_child("Facilities",true,false) as Button
 	site.grab_focus()
 	await _send_key(KEY_ENTER)

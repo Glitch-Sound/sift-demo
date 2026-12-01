@@ -6,6 +6,7 @@ const Session := preload("res://game/session.gd")
 const Combat := preload("res://game/combat.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
+const CoachOverlay := preload("res://game/coach_overlay.gd")
 const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
@@ -42,9 +43,18 @@ const PARTY_CREST_KEY := "sift-team"
 const FIELD_SIDEBAR_WIDTH := 250.0
 const FIELD_SIDEBAR_MAX_WIDTH := 320.0
 const FIELD_TOOLS_WIDTH := 50.0
+const SILENT_TOOL_FOCUS := &"silent_tool_focus"
 const FIELD_FOOTER_HEIGHT := 38.0
 const COMPUTE_LABEL_GAP := 24.0
 const COMPUTE_MIN_DIAMETER := 40.0
+# | は縦長画面でのみ使う改行位置。
+const PROLOGUE_PARAGRAPHS := [
+	"西暦20XX年",
+	"文明の維持を委ねられたAIは、|合理性の果てに人類を不要と判断\n社会基盤は次々と機能を失い、|人類の文明は崩壊した",
+	"生存者は荒廃した環境に適応するために義体化し、\n旧文明の資源にアクセスするために電脳化した",
+	"ある日、廃墟の深部から発せられた|奇妙な信号を受信する",
+	"生存者たちは限られた資源を取捨選択しながら、|その信号の発信源を目指す",
+]
 const MAP_LEGEND_ROWS := [
 	["unknown","trail","wall","barrier","door","crate","ai"],
 	["current","site","base","offline","return"],
@@ -58,6 +68,10 @@ var _resources_open := false
 var _web_demo := OS.has_feature("web")
 var _onboarding_path := "user://onboarding.cfg"
 var _onboarding_open := false
+var _coach_enabled := true
+var _coach_seen := {}
+var _coach_overlay: CoachOverlay
+var _coach_modes := {}
 var _joined_member_after_return := ""
 var _organize := false
 var _discard_id := -1
@@ -73,6 +87,7 @@ var _battle_log: ScrollContainer
 var _battle_lines: VBoxContainer
 var _battle_log_offset := -1 # -1 は末尾に追従する。
 var _startup_error := ""
+var _prologue_open := true
 var _editor_scroll := 0
 var _draft_budget := {}
 var _drag_budget := {}
@@ -80,7 +95,7 @@ var _drag_budget := {}
 func _ready() -> void:
 	theme = _game_theme()
 	_configure_window()
-	_start(true)
+	_render()
 
 func _configure_window() -> void:
 	var window := get_window()
@@ -98,6 +113,8 @@ func _enter_fullscreen() -> void:
 	get_window().mode = Window.MODE_FULLSCREEN
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_coach_overlay):
+		return
 	if game == null or game.combat == null or _paused:
 		_clock = 0.0
 		return
@@ -107,6 +124,8 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or game == null:
+		return
+	if is_instance_valid(_coach_overlay):
 		return
 	if event.keycode == KEY_ESCAPE and _organize:
 		_close_storage_step()
@@ -134,6 +153,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _start(check_onboarding := false) -> void:
+	_prologue_open = false
 	var loaded := Tuning.read()
 	_startup_error = loaded.get("error", "")
 	_editor = false
@@ -227,6 +247,8 @@ func _step_battle() -> void:
 
 func _render() -> void:
 	_save_battle_log_position()
+	_coach_overlay = null
+	_coach_modes.clear()
 	if is_instance_valid(_screen):
 		remove_child(_screen)
 		_screen.queue_free()
@@ -239,6 +261,9 @@ func _render() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _prologue_open:
+		_show_prologue()
+		return
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or _editor or _organize or _facilities_open or _resources_open):
@@ -271,6 +296,131 @@ func _render() -> void:
 		_facility_panel()
 	elif _editor:
 		_loadout()
+
+	_show_coach()
+
+func _show_prologue() -> void:
+	var center := CenterContainer.new()
+	_screen.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := _card(center,LIFT,EDGE,28)
+	var panel := card.get_parent() as PanelContainer
+	panel.name = "Prologue"
+	var title := _label(card,"SIFT",38,TEXT)
+	var passages := _column(card,16)
+	var labels: Array[Label] = []
+	for i in range(PROLOGUE_PARAGRAPHS.size()):
+		var label := _wrap(passages,"",20,CYAN if i == 0 else TEXT)
+		label.name = "PrologueParagraph%d" % i
+		labels.append(label)
+	var actions := _row(card,10)
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	var next := _button(actions,"OK",_start.bind(true),"PrologueContinue",true)
+	var fit := func():
+		var portrait := center.size.x < center.size.y
+		panel.custom_minimum_size.x = 1080 if portrait else 760
+		card.add_theme_constant_override("separation",36 if portrait else 22)
+		passages.add_theme_constant_override("separation",28 if portrait else 16)
+		title.add_theme_font_size_override("font_size",62 if portrait else 38)
+		for i in range(labels.size()):
+			labels[i].text = PROLOGUE_PARAGRAPHS[i].replace("|","\n" if portrait else "")
+			labels[i].add_theme_font_size_override("font_size",40 if portrait else 20)
+			labels[i].add_theme_constant_override("line_spacing",10 if portrait else 7)
+		next.custom_minimum_size = Vector2(160,128) if portrait else Vector2(88,40)
+		next.add_theme_font_size_override("font_size",38 if portrait else 16)
+	center.resized.connect(fit)
+	fit.call()
+	next.grab_focus()
+
+func _show_coach() -> void:
+	if not _coach_enabled:
+		return
+	var key := ""
+	var message := ""
+	var restore := ""
+	var target_names: Array[String] = []
+	if _screen.find_child("ResourceManager",true,false) != null:
+		key = "resources"
+		message = "内周はHWとSWの予算を示す。\n中周は項目ごとの予算、外周は投入量を示す。\n外周のエネルギーは残量を示す。\n拠点ではエネルギー、保管、装備を調整できる。\n円の境界か右の数値を動かし、「適用」を押す。"
+		target_names = ["BudgetRing"]
+		restore = "CloseResources"
+	elif game.combat != null:
+		key = "battle"
+		message = "戦闘は自動で進む。\nプロトコルは自分の手番で実行する。\nトリガーは条件を満たすと割り込んで発動する。\n探索の左メニューで「編成管理」を開く。\n「タクティカル」で両方を設定できる。"
+		target_names = ["BattleAllies"]
+		restore = "PauseBattle"
+	elif not game.summary.is_empty() and not _organize:
+		key = "report"
+		message = "欲しい報酬を選び、「次へ」で探索に戻る。" if not game.loot.is_empty() else "「次へ」で探索に戻る。"
+		message += "\n左メニューの「リソース管理」を開く。\n予備品を整理すると保管の空きを作れる。"
+		target_names.append("LootChoice_0" if not game.loot.is_empty() else "ContinueBattle")
+		restore = "ContinueBattle"
+	elif not (_editor or _organize or _resources_open or _facilities_open or game.completed
+			or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
+		if _coach_seen.has("map"):
+			key = "compute"
+			message = "演算資源は敵や宝箱から手に入る。\n集めた演算資源で施設を維持する。\n「残周期」は次の取込までの帰還回数。\n目標に届かないと予備品を失うことがある。"
+			target_names = ["ComputeReadings"]
+		else:
+			key = "map"
+			message = "明るい枠で示された隣のマスへ進む。\n奥にいる最終AIを倒す。"
+			var current := game.position
+			target_names = ["Tile_%d_%d" % [current.x,current.y]]
+			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
+				var adjacent := current+direction
+				if game.tile_at(adjacent) in [".","R","C","F"]:
+					target_names.append("Tile_%d_%d" % [adjacent.x,adjacent.y])
+					break
+	if key.is_empty() or _coach_seen.has(key):
+		return
+	var targets: Array[Control] = []
+	for identifier in target_names:
+		var target := _screen.find_child(identifier,true,false) as Control
+		if target != null:
+			targets.append(target)
+	if targets.is_empty():
+		return
+	_coach_seen[key] = true
+	# 穴を含めて背後の操作を止め、デフォルトのTab移動も案内内に留める。
+	for child in _screen.get_children():
+		_coach_modes[child] = child.process_mode
+		child.process_mode = Node.PROCESS_MODE_DISABLED
+	var overlay := CoachOverlay.new(targets)
+	_coach_overlay = overlay
+	overlay.set_meta("screen",key)
+	overlay.set_meta("restore",restore)
+	_screen.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := _card(overlay,LIFT,CYAN,16)
+	card.get_parent().name = "CoachCard"
+	_wrap(card,message,17,TEXT).name = "CoachText"
+	var actions := _row(card,10)
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	var done := _button(actions,"OK",_finish_coach,"CoachDone",true)
+	done.custom_minimum_size.x = 76
+	done.focus_next = NodePath(".")
+	done.focus_previous = NodePath(".")
+	overlay.attach_card(card.get_parent())
+	done.grab_focus()
+
+func _finish_coach() -> void:
+	if not is_instance_valid(_coach_overlay):
+		return
+	var key: String = _coach_overlay.get_meta("screen","")
+	var restore: String = _coach_overlay.get_meta("restore","")
+	_screen.remove_child(_coach_overlay)
+	_coach_overlay.queue_free()
+	_coach_overlay = null
+	for child: Node in _coach_modes:
+		child.process_mode = _coach_modes[child]
+	_coach_modes.clear()
+	if key == "map":
+		_show_coach()
+		return
+	if not restore.is_empty():
+		var button := _screen.find_child(restore,true,false) as Button
+		if button != null and not button.disabled:
+			button.grab_focus()
 
 func _field(parent: Control) -> void:
 	var field := _row(parent,10)
@@ -384,10 +534,12 @@ func _field_tool(parent: Control, key: String, title: String, icon: String, acti
 	button.add_child(hint)
 	_label(hint,title,14,TEXT).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.hide()
-	button.focus_entered.connect(func(): hint.visible = not button.is_hovered())
-	button.focus_exited.connect(hint.hide)
+	button.focus_entered.connect(func(): hint.visible = not button.is_hovered() and not button.has_meta(SILENT_TOOL_FOCUS))
+	button.focus_exited.connect(func():
+		hint.hide()
+		button.remove_meta(SILENT_TOOL_FOCUS))
 	button.mouse_entered.connect(hint.hide)
-	button.mouse_exited.connect(func(): hint.visible = button.has_focus())
+	button.mouse_exited.connect(func(): hint.visible = button.has_focus() and not button.has_meta(SILENT_TOOL_FOCUS))
 	return button
 
 func _resource_readings(parent: Control) -> void:
@@ -1120,7 +1272,8 @@ func _open_resources() -> void:
 	_resources_open = true
 	_draft_budget = game.capacity_budget()
 	_render()
-	_screen.find_child("CloseResources",true,false).grab_focus()
+	if not is_instance_valid(_coach_overlay):
+		_screen.find_child("CloseResources",true,false).grab_focus()
 
 func _close_resources() -> void:
 	if _onboarding_open:
@@ -1132,7 +1285,11 @@ func _close_resources() -> void:
 	_draft_budget.clear()
 	_drag_budget.clear()
 	_render()
-	_screen.find_child("Resources",true,false).grab_focus()
+	if not is_instance_valid(_coach_overlay):
+		# 閉じる操作でフォーカスを戻しても、利用者がアイコンを選び直すまでは説明を出さない。
+		var entry := _screen.find_child("Resources",true,false) as Button
+		entry.set_meta(SILENT_TOOL_FOCUS,true)
+		entry.grab_focus()
 
 func _resource_panel() -> void:
 	var panel := _overlay(1030,560)
@@ -1481,6 +1638,7 @@ func _fighters(parent: Control, heading: String, actors: Array, color: Color, al
 	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var title := _row(card,6)
 	if allied:
+		card.get_parent().name = "BattleAllies"
 		_crest(title,PARTY_CREST_KEY,Crest.Kind.PARTY,"PartyCrestBattle",20)
 	_label(title,heading,15,color)
 	for actor in actors:
