@@ -18,6 +18,7 @@ const PALETTES := [
 ]
 
 var _layers: Array = []
+var _reading: Label
 
 ## budget は2層の予算、amounts は要素別投入、energy は現在量と最大量。
 func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array) -> void:
@@ -35,7 +36,7 @@ func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array) -
 	lines.add_theme_constant_override("separation",2)
 	center.add_child(lines)
 	_add_center_label(lines,"CapacityTitle","総容量",15,15,Color("#e9f2f0"))
-	_add_center_label(lines,"CapacityReading","%d / %d" % [used,total],31,18,Color("#e9f2f0"))
+	_reading = _add_center_label(lines,"CapacityReading","%d / %d" % [used,total],31,18,Color("#e9f2f0"))
 	resized.connect(queue_redraw)
 
 func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: Array) -> Array:
@@ -81,14 +82,18 @@ func _add_sector(layer: Array, kind: String, start: float, end: float, total: in
 	if start < end:
 		layer.append({"kind":kind,"start":start/total,"end":end/total,"hint":hint})
 
-func _add_center_label(parent: Control, key: String, text: String, preferred: int, wrap_at: int, color: Color) -> void:
+func _add_center_label(parent: Control, key: String, text: String, preferred: int, wrap_at: int, color: Color) -> Label:
 	var label := Label.new()
 	label.name = key
-	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_color",color)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
+	_fit_center_label(label,text,preferred,wrap_at)
+	return label
+
+func _fit_center_label(label: Label, text: String, preferred: int, wrap_at: int) -> void:
+	label.text = text
 	var font := label.get_theme_font("font")
 	var width := font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,preferred).x
 	var pair := text.split(" / ")
@@ -99,6 +104,12 @@ func _add_center_label(parent: Control, key: String, text: String, preferred: in
 			font.get_string_size(pair[1],HORIZONTAL_ALIGNMENT_LEFT,-1,preferred).x)
 	var fitted := mini(preferred,maxi(1,floori(preferred * CENTER_TEXT_WIDTH / maxf(width,1.0))))
 	label.add_theme_font_size_override("font_size",fitted)
+
+## 枠を作り直さず編集中の予算、投入、最大量を描画へ反映する。
+func refresh(budget: Dictionary, amounts: Dictionary, total: int, energy: Array) -> void:
+	_layers = _build_layers(budget,amounts,total,energy)
+	_fit_center_label(_reading,"%d / %d" % [Capacity.total(amounts),total],31,18)
+	queue_redraw()
 
 ## 各層の扇を、1周を1とする区間で返す。
 func sectors() -> Array:

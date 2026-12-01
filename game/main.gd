@@ -6,6 +6,8 @@ const Session := preload("res://game/session.gd")
 const Combat := preload("res://game/combat.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
+const BudgetRing := preload("res://game/budget_ring.gd")
+const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
@@ -21,11 +23,6 @@ const CYAN := Color("#8be3de")
 const LIME := Color("#d9ef9e")
 const AMBER := Color("#ffc782")
 const RED := Color("#ff9b91")
-const REPORT_METRICS := {
-	"damage": ["与ダメージ", CYAN],
-	"taken": ["被ダメージ", RED],
-	"healing": ["回復", LIME],
-}
 const LOG_CREST_EDGE := 22
 const KIND := Capacity.LABELS
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","power":"威力",
@@ -34,7 +31,7 @@ const DIRECTIONS := {KEY_UP:Vector2i.UP,KEY_DOWN:Vector2i.DOWN,KEY_LEFT:Vector2i
 	KEY_W:Vector2i.UP,KEY_S:Vector2i.DOWN,KEY_A:Vector2i.LEFT,KEY_D:Vector2i.RIGHT}
 
 const PAGE_MARGIN := Vector2i(28,18)
-const DISPLAY_BUTTON_SIZE := Vector2i(116,38)
+const OVERLAY_VERTICAL_INSET := 56.0
 const MIN_WINDOW_SIZE := Vector2i(800,540)
 const TILE_GAP := 2
 const MIN_TILE_EDGE := 30
@@ -44,23 +41,23 @@ const PARTY_CREST_KEY := "sift-team"
 const FIELD_SIDEBAR_WIDTH := 250.0
 const FIELD_SIDEBAR_MAX_WIDTH := 320.0
 const FIELD_TOOLS_WIDTH := 50.0
+const FIELD_FOOTER_HEIGHT := 38.0
 const MAP_LEGEND_ROWS := [
 	["unknown","trail","wall","barrier","door","crate","ai"],
 	["current","site","base","offline","return"],
 ]
 
 var game: Session
-var _display_button: Button
 var _screen: Control
 var _editor := false
 var _facilities_open := false
+var _resources_open := false
 var _organize := false
 var _discard_id := -1
 var _member := "sift"
 var _tab := "parts"
 var _editor_return: Dictionary[String,String] = {}
 var _loot_selection: Array[bool] = []
-var _restart := false
 var _paused := false
 var _fast := false
 var _clock := 0.0
@@ -72,6 +69,7 @@ var _startup_error := ""
 var _editor_scroll := 0
 var _draft_budget := {}
 var _draft_shared := {}
+var _drag_budget := {}
 
 func _ready() -> void:
 	theme = _game_theme()
@@ -84,35 +82,14 @@ func _configure_window() -> void:
 	if DisplayServer.get_name() == "headless" or window.is_embedded():
 		return
 	window.min_size = MIN_WINDOW_SIZE
-	_display_button = _button(self,"全画面表示",_toggle_display_mode,"ToggleDisplayMode")
-	_display_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_display_button.offset_left = -PAGE_MARGIN.x - DISPLAY_BUTTON_SIZE.x
-	_display_button.offset_top = -PAGE_MARGIN.y - DISPLAY_BUTTON_SIZE.y
-	_display_button.offset_right = -PAGE_MARGIN.x
-	_display_button.offset_bottom = -PAGE_MARGIN.y
-	window.size_changed.connect(_sync_display_button)
-	window.focus_entered.connect(_sync_display_button)
 	if OS.get_name() == "macOS":
 		if window.has_focus():
 			_enter_fullscreen.call_deferred()
 		else:
 			window.focus_entered.connect(_enter_fullscreen,CONNECT_ONE_SHOT)
-	_sync_display_button()
 
 func _enter_fullscreen() -> void:
 	get_window().mode = Window.MODE_FULLSCREEN
-	_sync_display_button()
-
-func _is_fullscreen() -> bool:
-	return get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
-
-func _toggle_display_mode() -> void:
-	get_window().mode = Window.MODE_WINDOWED if _is_fullscreen() else Window.MODE_FULLSCREEN
-	_sync_display_button()
-
-func _sync_display_button() -> void:
-	if is_instance_valid(_display_button):
-		_display_button.text = "ウィンドウ表示" if _is_fullscreen() else "全画面表示"
 
 func _process(delta: float) -> void:
 	if game == null or game.combat == null or _paused:
@@ -129,13 +106,16 @@ func _input(event: InputEvent) -> void:
 		_close_storage_step()
 		get_viewport().set_input_as_handled()
 		return
-	if event.keycode == KEY_ESCAPE and (_editor or _restart or _facilities_open):
-		_restart = false
+	if event.keycode == KEY_ESCAPE and _resources_open:
+		_close_resources()
+		get_viewport().set_input_as_handled()
+		return
+	if event.keycode == KEY_ESCAPE and (_editor or _facilities_open):
 		_facilities_open = false
 		_close_editor()
 		get_viewport().set_input_as_handled()
 		return
-	if _editor or _organize or _restart or _facilities_open or game.completed or game.combat != null or not game.loot.is_empty() or not game.summary.is_empty() or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty():
+	if _editor or _organize or _facilities_open or _resources_open or game.completed or game.combat != null or not game.loot.is_empty() or not game.summary.is_empty() or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty():
 		return
 	if DIRECTIONS.has(event.keycode):
 		_tile(game.position + DIRECTIONS[event.keycode])
@@ -152,9 +132,9 @@ func _start() -> void:
 	_startup_error = loaded.get("error", "")
 	_editor = false
 	_facilities_open = false
+	_resources_open = false
 	_organize = false
 	_discard_id = -1
-	_restart = false
 	_loot_selection.clear()
 	_paused = false
 	_fast = false
@@ -163,6 +143,7 @@ func _start() -> void:
 	_editor_return.clear()
 	_draft_budget.clear()
 	_draft_shared.clear()
+	_drag_budget.clear()
 	_editor_scroll = 0
 	if _startup_error.is_empty():
 		var config: Dictionary = loaded.data
@@ -188,7 +169,7 @@ func _tile(point: Vector2i) -> void:
 		_act(game.move.bind(point - game.position))
 
 func _can_open_editor() -> bool:
-	return not (_editor or _organize or _restart or _facilities_open) and game.can_edit("line")
+	return not (_editor or _organize or _facilities_open or _resources_open) and game.can_edit("line")
 
 func _open_editor(shortcut := "") -> void:
 	if not _can_open_editor():
@@ -209,8 +190,6 @@ func _open_editor(shortcut := "") -> void:
 
 func _close_editor() -> void:
 	_editor = false
-	_draft_budget.clear()
-	_draft_shared.clear()
 	var source: String = _editor_return.get("source","")
 	if not source.is_empty():
 		_member = _editor_return.member
@@ -245,7 +224,7 @@ func _render() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
-			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or _editor or _organize or _restart or _facilities_open):
+			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or _editor or _organize or _facilities_open or _resources_open):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -269,12 +248,12 @@ func _render() -> void:
 		_recruitment()
 	elif not game.return_alert.is_empty():
 		_forced_return()
+	elif _resources_open:
+		_resource_panel()
 	elif _facilities_open:
 		_facility_panel()
 	elif _editor:
 		_loadout()
-	elif _restart:
-		_restart_prompt()
 
 func _field(parent: Control) -> void:
 	var field := _row(parent,10)
@@ -289,6 +268,9 @@ func _field(parent: Control) -> void:
 	var ribbon := _card(field,PANEL,EDGE,10)
 	var resources := ribbon.get_parent() as PanelContainer
 	resources.name = "ResourcePanel"
+	var resource_style := resources.get_theme_stylebox("panel") as StyleBoxFlat
+	resource_style.set_border_width_all(0)
+	resource_style.draw_center = false
 	_resource_readings(ribbon)
 	var reflow := _fit_resource_width.bind(resources)
 	_screen.resized.connect(reflow)
@@ -350,16 +332,24 @@ func _field_tools(parent: Control) -> void:
 	var tools := _column(parent,8)
 	tools.name = "FieldTools"
 	tools.custom_minimum_size.x = FIELD_TOOLS_WIDTH
-	_field_tool(tools,"Loadout","編成・タクティカル","settings-2",_open_editor).disabled = game.completed
-	if game.owned_facilities.has(game.position) and not game.completed:
-		_field_tool(tools,"Facilities","施設管理","map-pin",_open_facilities)
-	_field_tool(tools,"Return","帰還","undo-2",func(): _act(game.return_to_base)).disabled = not game.underway or game.completed
+	var finished := "走破を完了しました。" if game.completed else ""
+	_field_tool(tools,"Resources","リソース管理","cpu",_open_resources,finished)
+	_field_tool(tools,"Loadout","編成管理","settings-2",_open_editor,finished)
+	var facility_lock := finished
+	if facility_lock.is_empty() and not game.owned_facilities.has(game.position):
+		facility_lock = "確保済み施設の現地で開けます。"
+	_field_tool(tools,"Facilities","施設管理","map-pin",_open_facilities,facility_lock)
+	var return_lock := finished
+	if return_lock.is_empty() and not game.underway:
+		return_lock = "探索に出発すると帰還できます。"
+	_field_tool(tools,"Return","帰還","undo-2",func(): _act(game.return_to_base),return_lock)
 
-func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable) -> Button:
+func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable, disabled_reason: String) -> Button:
 	var button := _button(parent,"",action,key)
 	button.custom_minimum_size.y = 40
-	button.tooltip_text = title
+	button.tooltip_text = title if disabled_reason.is_empty() else title + "\n" + disabled_reason
 	button.accessibility_name = title
+	button.disabled = not disabled_reason.is_empty()
 	button.icon = Lucide.texture(icon)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_constant_override("icon_max_width",22)
@@ -390,17 +380,6 @@ func _resource_readings(parent: Control) -> void:
 	var ring := CapacityRing.new(budget,amounts,int(game.data.capacity),energy)
 	ring.name = "CapacityGauge"
 	parent.add_child(ring)
-	var help := _button(ring,"?",_toggle_resource_help.bind(ring,budget,amounts),"ResourceHelp")
-	help.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	help.offset_left = -34
-	help.offset_bottom = 30
-	help.tooltip_text = "予算と投入の内訳を表示"
-	help.accessibility_name = "予算と投入の内訳"
-	help.focus_exited.connect(_hide_resource_help.bind(ring))
-	help.gui_input.connect(func(event: InputEvent):
-		if event.is_action_pressed("ui_cancel"):
-			_hide_resource_help(ring)
-			help.accept_event())
 	_capacity_legend(parent,budget,amounts,energy)
 
 func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, energy: Array) -> void:
@@ -452,46 +431,6 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 	entry.add_child(swatch)
 	_label(entry,KIND[key],15,TEXT)
 	return entry
-
-func _toggle_resource_help(ring: Control, budget: Dictionary, amounts: Dictionary) -> void:
-	if ring.has_node("ResourceHelpPanel"):
-		_hide_resource_help(ring)
-		return
-	var content := _card(ring,LIFT,EDGE,9)
-	var panel := content.get_parent() as PanelContainer
-	panel.name = "ResourceHelpPanel"
-	panel.z_index = 1
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	panel.offset_top = 34
-	_label(content,"内周　HW / SW予算",14,TEXT)
-	_label(content,"中周　カテゴリ予算",13,TEXT)
-	_wrap(content,"外周　投入容量 / エネルギーは残量",13,TEXT)
-	_label(content,"HW %d / SW %d / 総容量 %d" % [budget.hardware,budget.software,game.data.capacity],13,MUTED)
-	var rows := GridContainer.new()
-	rows.columns = 2
-	rows.add_theme_constant_override("h_separation",8)
-	content.add_child(rows)
-	for category in Capacity.ELEMENTS:
-		_label(rows,KIND[category],13,CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][category])
-		_label(rows,"%d / %d" % [Capacity.category_total(amounts,category),budget[category]],13,TEXT)
-	_wrap(content,"エネルギー %は残量 / 最大。他の%は投入 / 予算。—は分母なし。",12,MUTED)
-	_wrap(content,"空白　未投入 / エネルギー消費分",12,MUTED)
-	_wrap(content,"エネルギー　移動1歩 %d。開通と回復にも使う。" % game.move_cost(),12,MUTED)
-
-func _hide_resource_help(ring: Control) -> void:
-	var panel := ring.get_node_or_null("ResourceHelpPanel")
-	if panel != null:
-		ring.remove_child(panel)
-		panel.queue_free()
-
-func _bar_segment(parent: HBoxContainer, amount: int, color: Color) -> void:
-	var segment := Panel.new()
-	segment.custom_minimum_size.y = 9
-	segment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	segment.size_flags_stretch_ratio = float(amount)
-	segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	segment.add_theme_stylebox_override("panel",_style(color,EDGE if color == INK else color,2))
-	parent.add_child(segment)
 
 func _map(parent: VBoxContainer) -> void:
 	var top := _row(parent,8)
@@ -604,6 +543,7 @@ func _keep_nearby_visible(area: ScrollContainer, grid: GridContainer, current: V
 
 func _exploration_actions(parent: Control) -> void:
 	var actions := _row(parent,8)
+	actions.custom_minimum_size.y = FIELD_FOOTER_HEIGHT
 	var message := game.notice
 	var status := _label(actions,message,13,AMBER)
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -612,11 +552,6 @@ func _exploration_actions(parent: Control) -> void:
 	status.tooltip_text = message
 	if _can_interact():
 		_button(actions,_interact_name(),func(): _act(game.interact),"Interact",true).tooltip_text = "E で現在地の操作を行う。"
-	_button(actions,"最初から",_show_restart,"Restart")
-	if is_instance_valid(_display_button):
-		var space := Control.new()
-		space.custom_minimum_size = DISPLAY_BUTTON_SIZE
-		actions.add_child(space)
 
 func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保。接続は現地で行う（容量 %d）。" % int(site.connection_cost)
@@ -632,6 +567,8 @@ func _interact() -> void:
 		_act(game.interact)
 
 func _open_facilities() -> void:
+	if not _can_open_editor() or not game.owned_facilities.has(game.position):
+		return
 	_facilities_open = true
 	_render()
 
@@ -787,18 +724,6 @@ func _forced_return() -> void:
 	_wrap(panel,"帰還先  %s" % game.base_name(alert.destination),16,CYAN).name = "ForcedReturnDestination"
 	_button(panel,"確認",func(): _act(game.dismiss_return_alert),"DismissReturn",true)
 
-func _show_restart() -> void:
-	_restart = true
-	_render()
-
-func _restart_prompt() -> void:
-	var panel := _overlay(555,0)
-	_label(panel,"走破を最初から",26,TEXT)
-	_wrap(panel,"進行中の探索を初期化し、調整ファイルを読み直して新しい走破を始める。",15,MUTED)
-	var actions := _row(panel,7)
-	_button(actions,"戻る",func(): _restart = false; _render(),"CancelRestart")
-	_button(actions,"初期化して開始",_start,"ConfirmRestart",true)
-
 func _pickup() -> void:
 	var panel := _overlay(760,425)
 	_label(panel,"宝箱",27,TEXT)
@@ -847,12 +772,16 @@ func _choose_reward(keep: bool, index: int, choice: Button, count: Label) -> voi
 	count.text = _reward_count_text()
 	_update_reward_space()
 
-func _reward_actions(parent: Control, confirm_id: String) -> void:
-	var actions := _row(parent,8)
-	var hint := _wrap(actions,"",14,MUTED)
+func _reward_actions(parent: Control, confirm_id: String, stacked := false) -> void:
+	var footer := parent if stacked else _row(parent,8)
+	var hint := _wrap(footer,"",14,MUTED)
 	hint.name = "RewardSpace"
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var actions := _row(footer,8) if stacked else footer as HBoxContainer
+	if stacked:
+		actions.alignment = BoxContainer.ALIGNMENT_END
+		hint.visible = not game.loot.is_empty()
 	if not game.loot.is_empty():
 		_button(actions,"予備品を整理",_open_storage,"RewardStorage").disabled = game.reserve_count() == 0
 		_button(actions,"全取得",_confirm_rewards.bind(true),"ClaimAllLoot").custom_minimum_size.x = 96
@@ -946,7 +875,7 @@ func _loadout() -> void:
 	panel.get_parent().name = "LoadoutPanel"
 	var head := _row(panel,10)
 	_party_identity(_row(head,6),"Editor",str(ProjectSettings.get_setting("application/config/name")),27)
-	var title := _label(head,"編成・タクティカル",26,TEXT)
+	var title := _label(head,"編成管理",26,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var limit := int(game.data.capacity)
 	var used := game.used_capacity()
@@ -967,12 +896,10 @@ func _loadout() -> void:
 	var tabs := _row(middle,8)
 	_button(tabs,"部品と採用",func(): _switch_tab("parts"),"PartsTab",_tab == "parts")
 	_button(tabs,"タクティカル",func(): _switch_tab("lines"),"LinesTab",_tab == "lines")
-	_button(tabs,"予算・投入",func(): _switch_tab("allocation"),"AllocationTab",_tab == "allocation")
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
 		"parts": _parts(middle)
-		"allocation": _allocation_editor(middle)
 		_: _protocols(middle)
 
 func _member_card(parent: Control, key: String) -> void:
@@ -1011,78 +938,184 @@ func _editor_character(parent: Control) -> void:
 		[game.gear_count(_member),Capacity.GEAR_SLOTS,stats.slots,stats.triggers,game.move_cost()],15,CYAN)
 	limits.name = "GearProtocolLimits"
 
-func _allocation_editor(parent: Control) -> void:
-	if _draft_budget.is_empty():
-		_draft_budget = game.capacity_budget()
-		_draft_shared = game.shared_allocation()
+func _open_resources() -> void:
+	if not _can_open_editor():
+		return
+	_resources_open = true
+	_draft_budget = game.capacity_budget()
+	_draft_shared = game.shared_allocation()
+	_render()
+	_screen.find_child("CloseResources",true,false).grab_focus()
+
+func _close_resources() -> void:
+	_resources_open = false
+	_draft_budget.clear()
+	_draft_shared.clear()
+	_drag_budget.clear()
+	_render()
+	_screen.find_child("Resources",true,false).grab_focus()
+
+func _resource_panel() -> void:
+	var panel := _overlay(1030,560)
+	panel.get_parent().name = "ResourceManager"
+	var title := _row(panel,10)
+	var heading := _label(title,"リソース管理",26,TEXT)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_button(title,"探索に戻る",_close_resources,"CloseResources")
 	var editable := game.can_edit("allocation")
-	var list := _scroll(parent)
+	var content := _row(panel,18)
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var chart := _column(content,7)
+	chart.custom_minimum_size.x = 350
+	var ring := BudgetRing.new(_draft_budget,_draft_amounts(),int(game.data.capacity),_draft_energy(),editable)
+	ring.name = "BudgetRing"
+	chart.add_child(ring)
+	var guide := _label(chart,"内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入",14,MUTED)
+	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if editable:
+		var hint := _label(chart,"□ 内周   ○ 中周   境界をドラッグ",14,CYAN)
+		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	var list := _scroll(content)
 	list.get_parent().name = "BudgetScroll"
-	var footer := _row(parent,8)
+	var footer := _row(panel,8)
 	var message := _wrap(footer,"",14,MUTED)
 	message.name = "BudgetMessage"
 	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var apply := _button(footer,"適用",_apply_budget_edit,"ApplyBudget",true)
 	apply.custom_minimum_size.x = 76
-	var investment_labels := {}
-	var preview := _review_budget.bind(message,apply,investment_labels)
-	var amounts := game.capacity_breakdown()
+
+	var inputs := {}
+	var labels := {}
+	var preview := _review_budget.bind(ring,inputs,labels,message,apply)
 	var groups := _row(list,8)
 	for group in Capacity.GROUPS:
 		var card := _card(groups,LIFT,EDGE,8)
 		(card.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_budget_input(card,KIND[group] + "予算","Budget_" + group,group,_draft_budget,editable,preview)
+		_budget_input(card,group,KIND[group],"Budget_",editable,inputs,labels,preview)
 		for category in Capacity.GROUPS[group]:
-			var label := _budget_input(card,"%s  ·  投入 %d" % [KIND[category],Capacity.category_total(amounts,category)],
-				"Budget_" + category,category,_draft_budget,editable,preview)
-			if category in ["maintenance","storage"]:
-				investment_labels[category] = label
+			_budget_input(card,category,KIND[category],"Budget_",editable,inputs,labels,preview)
+
 	var investment := _card(list,LIFT,EDGE,8)
 	_label(investment,"最大量への投入",15,CYAN)
+	var shared := _row(investment,14)
 	for key in ["maintenance","storage"]:
-		_budget_input(investment,KIND[key],"Allocation_" + key,key,_draft_shared,editable,preview)
+		var column := _column(shared,6)
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_budget_input(column,key,KIND[key],"Allocation_",editable,inputs,labels,preview)
 	_button(list,"予備品を整理",_open_storage,"AllocationStorage").disabled = game.reserve_count() == 0
+
+	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
+	ring.boundary_moved.connect(_drag_boundary.bind(preview))
+	ring.drag_finished.connect(func(): _drag_budget.clear())
 	preview.call()
 
-func _budget_input(parent: Control, title: String, identifier: String, key: String, values: Dictionary,
-		editable: bool, preview: Callable) -> Label:
+func _budget_input(parent: Control, key: String, title: String, prefix: String, editable: bool,
+		inputs: Dictionary, labels: Dictionary, preview: Callable) -> void:
 	var row := _row(parent,6)
+	if prefix == "Budget_":
+		var layer := CapacityRing.Layer.INNER if Capacity.GROUPS.has(key) else CapacityRing.Layer.MIDDLE
+		var swatch := ColorRect.new()
+		swatch.color = CapacityRing.PALETTES[layer][key]
+		swatch.custom_minimum_size = Vector2(8,8)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(swatch)
 	var label := _wrap(row,title,14,TEXT)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var input := SpinBox.new()
-	input.name = identifier
-	input.custom_minimum_size.x = 80
+	input.name = prefix+key
+	input.custom_minimum_size.x = 76
 	input.max_value = int(game.data.capacity)
 	input.step = 1
 	input.editable = editable
-	input.update_on_text_changed = true
-	input.value = int(values[key])
 	input.get_line_edit().accessibility_name = title
-	input.value_changed.connect(func(value: float):
-		values[key] = int(value)
-		preview.call())
 	row.add_child(input)
-	return label
+	inputs[prefix+key] = input
+	labels[prefix+key] = label
+	input.value_changed.connect(_change_budget_input.bind(prefix,key,preview))
 
-func _review_budget(message: Label, apply: Button, investment_labels: Dictionary) -> void:
-	var issue := game.capacity_plan_issue(_draft_budget,_draft_shared)
+func _draft_amounts() -> Dictionary:
 	var amounts := game.capacity_breakdown()
-	for key in investment_labels:
-		var current := int(amounts[key])
-		var planned := current - game.allocation(key) + int(_draft_shared[key])
-		var label: Label = investment_labels[key]
-		label.text = "%s  ·  投入 %d" % [KIND[key],current]
-		if current != planned:
-			label.text += " → %d" % planned
-	message.text = issue
-	message.add_theme_color_override("font_color",AMBER)
-	apply.disabled = not issue.is_empty() or (_draft_budget == game.capacity_budget() and _draft_shared == game.shared_allocation())
+	for key in _draft_shared:
+		amounts[key] = int(amounts[key])-game.allocation(key)+int(_draft_shared[key])
+	return amounts
+
+func _draft_energy() -> Array:
+	var maximum := game.maintenance_limit()+int(game.data.maintenance_per_capacity)*(
+		int(_draft_shared.maintenance)-game.allocation("maintenance"))
+	return [mini(game.maintenance,maximum),maximum]
+
+func _drag_boundary(group: String, index: int, target: int, preview: Callable) -> void:
+	if _drag_budget.is_empty() or not game.can_edit("allocation"):
+		return
+	_draft_budget = _drag_budget.duplicate()
+	Capacity.move_boundary(_draft_budget,Capacity.minimum_budget(_draft_amounts()),int(game.data.capacity),group,index,target)
+	preview.call()
+
+func _change_budget_input(value: float, prefix: String, key: String, preview: Callable) -> void:
+	if not game.can_edit("allocation"):
+		return
+	var requested := int(value)
+	var limit := int(game.data.capacity)
+	var amounts := _draft_amounts()
+	var minimum := Capacity.minimum_budget(amounts)
+	if prefix == "Allocation_":
+		var equipped := int(amounts[key])-int(_draft_shared[key])
+		var floor := 0
+		if key == "storage":
+			var missing := game.reserve_count()-int(game.data.base_storage)
+			floor = maxi(0,ceili(float(missing)/maxi(1,int(game.data.storage_per_capacity))))
+		_draft_shared[key] = clampi(requested,floor,int(_draft_budget[key])-equipped)
+	elif Capacity.GROUPS.has(key):
+		Capacity.move_boundary(_draft_budget,minimum,limit,"",0,requested if key == "hardware" else limit-requested)
+	else:
+		for group in Capacity.GROUPS:
+			var categories: Array = Capacity.GROUPS[group]
+			var index := categories.find(key)
+			if index < 0:
+				continue
+			var delta := requested-int(_draft_budget[key])
+			if index == categories.size()-1:
+				index -= 1
+				delta = -delta
+			var target := Capacity.boundary_offset(_draft_budget,group,index)+delta
+			Capacity.move_boundary(_draft_budget,minimum,limit,group,index,target)
+			break
+	preview.call()
+
+func _review_budget(ring: BudgetRing, inputs: Dictionary, labels: Dictionary, message: Label, apply: Button) -> void:
+	var amounts := _draft_amounts()
+	var minimum := Capacity.minimum_budget(amounts)
+	var energy := _draft_energy()
+	ring.refresh(_draft_budget,amounts,int(game.data.capacity),energy)
+	for key in _draft_budget:
+		var id := "Budget_"+str(key)
+		_refresh_budget_input(inputs[id],int(_draft_budget[key]))
+		var label: Label = labels[id]
+		label.text = "%s · 投入 %d" % [KIND[key],minimum[key]]
+	for key in _draft_shared:
+		var id := "Allocation_"+str(key)
+		_refresh_budget_input(inputs[id],int(_draft_shared[key]))
+		var label: Label = labels[id]
+		var maximum: int = energy[1] if key == "maintenance" else Capacity.storage_limit(game.data,int(_draft_shared.storage))
+		label.text = "%s · 上限 %d" % [KIND[key],maximum]
+	var issue := game.capacity_plan_issue(_draft_budget,_draft_shared)
+	var dirty := _draft_budget != game.capacity_budget() or _draft_shared != game.shared_allocation()
+	message.text = issue if not issue.is_empty() else ("適用前の変更" if dirty else "適用済み")
+	message.add_theme_color_override("font_color",AMBER if not issue.is_empty() else MUTED)
+	apply.disabled = not issue.is_empty() or not dirty
+
+func _refresh_budget_input(input: SpinBox, value: int) -> void:
+	input.set_value_no_signal(value)
+	input.get_line_edit().text = str(value)
 
 func _apply_budget_edit() -> void:
 	if game.apply_capacity_plan(_draft_budget,_draft_shared):
-		_draft_budget.clear()
-		_draft_shared.clear()
+		_draft_budget = game.capacity_budget()
+		_draft_shared = game.shared_allocation()
+	_drag_budget.clear()
 	_render()
 
 func _parts(parent: VBoxContainer) -> void:
@@ -1339,85 +1372,127 @@ func _summary() -> void:
 	_label(summary,"撃破 %d" % report.defeated.size(),14,TEXT)
 	_battle_supplies(panel,report)
 
-	var list := _scroll(panel)
-	list.get_parent().name = "ReportScroll"
-	var overview := BoxContainer.new()
-	overview.name = "ReportOverview"
-	overview.add_theme_constant_override("separation",12)
-	list.add_child(overview)
-	overview.resized.connect(func(): overview.vertical = overview.size.x < 780)
-	var rewards := _card(overview,PANEL,EDGE,8)
-	rewards.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rewards.get_parent().size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var columns := _row(panel,12)
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var stats := _scroll(columns)
+	var stats_scroll := stats.get_parent() as ScrollContainer
+	stats_scroll.name = "ReportScroll"
+	stats_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_scroll.size_flags_stretch_ratio = 1.3
+	_team_performance(stats,report.metrics)
+	_outcome_details(stats,report)
+	_report_actions(stats,report)
+
+	var rewards := _card(columns,PANEL,EDGE,8)
+	var reward_panel := rewards.get_parent() as PanelContainer
+	reward_panel.name = "ReportRewards"
+	reward_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var count := _reward_count(rewards)
-	_reward_rows(rewards,count)
-	_combat_metrics(overview,report.metrics)
-	_outcome_details(list,report)
-	_report_details(list,report)
-	_reward_actions(panel,"ContinueBattle")
+	var list := _scroll(rewards)
+	list.get_parent().name = "ReportRewardScroll"
+	_reward_rows(list,count)
+	_reward_actions(rewards,"ContinueBattle",true)
 
 func _battle_supplies(parent: Control, report: Dictionary) -> void:
 	var left := int(report.starting_maintenance - report.total_spend)
-	var strip := _row(parent,3)
-	strip.name = "BattleSupplyBar"
-	for part in [[report.battle_spend,AMBER],[report.after_spend,CYAN],[left,INK]]:
-		if part[0] > 0:
-			_bar_segment(strip,part[0],part[1])
-	if strip.get_child_count() == 0:
-		_bar_segment(strip,1,INK)
 	_wrap(parent,"エネルギー   戦闘中回復 %d   /   戦後回復 %d   /   合計 %d   ·   残り %d" %
 		[report.battle_spend,report.after_spend,report.total_spend,left],14,MUTED).name = "ExpenseBreakdown"
 
-func _combat_metrics(parent: Control, metrics: Dictionary) -> void:
-	var maximum := 1
-	for actor in metrics.values():
-		maximum = maxi(maximum,maxi(actor.damage,maxi(actor.taken,actor.healing)))
-	var figures := _card(parent,PANEL,EDGE,8)
-	figures.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	figures.get_parent().size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_label(figures,"義体別の実績   ·   共通目盛 0–%d" % maximum,16,CYAN)
+func _team_performance(parent: Control, metrics: Dictionary) -> void:
+	var team := _card(parent,PANEL,EDGE,8)
+	team.get_parent().name = "ReportTeam"
+	_label(team,"チーム実績",16,CYAN)
+	var layout := _row(team,12)
+	var ring := BattleReportRing.new(metrics)
+	ring.name = "ReportTeamRing"
+	layout.add_child(ring)
+
+	var table := GridContainer.new()
+	table.columns = 4
+	table.add_theme_constant_override("h_separation",10)
+	table.add_theme_constant_override("v_separation",5)
+	table.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	table.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	layout.add_child(table)
+	_label(table,"",14,MUTED)
+	for field in BattleReportRing.METRICS:
+		var heading_group := _row(table,4)
+		heading_group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		heading_group.alignment = BoxContainer.ALIGNMENT_END
+		_report_swatch(heading_group,"ReportMetricSwatch_" + field,ring.metric_color(field))
+		var heading := _label(heading_group,BattleReportRing.METRICS[field][0],14,MUTED)
+		heading.name = "ReportMetricHeading_" + field
+		if field == "healing":
+			heading.mouse_filter = Control.MOUSE_FILTER_PASS
+			heading.tooltip_text = "戦闘中に義体が回復した量。戦後回復の消費は上のエネルギー内訳に表示。"
+	var total_heading := _label(table,"合計",15,TEXT)
+	total_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	for field in BattleReportRing.METRICS:
+		_report_metric_cell(table,str(ring.totals[field]),23,TEXT).name = "ReportTotal_" + field
+
 	for key in metrics:
 		var actor: Dictionary = metrics[key]
-		var member := _card(figures,LIFT,EDGE,7)
-		var identity := _row(member,6)
-		_crest(identity,key,Crest.Kind.UNIT,"ReportCrest_" + key,20)
-		_label(identity,actor.name,16,LIME)
-		var bars := _row(member,8)
-		for field in REPORT_METRICS:
-			var metric := _column(bars,2)
-			metric.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var appearance: Array = REPORT_METRICS[field]
-			var tag := "%s_%s" % [key,field]
-			_label(metric,"%s %d" % [appearance[0],actor[field]],13,TEXT).name = "MetricValue_" + tag
-			_meter(metric,actor[field],maximum,appearance[1],5,"MetricBar_" + tag)
+		var identity := _row(table,4)
+		_report_swatch(identity,"ReportSwatch_" + key,ring.member_color(key))
+		_crest(identity,key,Crest.Kind.UNIT,"ReportCrest_" + key,18)
+		var name := _label(identity,actor.name,15,TEXT)
+		name.name = "ReportUnit_" + key
+		name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		for field in BattleReportRing.METRICS:
+			var total := ring.totals[field]
+			var amount := int(actor[field])
+			var share := "%d%%" % roundi(100.0*amount/total) if total > 0 else "—"
+			var cell := _report_metric_cell(table,share,15,TEXT if total > 0 else MUTED)
+			cell.name = "ReportShare_%s_%s" % [key,field]
+			cell.mouse_filter = Control.MOUSE_FILTER_PASS
+			cell.tooltip_text = "%s · %s %d / %d" % [actor.name,BattleReportRing.METRICS[field][0],amount,total]
 
-func _report_details(list: Control, report: Dictionary) -> void:
-	_label(list,"行動の集計",17,CYAN)
-	var cards := GridContainer.new()
-	cards.add_theme_constant_override("h_separation",8)
-	cards.add_theme_constant_override("v_separation",8)
-	list.add_child(cards)
-	list.resized.connect(_fit_report_cards.bind(cards))
+func _report_swatch(parent: Control, identifier: String, color: Color) -> void:
+	var swatch := ColorRect.new()
+	swatch.name = identifier
+	swatch.color = color
+	swatch.custom_minimum_size = Vector2(7,7)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(swatch)
+
+func _report_metric_cell(parent: Control, value: String, font_size: int, color: Color) -> Label:
+	var cell := _label(parent,value,font_size,color)
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return cell
+
+func _report_actions(parent: Control, report: Dictionary) -> void:
+	_label(parent,"行動の集計",16,CYAN).name = "ReportActionsHeading"
 	for key in report.metrics:
-		var actor: Dictionary = report.metrics[key]
-		var card := _card(cards,PANEL,EDGE,10)
-		card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var identity := _row(card,7)
-		_label(identity,actor.name,18,LIME)
-		_label(card,"プロトコル別実行回数",14,CYAN)
-		_report_counts(card,report.executed[key])
-		_label(card,"トリガー発動 %d 回" % int(report.triggered[key]),14,CYAN).name = "TriggerReport_" + key
-		var reasons: Dictionary = report.passed[key]
-		var pass_count := 0
-		for count in reasons.values():
-			pass_count += int(count)
-		_label(card,"行動見送り %d 回" % pass_count,14,AMBER if pass_count > 0 else MUTED)
-		if pass_count > 0:
-			_report_counts(card,reasons)
+		var body := _card(parent,PANEL,EDGE,8)
+		var identity := _row(body,6)
+		identity.name = "ActionIdentity_" + key
+		_crest(identity,key,Crest.Kind.UNIT,"ActionReportCrest_" + key,18)
+		_label(identity,report.metrics[key].name,15,LIME).name = "ActionUnit_" + key
 
-func _fit_report_cards(cards: GridContainer) -> void:
-	var list := cards.get_parent() as Control
-	cards.columns = 2 if list.size.x >= 1020.0 else 1
+		var rows: Array = report.ranked_actions[key]
+		if rows.is_empty():
+			_label(body,"実行なし",14,MUTED).name = "ReportNoActions_" + key
+			continue
+		var table := GridContainer.new()
+		table.name = "ReportActionTable_" + key
+		table.columns = 3
+		table.add_theme_constant_override("h_separation",10)
+		table.add_theme_constant_override("v_separation",4)
+		body.add_child(table)
+		_label(table,"種別",13,MUTED)
+		_label(table,"内容",13,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_label(table,"回数",13,MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		for entry in rows:
+			var trigger: bool = entry.source == "trigger"
+			var kind := _label(table,"トリガー" if trigger else "プロトコル",14,CYAN if trigger else MUTED)
+			kind.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			var content := _wrap(table,entry.content,14,TEXT)
+			content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var count := _label(table,"%d 回" % entry.count,14,TEXT)
+			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			count.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 
 func _outcome_details(parent: Control, report: Dictionary) -> void:
 	if report.result == "wipe":
@@ -1434,12 +1509,6 @@ func _outcome_details(parent: Control, report: Dictionary) -> void:
 		_label(parent,"帰還先  %s" % game.base_name(game.registered_base),14,MUTED)
 	elif report.result == "escape":
 		_wrap(parent,"1ラウンドの間に HP とエネルギーが変わらず、敵が逃走。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
-
-func _report_counts(parent: Control, counters: Dictionary) -> void:
-	if counters.is_empty():
-		_label(parent,"0 回",13,MUTED)
-	for count in counters:
-		_wrap(parent,"%s   ×%d" % [count,counters[count]],13,MUTED)
 
 func _overlay(width: float, height: float) -> VBoxContainer:
 	var shade := ColorRect.new()
@@ -1459,7 +1528,7 @@ func _overlay(width: float, height: float) -> VBoxContainer:
 	return panel
 
 func _fit_overlay(box: PanelContainer, minimum: Vector2) -> void:
-	var available := _screen.size - Vector2(PAGE_MARGIN.x*2,PAGE_MARGIN.y*2 + DISPLAY_BUTTON_SIZE.y*2)
+	var available := _screen.size - Vector2(PAGE_MARGIN.x*2,OVERLAY_VERTICAL_INSET*2)
 	var preferred := minimum.max(_screen.size * Vector2(0.74,0.78))
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
@@ -1518,10 +1587,8 @@ func _wrap(parent: Control, value: String, size: int, color: Color) -> Label:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
 
-func _meter(parent: Control, current: float, maximum: float, color: Color, height := 5, identifier := "") -> void:
+func _meter(parent: Control, current: float, maximum: float, color: Color, height := 5) -> void:
 	var bar := ProgressBar.new()
-	if not identifier.is_empty():
-		bar.name = identifier
 	bar.show_percentage = false
 	bar.max_value = maximum
 	bar.value = current

@@ -732,7 +732,8 @@ func _settle_battle() -> void:
 		"battle_spend":battle_spend,"after_spend":after_spend,
 		"starting_maintenance":_battle_pool,
 		"total_spend":battle_spend + after_spend,"metrics":battle.metrics,"executed":battle.executed,
-		"triggered":battle.triggered,"passed":battle.passed,"last_action":{} if battle.history.is_empty() else battle.history.back()}
+		"triggered":battle.triggered,"passed":battle.passed,"ranked_actions":battle.action_rankings(),
+		"last_action":{} if battle.history.is_empty() else battle.history.back()}
 	_log("戦闘終了 | %s · 撃破 %d · 候補 %d · エネルギー −%d。" % [Combat.RESULTS[battle.result],defeated.size(),loot.size(),summary.total_spend])
 
 func _recover() -> int:

@@ -7,6 +7,7 @@ const GEAR_PREFIX := "gear:"
 const LOW_HP_TRIGGER := "ally_hp_cross_below"
 const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅"}
+const ACTION_RANK_LIMIT := 5
 
 var data: Dictionary
 var allies: Array
@@ -91,9 +92,42 @@ static func target_name(target: String, config: Dictionary) -> String:
 		return "HP %d%% 以下の味方" % int(config.low_hp_percent)
 	return TARGETS.get(target, target)
 
-## 発動と設定に共通する境界条件の表示。
-static func trigger_condition_name(config: Dictionary) -> String:
-	return "味方 HP が %d%% 未満になった瞬間" % int(config.trigger_hp_percent)
+## 発動と設定に共通する条件名。condition は条件IDで、省略時は味方HPの閾値。
+static func trigger_condition_name(config: Dictionary, condition := LOW_HP_TRIGGER) -> String:
+	if condition == LOW_HP_TRIGGER:
+		return "味方 HP が %d%% 未満になった瞬間" % int(config.trigger_hp_percent)
+	return condition
+
+## 義体ごとの実行上位を返す。同じ回数の内容は、最初に実行した順に並ぶ。
+func action_rankings() -> Dictionary:
+	var ranked := {}
+	for actor in allies:
+		ranked[actor.key] = _ranked_actions_for(actor)
+	return ranked
+
+func _ranked_actions_for(actor: Dictionary) -> Array:
+	var counts := {}
+	for event in history:
+		if event.team != "ally" or event.actor_key != actor.key or event.kind == "pass":
+			continue
+		if event.get("source") == "trigger":
+			var trigger := ["trigger",event.condition,event.action]
+			if not counts.has(trigger):
+				var content := "%s → %s" % [trigger_condition_name(data,event.condition),
+					_gear_names.get(event.action,action_name(event.action,data))]
+				counts[trigger] = {"source":"trigger","content":content,"count":0,"first_seen":counts.size()}
+			counts[trigger].count += 1
+		else:
+			var line_number := int(event.line)
+			if not counts.has(line_number):
+				var rule: Dictionary = actor.lines[line_number-1]
+				var content := _line_label(line_number,rule.target,event.action)
+				counts[line_number] = {"source":"protocol","content":content,"count":0,"first_seen":counts.size()}
+			counts[line_number].count += 1
+	var ranked := counts.values()
+	ranked.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		return a.first_seen < b.first_seen if a.count == b.count else a.count > b.count)
+	return ranked.slice(0,ACTION_RANK_LIMIT)
 
 func _prepare_side(side: Array, team: String) -> void:
 	for index in side.size():

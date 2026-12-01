@@ -135,3 +135,41 @@ static func _shortage(title: String, needed: int, available: int) -> String:
 ## 基礎と保管への容量配分から、保管できる個体数を返す。
 static func storage_limit(data: Dictionary, allocation: int) -> int:
 	return int(data.base_storage) + allocation * int(data.storage_per_capacity)
+
+## 総容量の先頭から境界までの整数容量。空の group は内円のHW/SW境界。
+static func boundary_offset(budget: Dictionary, group: String, index: int) -> int:
+	if group.is_empty():
+		return int(budget.hardware)
+	var offset := int(budget.hardware) if group == "software" else 0
+	for category_index in range(index+1):
+		offset += int(budget[GROUPS[group][category_index]])
+	return offset
+
+## 境界を limit 内で動かす。budget は編集案、minimum は要素投入に必要な最小容量。
+static func move_boundary(budget: Dictionary, minimum: Dictionary, limit: int, group: String, index: int, target: int) -> void:
+	if group.is_empty():
+		var hardware := clampi(target,int(minimum.hardware),limit-int(minimum.software))
+		_resize_parent(budget,minimum,"hardware",hardware,"components")
+		_resize_parent(budget,minimum,"software",limit-hardware,"tactical")
+		return
+	var left: String = GROUPS[group][index]
+	var right: String = GROUPS[group][index+1]
+	var requested := target-boundary_offset(budget,group,index)
+	var change := clampi(requested,int(minimum[left])-int(budget[left]),int(budget[right])-int(minimum[right]))
+	budget[left] = int(budget[left])+change
+	budget[right] = int(budget[right])-change
+
+static func _resize_parent(budget: Dictionary, minimum: Dictionary, group: String, target: int, fallback: String) -> void:
+	var old_free := int(budget[group])-int(minimum[group])
+	var new_free := target-int(minimum[group])
+	budget[group] = target
+	if old_free == 0:
+		budget[fallback] = int(budget[fallback])+new_free
+		return
+	var accumulated := 0
+	var previous := 0
+	for category in GROUPS[group]:
+		accumulated += int(budget[category])-int(minimum[category])
+		var assigned := roundi(float(accumulated)*new_free/old_free)
+		budget[category] = int(minimum[category])+assigned-previous
+		previous = assigned

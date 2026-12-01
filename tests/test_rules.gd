@@ -28,6 +28,7 @@ func _run() -> void:
 	_test_gear_action()
 	_test_allocations()
 	_test_capacity_budget_transfer()
+	_test_budget_boundaries()
 	_test_storage()
 	_test_resource_rings()
 	_test_energy_outer_arc()
@@ -57,6 +58,7 @@ func _run() -> void:
 	_test_invalid_actions()
 	_test_trigger_crossing()
 	_test_trigger_cadence()
+	_test_ranked_actions()
 	_test_trigger_editor()
 	_test_recovery()
 	_test_wipe()
@@ -285,6 +287,35 @@ func _test_capacity_budget_transfer() -> void:
 	_expect(not game.apply_capacity_plan(before,shared) and game.notice.contains("必要 4")
 		and game.capacity_budget() == draft and game.registered_base == observer and game.connected_facilities.has(home),
 		"接続費を下回る変更は予算と帰還先を保持して拒否する")
+
+# REQ-001-S04
+func _test_budget_boundaries() -> void:
+	var game = _session()
+	var budget: Dictionary = game.capacity_budget()
+	var limits := Capacity.minimum_budget(game.capacity_breakdown())
+	var splitter: Variant = Capacity
+	if not splitter.has_method("move_boundary"):
+		_expect(false,"容量リングの境界を整数で振り替える")
+		return
+	var total := int(game.data.capacity)
+	var original := budget.duplicate()
+	splitter.call("move_boundary",budget,limits,total,"",0,total)
+	_expect(budget.software == limits.software and budget.hardware+budget.software == total
+		and Capacity.budget_issue(total,budget,game.capacity_breakdown()).is_empty(),
+		"内円を縮めても採用と接続の下限を保ち、両親の子の合計が合う")
+	splitter.call("move_boundary",budget,limits,total,"",0,original.hardware)
+	_expect(budget.software == original.software and budget.tactical == budget.software-limits.skill,
+		"空き0から親を広げると優先の子に足す")
+	budget = original.duplicate()
+	splitter.call("move_boundary",budget,limits,total,"hardware",0,0)
+	_expect(budget.maintenance == limits.maintenance and budget.maintenance+budget.components == original.maintenance+original.components
+		and budget.storage == original.storage,"中円の境界は同じ親の隣接2区画だけを動かす")
+	splitter.call("move_boundary",budget,limits,total,"software",0,0)
+	_expect(budget.skill == 0 and budget.tactical == budget.software,"未投入カテゴリを0にできる")
+	splitter.call("move_boundary",budget,limits,total,"software",0,budget.hardware+1)
+	_expect(budget.skill == 1 and Capacity.budget_issue(total,budget,game.capacity_breakdown()).is_empty(),
+		"0のカテゴリに空きから1を戻せる")
+
 
 # REQ-003-S04
 func _test_storage() -> void:
@@ -1133,6 +1164,58 @@ func _test_trigger_cadence() -> void:
 	_expect(first_trigger.get("source") == "trigger" and first_trigger.actor_key == "先任" and low_energy.maintenance == 0
 		and normal.actor_key == "先任" and not normal.has("source") and low_energy.triggered["次任"] == 0,
 		"先任の回復後も閾値未満なら、次の候補は残エネルギーをもう一度確認する")
+
+# REQ-017-S09
+func _test_ranked_actions() -> void:
+	var data := _data()
+	data.trigger_hp_percent = 50
+	data.low_hp_percent = 50
+	var first := _fighter("先任",20,4,1,0)
+	first.lines = [
+		{"target":"enemy","action":"gear:1"},
+		{"target":"low","action":"heal"},
+		{"target":"self","action":"guard"},
+		{"target":"self","action":"guard"},
+		{"target":"self","action":"heal"},
+	]
+	var idle := _fighter("次任",20,3,1,0)
+	var combat = combat_script.new(data,[first,idle],[_fighter("敵",20,1,1,0,0,true)],40,{"gear:1":"切断ブレード #01で攻撃"})
+	if not combat.has_method("action_rankings"):
+		_expect(false,"戦闘から義体別の上位行動を集計する")
+		return
+	var entries := [
+		{"kind":"attack","line":1,"action":"gear:1"},
+		{"kind":"heal","source":"trigger","condition":"ally_hp_cross_below","action":"heal"},
+		{"kind":"heal","source":"trigger","condition":"別条件","action":"heal"},
+		{"kind":"guard","source":"trigger","condition":"ally_hp_cross_below","action":"guard"},
+		{"kind":"heal","line":2,"action":"heal"},
+		{"kind":"guard","line":3,"action":"guard"},
+		{"kind":"guard","line":4,"action":"guard"},
+	]
+	for event in entries:
+		event.merge({"team":"ally","actor_key":"先任"})
+		combat.history.append(event)
+	var counts := [2,2,3,3,3,2,1]
+	for index in entries.size():
+		for extra in range(1,counts[index]):
+			combat.history.append(entries[index])
+	combat.history.append({"kind":"pass","team":"ally","actor_key":"次任"})
+	combat.history.append({"kind":"attack","team":"enemy","actor_key":"先任"})
+	var original: Array = combat.history.duplicate(true)
+	var ranked: Dictionary = combat.action_rankings()
+	var top: Array = ranked["先任"]
+	_expect(top.map(func(entry): return entry.count) == [3,3,3,2,2],"7件の混在を回数降順で合計5件に絞る")
+	_expect(top.map(func(entry): return entry.source) == ["trigger","trigger","protocol","protocol","trigger"],
+		"同数は種別をまたいで初出順。5件目の同数でも順序が一定")
+	_expect(top.map(func(entry): return entry.content) == [
+		"別条件 → 回復",
+		"味方 HP が 50% 未満になった瞬間 → 防御",
+		"2行  HP 50% 以下の味方 / 回復",
+		"1行  一番近い敵 / 切断ブレード #01で攻撃",
+		"味方 HP が 50% 未満になった瞬間 → 回復",
+	],"条件と行動、通常の設定行、ギア名を区別する。同内容の別行は合算しない")
+	_expect(ranked["次任"].is_empty() and combat.history == original and combat.action_rankings() == ranked,
+		"実行0件に順位を作らず、見送りと敵の履歴を改変しない")
 
 # REQ-004-S03
 func _test_trigger_editor() -> void:
