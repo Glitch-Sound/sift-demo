@@ -11,6 +11,9 @@ var seed: int
 var position := Vector2i.ZERO
 var registered_base := Vector2i.ZERO
 var maintenance: int
+var compute_held := 0
+var compute_pending := 0
+var compute_intake := {}
 var cycles := 0
 var underway := false
 var completed := false
@@ -39,6 +42,8 @@ var _battle_pool := 0
 var _finish_pending := false
 var _encounter_rng := RandomNumberGenerator.new()
 var _loot_rng := RandomNumberGenerator.new()
+var _compute_drop_rng := RandomNumberGenerator.new()
+var _compute_loss_rng := RandomNumberGenerator.new()
 
 ## 検証済みの調整値と再現用シードから走破を初期化する。
 func _init(config: Dictionary, run_seed: int) -> void:
@@ -46,6 +51,8 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	seed = run_seed
 	_encounter_rng.seed = seed
 	_loot_rng.seed = seed ^ 0x51F7
+	_compute_drop_rng.seed = seed ^ 0xC034
+	_compute_loss_rng.seed = seed ^ 0x1095
 	for y in data.map.size():
 		var start: int = data.map[y].find("B")
 		if start >= 0:
@@ -142,6 +149,20 @@ func maintenance_limit(budget := {}) -> int:
 		if instance.owner == HOME_OWNER:
 			maximum += Capacity.energy_cell_bonus(data,data.items[instance.key])
 	return maximum
+
+## 接続中の施設の定期取込に必要な演算資源の量を返す。
+func compute_goal() -> int:
+	var rules: Dictionary = data.compute
+	return int(rules.initial_goal) + maxi(0,connected_facilities.size()-1)*int(rules.facility_increment)
+
+## 次の定期取込までに必要な帰還回数を返す。
+func compute_cycles_left() -> int:
+	var interval: int = int(data.compute.intake_cycles)
+	return interval - cycles % interval
+
+## 現在の報酬から上限に収まる演算資源の取得量を返す。
+func compute_claimable() -> int:
+	return mini(compute_pending,maxi(0,int(data.compute.max_amount)-compute_held))
 
 ## 予備品の個体数を返す。
 func reserve_count() -> int:
@@ -469,6 +490,7 @@ func move(direction: Vector2i) -> bool:
 			if not emptied_chests.has(position):
 				emptied_chests[position] = true
 				loot = data.chests[_key(position)].duplicate()
+				compute_pending = _roll_compute("chest")
 				_log("固定宝箱に%d個の部品。" % loot.size())
 		"F":
 			var site := facility_offer(position)
@@ -538,7 +560,7 @@ func confirm_all_loot() -> bool:
 ## 候補順の decisions で予備品を確定し、戦闘結果を閉じる。
 ## 不正な選択や処理済みの候補には何もせず false を返す。
 func confirm_loot(decisions: Array) -> bool:
-	if (loot.is_empty() and summary.is_empty()) or decisions.size() != loot.size():
+	if (loot.is_empty() and summary.is_empty() and compute_pending == 0) or decisions.size() != loot.size():
 		return false
 	if decisions.any(func(keep): return not keep is bool):
 		return false
@@ -553,6 +575,11 @@ func confirm_loot(decisions: Array) -> bool:
 			_log("%s #%d を予備に保管。" % [name,id])
 		else:
 			_log("%s を見送った。" % name)
+	var received := compute_claimable()
+	compute_held += received
+	compute_pending = 0
+	if received > 0:
+		_log("演算資源 +%d。" % received)
 	loot.clear()
 	summary.clear()
 	_finish_if_empty()
@@ -693,7 +720,32 @@ func _return(wipe: bool) -> void:
 	if wipe:
 		for character in recruited:
 			hp[character] = stats(character).hp
+		compute_held = 0
+	if cycles % int(data.compute.intake_cycles) == 0:
+		_settle_compute_intake()
 	_log("%s へ帰還。エネルギーを補充。探索 %d 周期終了。" % [base_name(registered_base),cycles])
+
+func _roll_compute(source: String) -> int:
+	var rules: Dictionary = data.compute
+	return int(rules[source + "_amount"]) if _compute_drop_rng.randi_range(1,100) <= int(rules[source + "_drop_percent"]) else 0
+
+func _settle_compute_intake() -> void:
+	var goal := compute_goal()
+	var invested := compute_held
+	compute_held = 0
+	var shortfall := maxi(0,goal-invested)
+	var reserve_loss := int(data.compute.max_reserve_loss)
+	var lost: Array[String] = []
+	if shortfall > 0:
+		var candidates: Array = inventory.filter(func(item): return item.owner.is_empty())
+		var count := mini(ceili(float(shortfall)*reserve_loss/goal),candidates.size())
+		for index in count:
+			var picked := _compute_loss_rng.randi_range(0,candidates.size()-1)
+			var item: Dictionary = candidates.pop_at(picked)
+			lost.append(data.items[item.key].name)
+			inventory.erase(item)
+	compute_intake = {"cycle":cycles,"invested":invested,"goal":goal,"lost":lost}
+	_log("演算資源を%d取込（目標%d）。予備品を%d個喪失。" % [invested,goal,lost.size()])
 
 func _finish_if_empty() -> void:
 	if combat != null or not summary.is_empty() or not loot.is_empty() or not recruitment_notice.is_empty():
@@ -720,6 +772,7 @@ func _settle_battle() -> void:
 			if int(enemy.hp) == 0:
 				defeated.append(enemy.key)
 				loot.append(drops[_loot_rng.randi_range(0,drops.size()-1)])
+				compute_pending += _roll_compute("enemy")
 		after_spend = _recover()
 	if _boss_battle and battle.result == "win":
 		_finish_pending = true

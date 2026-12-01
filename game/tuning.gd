@@ -86,6 +86,17 @@ static func _upgrade_budget(config: Dictionary) -> void:
 static func _integer(value: Variant, minimum: int) -> bool:
 	return (value is float or value is int) and value >= minimum and value <= 2147483647 and value == floor(value)
 
+static func _validate_compute(options: Variant, facility_count: int) -> String:
+	if not options is Dictionary or not _numeric_fields(options,{"max_amount":1,"initial_goal":1,
+			"facility_increment":0,"intake_cycles":1,"enemy_drop_percent":0,"enemy_amount":1,
+			"chest_drop_percent":0,"chest_amount":1,"max_reserve_loss":1}):
+		return "演算資源の上限、目標、周期、ドロップと損失の整数設定を確認する"
+	if options.enemy_drop_percent > 100 or options.chest_drop_percent > 100:
+		return "演算資源のドロップ率は100%まで"
+	if int(options.initial_goal) + maxi(0,facility_count-1) * int(options.facility_increment) > int(options.max_amount):
+		return "全施設を接続したときの演算資源の目標は上限以下にする"
+	return ""
+
 static func _numeric_fields(record: Dictionary, fields: Dictionary) -> bool:
 	for field in fields:
 		if not _integer(record.get(field), fields[field]):
@@ -113,6 +124,9 @@ static func _validate(data: Dictionary) -> String:
 	for section in ["facilities","chests","characters","skills","items","enemies","field_heal"]:
 		if not data.get(section) is Dictionary:
 			return section + " の定義がない"
+	var compute_issue := _validate_compute(data.get("compute"),data.facilities.size())
+	if not compute_issue.is_empty():
+		return compute_issue
 	for section in ["map","starting_items","regions","boss_group"]:
 		if not data.get(section) is Array or data[section].is_empty():
 			return section + " を空にできない"

@@ -53,6 +53,9 @@ func _run() -> void:
 	_test_facility_revisit()
 	_test_disconnections()
 	_test_reserve_protection()
+	_test_compute_drops()
+	_test_compute_intake()
+	_test_compute_wipe()
 	_test_tuning()
 	_test_targets()
 	_test_priorities()
@@ -959,6 +962,80 @@ func _test_reserve_protection() -> void:
 		game.return_to_base()
 	_expect(game.cycles == 4 and game.inventory == inventory and game.maintenance == game.maintenance_limit(),
 		"周期を繰り返しても予備と採用品を失わずエネルギーを補充する")
+
+
+# REQ-032-S01
+func _test_compute_drops() -> void:
+	var config := _data()
+	if not _require_compute(config):
+		return
+	config.compute.enemy_drop_percent = 100
+	config.compute.chest_drop_percent = 100
+	for region in config.regions:
+		region.chance = 0
+	var game = session_script.new(config,31)
+	game.move(Vector2i.RIGHT)
+	game.move(Vector2i.RIGHT)
+	_expect(game.compute_pending == int(config.compute.chest_amount) and game.compute_held == 0,"宝箱の演算資源は確定を待つ")
+	var starting_reserves: int = game.reserve_count()
+	game.compute_held = int(config.compute.max_amount) - 1
+	_expect(game.confirm_loot([false,false,false]) and game.compute_held == int(config.compute.max_amount)
+		and game.reserve_count() == starting_reserves and game.compute_pending == 0,"部品を全見送りにしても別枠で上限まで取得する")
+	game.compute_held = 0
+	game.start_battle(["scout"],false)
+	_settle(game)
+	_expect(game.compute_pending == int(config.compute.enemy_amount) and game.confirm_loot([false])
+		and game.compute_held == int(config.compute.enemy_amount),"撃破報酬の演算資源は部品と独立して受け取る")
+
+# REQ-032-S02, REQ-032-S03, REQ-032-S04
+func _test_compute_intake() -> void:
+	var config := _data()
+	if not _require_compute(config):
+		return
+	var game = session_script.new(config,77)
+	var options: Dictionary = config.compute
+	var base: int = int(options.initial_goal)
+	var observer := Vector2i(6,1)
+	game.owned_facilities[observer] = true
+	game.position = observer
+	_expect(game.compute_goal() == base and game.connect_facility(observer)
+		and game.compute_goal() == base + int(options.facility_increment),"接続に応じて必要量を加算する")
+	_expect(game.disconnect_facility(observer) and game.compute_goal() == base,"解除で必要量を戻す")
+	game.cycles = int(options.intake_cycles) - 1
+	game.underway = true
+	game.compute_held = base + 5
+	var all_items: Array = game.inventory.duplicate(true)
+	_expect(game.compute_cycles_left() == 1 and game.return_to_base() and game.compute_held == 0
+		and game.compute_cycles_left() == int(options.intake_cycles) and game.inventory == all_items
+		and int(game.compute_intake.invested) == base + 5,"期日に全量を投入し、超過も持ち越さない")
+	game.cycles = int(options.intake_cycles) * 2 - 1
+	game.underway = true
+	game.compute_held = base - 1
+	var equipped: Array = game.inventory.filter(func(item): return not item.owner.is_empty())
+	var reserves: int = game.reserve_count()
+	_expect(game.return_to_base() and game.reserve_count() == reserves - 1 and game.compute_held == 0
+		and game.inventory.filter(func(item): return not item.owner.is_empty()) == equipped
+		and game.connected_facilities.size() == 1,"少量の不足では予備1個だけを失う")
+
+# REQ-032-S05
+func _test_compute_wipe() -> void:
+	var config := _data()
+	if not _require_compute(config):
+		return
+	var game = session_script.new(config,81)
+	game.cycles = int(config.compute.intake_cycles) - 1
+	game.compute_held = int(config.compute.initial_goal)
+	game.underway = true
+	game.hp.sift = 1
+	game.protocols.sift = []
+	game.start_battle(["ai"],false)
+	_settle(game)
+	_expect(game.summary.result == "wipe" and game.compute_held == 0 and game.compute_intake.invested == 0
+		and game.cycles == int(config.compute.intake_cycles),"全滅時は取込より先にリストアで手持ちを使い切る")
+
+func _require_compute(config: Dictionary) -> bool:
+	_expect(config.has("compute"),"演算資源の調整値を読み込む")
+	return config.has("compute")
 
 # REQ-011-S01
 func _test_tuning() -> void:

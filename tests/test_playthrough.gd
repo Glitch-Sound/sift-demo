@@ -89,6 +89,7 @@ func _play() -> void:
 	_expect(initial_budget == game.data.initial_budgets and initial_budget.hardware == 50 and initial_budget.software == 50
 		and _label("CapacityReading") == "32 / 100" and game.maintenance_limit() == 23 and game.reserve_limit() == 9 and _label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],
 		"起動時の投入と装備を維持したまま新しい初期予算を適用する")
+	await _check_compute_hud()
 	await _capture("01-start")
 	await _check_field_protocol("sift",true)
 	if window_probe:
@@ -99,7 +100,7 @@ func _play() -> void:
 	_expect(not initial_mark.is_empty(),"起動時に義体の紋を作る")
 	_expect(_crest_shape("PartyCrestField") == _crest_shape("PartyCrestEditor")
 		and _label("PartyNameEditor") == str(ProjectSettings.get_setting("application/config/name")),"編成は従来の見出しと共用の家紋を表示する")
-	print("SIFT の紋 %s" % str(initial_mark).sha256_text().left(12))
+	print("初期義体の紋 %s" % str(initial_mark).sha256_text().left(12))
 	if display_probe:
 		await _probe_overlay_sizes("LoadoutPanel",["CloseLoadout","PartsTab","Equip_3"],"loadout")
 		_expect(_crest_shape("RosterCrest_sift") == initial_mark,"リサイズしても同じ義体の紋を描く")
@@ -1685,7 +1686,7 @@ func _check_wipe_details() -> void:
 			_check_initial_report_metrics()
 			await _capture("no-reward-%dx%d" % [dims.x,dims.y])
 	var cause := _label("OutcomeDetails")
-	_expect(cause.contains("味方が全滅したため帰還。") and _label("LastHit").contains("回収兵 → SIFT"), "敗因、最後の被弾と帰還を詳細に表示する")
+	_expect(cause.contains("味方が全滅したため帰還。") and _label("LastHit").contains("回収兵 → TRACE"), "敗因、最後の被弾と帰還を詳細に表示する")
 	var enemy: Dictionary = game.data.enemies.scout
 	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
 	var passes := ceili(float(game.data.characters.sift.hp) / damage)
@@ -1992,6 +1993,91 @@ func _capture_marker_sizes(tag: String) -> void:
 			await _capture("%s-%dx%d" % [tag,dims.x,dims.y])
 
 
+
+# REQ-031-S01
+func _check_compute_hud() -> void:
+	var chart := screen.find_child("ComputeCircle",true,false) as Control
+	if not _expect(chart != null,"凡例の下に演算資源の全円ゲージを表示する"):
+		return
+	var legend := screen.find_child("CapacityLegend",true,false) as Control
+	var block := screen.find_child("ComputeReadings",true,false) as Control
+	var ribbon := block.get_parent()
+	var numbers := screen.find_child("ComputeNumbers",true,false) as Control
+	_expect(is_equal_approx(chart.size.x,chart.size.y) and absf(chart.size.y-numbers.size.y) <= 1.0,
+		"全円の直径は右側の3行と同程度の高さ")
+	_expect(chart.get_global_rect().position.y-legend.get_global_rect().end.y >= 16.0,
+		"凡例と円の間に余白を確保する")
+	_expect(not ribbon.get_children().any(func(control): return control is HSeparator)
+		and not block.get_children().any(func(control): return control is HSeparator),"演算資源の上に罫線を置かない")
+	var labels := ["ComputeTitle","ComputeAmount","ComputeDeadline"]
+	var next_position := chart.get_global_rect().position.y
+	for id in labels:
+		var label := screen.find_child(id,true,false) as Label
+		if not _expect(label != null,"演算資源の表示行: " + id):
+			continue
+		var rect := label.get_global_rect()
+		_expect(rect.position.x > chart.get_global_rect().end.x and rect.position.y >= next_position
+			and rect.end.y <= chart.get_global_rect().end.y,"3行を円の右に上から並べる: " + id)
+		next_position = rect.end.y
+	_expect(_label("ComputeTitle") == "演算資源"
+		and _label("ComputeAmount") == "0 / %d" % int(screen.game.data.compute.initial_goal)
+		and _label("ComputeDeadline") == "残周期 %d" % int(screen.game.data.compute.intake_cycles),
+		"タイトル、保有と目標の数値、残周期を正確に表示する")
+	_check_visible_controls(["ComputeCircle"] + labels)
+	await _capture("compute-01-start")
+	if window_probe:
+		await _resize_for_probe(Vector2i(1200,800))
+	var game = screen.game
+	game.compute_held = 75
+	game.cycles = 2
+	var observer := Vector2i(6,1)
+	game.owned_facilities[observer] = true
+	game.connected_facilities[observer] = true
+	game.discovered[observer] = true
+	screen.call("_render")
+	await _frames()
+	_expect(_label("ComputeAmount") == "75 / %d" % int(game.data.compute.initial_goal + game.data.compute.facility_increment)
+		and _label("ComputeDeadline") == "残周期 %d" % (int(game.data.compute.intake_cycles)-2),
+		"保有、接続数と帰還数を表示に反映する")
+	_check_visible_controls(["ComputeCircle"] + labels)
+	if DisplayServer.get_name() != "headless":
+		await _check_compute_progress_pixels()
+	await _capture("compute-02-progress")
+	if window_probe:
+		await _resize_for_probe(Vector2i(800,540))
+		await _check_compute_progress_pixels()
+		await _capture("compute-03-progress-small")
+	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["積層メッシュ"]}
+	screen.call("_render")
+	await _frames()
+	_check_visible_controls(["ComputeCircle","ComputeIntakeResult"] + labels)
+	_expect(_label("ComputeIntakeResult") == "取込 75 / 目標 150　予備 −1","取込結果も最小画面で表示する")
+	game.compute_intake.clear()
+	game.compute_held = 0
+	game.cycles = 0
+	game.connected_facilities.erase(observer)
+	game.owned_facilities.erase(observer)
+	game.discovered.erase(observer)
+	screen.call("_render")
+	if window_probe:
+		await _resize_for_probe(Vector2i(800,540))
+	await _frames()
+
+# REQ-031-S01
+func _check_compute_progress_pixels() -> void:
+	var chart := screen.find_child("ComputeCircle",true,false) as Control
+	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	var transform := root.get_stretch_transform() * chart.get_global_transform()
+	var center := chart.size * 0.5
+	var radius := center.x - 2.5
+	var angle := TAU * (37.5 / float(screen.game.data.compute.max_amount)) - PI * 0.5
+	var filled := frame.get_pixelv(Vector2i(transform * (center + Vector2.from_angle(angle)*radius)))
+	var empty := frame.get_pixelv(Vector2i(transform * (center + Vector2.DOWN*radius)))
+	_expect(filled.r > 0.7 and filled.r > filled.g+0.25 and filled.r > filled.b+0.25
+		and filled.get_luminance() > empty.get_luminance()+0.1,"保有分を赤系で描き暗い空き部分と区別する")
+
+
 # REQ-027-S01, REQ-030-S01
 func _check_first_start(path: String) -> void:
 	var before: Dictionary = screen.game.capacity_budget()
@@ -2082,9 +2168,14 @@ func _check_field_layout() -> void:
 	_expect(left != null and left.get_global_rect().end.x <= map_panel.get_global_rect().position.x,
 		"縦操作メニューを地図の左に置く")
 	_expect(left != null and is_equal_approx(left.size.x,50.0),"左の縦メニューは論理幅50px")
-	var expected_width := clampf(250.0+(screen.size.x-1200.0)*0.15,250.0,320.0)
-	_expect(absf(resource.size.x-expected_width) <= 1.0,
-		"右の資源欄は1論理pxの丸め内で従来の幅 (実測 %.3f、期待 %.3f)" % [resource.size.x,expected_width])
+	var base_width := clampf(250.0+(screen.size.x-1200.0)*0.15,250.0,320.0)
+	var chart := screen.find_child("ComputeCircle",true,false) as Control
+	var numbers := screen.find_child("ComputeNumbers",true,false) as Control
+	if chart != null and numbers != null:
+		var expected_width := maxf(base_width,maxf(chart.size.x+14+numbers.get_combined_minimum_size().x,
+			(resource.find_child("CapacityLegend",true,false) as Control).get_combined_minimum_size().x)+20)
+		_expect(absf(resource.size.x-expected_width) <= 1.0,
+			"右の資源欄は円と数値が収まる幅を確保する (実測 %.3f、期待 %.3f)" % [resource.size.x,expected_width])
 	var resource_style := resource.get_theme_stylebox("panel") as StyleBoxFlat
 	var map_style := map_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	_expect(resource_style != null and resource_style.border_width_left == 0 and resource_style.border_width_top == 0
@@ -2231,6 +2322,8 @@ func _check_party_hud() -> void:
 			var highlight := button.get_theme_stylebox(state) as StyleBoxFlat
 			_expect(highlight != null and highlight.get_border_width_min() > 0
 				and highlight.border_color.get_luminance() > 0.45,"ホバーとフォーカスの輪郭は明瞭")
+		if key == "sift":
+			_expect(button.text == "TRACE" and button.text != title.text,"初期義体の表示名はTRACEとし、ゲームのタイトルと区別する")
 		_expect(button.text == game.stats(key).name and button.get_child_count() == 1
 			and _crest_shape("FieldCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),
 			"出撃義体の家紋と名前だけを表示する: " + key)
@@ -2339,6 +2432,11 @@ func _check_capacity_ring_pixels() -> void:
 func _check_capacity_legend() -> void:
 	var legend := screen.find_child("CapacityLegend",true,false) as Control
 	if not _expect(legend != null,"総容量の凡例が見える"):
+		return
+	var hw := legend.find_child("CapacityKey_hardware",true,false) as Control
+	var sw := legend.find_child("CapacityKey_software",true,false) as Control
+	if not _expect(hw != null and sw != null and is_equal_approx(hw.global_position.x,sw.global_position.x)
+			and sw.global_position.y > hw.get_global_rect().end.y,"同じ列のHWの下にSWを置く"):
 		return
 	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
 	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","保管","ベース","SW","スキル","タクティカル","プロトコル","トリガー"]

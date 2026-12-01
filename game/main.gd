@@ -6,6 +6,7 @@ const Session := preload("res://game/session.gd")
 const Combat := preload("res://game/combat.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
+const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
@@ -272,7 +273,6 @@ func _field(parent: Control) -> void:
 	var map_panel := map.get_parent() as PanelContainer
 	map_panel.name = "MapPanel"
 	map_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_map(map)
 
 	var ribbon := _card(field,PANEL,EDGE,10)
 	var resources := ribbon.get_parent() as PanelContainer
@@ -281,6 +281,7 @@ func _field(parent: Control) -> void:
 	resource_style.set_border_width_all(0)
 	resource_style.draw_center = false
 	_resource_readings(ribbon)
+	_map(map,resources)
 	var reflow := _fit_resource_width.bind(resources)
 	_screen.resized.connect(reflow)
 	reflow.call()
@@ -390,6 +391,59 @@ func _resource_readings(parent: Control) -> void:
 	ring.name = "CapacityGauge"
 	parent.add_child(ring)
 	_capacity_legend(parent,budget,amounts,energy)
+	_compute_readings(parent)
+
+func _compute_readings(parent: Control) -> void:
+	var spacer := Control.new()
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spacer.custom_minimum_size.y = 43
+	parent.add_child(spacer)
+	var block := _column(parent,0)
+	block.name = "ComputeReadings"
+	var maximum := int(game.data.compute.max_amount)
+	var goal := game.compute_goal()
+	var row := _row(block,14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var numbers := _column(row,4)
+	numbers.name = "ComputeNumbers"
+	numbers.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	numbers.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label(numbers,"演算資源",16,CYAN).name = "ComputeTitle"
+	var amount := _label(numbers,"%d / %d" % [game.compute_held,goal],18,TEXT)
+	amount.name = "ComputeAmount"
+	var deadline := _label(numbers,"残周期 %d" % game.compute_cycles_left(),14,MUTED)
+	deadline.name = "ComputeDeadline"
+	_reserve_reading_width(amount,"%d / %d" % [maximum,maximum])
+	_reserve_reading_width(deadline,"残周期 %d" % int(game.data.compute.intake_cycles))
+	var chart := ComputeCircle.new(numbers,game.compute_held,maximum,goal)
+	chart.name = "ComputeCircle"
+	chart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(chart)
+	row.move_child(chart,0)
+	if not game.compute_intake.is_empty() and game.compute_intake.cycle == game.cycles and not game.underway:
+		var result := game.compute_intake
+		var tint := AMBER if result.invested < result.goal else LIME
+		var title := "取込 %d / 目標 %d" % [result.invested,result.goal]
+		if not result.lost.is_empty():
+			title += "　予備 −%d" % result.lost.size()
+		var receipt := _label(block,title,13,tint)
+		receipt.name = "ComputeIntakeResult"
+		receipt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if not result.lost.is_empty():
+			receipt.mouse_filter = Control.MOUSE_FILTER_PASS
+			receipt.tooltip_text = "失った予備品: " + "、".join(result.lost)
+
+func _reserve_reading_width(label: Label, longest: String) -> void:
+	var font := label.get_theme_font("font")
+	var size := label.get_theme_font_size("font_size")
+	var widest := "0"
+	for digit in "123456789":
+		if font.get_string_size(digit,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x > font.get_string_size(widest,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x:
+			widest = digit
+	var sample := ""
+	for glyph in longest:
+		sample += widest if glyph.is_valid_int() else glyph
+	label.custom_minimum_size.x = ceilf(font.get_string_size(sample,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x)
 
 func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, energy: Array) -> void:
 	var legend := _column(parent,4)
@@ -453,7 +507,7 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 	_label(entry,caption,15,TEXT)
 	return entry
 
-func _map(parent: VBoxContainer) -> void:
+func _map(parent: VBoxContainer, resources: Control) -> void:
 	var top := _row(parent,8)
 	var point := _label(top,"%s   %02d,%02d" % [game.region_at(game.position).name,game.position.x,game.position.y],15,CYAN)
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -483,8 +537,8 @@ func _map(parent: VBoxContainer) -> void:
 	map_scroll.draw.connect(_draw_map_outside.bind(map_scroll,grid,outside))
 	center.item_rect_changed.connect(map_scroll.queue_redraw)
 	grid.item_rect_changed.connect(map_scroll.queue_redraw)
-	map_scroll.resized.connect(_fit_map.bind(map_scroll,grid))
-	_fit_map(map_scroll,grid)
+	map_scroll.resized.connect(_fit_map.bind(map_scroll,grid,resources))
+	_fit_map(map_scroll,grid,resources)
 	_map_legend(parent)
 
 func _map_legend(parent: Control) -> void:
@@ -513,12 +567,13 @@ func _map_legend_item(parent: Control, kind: String) -> void:
 	var caption := _label(item,appearance.name,16,MUTED)
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
-func _fit_map(area: ScrollContainer, grid: GridContainer) -> void:
+func _fit_map(area: ScrollContainer, grid: GridContainer, resources: Control) -> void:
 	var rows: int = game.data.map.size()
 	var gaps := Vector2(grid.columns-1,rows-1) * TILE_GAP
-	# 右欄と同じ幅を基準に密度を決め、左メニューで空いた幅には範囲外セルを描く。
-	var extra := _field_sidebar_width() - FIELD_TOOLS_WIDTH
-	var space := (area.size - Vector2(extra,0) - gaps) / Vector2(grid.columns,rows)
+	# 演算欄に幅を足した分は、地図の密度を変えずに周囲の空きマスから使う。
+	var sidebar := _field_sidebar_width()
+	var preferred_width := area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
+	var space := (Vector2(minf(area.size.x,preferred_width),area.size.y)-gaps)/Vector2(grid.columns,rows)
 	var edge := clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
 	for cell in grid.get_children():
 		cell.custom_minimum_size = Vector2(edge,edge)
@@ -782,11 +837,21 @@ func _dismiss_return_alert() -> void:
 func _pickup() -> void:
 	var panel := _overlay(760,425)
 	_label(panel,"宝箱",27,TEXT)
+	_compute_reward(panel)
 	var count := _reward_count(panel)
 	var list := _scroll(panel)
 	list.get_parent().name = "LootScroll"
 	_reward_rows(list,count)
 	_reward_actions(panel,"ConfirmLoot")
+
+func _compute_reward(parent: Control) -> void:
+	if game.compute_pending <= 0:
+		return
+	var received := game.compute_claimable()
+	var title := "演算資源 +%d" % received if received > 0 else "演算資源は上限に到達"
+	if 0 < received and received < game.compute_pending:
+		title += "（上限まで）"
+	_label(parent,title,15,LIME).name = "ComputeReward"
 
 func _reward_count(parent: Control) -> Label:
 	if _loot_selection.size() != game.loot.size():
@@ -1483,6 +1548,9 @@ func _summary() -> void:
 	var reward_panel := rewards.get_parent() as PanelContainer
 	reward_panel.name = "ReportRewards"
 	reward_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_compute_reward(rewards)
+	if report.result == "wipe":
+		_wrap(rewards,"義体のリストアで演算資源を消費。保有 0。",14,AMBER).name = "ComputeRestore"
 	var count := _reward_count(rewards)
 	var list := _scroll(rewards)
 	list.get_parent().name = "ReportRewardScroll"

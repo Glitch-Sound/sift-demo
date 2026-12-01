@@ -2,6 +2,17 @@
   "seed": 7419,
   "capacity": 100,
   "max_party": 3,
+  "compute": {
+    "max_amount": 999,
+    "initial_goal": 100,
+    "facility_increment": 50,
+    "intake_cycles": 10,
+    "enemy_drop_percent": 25,
+    "enemy_amount": 25,
+    "chest_drop_percent": 50,
+    "chest_amount": 50,
+    "max_reserve_loss": 2
+  },
   "base_maintenance": 11,
   "maintenance_per_capacity": 1,
   "base_storage": 1,
@@ -52,7 +63,7 @@
     "8,10":["cells","patch_kit"]
   },
   "characters": {
-    "sift":{"name":"SIFT","call":"回収義体","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"skill":""},
+    "sift":{"name":"TRACE","call":"回収義体","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"skill":""},
     "pulse":{"name":"PULSE","call":"観測義体","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"skill":"surge"},
     "patch":{"name":"PATCH","call":"医療義体","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"skill":"mend"}
   },
