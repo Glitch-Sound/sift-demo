@@ -13,6 +13,8 @@ const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
+enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
+
 const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
 const INK := Color("#030405")
 const PANEL := Color("#080a0d")
@@ -25,6 +27,11 @@ const CYAN := Color("#8be3de")
 const LIME := Color("#d9ef9e")
 const AMBER := Color("#ffc782")
 const RED := Color("#ff9b91")
+const BUTTON_ROLES := {
+	ButtonRole.PRIMARY: &"PrimaryAction",
+	ButtonRole.SELECTED: &"SelectedAction",
+	ButtonRole.DANGER: &"DangerAction",
+}
 const LOG_CREST_EDGE := 22
 const KIND := Capacity.LABELS
 const BUDGET_GUIDE_INDENT := 20
@@ -285,7 +292,7 @@ func _render() -> void:
 		_label(layout, "SIFT", 46, TEXT)
 		_label(layout, "調整ファイルを確認する", 24, AMBER)
 		_wrap(layout, _startup_error, 17, TEXT)
-		_button(layout, "再読み込み", _start.bind(true), "Retry", true)
+		_button(layout, "再読み込み", _start.bind(true), "Retry", ButtonRole.PRIMARY)
 		return
 	_field_header(layout)
 	_field(layout)
@@ -362,14 +369,8 @@ func _show_coach() -> void:
 		message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
 		target_names = ["BattleAllies"]
 		restore = "PauseBattle"
-	elif not game.summary.is_empty() and not _organize:
-		key = "report"
-		message = "欲しい報酬を選び、「次へ」で探索に戻る。" if not game.loot.is_empty() else "「次へ」で探索に戻る。"
-		message += "\n左メニューの「編成管理」を開く。\n「部品と採用」で予備品を整理して空きを作る。"
-		target_names.append("LootChoice_0" if not game.loot.is_empty() else "ContinueBattle")
-		restore = "ContinueBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or game.completed
-			or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
+			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
 		if _coach_seen.has("map"):
 			key = "compute"
 			message = "演算資源は敵対勢力やアーカイブから取得可能\nネットワーク維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
@@ -814,7 +815,7 @@ func _exploration_actions(parent: Control) -> void:
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
 	status.tooltip_text = message
 	if _can_interact():
-		_button(actions,_interact_name(),func(): _act(game.interact),"Interact",true).tooltip_text = "E で現在地の操作を行う。"
+		_button(actions,_interact_name(),func(): _act(game.interact),"Interact",ButtonRole.PRIMARY).tooltip_text = "E で現在地の操作を行う。"
 
 func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保。接続は現地で行う（容量 %d）。" % int(site.connection_cost)
@@ -871,7 +872,7 @@ func _facility_panel() -> void:
 			"Facility%s_%d_%d" % [verb,point.x,point.y])
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = not reason.is_empty()
-	_button(panel,"閉じる",_close_facilities,"CloseFacilities",true)
+	_button(_dialog_actions(panel),"閉じる",_close_facilities,"CloseFacilities")
 
 func _recruit_name(key: String) -> String:
 	var definition: Dictionary = game.data.characters[key]
@@ -892,9 +893,9 @@ func _recruitment() -> void:
 	label.name = "JoinedMember"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var actions := _row(panel,8)
-	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout",true)
-	_button(actions,"探索を続ける",func(): _act(game.dismiss_recruitment),"DismissRecruitment")
+	var actions := _dialog_actions(panel)
+	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout")
+	_button(actions,"探索を続ける",func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
 
 func _open_joined_tactical(key: String) -> void:
 	if not game.dismiss_recruitment():
@@ -1010,7 +1011,7 @@ func _forced_return() -> void:
 	if alert.needed > 0:
 		_label(panel,"必要 %d   ·   残り %d" % [alert.needed,alert.available],15,AMBER).name = "ForcedReturnBudget"
 	_wrap(panel,"帰還先  %s" % game.base_name(alert.destination),16,CYAN).name = "ForcedReturnDestination"
-	_button(panel,"確認",_dismiss_return_alert,"DismissReturn",true)
+	_button(_dialog_actions(panel),"確認",_dismiss_return_alert,"DismissReturn",ButtonRole.PRIMARY)
 
 func _dismiss_return_alert() -> void:
 	game.dismiss_return_alert()
@@ -1105,7 +1106,7 @@ func _reward_actions(parent: Control, confirm_id: String, stacked := false) -> v
 	if not game.loot.is_empty():
 		_button(actions,"予備品を整理",_open_storage,"RewardStorage").disabled = game.reserve_count() == 0
 		_button(actions,"全取得",_confirm_rewards.bind(true),"ClaimAllLoot").custom_minimum_size.x = 96
-	_button(actions,"次へ",_confirm_rewards,confirm_id,true).custom_minimum_size.x = 96
+	_button(actions,"次へ",_confirm_rewards,confirm_id,ButtonRole.PRIMARY).custom_minimum_size.x = 96
 	_update_reward_space()
 
 func _update_reward_space() -> void:
@@ -1157,7 +1158,7 @@ func _storage() -> void:
 	target.name = "DiscardTarget"
 	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var confirm := _button(footer,"この個体を破棄",_discard_confirm,"ConfirmDiscard")
+	var confirm := _button(footer,"この個体を破棄",_discard_confirm,"ConfirmDiscard",ButtonRole.DANGER)
 	var close := _button(footer,"戻る",_close_storage_step,"CloseStorage")
 	var choices := {}
 	for item in game.inventory:
@@ -1214,7 +1215,6 @@ func _loadout() -> void:
 	var shared := _column(head,4)
 	_meter(shared,used,limit,CYAN,8)
 	_label(shared,"総容量  %d / %d   ·   未投入 %d" % [used,limit,limit-used],16,LIME)
-	_button(head,"探索に戻る",_close_editor,"CloseLoadout")
 	var line := _row(panel,8)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var party := _card(line,PANEL,EDGE,12)
@@ -1226,13 +1226,14 @@ func _loadout() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
 	var tabs := _row(middle,8)
-	_button(tabs,"部品と採用",func(): _switch_tab("parts"),"PartsTab",_tab == "parts")
-	_button(tabs,"タクティカル",func(): _switch_tab("lines"),"LinesTab",_tab == "lines")
+	_button(tabs,"部品と採用",func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
+	_button(tabs,"タクティカル",func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
 		"parts": _parts(middle)
 		_: _protocols(middle)
+	_button(_dialog_actions(panel),"探索に戻る",_close_editor,"CloseLoadout")
 
 func _member_card(parent: Control, key: String) -> void:
 	var member := _card(parent,LIFT, CYAN if key == _member else EDGE,8)
@@ -1240,7 +1241,7 @@ func _member_card(parent: Control, key: String) -> void:
 	var def: Dictionary = game.data.characters[key]
 	var selection := _row(member,7)
 	_crest(selection,key,Crest.Kind.UNIT,"RosterCrest_" + key,28)
-	var select_button := _button(selection,def.name,func(): _select_member(key),"Member_" + key,key == _member)
+	var select_button := _button(selection,def.name,func(): _select_member(key),"Member_" + key,ButtonRole.SELECTED if key == _member else ButtonRole.STANDARD)
 	select_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_label(member,"%s  ·  %s" % [def.call,"出撃中" if in_party else "待機"],13,MUTED)
 	if not def.skill.is_empty():
@@ -1310,7 +1311,6 @@ func _resource_panel() -> void:
 	var title := _row(panel,10)
 	var heading := _label(title,"リソース管理",26,TEXT)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_button(title,"探索に戻る",_close_resources,"CloseResources")
 	var editable := game.can_edit("allocation")
 	var content := _row(panel,18)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1327,12 +1327,13 @@ func _resource_panel() -> void:
 
 	var list := _scroll(content)
 	list.get_parent().name = "BudgetScroll"
-	var footer := _row(panel,8)
+	var footer := _dialog_actions(panel)
 	var message := _wrap(footer,"",14,AMBER)
 	message.name = "BudgetMessage"
 	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var apply := _button(footer,"適用",_apply_budget_edit,"ApplyBudget",true)
+	var apply := _button(footer,"適用",_apply_budget_edit,"ApplyBudget",ButtonRole.PRIMARY)
 	apply.custom_minimum_size.x = 76
+	_button(footer,"探索に戻る",_close_resources,"CloseResources")
 
 	var inputs := {}
 	var preview := _review_budget.bind(ring,inputs,message,apply)
@@ -1520,7 +1521,7 @@ func _protocols(parent: VBoxContainer) -> void:
 	var attack: Array = stats.gear_attacks.keys()
 	var action: String = "guard" if attack.is_empty() else attack[0]
 	var target := "self" if attack.is_empty() else "enemy"
-	_button(list,"行を追加",func(): _act(game.set_line.bind(_member,lines.size(),target,action)),"AddLine",true).disabled = lines.size() >= stats.slots
+	_button(list,"行を追加",func(): _act(game.set_line.bind(_member,lines.size(),target,action)),"AddLine").disabled = lines.size() >= stats.slots
 
 	_trigger_editor(list,stats.triggers)
 
@@ -1550,7 +1551,7 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 	_wrap(box,timing,13,MUTED)
 	if rules.is_empty():
 		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(_member,0,Combat.LOW_HP_TRIGGER,"heal")),
-			"AddTrigger",true).disabled = limit == 0
+			"AddTrigger").disabled = limit == 0
 		if limit == 0:
 			_wrap(box,"トリガーメモリを接続拠点で採用すると設定できる。",13,MUTED)
 	else:
@@ -1618,8 +1619,9 @@ func _battle() -> void:
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.add_child(space)
 	_button(controls,"標準速度" if _fast else "高速",func(): _fast = not _fast; _render(),"BattleSpeed")
-	_button(controls,"再開" if _paused else "一時停止",func(): _paused = not _paused; _render(),"PauseBattle")
-	_button(controls,"1 行動進める",_step_battle,"StepBattle",true).disabled = not _paused
+	_button(controls,"再開" if _paused else "一時停止",func(): _paused = not _paused; _render(),"PauseBattle",
+		ButtonRole.PRIMARY if _paused else ButtonRole.STANDARD)
+	_button(controls,"1 行動進める",_step_battle,"StepBattle").disabled = not _paused
 
 func _save_battle_log_position() -> void:
 	if not is_instance_valid(_battle_log):
@@ -1912,6 +1914,11 @@ func _outcome_details(parent: Control, report: Dictionary) -> void:
 	elif report.result == "escape":
 		_wrap(parent,"1ラウンドの間に HP とエネルギーが変わらず、敵が逃走。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
 
+func _dialog_actions(panel: Control) -> HBoxContainer:
+	var actions := _row(panel,8)
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	return actions
+
 func _overlay(width: float, height: float) -> VBoxContainer:
 	var shade := ColorRect.new()
 	shade.color = Color(INK,0.84)
@@ -2000,35 +2007,27 @@ func _meter(parent: Control, current: float, maximum: float, color: Color, heigh
 	bar.add_theme_stylebox_override("fill",_style(color,color,2,0))
 	parent.add_child(bar)
 
-func _button(parent: Control, title: String, action: Callable, identifier := "", primary := false) -> Button:
+func _button(parent: Control, title: String, action: Callable, identifier := "", role: ButtonRole = ButtonRole.STANDARD) -> Button:
 	var button := Button.new()
 	button.text = title
 	if not identifier.is_empty():
 		button.name = identifier
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	if primary:
-		_button_colors(button,LIME,INK)
+	if role != ButtonRole.STANDARD:
+		button.theme_type_variation = BUTTON_ROLES[role]
 	parent.add_child(button)
 	button.pressed.connect(action)
 	return button
 
 func _guide_confirm(parent: Control, action: Callable, identifier: String) -> Button:
-	var button := _button(parent,"OK",action,identifier)
-	var rim := Color("#64777c")
-	button.add_theme_stylebox_override("normal",_style(Color("#202b30"),EDGE,5,1,9))
-	button.add_theme_stylebox_override("hover",_style(Color("#2d3b42"),rim,5,1,9))
-	button.add_theme_stylebox_override("pressed",_style(Color("#151e22"),rim,5,1,9))
-	button.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,rim,5))
-	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-		button.add_theme_color_override(state,TEXT)
-	return button
+	return _button(parent,"OK",action,identifier,ButtonRole.PRIMARY)
 
-func _button_colors(button: Button, fill: Color, color: Color) -> void:
-	button.add_theme_stylebox_override("normal",_style(fill,fill,5,1,9))
-	button.add_theme_stylebox_override("hover",_style(fill.lightened(0.2),fill,5,1,9))
-	button.add_theme_stylebox_override("pressed",_style(fill.darkened(0.2),fill,5,1,9))
-	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-		button.add_theme_color_override(state,color)
+func _theme_button_role(palette: Theme, role: ButtonRole, fill: Color, rim: Color) -> void:
+	var variant: StringName = BUTTON_ROLES[role]
+	palette.set_type_variation(variant,&"Button")
+	palette.set_stylebox("normal",variant,_style(fill,rim,5,1,9))
+	palette.set_stylebox("hover",variant,_style(fill.lightened(0.08),rim.lightened(0.14),5,1,9))
+	palette.set_stylebox("pressed",variant,_style(fill.darkened(0.12),rim,5,1,9))
 
 func _scroll(parent: Control, initial := 0) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
@@ -2087,8 +2086,11 @@ func _game_theme() -> Theme:
 		palette.set_stylebox("hover",node_type,_style(LIFT.lightened(0.09),CYAN,5,1,9))
 		palette.set_stylebox("pressed",node_type,_style(INK,CYAN,5,1,9))
 		palette.set_stylebox("disabled",node_type,_style(PANEL,EDGE,5,1,9))
-		var focus := _style(Color.TRANSPARENT,CYAN,5,2)
+		var focus := _style(Color.TRANSPARENT,Color("#83a4a9"),5,2)
 		palette.set_stylebox("focus",node_type,focus)
+	_theme_button_role(palette,ButtonRole.PRIMARY,Color("#284548"),Color("#52767a"))
+	_theme_button_role(palette,ButtonRole.SELECTED,LIFT,Color("#70979b"))
+	_theme_button_role(palette,ButtonRole.DANGER,Color("#402529"),Color("#8b5c60"))
 	palette.set_stylebox("panel","PopupMenu",_style(LIFT,CYAN,5,1,7))
 	palette.set_stylebox("hover","PopupMenu",_style(EDGE,EDGE,3))
 	palette.set_color("font_color","PopupMenu",TEXT)

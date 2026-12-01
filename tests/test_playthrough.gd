@@ -301,9 +301,9 @@ func _check_coach_marks() -> void:
 		if screen.game.combat == null:
 			break
 		await _click("StepBattle")
-	await _verify_coach("report","coach-05-result")
-	await _click("CoachDone")
-	_expect(screen.find_child("ContinueBattle",true,false) != null,"案内を閉じて報酬画面に戻る")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"戦闘結果にコーチマークを出さない")
+	_expect(screen.find_child("ContinueBattle",true,false) != null,"戦闘結果では次へを直接選べる")
+	await _capture("result-without-coach")
 	screen.call("_start",true)
 	await _frames()
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"同じ起動内の再開始で確認済み案内を出さない")
@@ -345,15 +345,6 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			for line in lines:
 				_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
 		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
-	var terms := {
-		"resources":[],
-		"map":[],
-		"compute":[],
-		"battle":[],
-		"report":["次へ","空き","左メニュー","編成管理","部品と採用"]
-	}
-	for term: String in terms[key]:
-		_expect(_label("CoachText").contains(term),"案内に必要な語を含める: %s / %s" % [key,term])
 	var buttons := overlay.find_children("*","Button",true,false)
 	_expect(buttons.size() == 1 and (buttons.front() as Button).text == "OK","案内のボタンはOKだけにする")
 	await _capture(capture_name)
@@ -1847,7 +1838,9 @@ func _check_escape_details() -> void:
 	screen._start()
 	await _frames()
 	await _click("Loadout")
+	_check_button_role(screen.find_child("Member_sift",true,false) as Button,"SelectedAction")
 	await _click("LinesTab")
+	_check_button_role(screen.find_child("LinesTab",true,false) as Button,"SelectedAction")
 	await _click("DeleteLine_1")
 	await _click("DeleteLine_0")
 	await _click("CloseLoadout")
@@ -2288,13 +2281,18 @@ func _check_compute_progress_pixels() -> void:
 		and filled.get_luminance() > empty.get_luminance()+0.1,"保有分を赤系で描き暗い空き部分と区別する")
 
 
-# REQ-027-S01, REQ-030-S01, REQ-030-S03
+# REQ-027-S01, REQ-030-S01, REQ-030-S03, REQ-036-S01
 func _check_first_start(path: String) -> void:
 	var before: Dictionary = screen.game.capacity_budget()
 	_expect(screen.find_child("ResourceManager",true,false) != null,"初回起動ではリソース管理を開く")
 	_expect(screen.find_child("BudgetApplyHint",true,false) == null
 		and screen.find_child("AllocationStorage",true,false) == null,"確定の説明文と予備品整理ボタンを置かない")
 	var untouched_apply := screen.find_child("ApplyBudget",true,false) as Button
+	var exit_button := screen.find_child("CloseResources",true,false) as Button
+	_expect(exit_button != null and untouched_apply.get_parent() == exit_button.get_parent()
+		and untouched_apply.position.x < exit_button.position.x,"適用の右隣に探索に戻るを置く")
+	_check_button_role(untouched_apply,"PrimaryAction")
+	_check_button_role(exit_button,"")
 	_expect(_label("BudgetMessage").is_empty() and untouched_apply != null and untouched_apply.disabled,
 		"未変更の配分は状態ラベルを出さず適用ボタンを無効にする")
 	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
@@ -2841,6 +2839,14 @@ func _click(identifier: String) -> void:
 	var control = screen.find_child(identifier,true,false)
 	if not _expect(control is Button and not control.disabled,"操作できるボタン " + identifier):
 		return
+	_check_dialog_footer(identifier,control)
+	match identifier:
+		"PrologueContinue","CoachDone","DismissReturn","DismissRecruitment","ContinueBattle","ConfirmLoot":
+			_check_button_role(control,"PrimaryAction")
+		"CloseFacilities","CloseResources","CloseLoadout","CloseStorage","ClaimAllLoot","OpenJoinedLoadout":
+			_check_button_role(control,"")
+		"ConfirmDiscard":
+			_check_button_role(control,"DangerAction")
 	var ancestor: Node = control.get_parent()
 	while ancestor != null and not ancestor is ScrollContainer:
 		ancestor = ancestor.get_parent()
@@ -2848,6 +2854,35 @@ func _click(identifier: String) -> void:
 		ancestor.ensure_control_visible(control)
 		await _frames()
 	await _mouse(control.get_global_rect().get_center())
+
+# REQ-036-S01
+func _check_button_role(button: Button, role: String) -> void:
+	if not _expect(button != null,"配色を確認できるボタンがある"):
+		return
+	var style := button.get_theme_stylebox("normal") as StyleBoxFlat
+	var base := screen.theme.get_stylebox("normal","Button") as StyleBoxFlat
+	_expect(str(button.theme_type_variation) == role,"役割別の共通配色を使う: "+str(button.name))
+	if role == "SelectedAction":
+		_expect(style.bg_color == base.bg_color and style.border_color != base.border_color,"選択は塗らず枠で区別する")
+	elif role in ["PrimaryAction","DangerAction"]:
+		_expect(style.bg_color != base.bg_color,"確定と破棄は通常操作と塗り分ける")
+	_expect(button.get_theme_stylebox("disabled") == screen.theme.get_stylebox("disabled","Button"),
+		"無効状態は通常配色を共有する")
+
+# REQ-035-S01
+func _check_dialog_footer(identifier: String, control: Control) -> void:
+	if identifier not in ["CloseResources","ApplyBudget","CloseLoadout","CloseFacilities","OpenJoinedLoadout",
+			"DismissRecruitment","DismissReturn","CloseStorage","ConfirmDiscard","ConfirmLoot","ContinueBattle","ClaimAllLoot"]:
+		return
+	var dialog := control.get_parent()
+	while dialog != null and not dialog is PanelContainer:
+		dialog = dialog.get_parent()
+	if not _expect(dialog != null and control.get_parent() is HBoxContainer,"ダイアログ操作は下端の行に置く: "+identifier):
+		return
+	var bounds: Rect2 = dialog.get_global_rect()
+	var rect := control.get_global_rect()
+	_expect(bounds.end.y-rect.end.y <= 28.0 and bounds.end.x-rect.end.x <= 245.0
+		and bounds.encloses(rect),"ダイアログ操作は右下に収まる: "+identifier)
 
 func _select(identifier: String, index: int) -> void:
 	var option := screen.find_child(identifier,true,false) as OptionButton
