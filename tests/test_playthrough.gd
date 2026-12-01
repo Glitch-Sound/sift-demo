@@ -32,18 +32,27 @@ func _play() -> void:
 		if argument.begins_with("--capture-dir="):
 			capture_dir = argument.trim_prefix("--capture-dir=")
 	var entry: String = ProjectSettings.get_setting("application/run/main_scene")
-	if change_scene_to_file(entry) != OK:
+	var scene := load(entry) as PackedScene
+	if scene == null:
 		_expect(false,"プロジェクトの起動画面を実行できない")
 		quit(1)
 		return
+	screen = scene.instantiate() as Control
+	var onboarding_path := "user://onboarding-test-%s.cfg" % Time.get_ticks_usec()
+	screen.set("_onboarding_path",onboarding_path)
+	root.add_child(screen)
+	current_scene = screen
 	await _frames()
-	screen = current_scene
 	_expect(screen != null and screen.game != null,"初回起動")
 	if failed:
 		quit(1)
 		return
 	var game = screen.game
 	_expect(game.seed == int(game.data.seed),"既定シードを画面の入口から読む")
+	if DisplayServer.get_name() != "headless" and OS.get_name() == "macOS":
+		await _wait_for_display(Window.MODE_FULLSCREEN)
+	await _check_first_start(onboarding_path)
+	game = screen.game
 	if window_probe:
 		if not _expect(OS.get_name() == "macOS" and DisplayServer.get_name() != "headless","Mac の独立ウィンドウで起動する"):
 			quit(1)
@@ -74,11 +83,11 @@ func _play() -> void:
 		var test_host := VBoxContainer.new()
 		screen._capacity_legend(test_host,game.capacity_budget(),game.capacity_breakdown(),[0,0])
 		var rate := test_host.find_child("CapacityRate_maintenance",true,false) as Label
-		_expect(rate != null and rate.text == "—","エネルギー最大量が0では割り算をせず比率なしを示す")
+		_expect(rate != null and rate.text == "0 / 0","エネルギー最大量が0でも実数を表示する")
 		test_host.free()
 	var initial_budget: Dictionary = game.capacity_budget()
 	_expect(initial_budget == game.data.initial_budgets and initial_budget.hardware == 50 and initial_budget.software == 50
-		and _label("CapacityReading") == "32 / 100" and game.maintenance_limit() == 23 and game.reserve_limit() == 9 and _label("CapacityRate_maintenance") == "100%",
+		and _label("CapacityReading") == "32 / 100" and game.maintenance_limit() == 23 and game.reserve_limit() == 9 and _label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],
 		"起動時の投入と装備を維持したまま新しい初期予算を適用する")
 	await _capture("01-start")
 	await _check_field_protocol("sift",true)
@@ -378,7 +387,7 @@ func _confirm_first_chest() -> void:
 	await _click("ConfirmLoot")
 	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度で宝箱を閉じて探索へ戻る")
 	_check_capacity_legend()
-	_expect(previous_rate == _label("CapacityRate_storage"),"取得した予備品の増加でストレージへの投入は変わらない")
+	_expect(previous_rate != _label("CapacityRate_storage") and _label("CapacityRate_storage") == "5 / 9 枠","取得した予備品の数を保管欄へ反映する")
 
 # REQ-017-S07, REQ-017-S08
 func _check_result_columns(count: int) -> void:
@@ -710,6 +719,7 @@ func _check_normal_battle() -> void:
 	print("通常速度の表示間隔と最後の保持 %s ms" % [measured])
 
 # REQ-008-S01, REQ-008-S02, REQ-008-S03, REQ-019-S01
+# REQ-029-S01
 func _facility_join(key: String, site: Vector2i, name: String, facility: String, skill: String) -> void:
 	var game = screen.game
 	var before: Vector2i = game.registered_base
@@ -739,7 +749,10 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	await _mouse(return_button.get_global_rect().get_center())
 	_expect(game.position == site and game.registered_base == before and _label("JoinedMember").contains(name)
 		and screen.find_child("CloseLoadout",true,false) == null,"通知中にキーボードとマウスで背後を操作できない")
-	await _click("DismissRecruitment")
+	if key == "pulse":
+		await _check_joining_tactical(key)
+	else:
+		await _click("DismissRecruitment")
 	var closed := await _measure_facility_layouts(key,"closed")
 	_expect(closed == original,"通知を閉じても地図の配置とセル寸法を維持する")
 	_expect(screen.find_child("Interact",true,false) == null and not game.can_edit("gear"),"未接続施設では登録とHW変更を制限する")
@@ -749,8 +762,11 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 		_check_field_tools()
 		await _capture("field-facility-toolbar-800x540")
 	await _click("Facilities")
+	_expect(_label("FacilityRegistrationHint") == "接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。","施設接続と帰還先登録の違いを表示する")
 	var connect := "FacilityConnect_%d_%d" % [site.x,site.y]
-	_check_visible_controls(["FacilityPanel","FacilityBudget",connect,"CloseFacilities"])
+	_check_visible_controls(["FacilityPanel","FacilityBudget","FacilityRegistrationHint",connect,"CloseFacilities"])
+	if key == "pulse":
+		await _capture("ux-facility")
 	if window_probe and key == "pulse":
 		for dims in [Vector2i(800,540),Vector2i(1200,800)]:
 			await _resize_for_probe(dims)
@@ -863,6 +879,7 @@ func _check_storage_switches() -> void:
 	await _click("CloseLoadout")
 
 # REQ-002-S02
+# REQ-028-S02
 func _check_field_recruitment() -> void:
 	screen._start()
 	await _frames()
@@ -918,6 +935,26 @@ func _check_field_recruitment() -> void:
 	_expect(game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
 		and _label("FighterName_ally_1").strip_edges() == "PULSE","次戦の味方欄で追加した義体を確認できる")
 	await _capture("field-enlisted-battle-800x540")
+	screen._start()
+	await _frames()
+	game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	await _tile(2,1)
+	await _tile(3,1)
+	await _click("ConfirmLoot")
+	await _click("Tile_4_1")
+	await _tile(4,1)
+	await _tile(5,1)
+	game.maintenance = game.move_cost()
+	await _tile(6,1)
+	if not _expect(screen.find_child("OpenJoinedLoadout",true,false) != null,"エネルギーを使い切っても加入通知が先に出る"):
+		return
+	await _click("OpenJoinedLoadout")
+	_expect(screen.find_child("DismissReturn",true,false) != null and not screen.get("_editor"),"編成管理より前に自動帰還を案内する")
+	await _click("DismissReturn")
+	_expect(screen.get("_editor") and screen.get("_member") == "pulse" and screen.get("_tab") == "lines","自動帰還を確認してから加入した義体のタクティカルを開く")
+	await _click("CloseLoadout")
 
 func _reach_repair_facility() -> void:
 	screen._start()
@@ -1053,7 +1090,7 @@ func _check_three_member_hud() -> void:
 	for dims in [Vector2i(800,540),Vector2i(1200,800)]:
 		await _resize_for_probe(dims)
 		_check_capacity_legend()
-		_expect(game.maintenance == game.maintenance_limit() and _label("CapacityRate_maintenance") == "100%",
+		_expect(game.maintenance == game.maintenance_limit() and _label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],
 			"任意帰還後は凡例で満量を表示する")
 		await _check_capacity_ring_pixels()
 		await _capture("energy-full-%dx%d" % [dims.x,dims.y])
@@ -1132,8 +1169,8 @@ func _capture_hardware_panels() -> void:
 		and is_equal_approx(unused,expected_gap),"50:50の内周と全周の中周、エネルギーと他の弧の空きを描く")
 	_expect(_label("CapacityRate_slots") == "7%" and _label("CapacityRate_triggers") == "20%",
 		"2種類の投入を共通予算30に対する比率で表示する")
-	_expect(game.maintenance == 21 and game.maintenance_limit() == 23 and _label("CapacityRate_maintenance") == "91%",
-		"3体の探索でエネルギー21/23を凡例の91%で示す")
+	_expect(game.maintenance == 21 and game.maintenance_limit() == 23 and _label("CapacityRate_maintenance") == "21 / 23",
+		"3体の探索でエネルギー21/23を凡例の実数で示す")
 	await _capture("energy-field-1200x800")
 	await _click("Loadout")
 	await _click("Member_sift")
@@ -1263,7 +1300,7 @@ func _check_forced_return() -> void:
 	game.maintenance = game.move_cost()
 	await _tile(3,1)
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "0%","宝箱の確定を待っている間は枯渇した0%を示す")
+	_expect(_label("CapacityRate_maintenance") == "0 / %d" % game.maintenance_limit(),"宝箱の確定を待っている間は枯渇した残量を示す")
 	_expect(_label("LootCount").contains("取得予定") and game.maintenance == 0 and game.return_alert.is_empty() and game.cycles == cycles,
 		"エネルギー0の歩でも宝箱を開け、帰還通知を一覧のあとにする")
 	await _click("LootChoice_0")
@@ -1276,7 +1313,7 @@ func _check_forced_return() -> void:
 	await _capture("field-forced-return")
 	await _click("DismissReturn")
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "100%","枯渇での帰還後は凡例が満量に戻る")
+	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],"枯渇での帰還後は凡例が満量に戻る")
 	_expect(_label("ForcedReturnReason").is_empty() and game.cycles == cycles+1,"通知を確認した後に周期は増えない")
 	game.maintenance = game.move_cost() - 1
 	await _click("Tile_2_1")
@@ -1285,7 +1322,7 @@ func _check_forced_return() -> void:
 	await _capture("field-forced-shortage")
 	await _click("DismissReturn")
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "100%","不足での帰還後は凡例が満量に戻る")
+	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],"不足での帰還後は凡例が満量に戻る")
 
 # REQ-022-S01
 func _check_exploration_map() -> void:
@@ -1388,7 +1425,7 @@ func _check_maintenance_move() -> void:
 	await _tile(1,5)
 	_check_resource_gauges()
 	_check_capacity_legend()
-	_expect(previous_rate != _label("CapacityRate_maintenance"),"消費に合わせて凡例のエネルギー残量割合を更新する")
+	_expect(previous_rate != _label("CapacityRate_maintenance"),"消費に合わせて凡例のエネルギー残量を更新する")
 	graph = screen.find_child("CapacityGauge",true,false) as Control
 	var after: Array = graph.call("sectors")
 	_expect(_map_geometry() == map and game.capacity_breakdown() == capacity and _label("CapacityReading") == capacity_reading,
@@ -1664,7 +1701,7 @@ func _check_wipe_details() -> void:
 func _check_escape_details() -> void:
 	await _click("ContinueBattle")
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "100%","全滅結果を閉じた後は凡例が満量を示す")
+	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],"全滅結果を閉じた後は凡例が満量を示す")
 	screen._start()
 	await _frames()
 	await _click("Loadout")
@@ -1953,6 +1990,56 @@ func _capture_marker_sizes(tag: String) -> void:
 		for dims in [Vector2i(1200,800),Vector2i(800,540)]:
 			await _resize_for_probe(dims)
 			await _capture("%s-%dx%d" % [tag,dims.x,dims.y])
+
+
+# REQ-027-S01, REQ-030-S01
+func _check_first_start(path: String) -> void:
+	var before: Dictionary = screen.game.capacity_budget()
+	_expect(screen.find_child("ResourceManager",true,false) != null,"初回起動ではリソース管理を開く")
+	_expect(_label("BudgetApplyHint") == "配分の変更は「適用」で確定。","配分の確定時点を示す")
+	_check_visible_controls(["ResourceManager","CloseResources","BudgetApplyHint","BudgetRing","ApplyBudget"])
+	await _capture("ux-first-resources")
+	if screen.find_child("CloseResources",true,false) != null:
+		await _click("CloseResources")
+	_expect(screen.game.capacity_budget() == before and screen.find_child("ResourceManager",true,false) == null,"配分を変えずに探索へ戻る")
+	screen.call("_start",true)
+	await _frames()
+	_expect(screen.find_child("ResourceManager",true,false) == null,"案内を閉じた後の起動では自動表示しない")
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+# REQ-028-S01, REQ-030-S02
+func _check_joining_tactical(key: String) -> void:
+	if not _expect(screen.find_child("OpenJoinedLoadout",true,false) != null,"加入から編成管理へ進める"):
+		await _click("DismissRecruitment")
+		return
+	await _capture("ux-join-notice")
+	await _click("OpenJoinedLoadout")
+	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入した義体のタクティカルを開く")
+	_expect(_label("TacticalApplyHint") == "タクティカルの変更は即時反映。","タクティカルは即時反映と示す")
+	_expect(_has_text("編成に加えるとタクティカルを設定できる。"),"待機中は編成に加える操作を案内する")
+	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
+	var saved_events: Array[String] = screen.game.events.duplicate()
+	await _click("Active_" + key)
+	var skill: String = screen.game.data.characters[key].skill
+	var label := "攻撃行が未設定。「一番近い敵 → %s」を設定できる。" % screen.game.data.skills[skill].name
+	_expect(_label("AttackSetupHint") == label,"使える攻撃がない場合に固有攻撃を案内する")
+	await _capture("ux-tactical-attack")
+	var choices := screen.find_child("Action_1",true,false) as OptionButton
+	var selection := -1
+	for i in choices.item_count:
+		if choices.get_item_text(i) == screen.game.data.skills[skill].name:
+			selection = i
+			break
+	if _expect(selection >= 0,"行動メニューで固有攻撃を選べる"):
+		await _select("Action_1",selection)
+		_expect(screen.game.protocols[key][1].action == "skill:" + skill
+			and screen.find_child("AttackSetupHint",true,false) == null,"設定は即時に反映され、案内が消える")
+	# 既存の走破検査では手動編成前の状態を使う。
+	screen.game.active.erase(key)
+	screen.game.protocols[key] = saved_lines
+	screen.game.events = saved_events
+	await _click("CloseLoadout")
 
 # REQ-020-S01
 func _probe_start() -> bool:
@@ -2254,7 +2341,7 @@ func _check_capacity_legend() -> void:
 	if not _expect(legend != null,"総容量の凡例が見える"):
 		return
 	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
-	var labels := ["HW","エネルギー","コンポーネント","ステータス","ギア","ストレージ","ベース","SW","スキル","タクティカル","プロトコル","トリガー"]
+	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","保管","ベース","SW","スキル","タクティカル","プロトコル","トリガー"]
 	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
 		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
 	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")
@@ -2284,6 +2371,10 @@ func _check_capacity_legend() -> void:
 				var fraction := "%d / %d" % [amount,limit]
 				_expect(entry.tooltip_text == "エネルギー残量 " + fraction,"凡例のホバーにエネルギー残量と最大量を示す")
 			var expected := "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
+			if key == "maintenance":
+				expected = "%d / %d" % [amount,limit]
+			elif key == "storage":
+				expected = "%d / %d 枠" % [screen.game.reserve_count(),screen.game.reserve_limit()]
 			_expect(rate.text == expected and rate.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
 				and is_equal_approx(rate.get_global_rect().end.x,legend.get_global_rect().end.x),
 				"百分率と凡例の右端が揃う: " + key)

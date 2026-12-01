@@ -52,6 +52,9 @@ var _screen: Control
 var _editor := false
 var _facilities_open := false
 var _resources_open := false
+var _onboarding_path := "user://onboarding.cfg"
+var _onboarding_open := false
+var _joined_member_after_return := ""
 var _organize := false
 var _discard_id := -1
 var _member := "sift"
@@ -73,7 +76,7 @@ var _drag_budget := {}
 func _ready() -> void:
 	theme = _game_theme()
 	_configure_window()
-	_start()
+	_start(true)
 
 func _configure_window() -> void:
 	var window := get_window()
@@ -126,12 +129,14 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
-func _start() -> void:
+func _start(check_onboarding := false) -> void:
 	var loaded := Tuning.read()
 	_startup_error = loaded.get("error", "")
 	_editor = false
 	_facilities_open = false
 	_resources_open = false
+	_onboarding_open = false
+	_joined_member_after_return = ""
 	_organize = false
 	_discard_id = -1
 	_loot_selection.clear()
@@ -150,6 +155,12 @@ func _start() -> void:
 			if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
 				chosen_seed = arg.trim_prefix("--seed=").to_int()
 		game = Session.new(config,chosen_seed)
+		if check_onboarding:
+			var onboarding := ConfigFile.new()
+			if onboarding.load(_onboarding_path) != OK or not onboarding.get_value("intro","resources_seen",false):
+				_onboarding_open = true
+				_open_resources()
+				return
 	else:
 		game = null
 	_render()
@@ -229,7 +240,7 @@ func _render() -> void:
 		_label(layout, "SIFT", 46, TEXT)
 		_label(layout, "調整ファイルを確認する", 24, AMBER)
 		_wrap(layout, _startup_error, 17, TEXT)
-		_button(layout, "再読み込み", _start, "Retry", true)
+		_button(layout, "再読み込み", _start.bind(true), "Retry", true)
 		return
 	_field_header(layout)
 	_field(layout)
@@ -395,19 +406,30 @@ func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, 
 			for kind in members:
 				if kind == "maintenance":
 					_capacity_usage_key(elements,kind,int(energy[0]),int(energy[1]))
+				elif kind == "storage":
+					_capacity_usage_key(elements,kind,game.reserve_count(),game.reserve_limit())
 				else:
 					_capacity_usage_key(elements,kind,int(amounts[kind]),int(budget[category]))
 
 func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) -> void:
 	var entry := _capacity_key(parent,key,CapacityRing.Layer.OUTER)
-	var rate := "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
-	var value := _label(entry,rate,15,MUTED)
+	var reading: String
+	match key:
+		"maintenance":
+			reading = "%d / %d" % [amount,limit]
+		"storage":
+			reading = "%d / %d 枠" % [amount,limit]
+		_:
+			reading = "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
+	var value := _label(entry,reading,15,MUTED)
 	value.name = "CapacityRate_" + key
 	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	entry.mouse_filter = Control.MOUSE_FILTER_PASS
 	if key == "maintenance":
-		entry.tooltip_text = "エネルギー残量 %d / %d" % [amount,limit]
+		entry.tooltip_text = "エネルギー残量 " + reading
+	elif key == "storage":
+		entry.tooltip_text = "保管中の予備品 " + reading
 	else:
 		entry.tooltip_text = "投入 %d / 予算 %d" % [amount,limit] if limit > 0 else "予算なし"
 
@@ -427,7 +449,8 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	entry.add_child(swatch)
-	_label(entry,KIND[key],15,TEXT)
+	var caption: String = {"maintenance":"エネルギー残量","storage":"保管"}.get(key,KIND[key])
+	_label(entry,caption,15,TEXT)
 	return entry
 
 func _map(parent: VBoxContainer) -> void:
@@ -583,6 +606,7 @@ func _facility_panel() -> void:
 	_label(panel,"接続 %d　　ベース %d / %d　　空き %d" % [
 		game.connected_facilities.size(),used,budget,budget-used
 	],16,CYAN).name = "FacilityBudget"
+	_wrap(panel,"接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。",14,MUTED).name = "FacilityRegistrationHint"
 	var list := _scroll(panel)
 	(list.get_parent() as ScrollContainer).custom_minimum_size.y = minf(200,game.owned_facilities.size()*68)
 	for point: Vector2i in game.owned_facilities:
@@ -626,7 +650,31 @@ func _recruitment() -> void:
 	label.name = "JoinedMember"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_button(panel,"確認",func(): _act(game.dismiss_recruitment),"DismissRecruitment",true)
+	var actions := _row(panel,8)
+	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout",true)
+	_button(actions,"探索を続ける",func(): _act(game.dismiss_recruitment),"DismissRecruitment")
+
+func _open_joined_tactical(key: String) -> void:
+	if not game.dismiss_recruitment():
+		return
+	if not game.return_alert.is_empty():
+		_joined_member_after_return = key
+		_render()
+		return
+	_show_joined_tactical(key)
+
+func _show_joined_tactical(key: String) -> void:
+	_editor_return = {"member":_member,"tab":_tab,"source":key}
+	_editor = true
+	_member = key
+	_tab = "lines"
+	_editor_scroll = 0
+	_render()
+	var active_button := _screen.find_child("Active_" + key,true,false) as Button
+	if active_button != null and not active_button.disabled:
+		active_button.grab_focus()
+	else:
+		_screen.find_child("LinesTab",true,false).grab_focus()
 
 func _draw_cell(parent: Control, point: Vector2i) -> void:
 	var known := game.discovered.has(point)
@@ -720,7 +768,16 @@ func _forced_return() -> void:
 	if alert.needed > 0:
 		_label(panel,"必要 %d   ·   残り %d" % [alert.needed,alert.available],15,AMBER).name = "ForcedReturnBudget"
 	_wrap(panel,"帰還先  %s" % game.base_name(alert.destination),16,CYAN).name = "ForcedReturnDestination"
-	_button(panel,"確認",func(): _act(game.dismiss_return_alert),"DismissReturn",true)
+	_button(panel,"確認",_dismiss_return_alert,"DismissReturn",true)
+
+func _dismiss_return_alert() -> void:
+	game.dismiss_return_alert()
+	var joined := _joined_member_after_return
+	_joined_member_after_return = ""
+	if not joined.is_empty():
+		_show_joined_tactical(joined)
+	else:
+		_render()
 
 func _pickup() -> void:
 	var panel := _overlay(760,425)
@@ -979,6 +1036,11 @@ func _open_resources() -> void:
 	_screen.find_child("CloseResources",true,false).grab_focus()
 
 func _close_resources() -> void:
+	if _onboarding_open:
+		_onboarding_open = false
+		var onboarding := ConfigFile.new()
+		onboarding.set_value("intro","resources_seen",true)
+		onboarding.save(_onboarding_path)
 	_resources_open = false
 	_draft_budget.clear()
 	_drag_budget.clear()
@@ -993,6 +1055,9 @@ func _resource_panel() -> void:
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_button(title,"探索に戻る",_close_resources,"CloseResources")
 	var editable := game.can_edit("allocation")
+	if editable:
+		var hint_text := "配分の変更は「適用」で確定。"
+		_wrap(panel,hint_text,14,MUTED).name = "BudgetApplyHint"
 	var content := _row(panel,18)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
@@ -1174,21 +1239,41 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 			adopt.tooltip_text = "ギアの共通枠は%d個まで。" % Capacity.GEAR_SLOTS
 
 func _protocols(parent: VBoxContainer) -> void:
+	_wrap(parent,"タクティカルの変更は即時反映。",13,MUTED).name = "TacticalApplyHint"
 	_wrap(parent,"プロトコルは自分の手番に、上から最初に成立する1行を実行。",13,MUTED)
 	if not game.active.has(_member):
 		_label(parent,"編成に加えるとタクティカルを設定できる。",14,AMBER)
 		return
 	var list := _scroll(parent)
 	var lines: Array = game.protocols[_member]
+	var stats := game.stats(_member)
+	var attack_hint := _attack_setup_hint(stats,lines)
+	if not attack_hint.is_empty():
+		_wrap(list,attack_hint,14,AMBER).name = "AttackSetupHint"
 	for i in lines.size():
 		_protocol_row(list,i,lines[i],lines.size())
-	var stats := game.stats(_member)
 	var attack: Array = stats.gear_attacks.keys()
 	var action: String = "guard" if attack.is_empty() else attack[0]
 	var target := "self" if attack.is_empty() else "enemy"
 	_button(list,"行を追加",func(): _act(game.set_line.bind(_member,lines.size(),target,action)),"AddLine",true).disabled = lines.size() >= stats.slots
 
 	_trigger_editor(list,stats.triggers)
+
+func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
+	var innate: String = game.data.characters[_member].skill
+	if innate.is_empty() or game.data.skills[innate].effect != "attack" or not stats.skills.has(innate):
+		return ""
+	for line in lines:
+		if line.target != "enemy":
+			continue
+		if stats.gear_attacks.has(line.action):
+			return ""
+		if str(line.action).begins_with("skill:"):
+			var key: String = line.action.trim_prefix("skill:")
+			if stats.skills.has(key) and game.data.skills[key].effect == "attack":
+				return ""
+	return "攻撃行が未設定。「%s → %s」を設定できる。" % [
+		Combat.target_name("enemy",game.data),game.action_name("skill:" + innate)]
 
 func _trigger_editor(parent: Control, limit: int) -> void:
 	var rules: Array = game.triggers[_member]
