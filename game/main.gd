@@ -43,6 +43,8 @@ const FIELD_SIDEBAR_WIDTH := 250.0
 const FIELD_SIDEBAR_MAX_WIDTH := 320.0
 const FIELD_TOOLS_WIDTH := 50.0
 const FIELD_FOOTER_HEIGHT := 38.0
+const COMPUTE_LABEL_GAP := 24.0
+const COMPUTE_MIN_DIAMETER := 40.0
 const MAP_LEGEND_ROWS := [
 	["unknown","trail","wall","barrier","door","crate","ai"],
 	["current","site","base","offline","return"],
@@ -402,11 +404,12 @@ func _compute_readings(parent: Control) -> void:
 	block.name = "ComputeReadings"
 	var maximum := int(game.data.compute.max_amount)
 	var goal := game.compute_goal()
-	var row := _row(block,14)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var row := Control.new()
+	row.name = "ComputeRow"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	block.add_child(row)
 	var numbers := _column(row,4)
 	numbers.name = "ComputeNumbers"
-	numbers.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	numbers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label(numbers,"演算資源",16,CYAN).name = "ComputeTitle"
 	var amount := _label(numbers,"%d / %d" % [game.compute_held,goal],18,TEXT)
@@ -415,11 +418,13 @@ func _compute_readings(parent: Control) -> void:
 	deadline.name = "ComputeDeadline"
 	_reserve_reading_width(amount,"%d / %d" % [maximum,maximum])
 	_reserve_reading_width(deadline,"残周期 %d" % int(game.data.compute.intake_cycles))
-	var chart := ComputeCircle.new(numbers,game.compute_held,maximum,goal)
+	var chart := ComputeCircle.new(game.compute_held,maximum,goal)
 	chart.name = "ComputeCircle"
-	chart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(chart)
-	row.move_child(chart,0)
+	var reflow := _align_compute_chart.bind(row,chart,numbers)
+	row.resized.connect(reflow)
+	numbers.minimum_size_changed.connect(reflow)
+	reflow.call()
 	if not game.compute_intake.is_empty() and game.compute_intake.cycle == game.cycles and not game.underway:
 		var result := game.compute_intake
 		var tint := AMBER if result.invested < result.goal else LIME
@@ -432,6 +437,18 @@ func _compute_readings(parent: Control) -> void:
 		if not result.lost.is_empty():
 			receipt.mouse_filter = Control.MOUSE_FILTER_PASS
 			receipt.tooltip_text = "失った予備品: " + "、".join(result.lost)
+
+func _align_compute_chart(row: Control, chart: Control, numbers: Control) -> void:
+	var reading_size := numbers.get_combined_minimum_size().ceil()
+	var side_width := reading_size.x+COMPUTE_LABEL_GAP
+	row.custom_minimum_size = Vector2(side_width+COMPUTE_MIN_DIAMETER,reading_size.y)
+	var diameter := minf(reading_size.y,maxf(0.0,row.size.x-side_width))
+	var left := (row.size.x-diameter-side_width)*0.5
+	var center_y := row.size.y*0.5
+	chart.size = Vector2.ONE*diameter
+	chart.position = Vector2(left,center_y-diameter*0.5)
+	numbers.size = reading_size
+	numbers.position = Vector2(left+diameter+COMPUTE_LABEL_GAP,center_y-reading_size.y*0.5)
 
 func _reserve_reading_width(label: Label, longest: String) -> void:
 	var font := label.get_theme_font("font")

@@ -2003,21 +2003,20 @@ func _check_compute_hud() -> void:
 	var block := screen.find_child("ComputeReadings",true,false) as Control
 	var ribbon := block.get_parent()
 	var numbers := screen.find_child("ComputeNumbers",true,false) as Control
-	_expect(is_equal_approx(chart.size.x,chart.size.y) and absf(chart.size.y-numbers.size.y) <= 1.0,
-		"全円の直径は右側の3行と同程度の高さ")
+	_check_compute_alignment()
 	_expect(chart.get_global_rect().position.y-legend.get_global_rect().end.y >= 16.0,
 		"凡例と円の間に余白を確保する")
 	_expect(not ribbon.get_children().any(func(control): return control is HSeparator)
 		and not block.get_children().any(func(control): return control is HSeparator),"演算資源の上に罫線を置かない")
 	var labels := ["ComputeTitle","ComputeAmount","ComputeDeadline"]
-	var next_position := chart.get_global_rect().position.y
+	var next_position := numbers.get_global_rect().position.y
 	for id in labels:
 		var label := screen.find_child(id,true,false) as Label
 		if not _expect(label != null,"演算資源の表示行: " + id):
 			continue
 		var rect := label.get_global_rect()
 		_expect(rect.position.x > chart.get_global_rect().end.x and rect.position.y >= next_position
-			and rect.end.y <= chart.get_global_rect().end.y,"3行を円の右に上から並べる: " + id)
+			and rect.end.y <= numbers.get_global_rect().end.y,"3行を円の右に上から並べる: " + id)
 		next_position = rect.end.y
 	_expect(_label("ComputeTitle") == "演算資源"
 		and _label("ComputeAmount") == "0 / %d" % int(screen.game.data.compute.initial_goal)
@@ -2042,9 +2041,13 @@ func _check_compute_hud() -> void:
 	_check_visible_controls(["ComputeCircle"] + labels)
 	if DisplayServer.get_name() != "headless":
 		await _check_compute_progress_pixels()
+	_check_compute_alignment()
 	await _capture("compute-02-progress")
 	if window_probe:
+		await _resize_for_probe(Vector2i(1720,560))
+		_check_compute_alignment(true)
 		await _resize_for_probe(Vector2i(800,540))
+		_check_compute_alignment()
 		await _check_compute_progress_pixels()
 		await _capture("compute-03-progress-small")
 	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["積層メッシュ"]}
@@ -2062,6 +2065,26 @@ func _check_compute_hud() -> void:
 	if window_probe:
 		await _resize_for_probe(Vector2i(800,540))
 	await _frames()
+
+# REQ-031-S01
+func _check_compute_alignment(expect_full := false) -> void:
+	var gauge := screen.find_child("CapacityGauge",true,false) as Control
+	var chart := screen.find_child("ComputeCircle",true,false) as Control
+	var numbers := screen.find_child("ComputeNumbers",true,false) as Control
+	var block := screen.find_child("ComputeReadings",true,false) as Control
+	var chart_bounds := chart.get_global_rect()
+	var numbers_bounds := numbers.get_global_rect()
+	var combined := chart_bounds.merge(numbers_bounds)
+	var gap := numbers_bounds.position.x-chart_bounds.end.x
+	var expected_diameter := minf(numbers.size.y,block.size.x-numbers.size.x-24.0)
+	_expect(absf(combined.get_center().x-gauge.get_global_rect().get_center().x) <= 0.5,
+		"演算資源の円と文字を合わせた中心を総容量と揃える")
+	_expect(absf(gap-24.0) <= 0.5,"演算資源の円と文字の間に余白を取る")
+	_expect(is_equal_approx(chart.size.x,chart.size.y) and absf(chart.size.x-expected_diameter) < 1.1
+		and block.get_global_rect().grow(0.5).encloses(combined),
+		"円は3行の高さを基準に、ブロックが収まらない場合だけ縮める")
+	if expect_full:
+		_expect(is_equal_approx(chart.size.y,numbers.size.y),"横幅に余裕があれば3行と同じ高さの円を保つ")
 
 # REQ-031-S01
 func _check_compute_progress_pixels() -> void:
@@ -2169,10 +2192,10 @@ func _check_field_layout() -> void:
 		"縦操作メニューを地図の左に置く")
 	_expect(left != null and is_equal_approx(left.size.x,50.0),"左の縦メニューは論理幅50px")
 	var base_width := clampf(250.0+(screen.size.x-1200.0)*0.15,250.0,320.0)
-	var chart := screen.find_child("ComputeCircle",true,false) as Control
+	var row := screen.find_child("ComputeRow",true,false) as Control
 	var numbers := screen.find_child("ComputeNumbers",true,false) as Control
-	if chart != null and numbers != null:
-		var expected_width := maxf(base_width,maxf(chart.size.x+14+numbers.get_combined_minimum_size().x,
+	if row != null and numbers != null:
+		var expected_width := maxf(base_width,maxf(ceilf(numbers.get_combined_minimum_size().x)+24.0+40.0,
 			(resource.find_child("CapacityLegend",true,false) as Control).get_combined_minimum_size().x)+20)
 		_expect(absf(resource.size.x-expected_width) <= 1.0,
 			"右の資源欄は円と数値が収まる幅を確保する (実測 %.3f、期待 %.3f)" % [resource.size.x,expected_width])
