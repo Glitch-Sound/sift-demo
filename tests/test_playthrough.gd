@@ -52,6 +52,7 @@ func _play() -> void:
 	if DisplayServer.get_name() != "headless" and OS.get_name() == "macOS":
 		await _wait_for_display(Window.MODE_FULLSCREEN)
 	await _check_first_start(onboarding_path)
+	await _check_web_launch(onboarding_path)
 	game = screen.game
 	if window_probe:
 		if not _expect(OS.get_name() == "macOS" and DisplayServer.get_name() != "headless","Mac の独立ウィンドウで起動する"):
@@ -2116,6 +2117,28 @@ func _check_first_start(path: String) -> void:
 	_expect(screen.find_child("ResourceManager",true,false) == null,"案内を閉じた後の起動では自動表示しない")
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
+
+# REQ-027-S02
+func _check_web_launch(path: String) -> void:
+	var seen := ConfigFile.new()
+	seen.set_value("intro","resources_seen",true)
+	seen.set_value("test","sentinel","keep")
+	_expect(seen.save(path) == OK,"旧版の表示済み状態を再現する")
+	screen.set("_web_demo",true)
+	for launch in range(2):
+		screen.call("_start",true)
+		await _frames()
+		if _expect(screen.find_child("ResourceManager",true,false) != null,"Webの起動ごとにリソース管理を開く"):
+			_expect(screen.game.capacity_budget() == screen.game.data.initial_budgets,"初期配分を開く")
+			await _click("CloseResources")
+		_expect(screen.find_child("ResourceManager",true,false) == null,"閉じるとそのページの探索に戻る")
+	var persisted := ConfigFile.new()
+	_expect(persisted.load(path) == OK and persisted.get_value("test","sentinel","") == "keep","Web版は過去の表示済み設定を書き換えない")
+	screen.call("_start")
+	await _frames()
+	_expect(screen.find_child("ResourceManager",true,false) == null,"ページ内での再開始では開かない")
+	screen.set("_web_demo",false)
+	DirAccess.remove_absolute(path)
 
 # REQ-028-S01, REQ-030-S02
 func _check_joining_tactical(key: String) -> void:

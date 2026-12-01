@@ -55,6 +55,7 @@ var _screen: Control
 var _editor := false
 var _facilities_open := false
 var _resources_open := false
+var _web_demo := OS.has_feature("web")
 var _onboarding_path := "user://onboarding.cfg"
 var _onboarding_open := false
 var _joined_member_after_return := ""
@@ -158,15 +159,19 @@ func _start(check_onboarding := false) -> void:
 			if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
 				chosen_seed = arg.trim_prefix("--seed=").to_int()
 		game = Session.new(config,chosen_seed)
-		if check_onboarding:
-			var onboarding := ConfigFile.new()
-			if onboarding.load(_onboarding_path) != OK or not onboarding.get_value("intro","resources_seen",false):
-				_onboarding_open = true
-				_open_resources()
-				return
+		if check_onboarding and _needs_initial_resources():
+			_onboarding_open = not _web_demo
+			_open_resources()
+			return
 	else:
 		game = null
 	_render()
+
+func _needs_initial_resources() -> bool:
+	if _web_demo:
+		return true
+	var onboarding := ConfigFile.new()
+	return onboarding.load(_onboarding_path) != OK or not onboarding.get_value("intro","resources_seen",false)
 
 func _act(action: Callable) -> void:
 	action.call()
