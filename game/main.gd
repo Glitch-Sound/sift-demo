@@ -763,7 +763,11 @@ func _item_switch(parent: Control, identifier: String, item: String, verb: Strin
 	choice.custom_minimum_size = Vector2(104,38)
 	choice.accessibility_name = "%sを%s" % [item,verb]
 	choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	choice.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,CYAN,5,1,5))
+	choice.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
+	choice.add_theme_stylebox_override("normal",_style(LIFT,Color.TRANSPARENT,5,0,9))
+	choice.add_theme_stylebox_override("pressed",_style(INK,Color.TRANSPARENT,5,0,9))
+	choice.add_theme_stylebox_override("hover",_style(LIFT.lightened(0.09),Color.TRANSPARENT,5,0,9))
+	choice.add_theme_stylebox_override("hover_pressed",_style(INK.lightened(0.09),Color.TRANSPARENT,5,0,9))
 	parent.add_child(choice)
 	_refresh_item_switch(choice,selected,verb)
 	return choice

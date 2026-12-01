@@ -309,7 +309,8 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		await _capture("rewards-battle-standard")
 	if boss:
 		await _click("LootChoice_0")
-		await _capture("rewards-battle-mixed")
+		_check_item_switch_focus(screen.find_child("LootChoice_0",true,false),"ContinueBattle")
+		await _capture_focused_switch("rewards-battle-mixed")
 		_expect(_label("LootCount") == "獲得候補 %d 個中 %d 個を取得予定" % [count,count-1],"ボス報酬を一操作で見送りにする")
 		_expect(not game.completed,"報酬確定前は走破完了にしない")
 	if boss:
@@ -365,12 +366,15 @@ func _confirm_first_chest() -> void:
 	await _capture("rewards-chest-narrow")
 	var switch := screen.find_child("LootChoice_1",true,false) as CheckButton
 	var width := switch.size.x
-	switch.grab_focus()
+	var first := screen.find_child("LootChoice_0",true,false) as CheckButton
+	first.grab_focus()
+	await _send_key(KEY_TAB)
+	_check_item_switch_focus(switch,"ConfirmLoot")
 	await _send_key(KEY_SPACE)
 	_expect(not switch.button_pressed and switch.text.is_empty() and switch.has_focus() and switch.size.x == width,
 		"宝箱のスイッチをキーで切り替え、OFFは空ラベル、幅とフォーカスは維持する")
 	_expect(game.inventory.size() == 5 and _label("LootCount") == "獲得候補 3 個中 2 個を取得予定","見送りを切り替えても確定まで所持品を変更しない")
-	await _capture("rewards-chest-mixed")
+	await _capture_focused_switch("rewards-chest-mixed")
 	await _click("ConfirmLoot")
 	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度で宝箱を閉じて探索へ戻る")
 	_check_capacity_legend()
@@ -842,7 +846,8 @@ func _check_storage_switches() -> void:
 	await _click("Discard_3")
 	_expect(cell.button_pressed and cell.text == "破棄" and not memory.button_pressed and game.inventory == held,
 		"破棄をONにしても所持品を変えない")
-	await _capture("storage-discard-mixed")
+	_check_item_switch_focus(cell,"ConfirmDiscard")
+	await _capture_focused_switch("storage-discard-mixed")
 	await _click("Discard_4")
 	_expect(not cell.button_pressed and memory.button_pressed and _label("DiscardTarget").contains("#04"),
 		"別の個体をONにすると単品の確認対象を切り替える")
@@ -2442,6 +2447,29 @@ func _expect(condition: bool, message: String) -> bool:
 		failed = true
 		push_error(message)
 	return condition
+
+# REQ-003-S05
+func _check_item_switch_focus(choice: CheckButton, footer_id: String) -> void:
+	_expect(choice.has_focus(),"個体選択のスイッチにフォーカスする: " + footer_id)
+	_expect(choice.get_theme_stylebox("focus") is StyleBoxEmpty,
+		"個体選択のスイッチにはフォーカス枠がない: " + footer_id)
+	for state in ["normal","pressed","hover","hover_pressed"]:
+		var style := choice.get_theme_stylebox(state) as StyleBoxFlat
+		_expect(style != null and style.get_border_width_min() == 0 and style.border_color.a == 0.0,
+			"個体選択のスイッチには状態別の外枠がない: " + state)
+	var footer := screen.find_child(footer_id,true,false) as Button
+	_expect(footer != null and not footer.get_theme_stylebox("focus") is StyleBoxEmpty,
+		"通常ボタンのフォーカス枠を維持する: " + footer_id)
+
+func _capture_focused_switch(id: String) -> void:
+	if capture_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2.ONE
+	motion.global_position = Vector2.ONE
+	root.push_input(motion,true)
+	await _frames()
+	await _capture(id)
 
 func _capture(id: String) -> void:
 	if capture_dir.is_empty() or DisplayServer.get_name() == "headless":
