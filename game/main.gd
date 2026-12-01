@@ -68,7 +68,6 @@ var _battle_log_offset := -1 # -1 は末尾に追従する。
 var _startup_error := ""
 var _editor_scroll := 0
 var _draft_budget := {}
-var _draft_shared := {}
 var _drag_budget := {}
 
 func _ready() -> void:
@@ -142,7 +141,6 @@ func _start() -> void:
 	_tab = "parts"
 	_editor_return.clear()
 	_draft_budget.clear()
-	_draft_shared.clear()
 	_drag_budget.clear()
 	_editor_scroll = 0
 	if _startup_error.is_empty():
@@ -756,19 +754,28 @@ func _reward_rows(list: Control, count: Label) -> void:
 		_wrap(description,item.name,17,TEXT).name = "LootItem_%d" % index
 		_wrap(description,"%s  ·  %s  ·  容量 %d" % [KIND[item.kind],_effect_note(item),item.cost],
 			14,MUTED).name = "LootEffect_%d" % index
-		var choice := Button.new()
-		choice.name = "LootChoice_%d" % index
-		choice.toggle_mode = true
-		choice.set_pressed_no_signal(_loot_selection[index])
-		choice.text = "取得" if _loot_selection[index] else "見送り"
-		choice.custom_minimum_size.x = 104
-		choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var choice := _item_switch(row,"LootChoice_%d" % index,item.name,"取得",_loot_selection[index])
 		choice.toggled.connect(_choose_reward.bind(index,choice,count))
-		row.add_child(choice)
 
-func _choose_reward(keep: bool, index: int, choice: Button, count: Label) -> void:
+func _item_switch(parent: Control, identifier: String, item: String, verb: String, selected: bool) -> CheckButton:
+	var choice := CheckButton.new()
+	choice.name = identifier
+	choice.custom_minimum_size = Vector2(104,38)
+	choice.accessibility_name = "%sを%s" % [item,verb]
+	choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	choice.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,CYAN,5,1,5))
+	parent.add_child(choice)
+	_refresh_item_switch(choice,selected,verb)
+	return choice
+
+func _refresh_item_switch(choice: CheckButton, selected: bool, verb: String) -> void:
+	choice.set_pressed_no_signal(selected)
+	choice.text = verb if selected else ""
+	choice.tooltip_text = "%s予定" % verb if selected else ("見送り予定" if verb == "取得" else "破棄しない")
+
+func _choose_reward(keep: bool, index: int, choice: CheckButton, count: Label) -> void:
 	_loot_selection[index] = keep
-	choice.text = "取得" if keep else "見送り"
+	_refresh_item_switch(choice,keep,"取得")
 	count.text = _reward_count_text()
 	_update_reward_space()
 
@@ -831,27 +838,37 @@ func _storage() -> void:
 	var panel := _overlay(690,390)
 	_label(panel,"予備品の整理",24,TEXT)
 	_label(panel,"保管 %d / %d  ·  空き %d 枠" % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
-	if _discard_id >= 0:
-		for item in game.inventory:
-			if item.id != _discard_id or not item.owner.is_empty():
-				continue
-			_wrap(panel,"%s #%02d を破棄する。ストレージが1つ空く。" % [game.data.items[item.key].name,item.id],18,AMBER).name = "DiscardTarget"
-			_button(panel,"この個体を破棄",_discard_confirm,"ConfirmDiscard")
-			break
-	else:
-		var items := _scroll(panel)
-		for item in game.inventory:
-			if not item.owner.is_empty():
-				continue
-			var row := _row(items,8)
-			var name := _label(row,"%s #%02d" % [game.data.items[item.key].name,item.id],16,TEXT)
-			name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			_button(row,"破棄を確認",_ask_discard.bind(item.id),"Discard_%d" % item.id)
-	_button(panel,"戻る",_close_storage_step,"CloseStorage")
+	var items := _scroll(panel)
+	var footer := _row(panel,8)
+	var target := _wrap(footer,"",15,AMBER)
+	target.name = "DiscardTarget"
+	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var confirm := _button(footer,"この個体を破棄",_discard_confirm,"ConfirmDiscard")
+	var close := _button(footer,"戻る",_close_storage_step,"CloseStorage")
+	var choices := {}
+	for item in game.inventory:
+		if not item.owner.is_empty():
+			continue
+		var title := "%s #%02d" % [game.data.items[item.key].name,item.id]
+		var row := _row(items,8)
+		_label(row,title,16,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var choice := _item_switch(row,"Discard_%d" % item.id,title,"破棄",item.id == _discard_id)
+		choices[item.id] = {"button":choice,"title":title}
+		choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
+	_review_discard(choices,target,confirm,close)
 
-func _ask_discard(id: int) -> void:
-	_discard_id = id
-	_render()
+func _choose_discard(selected: bool, id: int, choices: Dictionary, target: Label, confirm: Button, close: Button) -> void:
+	_discard_id = id if selected else -1
+	_review_discard(choices,target,confirm,close)
+
+func _review_discard(choices: Dictionary, target: Label, confirm: Button, close: Button) -> void:
+	for id in choices:
+		_refresh_item_switch(choices[id].button,id == _discard_id,"破棄")
+	var selected := choices.has(_discard_id)
+	target.text = "%s を破棄する。ストレージが1つ空く。" % choices[_discard_id].title if selected else ""
+	confirm.disabled = not selected
+	close.text = "選択を解除" if selected else "戻る"
 
 func _discard_confirm() -> void:
 	game.discard_reserve(_discard_id)
@@ -862,6 +879,8 @@ func _effect_note(item: Dictionary) -> String:
 	if item.kind == "skill":
 		var skill: Dictionary = game.data.skills[item.value]
 		return "%s  ·  回復 %d  ·  エネルギー %d" % [skill.name,skill.power,skill.cost] if skill.effect == "heal" else "%s  ·  威力 %d" % [skill.name,skill.power]
+	if item.kind == "maintenance":
+		return "最大量 %+d" % Capacity.energy_cell_bonus(game.data,item)
 	if item.kind == "gear":
 		if item.stat == "power":
 			return "攻撃 威力 +%d" % item.value
@@ -913,7 +932,16 @@ func _member_card(parent: Control, key: String) -> void:
 	_label(member,"%s  ·  %s" % [def.call,"出撃中" if in_party else "待機"],13,MUTED)
 	if not def.skill.is_empty():
 		_label(member,"固有  " + game.data.skills[def.skill].name,13,LIME)
-	_button(member,"待機にする" if in_party else "編成に加える",func(): _act(game.set_active.bind(key,not in_party)),"Active_" + key).disabled = not game.can_edit("party") or (in_party and game.active.size() == 1)
+	var change := _button(member,"待機にする" if in_party else "編成に加える",
+		func(): _act(game.set_active.bind(key,not in_party)),"Active_" + key)
+	if in_party:
+		change.disabled = not game.can_edit("party") or game.active.size() == 1
+		if not game.can_edit("party"):
+			change.tooltip_text = "待機への変更は接続中の拠点で行う。"
+	else:
+		var issue := game.party_add_issue(key)
+		change.disabled = not issue.is_empty()
+		change.tooltip_text = issue
 
 func _switch_tab(tab: String) -> void:
 	_tab = tab
@@ -943,14 +971,12 @@ func _open_resources() -> void:
 		return
 	_resources_open = true
 	_draft_budget = game.capacity_budget()
-	_draft_shared = game.shared_allocation()
 	_render()
 	_screen.find_child("CloseResources",true,false).grab_focus()
 
 func _close_resources() -> void:
 	_resources_open = false
 	_draft_budget.clear()
-	_draft_shared.clear()
 	_drag_budget.clear()
 	_render()
 	_screen.find_child("Resources",true,false).grab_focus()
@@ -967,7 +993,7 @@ func _resource_panel() -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
 	chart.custom_minimum_size.x = 350
-	var ring := BudgetRing.new(_draft_budget,_draft_amounts(),int(game.data.capacity),_draft_energy(),editable)
+	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),int(game.data.capacity),_draft_energy(),editable)
 	ring.name = "BudgetRing"
 	chart.add_child(ring)
 	var guide := _label(chart,"内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入",14,MUTED)
@@ -992,17 +1018,10 @@ func _resource_panel() -> void:
 	for group in Capacity.GROUPS:
 		var card := _card(groups,LIFT,EDGE,8)
 		(card.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_budget_input(card,group,KIND[group],"Budget_",editable,inputs,labels,preview)
+		_budget_input(card,group,KIND[group],editable,inputs,labels,preview)
 		for category in Capacity.GROUPS[group]:
-			_budget_input(card,category,KIND[category],"Budget_",editable,inputs,labels,preview)
+			_budget_input(card,category,KIND[category],editable,inputs,labels,preview)
 
-	var investment := _card(list,LIFT,EDGE,8)
-	_label(investment,"最大量への投入",15,CYAN)
-	var shared := _row(investment,14)
-	for key in ["maintenance","storage"]:
-		var column := _column(shared,6)
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_budget_input(column,key,KIND[key],"Allocation_",editable,inputs,labels,preview)
 	_button(list,"予備品を整理",_open_storage,"AllocationStorage").disabled = game.reserve_count() == 0
 
 	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
@@ -1010,65 +1029,51 @@ func _resource_panel() -> void:
 	ring.drag_finished.connect(func(): _drag_budget.clear())
 	preview.call()
 
-func _budget_input(parent: Control, key: String, title: String, prefix: String, editable: bool,
+func _budget_input(parent: Control, key: String, title: String, editable: bool,
 		inputs: Dictionary, labels: Dictionary, preview: Callable) -> void:
 	var row := _row(parent,6)
-	if prefix == "Budget_":
-		var layer := CapacityRing.Layer.INNER if Capacity.GROUPS.has(key) else CapacityRing.Layer.MIDDLE
-		var swatch := ColorRect.new()
-		swatch.color = CapacityRing.PALETTES[layer][key]
-		swatch.custom_minimum_size = Vector2(8,8)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(swatch)
+	var layer := CapacityRing.Layer.INNER if Capacity.GROUPS.has(key) else CapacityRing.Layer.MIDDLE
+	var swatch := ColorRect.new()
+	swatch.color = CapacityRing.PALETTES[layer][key]
+	swatch.custom_minimum_size = Vector2(8,8)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(swatch)
 	var label := _wrap(row,title,14,TEXT)
+	label.name = "BudgetLabel_"+key
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var input := SpinBox.new()
-	input.name = prefix+key
+	input.name = "Budget_"+key
 	input.custom_minimum_size.x = 76
 	input.max_value = int(game.data.capacity)
 	input.step = 1
+	input.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	input.editable = editable
 	input.get_line_edit().accessibility_name = title
 	row.add_child(input)
-	inputs[prefix+key] = input
-	labels[prefix+key] = label
-	input.value_changed.connect(_change_budget_input.bind(prefix,key,preview))
-
-func _draft_amounts() -> Dictionary:
-	var amounts := game.capacity_breakdown()
-	for key in _draft_shared:
-		amounts[key] = int(amounts[key])-game.allocation(key)+int(_draft_shared[key])
-	return amounts
+	inputs[key] = input
+	labels[key] = label
+	input.value_changed.connect(_change_budget_input.bind(key,preview))
 
 func _draft_energy() -> Array:
-	var maximum := game.maintenance_limit()+int(game.data.maintenance_per_capacity)*(
-		int(_draft_shared.maintenance)-game.allocation("maintenance"))
+	var maximum := game.maintenance_limit(_draft_budget)
 	return [mini(game.maintenance,maximum),maximum]
 
 func _drag_boundary(group: String, index: int, target: int, preview: Callable) -> void:
 	if _drag_budget.is_empty() or not game.can_edit("allocation"):
 		return
 	_draft_budget = _drag_budget.duplicate()
-	Capacity.move_boundary(_draft_budget,Capacity.minimum_budget(_draft_amounts()),int(game.data.capacity),group,index,target)
+	Capacity.move_boundary(_draft_budget,game.budget_minimum(),int(game.data.capacity),group,index,target)
 	preview.call()
 
-func _change_budget_input(value: float, prefix: String, key: String, preview: Callable) -> void:
+func _change_budget_input(value: float, key: String, preview: Callable) -> void:
 	if not game.can_edit("allocation"):
 		return
 	var requested := int(value)
 	var limit := int(game.data.capacity)
-	var amounts := _draft_amounts()
-	var minimum := Capacity.minimum_budget(amounts)
-	if prefix == "Allocation_":
-		var equipped := int(amounts[key])-int(_draft_shared[key])
-		var floor := 0
-		if key == "storage":
-			var missing := game.reserve_count()-int(game.data.base_storage)
-			floor = maxi(0,ceili(float(missing)/maxi(1,int(game.data.storage_per_capacity))))
-		_draft_shared[key] = clampi(requested,floor,int(_draft_budget[key])-equipped)
-	elif Capacity.GROUPS.has(key):
+	var minimum := game.budget_minimum()
+	if Capacity.GROUPS.has(key):
 		Capacity.move_boundary(_draft_budget,minimum,limit,"",0,requested if key == "hardware" else limit-requested)
 	else:
 		for group in Capacity.GROUPS:
@@ -1086,23 +1091,22 @@ func _change_budget_input(value: float, prefix: String, key: String, preview: Ca
 	preview.call()
 
 func _review_budget(ring: BudgetRing, inputs: Dictionary, labels: Dictionary, message: Label, apply: Button) -> void:
-	var amounts := _draft_amounts()
+	var amounts := game.capacity_breakdown(_draft_budget)
 	var minimum := Capacity.minimum_budget(amounts)
 	var energy := _draft_energy()
 	ring.refresh(_draft_budget,amounts,int(game.data.capacity),energy)
 	for key in _draft_budget:
-		var id := "Budget_"+str(key)
-		_refresh_budget_input(inputs[id],int(_draft_budget[key]))
-		var label: Label = labels[id]
-		label.text = "%s · 投入 %d" % [KIND[key],minimum[key]]
-	for key in _draft_shared:
-		var id := "Allocation_"+str(key)
-		_refresh_budget_input(inputs[id],int(_draft_shared[key]))
-		var label: Label = labels[id]
-		var maximum: int = energy[1] if key == "maintenance" else Capacity.storage_limit(game.data,int(_draft_shared.storage))
-		label.text = "%s · 上限 %d" % [KIND[key],maximum]
-	var issue := game.capacity_plan_issue(_draft_budget,_draft_shared)
-	var dirty := _draft_budget != game.capacity_budget() or _draft_shared != game.shared_allocation()
+		_refresh_budget_input(inputs[key],int(_draft_budget[key]))
+		var label: Label = labels[key]
+		match key:
+			"maintenance":
+				label.text = "%s · 上限 %d" % [KIND[key],energy[1]]
+			"storage":
+				label.text = "%s · 上限 %d" % [KIND[key],Capacity.storage_limit(game.data,int(_draft_budget.storage))]
+			_:
+				label.text = "%s · 投入 %d" % [KIND[key],minimum[key]]
+	var issue := game.capacity_plan_issue(_draft_budget)
+	var dirty := _draft_budget != game.capacity_budget()
 	message.text = issue if not issue.is_empty() else ("適用前の変更" if dirty else "適用済み")
 	message.add_theme_color_override("font_color",AMBER if not issue.is_empty() else MUTED)
 	apply.disabled = not issue.is_empty() or not dirty
@@ -1112,9 +1116,8 @@ func _refresh_budget_input(input: SpinBox, value: int) -> void:
 	input.get_line_edit().text = str(value)
 
 func _apply_budget_edit() -> void:
-	if game.apply_capacity_plan(_draft_budget,_draft_shared):
+	if game.apply_capacity_plan(_draft_budget):
 		_draft_budget = game.capacity_budget()
-		_draft_shared = game.shared_allocation()
 	_drag_budget.clear()
 	_render()
 
@@ -1143,24 +1146,28 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 	var row := _row(parent,8)
 	var name := _label(row,"%s #%02d" % [item.name,instance.id],15,TEXT)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label(row,"%s   %s   容量 %d" % [KIND[item.kind],_effect_note(item),item.cost],13,MUTED)
+	_label(row,"%s   %s" % [KIND[item.kind],_effect_note(item)],13,MUTED)
 	var adopted: bool = not instance.owner.is_empty()
+	var issue := "" if adopted else game.part_budget_issue(instance.key)
+	_label(row,"容量 %d" % int(item.cost),13,RED if not issue.is_empty() else MUTED).name = "PartCapacity_%d" % instance.id
 	if adopted:
 		var label := "共通" if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
 		_label(row,label,13,LIME)
 		_button(row,"外す",func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id).disabled = not game.can_edit(item.kind)
 	else:
 		var owner := Session.HOME_OWNER if item.kind == "maintenance" else _member
-		var limit := int(game.data.capacity)
-		var after := game.capacity_with_part(instance.key)
-		var available := limit - after
-		var remaining := "残り %d" % available if available >= 0 else "超過 %d" % -available
-		var issue := game.part_budget_issue(instance.key)
-		var preview := "採用後 %d/%d · %s" % [after,limit,remaining]
-		if not issue.is_empty():
-			preview += "\n" + issue.get_slice("。",0)
-		_label(row,preview,13,CYAN if issue.is_empty() else AMBER).name = "CapacityPreview_%d" % instance.id
-		_button(row,"採用",func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id).disabled = not game.can_edit(item.kind) or (owner != Session.HOME_OWNER and not game.active.has(owner))
+		var adopt := _button(row,"採用",func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
+		var can_edit := game.can_edit(item.kind)
+		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
+		adopt.disabled = not can_edit or not valid_owner
+		if not can_edit:
+			adopt.tooltip_text = "この部品は接続中の拠点で採用する。"
+		elif not valid_owner:
+			adopt.tooltip_text = "出撃中の義体を選ぶ。"
+		elif not issue.is_empty():
+			adopt.tooltip_text = issue
+		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
+			adopt.tooltip_text = "ギアの共通枠は%d個まで。" % Capacity.GEAR_SLOTS
 
 func _protocols(parent: VBoxContainer) -> void:
 	_wrap(parent,"プロトコルは自分の手番に、上から最初に成立する1行を実行。",13,MUTED)
@@ -1640,9 +1647,28 @@ func _style(fill: Color, border: Color, radius: int, thickness := 1, padding := 
 		style.set_content_margin(side,padding)
 	return style
 
+func _switch_icon(selected: bool) -> ImageTexture:
+	var mark := Image.create_empty(32,18,false,Image.FORMAT_RGBA8)
+	var edge := CYAN if selected else FAINT
+	var track := Color("#254947") if selected else Color("#182129")
+	var knob := LIME if selected else MUTED
+	var knob_center := Vector2(23,9) if selected else Vector2(9,9)
+	for y in mark.get_height():
+		for x in mark.get_width():
+			var point := Vector2(x+0.5,y+0.5)
+			var center := Vector2(clampf(point.x,9.0,23.0),9.0)
+			var radius := point.distance_to(center)
+			if radius <= 8.0:
+				mark.set_pixel(x,y,edge if radius >= 7.0 else track)
+			if point.distance_to(knob_center) <= 5.0:
+				mark.set_pixel(x,y,knob)
+	return ImageTexture.create_from_image(mark)
+
 func _game_theme() -> Theme:
 	var palette := Theme.new()
 	palette.default_font_size = 14
+	palette.set_icon("checked","CheckButton",_switch_icon(true))
+	palette.set_icon("unchecked","CheckButton",_switch_icon(false))
 	if OS.has_feature("web"):
 		palette.default_font = WEB_FONT
 	for node_type in ["Button","OptionButton"]:

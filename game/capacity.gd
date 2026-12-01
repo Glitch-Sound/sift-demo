@@ -15,15 +15,11 @@ const LABELS := {
 	"triggers":"トリガー","storage":"ストレージ","facility":"ベース","skill":"スキル",
 }
 
-## 走破開始時の二つの共通配分を返す。
-static func initial(data: Dictionary) -> Dictionary:
-	return {"maintenance":int(data.initial_maintenance_allocation),"storage":int(data.initial_storage_allocation)}
-
-## 出撃義体、装備と共通配分と施設接続から、8種類それぞれの総容量負担を返す。
-static func distribute(data: Dictionary, active: Array, inventory: Array, shared: Dictionary, facility_cost: int) -> Dictionary:
+## 出撃義体、装備と施設接続から、8種類それぞれの総容量負担を返す。
+static func distribute(data: Dictionary, active: Array, inventory: Array, facility_cost: int) -> Dictionary:
 	var amounts := {}
 	for kind in KINDS:
-		amounts[kind] = int(shared.get(kind,0))
+		amounts[kind] = 0
 	amounts.facility = facility_cost
 	for key in active:
 		var character: Dictionary = data.characters[key]
@@ -41,10 +37,6 @@ static func total(amounts: Dictionary) -> int:
 	for amount in amounts.values():
 		used += int(amount)
 	return used
-
-## エネルギーとストレージの投入が取り得る形か返す。
-static func shared_valid(shared: Dictionary, limit: int) -> bool:
-	return shared.size() == 2 and _valid_amount(shared.get("maintenance"),limit) and _valid_amount(shared.get("storage"),limit)
 
 ## 実際の投入先 kind に対応するカテゴリを返す。
 static func category_for(kind: String) -> String:
@@ -80,11 +72,14 @@ static func complete_legacy_budget(budget: Dictionary, limit: int) -> Dictionary
 	filled.tactical = int(filled.tactical) + maxi(0,int(filled.software)-_category_budget_sum(filled,"software"))
 	return filled
 
-## 初期設定の予算を独立した辞書で返す。予算のない設定は投入を収めてから残りを割り当てる。
-static func initial_budget(data: Dictionary, amounts: Dictionary) -> Dictionary:
+## 初期予算のない旧ファイルでは、既存装備と予備品が収まる予算を作る。
+static func initial_budget(data: Dictionary, amounts: Dictionary, reserves: int) -> Dictionary:
 	if data.has("initial_budgets"):
 		return data.initial_budgets.duplicate()
-	return complete_legacy_budget(minimum_budget(amounts),int(data.capacity))
+	var required := amounts.duplicate()
+	required.maintenance += int(data.get("initial_maintenance_allocation",0))
+	required.storage = maxi(storage_needed(data,reserves),int(data.get("initial_storage_allocation",0)))
+	return complete_legacy_budget(minimum_budget(required),int(data.capacity))
 
 ## 全額配分と投入の上限を満たすなら空文字、それ以外は理由を返す。
 static func budget_issue(limit: int, budget: Dictionary, amounts: Dictionary) -> String:
@@ -132,9 +127,17 @@ static func _valid_amount(value: Variant, limit: int) -> bool:
 static func _shortage(title: String, needed: int, available: int) -> String:
 	return "%sが %d 不足。必要 %d / 予算 %d。" % [title,needed-available,needed,available]
 
-## 基礎と保管への容量配分から、保管できる個体数を返す。
-static func storage_limit(data: Dictionary, allocation: int) -> int:
-	return int(data.base_storage) + allocation * int(data.storage_per_capacity)
+## ストレージ予算に対応する保管枠数を返す。
+static func storage_limit(data: Dictionary, budget: int) -> int:
+	return int(data.base_storage) + budget * int(data.storage_per_capacity)
+
+## 現在の予備品を保持するのに必要な最小のストレージ予算を返す。
+static func storage_needed(data: Dictionary, reserves: int) -> int:
+	return maxi(0,ceili(float(reserves-int(data.base_storage))/int(data.storage_per_capacity)))
+
+## セルは同じエネルギー予算を消費するので、その分を差し引いた最大量の増分を返す。
+static func energy_cell_bonus(data: Dictionary, item: Dictionary) -> int:
+	return int(item.value) - int(item.cost) * int(data.maintenance_per_capacity)
 
 ## 総容量の先頭から境界までの整数容量。空の group は内円のHW/SW境界。
 static func boundary_offset(budget: Dictionary, group: String, index: int) -> int:

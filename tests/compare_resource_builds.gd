@@ -68,11 +68,11 @@ func _prepare_party(profile: String) -> bool:
 		if not _game.disconnect_facility(HOME):
 			return false
 		var budget := _game.capacity_budget()
-		budget.maintenance = 0
-		budget.storage = 1
+		budget.maintenance = maxi(int(_game.budget_minimum().maintenance),int(budget.maintenance)-3)
+		budget.storage = maxi(int(_game.budget_minimum().storage),int(budget.storage)-2)
 		budget.facility = _game.connection_capacity()
 		budget.components = int(budget.hardware) - int(budget.maintenance) - int(budget.storage) - int(budget.facility)
-		if not _game.apply_capacity_plan(budget,{"maintenance":0,"storage":1}):
+		if not _game.apply_capacity_plan(budget):
 			return false
 	return _game.set_active("pulse",true) and _game.set_line("pulse",0,"enemy","skill:surge")
 

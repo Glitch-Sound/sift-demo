@@ -78,7 +78,7 @@ func _play() -> void:
 		test_host.free()
 	var initial_budget: Dictionary = game.capacity_budget()
 	_expect(initial_budget == game.data.initial_budgets and initial_budget.hardware == 50 and initial_budget.software == 50
-		and _label("CapacityReading") == "15 / 100" and _label("CapacityRate_maintenance") == "100%",
+		and _label("CapacityReading") == "32 / 100" and game.maintenance_limit() == 23 and game.reserve_limit() == 9 and _label("CapacityRate_maintenance") == "100%",
 		"起動時の投入と装備を維持したまま新しい初期予算を適用する")
 	await _capture("01-start")
 	await _check_field_protocol("sift",true)
@@ -105,6 +105,7 @@ func _play() -> void:
 		await _click("Loadout")
 	_check_first_part_preview()
 	await _check_allocation_ui()
+	game = screen.game
 	await _click("CloseLoadout")
 	_expect(game.move_cost() == int(game.data.move_cost),"初期のまま固定移動費で走破する")
 	if display_probe:
@@ -147,7 +148,7 @@ func _play() -> void:
 	await _facility_join("pulse",Vector2i(6,1),"PULSE","観測施設","過負荷")
 	_check_tile_mark("Tile_1_1","base","接続中")
 	await _click("Active_pulse")
-	_expect(game.active.has("pulse") and game.used_capacity() == 30,"筋力コアを残し、2施設とPULSEに容量を配分する")
+	_expect(game.active.has("pulse") and game.used_capacity() == 47,"筋力コアを残し、2施設とPULSEに容量を配分する")
 	_record_roster_marks()
 	if display_probe or window_probe:
 		await _capture_partial_capacity()
@@ -195,6 +196,8 @@ func _play() -> void:
 	await _check_wipe_details()
 	await _check_escape_details()
 	await _check_forced_return()
+	await _check_storage_switches()
+	await _check_field_recruitment()
 	await _reach_repair_facility()
 	if window_probe:
 		await _check_facility_map_states()
@@ -306,6 +309,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		await _capture("rewards-battle-standard")
 	if boss:
 		await _click("LootChoice_0")
+		await _capture("rewards-battle-mixed")
 		_expect(_label("LootCount") == "獲得候補 %d 個中 %d 個を取得予定" % [count,count-1],"ボス報酬を一操作で見送りにする")
 		_expect(not game.completed,"報酬確定前は走破完了にしない")
 	if boss:
@@ -338,7 +342,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 			await _capture("07-result")
 	if boss:
 		var first := screen.find_child("LootChoice_0",true,false) as Button
-		_expect(first != null and first.text == "見送り","統計へのスクロールとサイズ変更をまたいで選択を保つ")
+		_expect(first != null and first.text.is_empty() and not first.button_pressed,"統計へのスクロールとサイズ変更をまたいで選択を保つ")
 	_expect(game.inventory.size() == inventory_before,"結果や一覧の表示だけで所持品を変更しない")
 	var free: int = game.reserve_free()
 	var take_all := boss and count <= free
@@ -359,7 +363,12 @@ func _confirm_first_chest() -> void:
 	_expect(_label("LootItem_0") == "筋力コア" and _label("LootItem_1") == "積層メッシュ","宝箱の全候補を同時に表示する")
 	_expect(_label("LootEffect_0").contains("攻撃") and _label("LootEffect_0").contains("容量"),"候補の効果と容量が読める")
 	await _capture("rewards-chest-narrow")
-	await _click("LootChoice_1")
+	var switch := screen.find_child("LootChoice_1",true,false) as CheckButton
+	var width := switch.size.x
+	switch.grab_focus()
+	await _send_key(KEY_SPACE)
+	_expect(not switch.button_pressed and switch.text.is_empty() and switch.has_focus() and switch.size.x == width,
+		"宝箱のスイッチをキーで切り替え、OFFは空ラベル、幅とフォーカスは維持する")
 	_expect(game.inventory.size() == 5 and _label("LootCount") == "獲得候補 3 個中 2 個を取得予定","見送りを切り替えても確定まで所持品を変更しない")
 	await _capture("rewards-chest-mixed")
 	await _click("ConfirmLoot")
@@ -399,8 +408,8 @@ func _check_reward_list(count: int) -> void:
 		return
 	_expect(_label("LootCount") == "獲得候補 %d 個中 %d 個を取得予定" % [count,count],"獲得候補はすべて取得予定から始まる")
 	for index in count:
-		var button := screen.find_child("LootChoice_%d" % index,true,false) as Button
-		_expect(button != null and button.text == "取得","全候補の取得操作を同じ画面に出す")
+		var button := screen.find_child("LootChoice_%d" % index,true,false) as CheckButton
+		_expect(button != null and button.button_pressed and button.text == "取得" and not button.accessibility_name.is_empty(),"全候補の取得操作を同じ画面に出す")
 
 # REQ-003-S01, REQ-021-S01
 func _check_large_chest() -> void:
@@ -483,15 +492,16 @@ func _check_allocation_ui() -> void:
 	await _push_budget_motion(_budget_point(ring,"hardware",0,0),true)
 	_push_budget_button(_budget_point(ring,"hardware",0,0),false)
 	await _frames()
-	_expect(_budget_value("Budget_maintenance") == game.allocation("maintenance")
+	_expect(_budget_value("Budget_maintenance") == game.budget_minimum().maintenance
 		and _budget_value("Budget_maintenance")+_budget_value("Budget_components") == energy_budget+component_budget
 		and _budget_value("Budget_storage") == storage_budget,"中円は隣接項目だけを動かし、投入済み容量で止まる")
 	await _enter_budget("Budget_skill",0)
 	_expect(_budget_value("Budget_tactical") == 44,"重なる境界を数値で0にできる")
 	await _enter_budget("Budget_skill",1)
 	_expect(_budget_value("Budget_tactical") == 43,"数値で重なった境界に1を戻せる")
-	var bounds := ["ResourceManager","BudgetRing","Budget_hardware","Budget_tactical","Allocation_storage","BudgetMessage","ApplyBudget","CloseResources"]
+	var bounds := ["ResourceManager","BudgetRing","Budget_hardware","Budget_tactical","Budget_storage","BudgetMessage","ApplyBudget","CloseResources"]
 	_check_visible_controls(bounds)
+	_check_budget_alignment()
 	if window_probe:
 		_expect(root.size == Vector2i(800,540) and root.mode == Window.MODE_WINDOWED,"最小ウィンドウでドラッグと撮影を行う")
 		await _capture("resource-manager-800x540")
@@ -504,28 +514,55 @@ func _check_allocation_ui() -> void:
 	await _click("CloseResources")
 	_expect(game.capacity_budget() == initial,"戻るボタンでも案を破棄する")
 	await _click("Resources")
-	await _enter_budget("Allocation_maintenance",2)
-	await _enter_budget("Allocation_storage",3)
-	_expect(game.capacity_budget() == initial and game.reserve_limit() == slots,"未確定の投入では上限を変えない")
+	await _enter_budget("Budget_maintenance",int(initial.maintenance)+1)
+	await _enter_budget("Budget_storage",int(initial.storage)+1)
+	_expect(game.capacity_budget() == initial and game.reserve_limit() == slots
+		and _label("BudgetLabel_maintenance").contains("上限 24") and _label("BudgetLabel_storage").contains("上限 10"),
+		"中円の予算で上限をプレビューし、適用前の実状態を維持する")
 	await _click("ApplyBudget")
 	_expect(game.maintenance == supply and game.maintenance_limit() == limit + int(game.data.maintenance_per_capacity)
-		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),"適用した投入は上限だけを変え、残量を補充しない")
-	var energy: int = game.allocation("maintenance")
-	await _enter_budget("Budget_maintenance",energy)
+		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),"中円の予算適用で上限を変え、残量を補充しない")
+	var draft_ring := screen.find_child("BudgetRing",true,false) as Control
+	var outer: Array = draft_ring.call("sectors")[2]
+	var energy_share := float(game.capacity_budget().maintenance)/int(game.data.capacity)*supply/int(game.maintenance_limit())
+	_expect(outer[0].kind == "maintenance" and is_equal_approx(float(outer[0].end),energy_share),
+		"外周の残量割合の分母も、新しい上限に変わる")
+	await _capture("resource-limits-800x540")
+	await _enter_budget("Budget_storage",0,int(game.budget_minimum().storage))
+	_expect(_budget_value("Budget_storage") == game.budget_minimum().storage
+		and game.reserve_limit() == slots+1,"保管済みの品を失う予算で止まり、実際の保管枠は維持する")
+	await _click("CloseResources")
+	await _click("Resources")
+	var low := int(game.data.items.maintenance_cell.cost)-1
+	await _enter_budget("Budget_maintenance",low)
 	await _click("ApplyBudget")
-	_expect(game.capacity_budget().maintenance == energy,"中円の下限までの有効な案を確定する")
+	_expect(game.capacity_budget().maintenance == low and game.maintenance == game.maintenance_limit(),
+		"中円を縮めると残量を上限まで切り詰める")
 	await _click("CloseResources")
 	await _click("Loadout")
 	await _check_over_capacity_preview()
+	var spare_gear: int = game.grant("mesh")
+	screen._render()
+	await _frames()
+	var gear_cost := screen.find_child("PartCapacity_%d" % spare_gear,true,false) as Label
+	var gear_button := screen.find_child("Equip_%d" % spare_gear,true,false) as Button
+	_expect(gear_cost != null and gear_cost.get_theme_color("font_color") != screen.RED
+		and gear_button != null and gear_button.tooltip_text.contains("共通枠"),"ギア枠の不足だけでは容量を赤くしない")
 	await _click("CloseLoadout")
 
 	await _click("Resources")
 	await _enter_budget("Budget_maintenance",int(initial.maintenance))
-	await _enter_budget("Allocation_maintenance",1)
-	await _enter_budget("Allocation_storage",2)
+	await _enter_budget("Budget_storage",int(initial.storage))
 	await _click("ApplyBudget")
-	_expect(game.capacity_budget() == initial,"通常の北ルート用の予算に戻す")
+	_expect(game.capacity_budget() == initial and game.maintenance < game.maintenance_limit(),
+		"予算を元に戻しても残量は増やさない")
 	await _click("CloseResources")
+	game.region_at(Vector2i(2,1)).chance = 0
+	await _tile(2,1)
+	await _click("Return")
+	_expect(game.maintenance == limit,"帰還で中円の配分に対応する上限まで補充する")
+	screen._start()
+	await _frames()
 	await _click("Loadout")
 
 # REQ-001-S04
@@ -535,7 +572,7 @@ func _check_resource_readonly() -> void:
 	var position: Vector2i = game.position
 	await _click("Resources")
 	var ring := screen.find_child("BudgetRing",true,false) as Control
-	var energy := screen.find_child("Allocation_maintenance",true,false) as SpinBox
+	var energy := screen.find_child("Budget_maintenance",true,false) as SpinBox
 	var apply := screen.find_child("ApplyBudget",true,false) as Button
 	if not _expect(ring != null and energy != null and not energy.editable and apply != null and apply.disabled,
 		"接続外では資源の配分を閲覧できる"):
@@ -587,7 +624,26 @@ func _push_budget_motion(point: Vector2, held: bool) -> void:
 	root.push_input(event,true)
 	await _frames()
 
-func _enter_budget(identifier: String, amount: int) -> void:
+# REQ-001-S04
+func _check_budget_alignment() -> void:
+	var ids: Array[String] = []
+	_expect(not _has_text("最大量への投入"),"別の最大量入力を置かない")
+	for key in Capacity.GROUPS.keys()+Capacity.ELEMENTS.keys():
+		ids.append("Budget_"+str(key))
+	for id in ids:
+		var input := screen.find_child(id,true,false) as SpinBox
+		if not _expect(input != null,"リソース管理の数値入力がある: " + id):
+			continue
+		var line := input.get_line_edit()
+		var style := line.get_theme_stylebox("normal")
+		var digits := str(int(screen.game.data.capacity))
+		var width := line.get_theme_font("font").get_string_size(digits,HORIZONTAL_ALIGNMENT_LEFT,-1,
+			line.get_theme_font_size("font_size")).x
+		_expect(line.alignment == HORIZONTAL_ALIGNMENT_RIGHT and style.get_margin(SIDE_RIGHT) > 0.0
+			and line.size.x >= width+style.get_margin(SIDE_LEFT)+style.get_margin(SIDE_RIGHT),
+			"増減ボタン手前の数値を余白付きで右揃えにする: " + id)
+
+func _enter_budget(identifier: String, amount: int, accepted := -1) -> void:
 	var input := screen.find_child(identifier,true,false) as SpinBox
 	if not _expect(input != null and input.editable,"予算の入力欄を操作できる: " + identifier):
 		return
@@ -604,7 +660,8 @@ func _enter_budget(identifier: String, amount: int) -> void:
 		event.pressed = false
 		root.push_input(event,true)
 	await _send_key(KEY_ENTER)
-	_expect(input.value == amount,"入力欄に指定値を入れる: %s (%s/%d)" % [identifier,input.value,amount])
+	var expected := amount if accepted < 0 else accepted
+	_expect(input.value == expected,"入力欄に期待値を反映する: %s (%s/%d)" % [identifier,input.value,expected])
 
 # REQ-023-S01
 func _check_normal_battle() -> void:
@@ -768,6 +825,95 @@ func _check_join_text(identifier: String, key: String) -> void:
 	print("加入ラベル %s / %s / %s / 論理幅 %.1fpx / 一行に必要 %.1fpx / 行 %d" % [key,identifier,root.size,label.size.x,natural.x,label.get_line_count()])
 	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入する義体の名前と固有スキルを一行で表示する: " + key)
 
+# REQ-003-S04
+func _check_storage_switches() -> void:
+	screen._start()
+	await _frames()
+	if window_probe:
+		await _resize_for_probe(Vector2i(800,540))
+	var game = screen.game
+	var held: Array = game.inventory.duplicate(true)
+	await _click("Loadout")
+	await _click("PartsStorage")
+	var cell := screen.find_child("Discard_3",true,false) as CheckButton
+	var memory := screen.find_child("Discard_4",true,false) as CheckButton
+	_expect(cell != null and memory != null and not cell.button_pressed and cell.text.is_empty()
+		and screen.find_child("Discard_1",true,false) == null,"予備だけをOFFの整理スイッチで表示する")
+	await _click("Discard_3")
+	_expect(cell.button_pressed and cell.text == "破棄" and not memory.button_pressed and game.inventory == held,
+		"破棄をONにしても所持品を変えない")
+	await _capture("storage-discard-mixed")
+	await _click("Discard_4")
+	_expect(not cell.button_pressed and memory.button_pressed and _label("DiscardTarget").contains("#04"),
+		"別の個体をONにすると単品の確認対象を切り替える")
+	await _send_key(KEY_ESCAPE)
+	memory = screen.find_child("Discard_4",true,false) as CheckButton
+	_expect(memory != null and not memory.button_pressed and memory.text.is_empty() and game.inventory == held,
+		"Escで破棄候補を取り消して所持品を保つ")
+	await _click("Discard_3")
+	await _click("ConfirmDiscard")
+	_expect(game.inventory.size() == held.size()-1 and not game.inventory.any(func(item): return item.id == 3),
+		"明示確定を選ぶと対象の予備だけを破棄する")
+	await _click("CloseStorage")
+	await _click("CloseLoadout")
+
+# REQ-002-S02
+func _check_field_recruitment() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	if window_probe:
+		await _resize_for_probe(Vector2i(1200,800))
+	await _tile(2,1)
+	await _tile(3,1)
+	await _click("ConfirmLoot")
+	await _click("Tile_4_1")
+	for x in range(4,7):
+		await _tile(x,1)
+	await _click("DismissRecruitment")
+	await _tile(5,1)
+	_expect(game.recruited.has("pulse") and game.active == ["sift"] and game.position == Vector2i(5,1),
+		"加入通知を閉じて施設を離れても、手動で加えるまで待機する")
+	var max_party: int = game.data.max_party
+	game.data.max_party = game.active.size()
+	await _click("Loadout")
+	var full := screen.find_child("Active_pulse",true,false) as Button
+	_expect(full != null and full.disabled and full.tooltip_text.contains("最大"),"満員の編成管理では追加を無効にして理由を示す")
+	await _click("CloseLoadout")
+	game.data.max_party = max_party
+	await _click("Loadout")
+	var entry := screen.find_child("Active_pulse",true,false) as Button
+	if not _expect(entry != null and not entry.disabled and entry.text == "編成に加える","探索先の編成管理から加入済み義体を追加できる"):
+		await _click("CloseLoadout")
+		return
+	_check_visible_controls(["Active_sift","Active_pulse","CloseLoadout"])
+	await _capture("field-enlist-1200x800")
+	var items: Array = game.inventory.duplicate(true)
+	var hp: Dictionary = game.hp.duplicate()
+	await _click("Active_pulse")
+	var wait := screen.find_child("Active_pulse",true,false) as Button
+	var cutter := screen.find_child("Remove_1",true,false) as Button
+	_expect(game.active == ["sift","pulse"] and game.inventory == items and game.hp == hp
+		and wait != null and wait.disabled and cutter != null and cutter.disabled
+		and (screen.find_child("PartCapacity_3",true,false) as Label).get_theme_color("font_color") != screen.RED,
+		"現地の追加後も待機と既存ギアの取り外しは無効で、HPと所持品は同じ")
+	if window_probe:
+		await _resize_for_probe(Vector2i(800,540))
+		_check_visible_controls(["Active_pulse","CloseLoadout"])
+	await _capture("field-enlisted-800x540")
+	await _click("CloseLoadout")
+	_expect(screen.find_child("FieldUnit_pulse",true,false) is Button,"追加義体を探索の一覧に表示する")
+	game.region_at(Vector2i(4,1)).chance = 1.0
+	await _tile(4,1)
+	if not _expect(game.combat != null,"次のマスで検査用の交戦を開始する"):
+		return
+	await _click("PauseBattle")
+	_expect(game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
+		and _label("FighterName_ally_1").strip_edges() == "PULSE","次戦の味方欄で追加した義体を確認できる")
+	await _capture("field-enlisted-battle-800x540")
+
 func _reach_repair_facility() -> void:
 	screen._start()
 	await _frames()
@@ -843,12 +989,13 @@ func _check_three_member_hud() -> void:
 		"標準サイズで中円をドラッグしてプレビューする")
 	await _capture("resource-drag-1200x800")
 	await _enter_budget("Budget_skill",int(budget.skill))
-	await _enter_budget("Allocation_storage",1)
-	_check_visible_controls(["ApplyBudget","Budget_skill","Allocation_storage"])
+	await _enter_budget("Budget_storage",6)
+	_check_visible_controls(["ApplyBudget","Budget_skill","Budget_storage"])
+	_check_budget_alignment()
 	await _capture("resource-manager-1200x800")
 	await _click("ApplyBudget")
-	_expect(game.capacity_budget() == game.data.initial_budgets and game.allocation("storage") == 1,
-		"標準サイズで予算を保ったままストレージの投入を適用する")
+	_expect(game.capacity_budget().storage == 6 and game.reserve_limit() == 7,
+		"標準サイズでストレージの中円と保管枠が連動する")
 	await _click("CloseResources")
 	await _click("Loadout")
 	await _click("Active_patch")
@@ -959,7 +1106,7 @@ func _capture_hardware_panels() -> void:
 	root.push_input(motion,true)
 	await _frames()
 	var game = screen.game
-	_expect(game.position == Vector2i(3,5) and game.maintenance == 21 and game.used_capacity() == 35,
+	_expect(game.position == Vector2i(3,5) and game.maintenance == 21 and game.used_capacity() == 51,
 		"3体の探索をこれまでと同じ位置、エネルギーと総容量で表示する")
 	for member: String in game.active:
 		var row := screen.find_child("FieldUnit_" + member,true,false) as Button
@@ -973,8 +1120,8 @@ func _capture_hardware_panels() -> void:
 		if sector.kind == "empty":
 			unused += float(sector.end) - float(sector.start)
 	var middle: Array = layers[1]
-	var expected_gap := 1.0 - 34.0 / 100 - 0.12 * 21.0 / 23
-	_expect(_label("CapacityReading") == "35 / 100" and inner.size() == 2
+	var expected_gap := 1.0 - (51.0 - 12.0) / 100 - 0.12 * 21.0 / 23
+	_expect(_label("CapacityReading") == "51 / 100" and inner.size() == 2
 		and is_equal_approx(inner[0].end,0.5) and is_equal_approx(inner[1].start,0.5)
 		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical"]
 		and is_equal_approx(unused,expected_gap),"50:50の内周と全周の中周、エネルギーと他の弧の空きを描く")
@@ -1437,23 +1584,26 @@ func _check_tile_mark(identifier: String, kind: String, meaning: String) -> void
 
 # REQ-018-S01
 func _check_first_part_preview() -> void:
-	var game = screen.game
-	var starting := int(game.data.characters.sift.cost + game.data.items.cutter.cost + game.data.items.mesh.cost + game.allocation("maintenance") + game.allocation("storage") + game.connection_capacity())
-	var limit := int(game.data.capacity)
-	var after := starting + int(game.data.items.maintenance_cell.cost)
-	_expect(_label("CapacityPreview_3").begins_with("採用後 %d/%d · 残り %d" % [after,limit,limit-after]), "予備品の採用後と残り容量が操作前に読める")
+	var cost := screen.find_child("PartCapacity_3",true,false) as Label
+	var button := screen.find_child("Equip_3",true,false) as Button
+	var price := int(screen.game.data.items.maintenance_cell.cost)
+	_expect(cost != null and cost.text == "容量 %d" % price and not _has_text("採用後")
+		and cost.get_theme_color("font_color") != screen.RED and button != null and not button.disabled,
+		"採用できる予備品は容量だけを通常色で表示する")
+	await _capture("part-capacity-available")
 
 # REQ-018-S01
 func _check_over_capacity_preview() -> void:
 	var game = screen.game
-	var used: int = game.used_capacity()
-	var limit := int(game.data.capacity)
-	var after := used + int(game.data.items.maintenance_cell.cost)
-	var warning := _label("CapacityPreview_3")
-	_expect(warning.begins_with("採用後 %d/%d · 残り %d" % [after,limit,limit-after])
-		and warning.contains("エネルギー予算"),"総容量に空きがあってもカテゴリ予算の超過を表示する")
+	var held: Array = game.inventory.duplicate(true)
+	var price := int(game.data.items.maintenance_cell.cost)
+	var cost := screen.find_child("PartCapacity_3",true,false) as Label
+	var button := screen.find_child("Equip_3",true,false) as Button
+	_expect(cost != null and cost.text == "容量 %d" % price and cost.get_theme_color("font_color") == screen.RED
+		and button != null and button.tooltip_text.contains("エネルギー予算") and not _has_text("採用後"),
+		"容量不足なら容量だけ赤く、理由は採用ボタンで確認できる")
 	await _click("Equip_3")
-	_expect(game.used_capacity() == used and game.notice.contains("エネルギー予算") and _label("CapacityPreview_3").contains("エネルギー予算"), "容量超過の表示どおり採用を拒否する")
+	_expect(game.inventory == held and game.notice.contains("エネルギー予算"),"容量超過の品は状態を変えず採用を拒否する")
 	await _capture("04-capacity-limit")
 	if display_probe:
 		await _check_scroll_end("PartsScroll")
@@ -1616,7 +1766,7 @@ func _check_depleted_battle_rewards() -> void:
 		await _check_scroll_end("ReportScroll")
 		_check_result_columns(2)
 		var choice := screen.find_child("LootChoice_0",true,false) as Button
-		_expect(rewards.scroll_vertical == initial_scroll and choice.text == "見送り","左の集計をスクロールしても右の選択と位置を保つ")
+		_expect(rewards.scroll_vertical == initial_scroll and choice.text.is_empty() and not choice.button_pressed,"左の集計をスクロールしても右の選択と位置を保つ")
 		await _capture("scrolled-result-%dx%d" % [dims.x,dims.y])
 	await _click("ClaimAllLoot")
 	_expect(game.inventory.size() == before + 2 and game.position == Vector2i(1,1) and game.cycles == 2

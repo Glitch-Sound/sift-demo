@@ -5,7 +5,7 @@ const Capacity := preload("res://game/capacity.gd")
 const PATH := "res://data/tuning.json"
 const NUMBERS := {
 	"seed": 0, "capacity": 1, "max_party": 1, "base_maintenance": 1, "maintenance_per_capacity": 1,
-	"base_storage": 0, "storage_per_capacity": 1, "initial_maintenance_allocation": 0, "initial_storage_allocation": 0,
+	"base_storage": 0, "storage_per_capacity": 1,
 	"reveal_radius": 1, "move_cost": 1,
 	"debris_cost": 1, "door_cost": 1, "recovery_cost": 1, "recovery_hp": 1,
 	"base_slots": 1, "base_trigger_slots": 0, "trigger_hp_percent": 1, "guard_reduction": 0, "low_hp_percent": 1,
@@ -103,6 +103,9 @@ static func _refs(values: Variant, options: Dictionary, minimum := 1) -> bool:
 static func _validate(data: Dictionary) -> String:
 	if not _numeric_fields(data, NUMBERS):
 		return "シード、容量または行動費の整数設定を確認する"
+	for key in ["initial_maintenance_allocation","initial_storage_allocation"]:
+		if not data.has("initial_budgets") and data.has(key) and not _integer(data[key],0):
+			return "旧形式の初期配分を確認する"
 	if data.max_party > 3 or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
 		return "最大編成は3人、回復対象の閾値は100%まで"
 	if not _seconds(data.get("normal_battle_seconds")) or not _seconds(data.get("fast_battle_seconds")):
@@ -159,12 +162,9 @@ static func _validate(data: Dictionary) -> String:
 			gear_count += 1
 			if gear_count > Capacity.GEAR_SLOTS:
 				return "初期ギアが共通枠の上限を超える"
-	var shared := Capacity.initial(data)
-	var starting_amounts := Capacity.distribute(data,["sift"],inventory,shared,0)
+	var starting_amounts := Capacity.distribute(data,["sift"],inventory,0)
 	if data.has("initial_budgets") and not data.initial_budgets is Dictionary:
 		return "初期予算をオブジェクトで指定する"
-	if reserves > Capacity.storage_limit(data,shared.storage):
-		return "初期の予備品がストレージを超える"
 	if not _refs(data.boss_group, data.enemies) or not data.boss_group.has("ai"):
 		return "最終戦の敵と ai の指定を確認する"
 	var previous_x := -1
@@ -182,7 +182,7 @@ static func _validate(data: Dictionary) -> String:
 			if not _refs(group, data.enemies):
 				return "遭遇グループの敵が見つからない"
 		previous_x = int(region.min_x)
-	return _map_error(data,starting_amounts)
+	return _map_error(data,starting_amounts,reserves)
 
 static func _seconds(value: Variant) -> bool:
 	return (value is float or value is int) and value > 0.0 and value <= 30.0
@@ -190,7 +190,7 @@ static func _seconds(value: Variant) -> bool:
 static func _actor(value: Variant) -> bool:
 	return value is Dictionary and value.get("name") is String and _numeric_fields(value, {"hp":1,"attack":0,"armor":0,"speed":0})
 
-static func _map_error(data: Dictionary, starting_amounts: Dictionary) -> String:
+static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves: int) -> String:
 	var rows: Array = data.map
 	if not rows[0] is String or rows[0].is_empty():
 		return "地図の最初の行が不正"
@@ -214,9 +214,12 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary) -> String
 						return "接続容量は正の整数にする: " + key
 					if tile == "B":
 						starting_amounts.facility = int(site.connection_cost)
-						var issue := Capacity.budget_issue(int(data.capacity),Capacity.initial_budget(data,starting_amounts),starting_amounts)
+						var budget := Capacity.initial_budget(data,starting_amounts,reserves)
+						var issue := Capacity.budget_issue(int(data.capacity),budget,starting_amounts)
 						if not issue.is_empty():
 							return "初期予算: " + issue
+						if reserves > Capacity.storage_limit(data,int(budget.storage)):
+							return "初期の予備品がストレージを超える"
 						if site.get("recruit") != "":
 							return "開始拠点の固有キャラは空にする"
 						starts += 1

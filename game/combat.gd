@@ -121,8 +121,8 @@ func _ranked_actions_for(actor: Dictionary) -> Array:
 			var line_number := int(event.line)
 			if not counts.has(line_number):
 				var rule: Dictionary = actor.lines[line_number-1]
-				var content := _line_label(line_number,rule.target,event.action)
-				counts[line_number] = {"source":"protocol","content":content,"count":0,"first_seen":counts.size()}
+				var content := _protocol_content(rule.target,event.action)
+				counts[line_number] = {"source":"protocol","line":line_number,"content":content,"count":0,"first_seen":counts.size()}
 			counts[line_number].count += 1
 	var ranked := counts.values()
 	ranked.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
@@ -275,7 +275,10 @@ func _next_trigger() -> Dictionary:
 func _line_label(number: int, target: String, action: String) -> String:
 	if number == 0:
 		return "設定行なし"
-	return "%d行  %s / %s" % [number, target_name(target,data), _gear_names.get(action,action_name(action,data))]
+	return "%d行  %s" % [number,_protocol_content(target,action)]
+
+func _protocol_content(target: String, action: String) -> String:
+	return "%s / %s" % [target_name(target,data),_gear_names.get(action,action_name(action,data))]
 
 func _add_skip(event: Dictionary, number: int, target: Dictionary, rule: String, action: String, reason: String) -> void:
 	event.skips.append({"line":number, "target":target.get("name", target_name(rule,data)), "action":action, "reason":reason})

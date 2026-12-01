@@ -21,7 +21,6 @@ var discovered := {}
 var opened := {}
 var emptied_chests := {}
 var inventory: Array = []
-var _shared: Dictionary
 var _budgets: Dictionary
 var recruited: Array = ["sift"]
 var active: Array = ["sift"]
@@ -47,7 +46,6 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	seed = run_seed
 	_encounter_rng.seed = seed
 	_loot_rng.seed = seed ^ 0x51F7
-	_shared = Capacity.initial(data)
 	for y in data.map.size():
 		var start: int = data.map[y].find("B")
 		if start >= 0:
@@ -57,8 +55,9 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	owned_facilities[position] = true
 	connected_facilities[position] = true
 	for item in data.starting_items:
-		grant(item.item, item.owner)
-	_budgets = Capacity.initial_budget(data,capacity_breakdown())
+		_id += 1
+		inventory.append({"id":_id,"key":item.item,"owner":item.owner})
+	_budgets = Capacity.initial_budget(data,_capacity_commitments(),reserve_count())
 	maintenance = maintenance_limit()
 	_init_character("sift")
 	_reveal()
@@ -84,75 +83,64 @@ func region_at(point: Vector2i) -> Dictionary:
 		region = candidate
 	return region
 
-## 総容量に計上している各種別の配分を返す。
-func capacity_breakdown() -> Dictionary:
-	return Capacity.distribute(data,active,inventory,_shared,connection_capacity())
+func _capacity_commitments() -> Dictionary:
+	return Capacity.distribute(data,active,inventory,connection_capacity())
+
+## 総容量に計上する種別の内訳。budget を省略すると確定済みの予算を使う。
+func capacity_breakdown(budget := {}) -> Dictionary:
+	var costs := _capacity_commitments()
+	var plan := _budgets if budget.is_empty() else budget
+	costs.maintenance = int(plan.maintenance)
+	costs.storage = int(plan.storage)
+	return costs
+
+## 採用品、施設と予備品を保持できる最小の予算。
+func budget_minimum() -> Dictionary:
+	var required := _capacity_commitments()
+	required.storage = Capacity.storage_needed(data,reserve_count())
+	return Capacity.minimum_budget(required)
 
 ## 総容量の配分済みの合計を返す。
 func used_capacity() -> int:
 	return Capacity.total(capacity_breakdown())
 
-## 予備の部品 key を採用した後の配分合計を返す。
-func capacity_with_part(key: String) -> int:
-	return used_capacity() + int(data.items[key].cost)
-
-## kind への数値配分を返す。
-func allocation(kind: String) -> int:
-	return int(_shared.get(kind,0))
-
 ## 編集用に現在の予算を返す。変更は適用までセッションに反映しない。
 func capacity_budget() -> Dictionary:
 	return _budgets.duplicate()
 
-## 編集用にエネルギーとストレージへの現在の投入を返す。
-func shared_allocation() -> Dictionary:
-	return _shared.duplicate()
-
-## 予算と投入の候補を適用できない理由を返す。可能なら空文字。
-func capacity_plan_issue(budget: Dictionary, shared: Dictionary) -> String:
+## 予算を適用できない理由を返す。可能なら空文字。
+func capacity_plan_issue(budget: Dictionary) -> String:
 	if not can_edit("allocation"):
-		return "予算と投入は接続中の拠点で編集する。"
-	var limit := int(data.capacity)
-	if not Capacity.shared_valid(shared,limit):
-		return "エネルギーとストレージの投入は0〜%dの整数にする。" % limit
-	var amounts := Capacity.distribute(data,active,inventory,shared,connection_capacity())
-	var issue := Capacity.budget_issue(limit,budget,amounts)
+		return "容量配分は接続中の拠点で編集する。"
+	var issue := Capacity.budget_issue(int(data.capacity),budget,_capacity_commitments())
 	if not issue.is_empty():
 		return issue
-	var storage := Capacity.storage_limit(data,int(shared.storage))
+	var storage := Capacity.storage_limit(data,int(budget.storage))
 	return "ストレージを縮小できない。予備 %d 個 / 変更後 %d 枠、現在の空き %d 枠。" % [
 		reserve_count(),storage,reserve_free()] if reserve_count() > storage else ""
 
-## 予算と投入を拠点でまとめて変更する。拒否時は現在の状態を維持する。
-func apply_capacity_plan(budget: Dictionary, shared: Dictionary) -> bool:
-	var issue := capacity_plan_issue(budget,shared)
+## 拠点で予算を変更する。拒否時は予算と現在の残量を維持する。
+func apply_capacity_plan(budget: Dictionary) -> bool:
+	var issue := capacity_plan_issue(budget)
 	if not issue.is_empty():
 		return _reject(issue)
 	_budgets = budget.duplicate()
-	_shared = shared.duplicate()
 	maintenance = mini(maintenance,maintenance_limit())
-	_log("予算と投入を適用。")
+	_log("容量配分を適用。")
 	return true
-
-## エネルギーまたはストレージへの投入を、適用済み予算内で変更する。
-func set_allocation(kind: String, amount: int) -> bool:
-	if not _shared.has(kind):
-		return _reject("エネルギーまたはストレージを指定する。")
-	var shared := shared_allocation()
-	shared[kind] = amount
-	return apply_capacity_plan(_budgets,shared)
 
 ## 個体採用がカテゴリ予算に収まらない理由を返す。
 func part_budget_issue(key: String) -> String:
 	var item: Dictionary = data.items[key]
-	return Capacity.category_issue(_budgets,capacity_breakdown(),Capacity.category_for(item.kind),int(item.cost))
+	return Capacity.category_issue(_budgets,_capacity_commitments(),Capacity.category_for(item.kind),int(item.cost))
 
 ## 基礎、数値配分と共有のエネルギーセルを含めた最大エネルギーを返す。
-func maintenance_limit() -> int:
-	var maximum := int(data.base_maintenance) + allocation("maintenance") * int(data.maintenance_per_capacity)
+func maintenance_limit(budget := {}) -> int:
+	var plan := _budgets if budget.is_empty() else budget
+	var maximum := int(data.base_maintenance) + int(plan.maintenance) * int(data.maintenance_per_capacity)
 	for instance in inventory:
 		if instance.owner == HOME_OWNER:
-			maximum += int(data.items[instance.key].value)
+			maximum += Capacity.energy_cell_bonus(data,data.items[instance.key])
 	return maximum
 
 ## 予備品の個体数を返す。
@@ -161,7 +149,7 @@ func reserve_count() -> int:
 
 ## 最大ストレージを返す。
 func reserve_limit() -> int:
-	return Capacity.storage_limit(data,allocation("storage"))
+	return Capacity.storage_limit(data,int(_budgets.storage))
 
 ## 現在の空き枠を返す。
 func reserve_free() -> int:
@@ -300,7 +288,7 @@ func action_name(action: String) -> String:
 ## 現在の場所と状態でカテゴリを編集できるか返す。
 func can_edit(kind: String) -> bool:
 	return (combat == null and summary.is_empty() and loot.is_empty() and not completed
-		and return_alert.is_empty() and recruitment_notice.is_empty() and (kind in ["skill","line","trigger"] or connected_facilities.has(position)))
+		and return_alert.is_empty() and recruitment_notice.is_empty() and (kind in ["skill","line","trigger","party_add"] or connected_facilities.has(position)))
 
 ## 部品定義 key から個体を作成して返す。owner が空なら予備品となる。
 func grant(key: String, owner := "") -> int:
@@ -332,6 +320,8 @@ func equip(id: int, owner: String) -> bool:
 		if not issue.is_empty():
 			return _reject(issue)
 		instance.owner = owner
+		if owner == HOME_OWNER:
+			maintenance = mini(maintenance,maintenance_limit())
 		_log("%s #%d を採用。" % [item.name, id])
 		return true
 	return _reject("個体が見つからない。")
@@ -357,19 +347,25 @@ func unequip(id: int) -> bool:
 		return true
 	return _reject("採用品が見つからない。")
 
+## 加入済みの義体を編成に追加できない理由を返す。可能なら空文字。
+func party_add_issue(character: String) -> String:
+	if not can_edit("party_add") or not recruited.has(character) or active.has(character):
+		return "ここでは編成を変更できない。"
+	if active.size() >= int(data.max_party):
+		return "編成人数は最大%d人。" % int(data.max_party)
+	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
+	return Capacity.budget_issue(int(data.capacity),_budgets,amounts)
+
 ## 仲間を出撃または待機に切り替える。待機にすると所持部品は予備に戻る。
 func set_active(character: String, enabled: bool) -> bool:
-	if not can_edit("party") or not recruited.has(character) or active.has(character) == enabled:
-		return _reject("ここでは編成を変更できない。")
 	if enabled:
-		if active.size() >= int(data.max_party):
-			return _reject("編成人数は最大%d人。" % int(data.max_party))
-		var amounts := Capacity.distribute(data,active + [character],inventory,_shared,connection_capacity())
-		var issue := Capacity.budget_issue(int(data.capacity),_budgets,amounts)
+		var issue := party_add_issue(character)
 		if not issue.is_empty():
 			return _reject(issue)
 		active.append(character)
 	else:
+		if not can_edit("party") or not active.has(character):
+			return _reject("ここでは編成を変更できない。")
 		if active.size() == 1:
 			return _reject("出撃する義体が1人以上必要。")
 		var required := inventory.filter(func(item): return item.owner == character).size()
