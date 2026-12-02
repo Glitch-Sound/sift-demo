@@ -90,9 +90,18 @@ func _play() -> void:
 		_expect(rate != null and rate.text == "0 / 0","エネルギー最大量が0でも実数を表示する")
 		test_host.free()
 	var initial_budget: Dictionary = game.capacity_budget()
-	_expect(initial_budget == game.data.initial_budgets and initial_budget.hardware == 50 and initial_budget.software == 50
-		and _label("CapacityReading") == "32 / 100" and game.maintenance_limit() == 23 and game.reserve_limit() == 9 and _label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],
-		"起動時の投入と装備を維持したまま新しい初期予算を適用する")
+	var tuning: Dictionary = game.data
+	var start_slots := int(tuning.base_storage + tuning.initial_budgets.storage * tuning.storage_per_capacity)
+	var start_energy := int(tuning.base_maintenance + tuning.initial_budgets.maintenance * tuning.maintenance_per_capacity)
+	var start_used := int(tuning.initial_budgets.maintenance + tuning.initial_budgets.storage
+		+ tuning.facilities["1,1"].connection_cost + tuning.characters.sift.cost + tuning.characters.sift.skill_cost)
+	for item in tuning.starting_items:
+		if not item.owner.is_empty():
+			start_used += int(tuning.items[item.item].cost)
+	_expect(initial_budget == tuning.initial_budgets and _label("CapacityReading") == "%d / %d" % [start_used,tuning.capacity]
+		and game.maintenance_limit() == start_energy and game.reserve_limit() == start_slots
+		and _label("CapacityRate_maintenance") == "%d / %d" % [start_energy,start_energy],
+		"起動時の設備、装備と調整データの初期配分を表示する")
 	await _check_compute_hud()
 	await _capture("01-start")
 	await _check_field_protocol("sift",true)
@@ -166,7 +175,9 @@ func _play() -> void:
 	await _facility_join("pulse",Vector2i(6,1),"PULSE","観測ノード","過負荷")
 	_check_tile_mark("Tile_1_1","base","接続済み")
 	await _click("Active_pulse")
-	_expect(game.active.has("pulse") and game.used_capacity() == 47,"筋力コアを残し、2ノードとPULSEに容量を配分する")
+	var expected_recruit := start_used + int(tuning.items.force.cost + tuning.items.actions.cost
+		+ tuning.facilities["6,1"].connection_cost + tuning.characters.pulse.cost + tuning.characters.pulse.skill_cost)
+	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"筋力コアを残し、2ノードとPULSEに容量を配分する")
 	_record_roster_marks()
 	if display_probe or window_probe:
 		await _capture_partial_capacity()
@@ -560,7 +571,7 @@ func _confirm_first_chest() -> void:
 	await _click("ConfirmLoot")
 	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度でアーカイブを閉じて探索へ戻る")
 	_check_capacity_legend()
-	_expect(previous_rate != _label("CapacityRate_storage") and _label("CapacityRate_storage") == "5 / 9 枠","取得した予備品の数を保管欄へ反映する")
+	_expect(previous_rate != _label("CapacityRate_storage") and _label("CapacityRate_storage") == "5 / %d 枠" % game.reserve_limit(),"取得した予備品の数をストレージ欄へ反映する")
 
 # REQ-017-S07, REQ-017-S08
 func _check_result_columns(count: int) -> void:
@@ -661,18 +672,21 @@ func _check_allocation_ui() -> void:
 		return
 	var center := ring.get_global_rect().get_center()
 	var inner := _budget_point(ring,"",0,initial.hardware)
+	var drag_preview := int(initial.hardware)+8
+	var drag_release := int(initial.hardware)+6
+	var capacity: int = game.total_capacity()
 	_push_budget_button(inner,true)
-	await _push_budget_motion(_budget_point(ring,"",0,58),true)
-	_check_budget_plan(58,42,"内円のドラッグ中にHW/SWと子予算を追従")
+	await _push_budget_motion(_budget_point(ring,"",0,drag_preview),true)
+	_check_budget_plan(drag_preview,capacity-drag_preview,"内円のドラッグ中にHW/SWと子予算を追従")
 	var layers: Array = ring.call("sectors")
-	_expect(is_equal_approx(float(layers[0][0].end),0.58) and game.capacity_budget() == initial,
+	_expect(is_equal_approx(float(layers[0][0].end),float(drag_preview)/capacity) and game.capacity_budget() == initial,
 		"ドラッグのプレビューだけが変わりゲーム状態は適用前のまま")
 	await _push_budget_motion(inner,true)
 	_expect(_budget_value("Budget_components") == int(initial.components),"同じドラッグで戻すと子の配分も開始時の値")
-	await _push_budget_motion(_budget_point(ring,"",0,56),true)
+	await _push_budget_motion(_budget_point(ring,"",0,drag_release),true)
 	_push_budget_button(center+Vector2(0,ring.size.y),false)
-	await _push_budget_motion(_budget_point(ring,"",0,62),false)
-	_check_budget_plan(56,44,"リングの外でリリースすると未押下の移動が反映されない")
+	await _push_budget_motion(_budget_point(ring,"",0,drag_release+6),false)
+	_check_budget_plan(drag_release,capacity-drag_release,"リングの外でリリースすると未押下の移動が反映されない")
 	var energy_budget := _budget_value("Budget_maintenance")
 	var component_budget := _budget_value("Budget_components")
 	var storage_budget := _budget_value("Budget_storage")
@@ -684,9 +698,9 @@ func _check_allocation_ui() -> void:
 		and _budget_value("Budget_maintenance")+_budget_value("Budget_components") == energy_budget+component_budget
 		and _budget_value("Budget_storage") == storage_budget,"中円は隣接項目だけを動かし、投入済み容量で止まる")
 	await _enter_budget("Budget_skill",0)
-	_expect(_budget_value("Budget_tactical") == 44,"重なる境界を数値で0にできる")
+	_expect(_budget_value("Budget_tactical") == capacity-drag_release,"重なる境界を数値で0にできる")
 	await _enter_budget("Budget_skill",1)
-	_expect(_budget_value("Budget_tactical") == 43,"数値で重なった境界に1を戻せる")
+	_expect(_budget_value("Budget_tactical") == capacity-drag_release-1,"数値で重なった境界に1を戻せる")
 	var bounds := ["ResourceManager","BudgetRing","Budget_hardware","Budget_tactical","Budget_storage","BudgetMessage","ApplyBudget","CloseResources"]
 	_check_visible_controls(bounds)
 	_check_budget_alignment()
@@ -1373,8 +1387,12 @@ func _capture_hardware_panels() -> void:
 	root.push_input(motion,true)
 	await _frames()
 	var game = screen.game
-	_expect(game.position == Vector2i(3,5) and game.maintenance == 21 and game.used_capacity() == 51,
-		"3体の探索をこれまでと同じ位置、エネルギーと総容量で表示する")
+	var energy_budget: int = game.data.initial_budgets.maintenance
+	var expected_limit := int(game.data.base_maintenance + energy_budget * game.data.maintenance_per_capacity)
+	var expected_remaining := expected_limit - int(game.data.move_cost)
+	var expected_used := 39 + energy_budget
+	_expect(game.position == Vector2i(3,5) and game.maintenance == expected_remaining and game.used_capacity() == expected_used,
+		"3体の探索を想定の位置、エネルギーと総容量で表示する")
 	for member: String in game.active:
 		var row := screen.find_child("FieldUnit_" + member,true,false) as Button
 		_expect(row != null and not row.is_hovered() and not row.has_focus(),"ユニットの強調を外して撮影する")
@@ -1390,15 +1408,20 @@ func _capture_hardware_panels() -> void:
 	var expected_total := int(game.data.capacity) + 2 * int(game.data.recruit_capacity_bonus)
 	var expected_hw := int(game.data.initial_budgets.hardware) + 2 * ceili(int(game.data.recruit_capacity_bonus) / 2.0)
 	var split := float(expected_hw) / expected_total
-	var expected_gap := 1.0 - (51.0 - 12.0) / expected_total - 12.0 / expected_total * 21.0 / 23
-	_expect(_label("CapacityReading") == "51 / %d" % expected_total and inner.size() == 2
+	var expected_gap := 1.0 - float(expected_used - energy_budget - 6) / expected_total
+	expected_gap -= float(energy_budget) / expected_total * expected_remaining / expected_limit
+	expected_gap -= 6.0 / expected_total * game.reserve_count() / 7.0
+	_expect(_label("CapacityReading") == "%d / %d" % [expected_used,expected_total] and inner.size() == 2
 		and is_equal_approx(inner[0].end,split) and is_equal_approx(inner[1].start,split)
 		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical"]
 		and is_equal_approx(unused,expected_gap),"2回の加入後の配分を全層に反映し、エネルギーと他の弧の空きを描く")
-	_expect(_label("CapacityRate_slots") == "7%" and _label("CapacityRate_triggers") == "20%",
-		"2種類の投入を共通予算30に対する比率で表示する")
-	_expect(game.maintenance == 21 and game.maintenance_limit() == 23 and _label("CapacityRate_maintenance") == "21 / 23",
-		"3体の探索でエネルギー21/23を凡例の実数で示す")
+	var tactical: int = game.data.initial_budgets.tactical
+	_expect(_label("CapacityRate_slots") == "%d%%" % roundi(200.0/tactical)
+		and _label("CapacityRate_triggers") == "%d%%" % roundi(600.0/tactical),
+		"2種類の投入を同じタクティカル予算に対する比率で表示する")
+	_expect(game.maintenance == expected_remaining and game.maintenance_limit() == expected_limit
+		and _label("CapacityRate_maintenance") == "%d / %d" % [expected_remaining,expected_limit],
+		"3体の探索で現在と最大のエネルギーを凡例に示す")
 	await _capture("energy-field-1200x800")
 	await _click("Loadout")
 	await _click("Member_sift")
@@ -1629,6 +1652,13 @@ func _check_resource_gauges() -> void:
 			_expect(corner.length() < inner - 2 and labels.get_center().distance_to(center) <= 1.0,
 				"中央のラベルをリングの中心に揃える")
 		var layers: Array = graph.call("sectors")
+		var storage: Array = layers[1].filter(func(sector): return sector.kind == "storage")
+		var occupied: Array = layers[2].filter(func(sector): return sector.kind == "storage")
+		if not storage.is_empty() and game.reserve_count() > 0:
+			var expected: float = (storage[0].end-storage[0].start)*float(game.reserve_count())/game.reserve_limit()
+			_expect(occupied.size() == 1 and occupied[0].start == storage[0].start
+				and is_equal_approx(occupied[0].end-occupied[0].start,expected),
+				"ストレージ外周は凡例と同じ使用枠の割合になる")
 		var ratio: float = float(game.connection_capacity()) / game.total_capacity()
 		var connected: Array = layers[2].filter(func(sector): return sector.kind == "facility")
 		_expect(connected.size() == 1 and is_equal_approx(connected[0].end-connected[0].start,ratio),
@@ -3037,7 +3067,7 @@ func _check_capacity_legend() -> void:
 			and sw.global_position.y > hw.get_global_rect().end.y,"同じ列のHWの下にSWを置く"):
 		return
 	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
-	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","保管","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
+	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","ストレージ","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
 	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
 		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
 	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")

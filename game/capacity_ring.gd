@@ -1,5 +1,5 @@
 extends Control
-## 予算、投入とエネルギー残量を3層で描く。
+## 予算、投入と、エネルギーとストレージの使用状況を3層で描く。
 
 const Capacity := preload("res://game/capacity.gd")
 enum Layer { INNER, MIDDLE, OUTER }
@@ -18,13 +18,18 @@ const PALETTES := [
 ]
 
 var _layers: Array = []
+var _storage_slots: Array
 var _reading: Label
 
 ## budget は2層の予算、amounts は要素別投入、energy は現在量と最大量。
-func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array) -> void:
+## storage_slots を渡す探索画面では、外周を使用枠 / 上限で表示する。
+func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage_slots := []) -> void:
+	_storage_slots = storage_slots.duplicate()
 	custom_minimum_size = Vector2(230,226)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	tooltip_text = "内周: HW / SW予算　中周: カテゴリ予算\n外周: 投入容量 / エネルギーは残量"
+	if not _storage_slots.is_empty():
+		tooltip_text += "、ストレージは使用枠"
 	_layers = _build_layers(budget,amounts,total,energy)
 	var used := Capacity.total(amounts)
 	var center := CenterContainer.new()
@@ -52,7 +57,11 @@ func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: 
 			_add_sector(layers[1],category,next_category,category_end,total,"%s 予算 %d" % [
 				Capacity.LABELS[category],budget[category]])
 			if category == "maintenance":
-				_add_energy_sectors(layers[2],next_category,category_end,total,energy,int(amounts.maintenance))
+				_add_usage_sectors(layers[2],category,next_category,category_end,total,energy,int(amounts.maintenance))
+				next_category = category_end
+				continue
+			if category == "storage" and not _storage_slots.is_empty():
+				_add_usage_sectors(layers[2],category,next_category,category_end,total,_storage_slots,int(amounts.storage))
 				next_category = category_end
 				continue
 			var next_element := next_category
@@ -66,13 +75,15 @@ func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: 
 		next_group = group_end
 	return layers
 
-func _add_energy_sectors(layer: Array, start: int, end: int, total: int, energy: Array, invested: int) -> void:
-	var remaining: int = energy[0] if not energy.is_empty() else 0
-	var maximum: int = energy[1] if not energy.is_empty() else 0
-	var portion := clampf(float(remaining) / maximum,0.0,1.0) if maximum > 0 else 0.0
+func _add_usage_sectors(layer: Array, kind: String, start: int, end: int, total: int, reading: Array, invested: int) -> void:
+	var current: int = reading[0] if not reading.is_empty() else 0
+	var maximum: int = reading[1] if not reading.is_empty() else 0
+	var portion := clampf(float(current) / maximum,0.0,1.0) if maximum > 0 else 0.0
 	var filled := start + (end - start) * portion
-	var hint := "エネルギー残量 %d / %d\n容量投入 %d / 予算 %d" % [remaining,maximum,invested,end-start]
-	_add_sector(layer,"maintenance",start,filled,total,hint)
+	var title := "ストレージ" if kind == "storage" else "エネルギー残量"
+	var unit := " 枠" if kind == "storage" else ""
+	var hint := "%s %d / %d%s\n容量投入 %d / 予算 %d" % [title,current,maximum,unit,invested,end-start]
+	_add_sector(layer,kind,start,filled,total,hint)
 	_add_sector(layer,"empty",filled,end,total,hint)
 
 func _add_unused(layer: Array, start: int, end: int, total: int) -> void:

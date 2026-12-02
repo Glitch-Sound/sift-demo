@@ -1,6 +1,6 @@
 {
   "seed": 7419,
-  "capacity": 100,
+  "capacity": 200,
   "recruit_capacity_bonus": 24,
   "max_party": 3,
   "progression": {"level_cap":8,"xp_per_win":1,"xp_first":3,"xp_increment":1,"capacity_per_level":2},
@@ -21,9 +21,9 @@
   "base_storage": 1,
   "storage_per_capacity": 1,
   "initial_budgets": {
-    "hardware": 50, "software": 50,
-    "maintenance": 12, "components": 24, "storage": 8, "facility": 6,
-    "skill": 20, "tactical": 30
+    "hardware": 120, "software": 80,
+    "maintenance": 18, "components": 64, "storage": 26, "facility": 12,
+    "skill": 55, "tactical": 25
   },
   "reveal_radius": 1,
   "move_cost": 2,

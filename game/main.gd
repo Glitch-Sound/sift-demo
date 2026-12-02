@@ -66,7 +66,7 @@ const BUDGET_GUIDE := {
 	"hardware":"ユニットや探索に使う容量の合計",
 	"maintenance":"移動や回復に使えるエネルギーの最大量",
 	"components":"ステータス強化やギアの採用に使う容量",
-	"storage":"保管できる予備品の数",
+	"storage":"予備品を置ける枠数",
 	"facility":"各ノードの接続に使う容量",
 	"software":"スキルや戦闘時の行動設定に使う容量の合計",
 	"skill":"戦闘で使うスキルを採用するための容量",
@@ -600,7 +600,8 @@ func _resource_readings(parent: Control) -> void:
 	var amounts := game.capacity_breakdown()
 	var budget := game.capacity_budget()
 	var energy := [game.maintenance,game.maintenance_limit()]
-	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy)
+	var storage := [game.reserve_count(),game.reserve_limit()]
+	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage)
 	ring.name = "CapacityGauge"
 	parent.add_child(ring)
 	_capacity_legend(parent,budget,amounts,energy)
@@ -711,7 +712,7 @@ func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) 
 	if key == "maintenance":
 		entry.tooltip_text = "エネルギー残量 " + reading
 	elif key == "storage":
-		entry.tooltip_text = "保管中の予備品 " + reading
+		entry.tooltip_text = "ストレージ " + reading
 	else:
 		entry.tooltip_text = "投入 %d / 予算 %d" % [amount,limit] if limit > 0 else "予算なし"
 
@@ -731,7 +732,7 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	entry.add_child(swatch)
-	var caption: String = {"maintenance":"エネルギー残量","storage":"保管"}.get(key,KIND[key])
+	var caption: String = "エネルギー残量" if key == "maintenance" else KIND[key]
 	_label(entry,caption,15,TEXT)
 	return entry
 
@@ -1209,7 +1210,7 @@ func _update_reward_space() -> void:
 	var guidance := selected_issue
 	if guidance.is_empty() and not all_issue.is_empty():
 		guidance = "全取得には %d 枠必要。" % game.loot.size()
-	message.text = "保管の空き %d / %d 枠" % [game.reserve_free(),game.reserve_limit()]
+	message.text = "ストレージの空き %d / %d 枠" % [game.reserve_free(),game.reserve_limit()]
 	if not guidance.is_empty():
 		message.text += "\n" + guidance
 	message.add_theme_color_override("font_color",AMBER if not all_issue.is_empty() else MUTED)
@@ -1240,7 +1241,7 @@ func _close_storage_step() -> void:
 func _storage() -> void:
 	var panel := _overlay(690,390)
 	_label(panel,"予備品の整理",24,TEXT)
-	_label(panel,"保管 %d / %d  ·  空き %d 枠" % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
+	_label(panel,"ストレージ %d / %d  ·  空き %d 枠" % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
 	var items := _scroll(panel)
 	var footer := _row(panel,8)
 	var target := _wrap(footer,"",15,AMBER)

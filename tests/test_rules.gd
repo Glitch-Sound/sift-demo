@@ -32,6 +32,7 @@ func _run() -> void:
 	_test_storage()
 	_test_resource_rings()
 	_test_energy_outer_arc()
+	_test_storage_outer_arc()
 	_test_capacity_mix()
 	_test_capacity_sector_order()
 	await _test_long_capacity_readings()
@@ -348,7 +349,10 @@ func _test_allocations() -> void:
 	var unit: int = game.data.maintenance_per_capacity
 	game.maintenance -= 2
 	var before: int = game.maintenance
-	_expect(original == 23 and original_slots == 9,"初期のエネルギー23とストレージ9を維持する")
+	var initial: Dictionary = game.data.initial_budgets
+	_expect(original == int(game.data.base_maintenance + initial.maintenance * game.data.maintenance_per_capacity)
+		and original_slots == int(game.data.base_storage + initial.storage * game.data.storage_per_capacity),
+		"初期のエネルギーとストレージの上限は調整データの配分に従う")
 	_expect(_set_resource_budget(game,"maintenance",energy+1) and game.maintenance_limit() == original+unit
 		and game.maintenance == before and game.used_capacity() == used+1,
 		"中円のエネルギー予算で上限を増やし、残量は維持する")
@@ -530,9 +534,9 @@ func _test_energy_outer_arc() -> void:
 	var cases := [[21,23,21.0/23.0],[23,23,1.0],[0,23,0.0],[5,0,0.0],[-1,23,0.0],[24,23,1.0]]
 	var previous := []
 	for sample in cases:
-		var chart := CapacityRing.new(budget,amounts,100,sample.slice(0,2))
+		var chart := CapacityRing.new(budget,amounts,game.total_capacity(),sample.slice(0,2))
 		var layers := chart.sectors()
-		var end := 0.12
+		var end: float = float(budget.maintenance)/game.total_capacity()
 		var drawn: Array = layers[2].filter(func(sector): return sector.kind == "maintenance")
 		var span: float = end * sample[2]
 		if span > 0.0:
@@ -548,6 +552,38 @@ func _test_energy_outer_arc() -> void:
 			_expect(previous == [layers[0],layers[1],other_arcs],"残量だけでは他の区画を変えない")
 		previous = [layers[0],layers[1],other_arcs]
 		chart.free()
+
+# REQ-022-S03
+func _test_storage_outer_arc() -> void:
+	var game = _session()
+	var budget: Dictionary = game.capacity_budget()
+	var amounts: Dictionary = game.capacity_breakdown()
+	var capacity: int = game.total_capacity()
+	var energy := [game.maintenance,game.maintenance_limit()]
+	var start := float(budget.maintenance+budget.components)/capacity
+	var width := float(budget.storage)/capacity
+	var previous := []
+	for sample in [[0,9,0.0],[1,0,0.0],[2,9,2.0/9.0],[6,9,6.0/9.0],[9,9,1.0]]:
+		var ring := CapacityRing.new(budget,amounts,capacity,energy,sample.slice(0,2))
+		var layers := ring.sectors()
+		var drawn: Array = layers[2].filter(func(sector): return sector.kind == "storage")
+		var filled: float = start + width * sample[2]
+		if sample[2] == 0.0:
+			_expect(drawn.is_empty(),"ストレージの使用枠または上限が0なら外周は空白")
+		else:
+			_expect(drawn.size() == 1 and is_equal_approx(drawn[0].start,start)
+				and is_equal_approx(drawn[0].end,filled),"外周は予備品数 / 上限で描く")
+		if sample[2] < 1.0:
+			var blank: Array = layers[2].filter(func(sector):
+				return sector.kind == "empty" and is_equal_approx(sector.end,start+width) and sector.start >= start)
+			_expect(blank.size() == 1 and is_equal_approx(blank[0].start,filled)
+				and blank[0].hint.begins_with("ストレージ %d / %d 枠" % [sample[0],sample[1]]),"空き区間を塗らず、ホバーで枠数を知らせる")
+		var stable: Array = layers[2].filter(func(sector): return sector.end <= start or sector.start >= start+width-0.000001)
+		var snapshot := [layers[0],layers[1],stable,ring.find_child("CapacityReading",true,false).text]
+		if not previous.is_empty():
+			_expect(previous == snapshot,"ストレージの数だけでは予算、他の要素、中央の総容量を変えない")
+		previous = snapshot
+		ring.free()
 
 # REQ-022-S03
 func _test_capacity_mix() -> void:
