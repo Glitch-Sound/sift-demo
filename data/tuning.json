@@ -38,6 +38,8 @@
   "low_hp_percent": 50,
   "normal_battle_seconds": 1.15,
   "fast_battle_seconds": 0.09,
+  "retreat": {"base_percent":75,"luk_percent_per_point":0.5},
+  "patrol_opening_seconds": 4.0,
   "map": [
     "###############################",
     "#B.CX.F...#######A#####...C.###",
@@ -114,8 +116,8 @@
     {"item":"slots","owner":""}
   ],
   "regions": [
-    {"name":"外周区","min_x":0,"chance":0.4,"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
-    {"name":"制御区","min_x":5,"chance":0.43,"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
+    {"name":"外周区","min_x":0,"chance":0.4,"patrol_chance":0.12,"patrol_group":["patrol"],"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
+    {"name":"制御区","min_x":5,"chance":0.43,"patrol_chance":0.12,"patrol_group":["patrol"],"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
     {"name":"搬送区","min_x":16,"chance":0.34,"groups":[["runner"],["drone"],["runner","scout"],["scout","scout"],["drone"],["sentinel"]],"drops":["force","cells","mesh","coil","slots"]},
     {"name":"中枢区","min_x":23,"chance":0.37,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
@@ -123,9 +125,10 @@
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
     "runner": {"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8,"luck":1},
     "drone": {"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4,"luck":0},
-    "ai": {"name":"旧人類 AI","hp":118,"attack":14,"attack_power":3,"armor":8,"speed":9,"luck":5},
-    "sentinel": {"name":"重装監視機","hp":34,"attack":9,"attack_power":3,"armor":4,"speed":6,"luck":2},
-    "warden": {"name":"中枢警備機","hp":42,"attack":10,"attack_power":4,"armor":5,"speed":8,"luck":3}
+    "patrol": {"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"footprint":[3,2]},
+    "ai": {"footprint":[4,4],"name":"旧人類 AI","hp":118,"attack":14,"attack_power":3,"armor":8,"speed":9,"luck":5},
+    "sentinel": {"footprint":[2,3],"name":"重装監視機","hp":34,"attack":9,"attack_power":3,"armor":4,"speed":6,"luck":2},
+    "warden": {"footprint":[3,3],"name":"中枢警備機","hp":42,"attack":10,"attack_power":4,"armor":5,"speed":8,"luck":3}
   },
   "boss_min_party": 3,
   "boss_group":["ai","warden"]

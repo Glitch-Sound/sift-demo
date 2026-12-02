@@ -425,7 +425,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 	if boss:
 		_check_roster_marks("BattleCrest_")
 	if boss and display_probe:
-		await _probe_overlay_sizes("BattlePanel",["PauseBattle","StepBattle","BattleSpeed"],"combat")
+		await _probe_overlay_sizes("BattlePanel",["PauseBattle","StepBattle","BattleSpeed","RetreatBattle"],"combat")
 		await _resize_for_probe(Vector2i(1280,640))
 		_check_visible_controls(["PauseBattle","StepBattle"])
 		await _round_trip("PauseBattle")
@@ -2159,18 +2159,39 @@ func _check_unit_formation_editor() -> void:
 	await _send_key(KEY_ESCAPE)
 	_expect(screen.find_child("OpenUnitFormation",true,false) != null,"Esc でも配置だけを閉じる")
 	await _click("CloseLoadout")
-	_expect(screen.game.start_battle(["scout"],false),"確定した配置で次の戦闘を始める")
+	_expect(screen.game.start_battle(["scout","patrol"],false),"確定した配置で次の戦闘を始める")
 	screen._paused = true
 	screen._render()
 	await _frames()
 	_expect(screen.game.combat.allies.map(func(actor): return [actor.key,actor.row,actor.formation_cell]) ==
 		[["sift",0,Vector2i.ZERO],["pulse",1,Vector2i(0,2)],["patch",2,Vector2i(0,4)]],"3体を入れ替えても同じ出撃順で配置を戦闘に引き継ぐ")
 	_check_battle_formation()
+	await _check_retreat_button()
 	screen._paused = false
 	screen._editor = true
 	screen.game = original
 	screen._render()
 	await _frames()
+
+# REQ-044-S02
+func _check_retreat_button() -> void:
+	var battle: Combat = screen.game.combat
+	var retreat := screen.find_child("RetreatBattle",true,false) as Button
+	if not _expect(retreat != null and retreat.text == "逃走" and retreat.theme_type_variation == &"DangerAction","戦闘中に赤系の逃走操作を出す"):
+		return
+	battle.data.retreat.base_percent = 0
+	battle.data.retreat.luk_percent_per_point = 0
+	await _click("RetreatBattle")
+	retreat = screen.find_child("RetreatBattle",true,false) as Button
+	_expect(retreat != null and retreat.disabled and _label("RetreatFeedback").contains("逃走失敗"),"失敗を表示し、このラウンドの操作を無効にする")
+	battle.round_number += 1
+	battle.data.retreat.base_percent = 100
+	screen._render()
+	await _frames()
+	await _click("RetreatBattle")
+	_expect(_label("BattleResult") == "逃走","逃走ボタンから結果画面まで進める")
+	await _click("ContinueBattle")
+	_expect(screen.game.combat == null and screen.game.summary.is_empty(),"現在地の探索に戻る")
 
 # REQ-037-S01
 func _check_battle_formation() -> void:
@@ -2195,14 +2216,15 @@ func _check_battle_formation() -> void:
 		var actors: Array = screen.game.combat.allies if ally else screen.game.combat.enemies
 		for actor: Dictionary in actors:
 			var cell: Vector2i = actor.formation_cell
+			var expected := Vector2i(3,2) if actor.key == "patrol" else Vector2i(2,2)
 			var mark := board.get_parent().find_child("FormationCrest_%s_%d" % [side,actor.row],true,false) as Control
 			var corner := board.get_child(cell.y * columns + cell.x) as Control
-			var opposite := board.get_child((cell.y + 1) * columns + cell.x + 1) as Control
+			var opposite := board.get_child((cell.y + expected.y - 1) * columns + cell.x + expected.x - 1) as Control
 			if mark != null:
 				var footprint := Rect2(corner.global_position,opposite.get_global_rect().end - corner.global_position)
 				var emblem_frame := mark.get_parent().get_parent() as Control
 				_expect(emblem_frame.get_global_rect().is_equal_approx(footprint)
-					and mark.get_global_rect().get_center().distance_to(footprint.get_center()) <= 1.0,"2×2の枠の中央に紋を1つ置く")
+					and mark.get_global_rect().get_center().distance_to(footprint.get_center()) <= 1.0,"種別ごとの枠の中央に紋を1つ置く")
 			var kind := Crest.Kind.UNIT if ally else Crest.Kind.ENEMY
 			_expect(mark != null and mark.get("polygons") == Crest.shape_for(actor.key,kind),"各マスで該当ユニットの家紋だけを表示する")
 	var ally_grid := screen.find_child("AllyFormationGrid",true,false) as GridContainer

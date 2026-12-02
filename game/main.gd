@@ -165,7 +165,10 @@ func _process(delta: float) -> void:
 		_clock = 0.0
 		return
 	_clock += delta
-	if _clock >= float(game.data.fast_battle_seconds if _fast else game.data.normal_battle_seconds):
+	var interval := float(game.data.fast_battle_seconds if _fast else game.data.normal_battle_seconds)
+	if game.combat.history.is_empty():
+		interval = maxf(interval,game.combat.opening_seconds)
+	if _clock >= interval:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
@@ -1945,6 +1948,11 @@ func _battle() -> void:
 		_label(_battle_log_row(card,Color.TRANSPARENT),"交戦開始",16,MUTED).name = "BattleLogStart"
 	_append_battle_log(card,battle)
 	var controls := _row(panel,8)
+	var retreat := _button(controls,"逃走",func(): _act(game.try_retreat),"RetreatBattle",ButtonRole.DANGER)
+	retreat.disabled = not battle.can_retreat()
+	retreat.tooltip_text = "成功率 %s%%" % str(snappedf(battle.retreat_chance(),0.1))
+	if battle.retreat_failed:
+		_label(controls,"逃走失敗" if battle.can_retreat() else "逃走失敗 / 次ラウンドで再試行",14,RED).name = "RetreatFeedback"
 	var space := Control.new()
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.add_child(space)
@@ -2011,8 +2019,11 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 	var color := CYAN if allied else RED
 	var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 	for actor: Dictionary in actors:
+		var footprint: Vector2i = actor.get("formation_size",Formation.UNIT_SIZE)
+		var scale := sqrt(float(footprint.x * footprint.y) / 4.0)
+		var crest_edge := mini(roundi(BATTLE_FORMATION_CREST_EDGE * scale),mini(footprint.x,footprint.y) * (BATTLE_CELL_EDGE + BATTLE_CELL_GAP) - BATTLE_CELL_GAP - 2)
 		_formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,color,
-			"FormationCrest_%s_%d" % [actor.team,actor.row],BATTLE_FORMATION_CREST_EDGE,int(actor.hp) > 0)
+			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,int(actor.hp) > 0,false,footprint)
 
 func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier: String) -> GridContainer:
 	var field := Control.new()
@@ -2027,10 +2038,10 @@ func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier
 	return grid
 
 func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
-		color: Color, identifier: String, edge: int, alive: bool, selected := false) -> void:
+		color: Color, identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE) -> void:
 	var frame := Panel.new()
 	frame.position = Vector2(cell) * pitch
-	frame.size = Vector2(Formation.UNIT_SIZE) * pitch - Vector2.ONE * BATTLE_CELL_GAP
+	frame.size = Vector2(footprint) * pitch - Vector2.ONE * BATTLE_CELL_GAP
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var rim := color if selected else (color.darkened(0.40) if alive else EDGE)
 	var fill := Color(color,0.20 if selected else (0.10 if alive else 0.03))
@@ -2315,6 +2326,8 @@ func _outcome_details(parent: Control, report: Dictionary) -> void:
 			detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_label(parent,"帰還先  %s" % game.base_name(game.registered_base),14,MUTED)
+	elif report.result == "retreat":
+		_wrap(parent,"交戦から離脱。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
 	elif report.result == "escape":
 		_wrap(parent,"HP とエネルギーが変わらず、敵が逃走。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
 

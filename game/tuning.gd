@@ -181,6 +181,17 @@ static func _validate(data: Dictionary) -> String:
 	for enemy in data.enemies.values():
 		if not _actor(enemy) or not _numeric_fields(enemy, {"attack_power":1}):
 			return "敵の能力を確認する"
+		if enemy.has("footprint"):
+			var size: Variant = enemy.footprint
+			if not size is Array or size.size() != 2 or not _integer(size[0],1) or not _integer(size[1],1) \
+					or size[0] > Formation.ENEMY_SIZE.x or size[1] > Formation.ENEMY_SIZE.y or size[0] * size[1] < 4:
+				return "敵の占有範囲は盤面内の4マス以上にする"
+	var retreat: Variant = data.get("retreat",{})
+	if not retreat is Dictionary or not _percent(retreat.get("base_percent",75),100.0) \
+			or not _percent(retreat.get("luk_percent_per_point",0.5),1.0):
+		return "逃走率とLUK補正を確認する"
+	if not _seconds(data.get("patrol_opening_seconds",4.0)):
+		return "強敵戦の開始猶予を確認する"
 	var item_stats := {"gear":["power","hp","attack","armor","speed","luck"],"stat":["hp","attack","armor","speed","luck"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
@@ -221,7 +232,7 @@ static func _validate(data: Dictionary) -> String:
 		return "初期予算をオブジェクトで指定する"
 	if not _refs(data.boss_group, data.enemies) or not data.boss_group.has("ai"):
 		return "最終戦の敵と ai の指定を確認する"
-	if data.boss_group.size() > Formation.ENEMY_LIMIT:
+	if not _enemy_group_fits(data.boss_group,data.enemies):
 		return "最終戦の敵は配置マス数以下にする"
 	var previous_x := -1
 	for region in data.regions:
@@ -237,10 +248,23 @@ static func _validate(data: Dictionary) -> String:
 		for group in region.groups:
 			if not _refs(group, data.enemies):
 				return "遭遇グループの敵が見つからない"
-			if group.size() > Formation.ENEMY_LIMIT:
+			if not _enemy_group_fits(group,data.enemies):
 				return "遭遇グループの敵は配置マス数以下にする"
+		if region.has("patrol_chance") or region.has("patrol_group"):
+			if not _percent(region.get("patrol_chance"),1.0) or not _refs(region.get("patrol_group"),data.enemies) \
+					or not _enemy_group_fits(region.patrol_group,data.enemies):
+				return "強敵の遭遇率と配置を確認する"
 		previous_x = int(region.min_x)
 	return _map_error(data,starting_amounts,reserves)
+
+static func _enemy_group_fits(group: Array, enemies: Dictionary) -> bool:
+	var sizes: Array[Vector2i] = []
+	for key in group:
+		sizes.append(Formation.enemy_size(enemies[key]))
+	return not Formation.enemy_layout(sizes).is_empty()
+
+static func _percent(value: Variant, maximum: float) -> bool:
+	return (value is float or value is int) and value >= 0 and value <= maximum
 
 static func _seconds(value: Variant) -> bool:
 	return (value is float or value is int) and value > 0.0 and value <= 30.0

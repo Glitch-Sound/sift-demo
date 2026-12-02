@@ -79,9 +79,11 @@ func settle() -> bool:
 		encounters += 1
 		for actor in game.combat.enemies:
 			encounter_keys[actor.key] = true
-			if actor.key in ["sentinel","warden"] and game.position != AI:
+			if actor.key in ["sentinel","warden","patrol"] and game.position != AI:
 				elite_encounters += 1
 		while game.combat != null:
+			if game.combat.opening_seconds > 0.0 and game.active.size() < 3 and game.try_retreat():
+				break
 			game.step_battle()
 	if game.summary.get("result") == "wipe":
 		return _fail("全滅 %s" % old_pos)

@@ -6,7 +6,7 @@ const ACTIONS := {"guard":"防御", "heal":"回復"}
 const GEAR_PREFIX := "gear:"
 const LOW_HP_TRIGGER := "ally_hp_cross_below"
 const ENEMY_ATTACK := "enemy_attack"
-const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅"}
+const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
 
 var data: Dictionary
@@ -14,6 +14,9 @@ var allies: Array
 var enemies: Array
 var maintenance: int
 var result := ""
+var opening_seconds := 0.0
+var retreat_failed := false
+var _retreat_round := 0
 var round_number := 1
 var history: Array = []
 var metrics := {}
@@ -49,6 +52,30 @@ func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, g
 		passed[actor.key] = {}
 		triggered[actor.key] = 0
 	_start_round()
+
+## 双方が生存し、現在のラウンドで未試行なら逃走できる。
+func can_retreat() -> bool:
+	return result.is_empty() and _retreat_round != round_number and not _living(allies).is_empty() and not _living(enemies).is_empty()
+
+## 生存中の稼働ユニットの平均LUKを反映した逃走成功率を百分率で返す。
+func retreat_chance() -> float:
+	var living := _living(allies)
+	var luck := 0
+	for actor in living:
+		luck += int(actor.get("luck",0))
+	var tuning: Dictionary = data.get("retreat",{})
+	return clampf(float(tuning.get("base_percent",75)) + float(luck) / maxi(1,living.size()) * float(tuning.get("luk_percent_per_point",0.5)),0.0,100.0)
+
+## 0以上100未満の抽選値で逃走を判定する。失敗時も戦闘状態は試行記録以外変えない。
+func try_retreat(roll: float) -> bool:
+	if not can_retreat():
+		return false
+	_retreat_round = round_number
+	var chance := retreat_chance()
+	retreat_failed = chance < 100.0 and roll >= chance
+	if not retreat_failed:
+		result = "retreat"
+	return not retreat_failed
 
 ## 戦闘を1行動または1順番だけ進める。決着のみなら空の辞書を返す。
 func step() -> Dictionary:

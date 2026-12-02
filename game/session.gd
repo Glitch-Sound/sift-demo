@@ -45,6 +45,8 @@ var _boss_battle := false
 var _battle_pool := 0
 var _finish_pending := false
 var _encounter_rng := RandomNumberGenerator.new()
+var _patrol_rng := RandomNumberGenerator.new()
+var _retreat_rng := RandomNumberGenerator.new()
 var _formation_rng := RandomNumberGenerator.new()
 var _loot_rng := RandomNumberGenerator.new()
 var _combat_rng := RandomNumberGenerator.new()
@@ -56,6 +58,8 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	data = config
 	seed = run_seed
 	_encounter_rng.seed = seed
+	_patrol_rng.seed = seed ^ 0x7061
+	_retreat_rng.seed = seed ^ 0x3E71
 	_formation_rng.seed = seed ^ 0xF04D
 	_loot_rng.seed = seed ^ 0x51F7
 	_combat_rng.seed = seed ^ 0xB477
@@ -665,6 +669,14 @@ func return_to_base() -> bool:
 func start_battle(group: Array, is_boss: bool) -> bool:
 	if not _can_explore() or group.is_empty() or group.size() > Formation.ENEMY_LIMIT:
 		return false
+	var sizes: Array[Vector2i] = []
+	for key in group:
+		if not data.enemies.has(key):
+			return false
+		sizes.append(Formation.enemy_size(data.enemies[key]))
+	var positions := Formation.enemy_layout(sizes,_formation_rng)
+	if positions.is_empty():
+		return false
 	var allies: Array = []
 	var gear_names := {}
 	var ally_positions := ally_formation()
@@ -681,13 +693,12 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			"luck":values.luck,"gear_accuracy":values.gear_accuracy,"skill_accuracy":values.skill_accuracy,"armor_procs":values.armor_procs,
 		})
 	var opponents: Array = []
-	var positions := Formation.enemy_cells(group.size(),_formation_rng)
 	for index in group.size():
 		var key: String = group[index]
 		var def: Dictionary = data.enemies[key]
 		opponents.append({
 			"key":key,"name":"%s %02d" % [def.name,index + 1] if group.count(key) > 1 else def.name,
-			"hp":int(def.hp),"max_hp":int(def.hp),"row":index,"formation_cell":positions[index],
+			"hp":int(def.hp),"max_hp":int(def.hp),"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
 			"attack":int(def.attack),"armor":int(def.armor),"speed":int(def.speed),"attack_power":int(def.attack_power),"gear_attacks":{},
 			"luck":int(def.luck),"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
@@ -695,6 +706,14 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 	_boss_battle = is_boss
 	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng)
 	_log("最終 AI と交戦。" if is_boss else "%sで敵に遭遇。" % region_at(position).name)
+	return true
+
+## 追加コストなしで逃走を試す。成功時だけ現在の戦闘を精算する。
+func try_retreat() -> bool:
+	if combat == null or not combat.can_retreat() or not combat.try_retreat(_retreat_rng.randf() * 100.0):
+		return false
+	maintenance = combat.maintenance
+	_settle_battle()
 	return true
 
 ## 戦闘を1刻み進めてログを返す。決着が出た刻みで精算する。
@@ -765,6 +784,9 @@ func _roll_encounter() -> void:
 	if _encounter_rng.randf() < float(region.chance):
 		var groups: Array = region.groups
 		start_battle(groups[_encounter_rng.randi_range(0,groups.size()-1)],false)
+	elif float(region.chance) > 0 and region.has("patrol_group") and _patrol_rng.randf() < float(region.patrol_chance):
+		if start_battle(region.patrol_group,false):
+			combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
 
 func _auto_return(reason: String, needed := 0) -> void:
 	return_alert = {"reason":reason,"destination":registered_base,"needed":needed,"available":maintenance}
@@ -868,7 +890,8 @@ func _settle_battle() -> void:
 				defeated.append(enemy.key)
 				loot.append(drops[_loot_rng.randi_range(0,drops.size()-1)])
 				compute_pending += _roll_compute("enemy")
-		after_spend = _recover()
+		if battle.result != "retreat":
+			after_spend = _recover()
 	if _boss_battle and battle.result == "win":
 		_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance

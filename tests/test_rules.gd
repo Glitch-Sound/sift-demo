@@ -51,6 +51,8 @@ func _run() -> void:
 	_test_south_loop()
 	_test_encounters()
 	_test_battle_formation()
+	_test_early_patrol()
+	_test_retreat()
 	_test_unit_formation()
 	_test_facility()
 	_test_facility_revisit()
@@ -113,7 +115,8 @@ func _test_battle_formation() -> void:
 		var hostile: Array = battle.enemies.map(func(actor): return actor.get("formation_cell"))
 		_expect(friendly == [Vector2i(1,2),Vector2i(0,0),Vector2i(0,4)],"初期位置を重複しない3段にする")
 		_check_formation_footprints(friendly,Vector2i(3,6))
-		_check_formation_footprints(hostile,Vector2i(8,6))
+		_check_formation_footprints(hostile,Vector2i(8,6),[Vector2i(2,2),Vector2i(2,2),Vector2i(2,2),Vector2i(4,4)])
+		_expect(battle.enemies.map(func(actor): return actor.get("formation_size")) == [Vector2i(2,2),Vector2i(2,2),Vector2i(2,2),Vector2i(4,4)],"強敵は調整データの面積を占有する")
 		_expect(rolls == [game._encounter_rng.state,game._loot_rng.state,game._compute_drop_rng.state],
 			"配置で既存の乱数を進めない")
 		for index in 5:
@@ -186,18 +189,22 @@ func _test_unit_formation() -> void:
 		control.combat.step()
 	_expect(game.combat.history == control.combat.history,"異なる味方配置で同じ戦闘ログを得る")
 
-func _check_formation_footprints(origins: Array, dimensions: Vector2i) -> void:
+func _check_formation_footprints(origins: Array, dimensions: Vector2i, sizes := []) -> void:
 	var taken := {}
 	var bounds := Rect2i(Vector2i.ZERO,dimensions)
-	for origin in origins:
+	var area := 0
+	for index in origins.size():
+		var origin: Variant = origins[index]
+		var footprint: Vector2i = Vector2i(2,2) if sizes.is_empty() else sizes[index]
+		area += footprint.x * footprint.y
 		if not origin is Vector2i:
 			continue
-		for y in 2:
-			for x in 2:
+		for y in footprint.y:
+			for x in footprint.x:
 				var cell: Vector2i = origin + Vector2i(x,y)
 				if bounds.has_point(cell):
 					taken[cell] = true
-	_expect(taken.size() == origins.size() * 4,"全ユニットが範囲内で重複せずに2×2マスを使う")
+	_expect(taken.size() == area,"全ユニットの占有範囲が盤面内に収まり重複しない")
 
 func _budget_fixture(game, requested: Dictionary) -> void:
 	var budget := Capacity.minimum_budget(game.capacity_breakdown())
@@ -1710,3 +1717,60 @@ func _test_boss_party_size() -> void:
 	game.set_active("patch",true)
 	_expect(game.interact() and game.combat != null and game.combat.allies.size() == 3 and game.cycles == 0,
 		"3体ならレベルや周期による制限なしに交戦できる")
+
+# REQ-007-S02
+func _test_early_patrol() -> void:
+	var config := _data()
+	var total := 0
+	for seed in range(250):
+		var sample = session_script.new(config,seed)
+		sample.move(Vector2i.RIGHT)
+		if sample.combat == null or sample.combat.enemies[0].key != "patrol":
+			continue
+		total += 1
+		var replay = session_script.new(config,seed)
+		replay.move(Vector2i.RIGHT)
+		_expect(sample.combat.enemies[0].get("formation_size") == Vector2i(3,2) and sample.combat.get("opening_seconds") > 0
+			and replay.combat.enemies[0].key == "patrol","序盤の強敵は大きく、猶予があり、再現できる")
+		_settle(sample)
+		_expect(sample.summary.result == "wipe","初期ユニットと初期装備では強敵に勝てない")
+	_expect(total >= 8 and total <= 33,"序盤で強敵はまれすぎず、通常遭遇が主となる")
+
+# REQ-044-S01
+func _test_retreat() -> void:
+	var game = _session()
+	if not game.has_method("try_retreat"):
+		_expect(false,"戦闘中に逃走を試せる")
+		return
+	game.data.retreat.base_percent = 100
+	game.compute_held = 42
+	game.start_battle(["scout","runner"],true)
+	game.combat.enemies[0].hp = 0
+	game.combat.allies[0].hp -= 3
+	game.combat.maintenance -= 2
+	var health: int = game.combat.allies[0].hp
+	var energy: int = game.combat.maintenance
+	var before_inventory: Array = game.inventory.duplicate(true)
+	var point: Vector2i = game.position
+	_expect(game.try_retreat() and game.combat == null and game.summary.result == "retreat","成功で戦闘を終了する")
+	_expect(game.hp.sift == health and game.maintenance == energy and game.compute_held == 42 and game.cycles == 0
+		and game.inventory == before_inventory and game.position == point and not game.completed,"逃走で追加のコスト、回復やクリアは発生しない")
+	_expect(game.summary.defeated == ["scout"] and game.loot.size() == 1 and game.summary.xp_awards.is_empty(),
+		"撃破済みの敵の報酬を残し、勝利経験値は加えない")
+	_test_retreat_failure()
+
+# REQ-044-S02
+func _test_retreat_failure() -> void:
+	var game = _session()
+	game.data.retreat.base_percent = 0
+	game.start_battle(["runner"],false)
+	var battle: Variant = game.combat
+	battle.allies[0].luck = 0
+	var energy: int = battle.maintenance
+	_expect(battle.retreat_chance() == 0 and not game.try_retreat() and game.combat == battle
+		and battle.history.is_empty() and battle.maintenance == energy and battle.retreat_failed and not battle.can_retreat(),
+		"失敗は行動やエネルギーを消費せず同ラウンドの再試行を無効にする")
+	battle.allies[0].luck = 4
+	_expect(is_equal_approx(battle.retreat_chance(),4 * float(game.data.retreat.luk_percent_per_point)),"LUKは逃走率を小幅に補正する")
+	battle.round_number += 1
+	_expect(battle.can_retreat(),"次のラウンドで再試行できる")

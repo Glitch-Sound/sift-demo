@@ -100,3 +100,62 @@ static func _draw_positions(free: Array[Vector2i], count: int, rng: RandomNumber
 			if used.intersects(Rect2i(free[index],UNIT_SIZE)):
 				free.remove_at(index)
 	return positions
+
+## 調整データの幅と高さから占有範囲を返す。未指定なら2×2。
+static func enemy_size(definition: Dictionary) -> Vector2i:
+	var size: Array = definition.get("footprint",[UNIT_SIZE.x,UNIT_SIZE.y])
+	return Vector2i(int(size[0]),int(size[1]))
+
+## 敵ごとの大きさを配置する。収まらないときは空。rng がない場合は検証用に決定的に探索する。
+static func enemy_layout(sizes: Array[Vector2i], rng: RandomNumberGenerator = null) -> Array[Vector2i]:
+	if sizes.is_empty() or sizes.size() > ENEMY_LIMIT:
+		return []
+	var indices := range(sizes.size())
+	var total := 0
+	for size in sizes:
+		if size.x < 1 or size.y < 1 or size.x * size.y < 4 or size.x > ENEMY_SIZE.x or size.y > ENEMY_SIZE.y:
+			return []
+		total += size.x * size.y
+	if total > ENEMY_SIZE.x * ENEMY_SIZE.y:
+		return []
+	if sizes.all(func(size): return size == UNIT_SIZE):
+		return enemy_cells(sizes.size(),rng) if rng != null else _origins(UNIT_SIZE).slice(0,sizes.size())
+	indices.sort_custom(func(a: int, b: int): return sizes[a].x * sizes[a].y > sizes[b].x * sizes[b].y)
+	var candidates := {}
+	for size in sizes:
+		if candidates.has(size):
+			continue
+		var options := []
+		for y in range(ENEMY_SIZE.y - size.y + 1):
+			for x in range(ENEMY_SIZE.x - size.x + 1):
+				var mask := 0
+				for dy in size.y:
+					mask |= ((1 << size.x) - 1) << ((y + dy) * ENEMY_SIZE.x + x)
+				options.append([Vector2i(x,y),mask])
+		if rng != null:
+			for index in range(options.size() - 1,0,-1):
+				var other := rng.randi_range(0,index)
+				var saved: Array = options[index]
+				options[index] = options[other]
+				options[other] = saved
+		candidates[size] = options
+	var positions: Array[Vector2i] = []
+	positions.resize(sizes.size())
+	return positions if _place_enemy(0,0,indices,sizes,candidates,positions,{}) else []
+
+static func _place_enemy(depth: int, occupied: int, indices: Array, sizes: Array[Vector2i], candidates: Dictionary,
+		positions: Array[Vector2i], rejected: Dictionary) -> bool:
+	if depth == indices.size():
+		return true
+	var state := occupied | (depth << (ENEMY_SIZE.x * ENEMY_SIZE.y))
+	if rejected.has(state):
+		return false
+	var index: int = indices[depth]
+	for candidate: Array in candidates[sizes[index]]:
+		if (occupied & int(candidate[1])) != 0:
+			continue
+		positions[index] = candidate[0]
+		if _place_enemy(depth+1,occupied | int(candidate[1]),indices,sizes,candidates,positions,rejected):
+			return true
+	rejected[state] = true
+	return false
