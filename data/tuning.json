@@ -10,10 +10,10 @@
     "initial_goal": 100,
     "facility_increment": 110,
     "intake_cycles": 10,
-    "enemy_drop_percent": 25,
-    "enemy_amount": 25,
+    "enemy_drop_percent": 70,
+    "enemy_amount": 9,
     "chest_drop_percent": 50,
-    "chest_amount": 50,
+    "chest_amount": 10,
     "max_reserve_loss": 2
   },
   "base_maintenance": 11,
