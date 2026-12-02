@@ -1,11 +1,78 @@
 extends RefCounted
 ## 戦闘の表示専用の位置と占有範囲を決める。戦闘判定の行番号とは独立している。
 
-const ALLY_SIZE := Vector2i(4,6)
+const ALLY_SIZE := Vector2i(3,6)
 const ENEMY_SIZE := Vector2i(8,6)
 const UNIT_SIZE := Vector2i(2,2)
 const ENEMY_LIMIT := int(ENEMY_SIZE.x / float(UNIT_SIZE.x)) * int(ENEMY_SIZE.y / float(UNIT_SIZE.y))
-const ALLY_CELLS := [Vector2i(2,2),Vector2i(0,2),Vector2i(0,4)]
+const ALLY_LIMIT := int(ALLY_SIZE.y / float(UNIT_SIZE.y))
+const _ALLY_DEFAULTS := [Vector2i(1,2),Vector2i(0,0),Vector2i(0,4)]
+
+## 出撃中のキーに対応する2×2枠を返す。既存の枠を保持し、入らないときだけ上下順のまま詰め直す。
+static func ally_layout(active: Array, previous: Dictionary) -> Dictionary:
+	var result := {}
+	for key in active:
+		if previous.has(key):
+			result[key] = previous[key]
+	var origins := _ALLY_DEFAULTS.duplicate()
+	for y in range(ALLY_SIZE.y - UNIT_SIZE.y + 1):
+		for x in range(ALLY_SIZE.x - UNIT_SIZE.x + 1):
+			origins.append(Vector2i(x,y))
+	for key in active:
+		if result.has(key):
+			continue
+		for origin: Vector2i in origins:
+			if not _overlaps(origin,result):
+				result[key] = origin
+				break
+		if not result.has(key):
+			var ordered := result.keys()
+			ordered.sort_custom(func(a: String, b: String): return result[a].y < result[b].y)
+			ordered.append(key)
+			for index in ordered.size():
+				var member: String = ordered[index]
+				var before: Vector2i = result.get(member,Vector2i.ZERO)
+				result[member] = Vector2i(before.x,index * UNIT_SIZE.y)
+	return result
+
+## 出撃中の全キーが盤面内に収まり、占有範囲が重ならないか返す。
+static func valid_ally_layout(active: Array, layout: Dictionary) -> bool:
+	if layout.size() != active.size():
+		return false
+	var used := {}
+	for key in active:
+		var origin = layout.get(key)
+		if not origin is Vector2i or not Rect2i(Vector2i.ZERO,ALLY_SIZE).encloses(Rect2i(origin,UNIT_SIZE)) or _overlaps(origin,used):
+			return false
+		used[key] = origin
+	return true
+
+## 指定マスを占有するユニットキーを返す。空きなら空文字。
+static func ally_at(layout: Dictionary, cell: Vector2i) -> String:
+	for key in layout:
+		if Rect2i(layout[key],UNIT_SIZE).has_point(cell):
+			return key
+	return ""
+
+## 指定した枠の左上へ移動する案を返す。別の枠の左上なら入れ替え、無効なら空を返す。
+static func ally_move(layout: Dictionary, key: String, target: Vector2i) -> Dictionary:
+	if not layout.has(key) or layout[key] == target:
+		return {}
+	var moved := layout.duplicate()
+	var other := ally_at(layout,target)
+	if not other.is_empty() and other != key:
+		if layout[other] != target:
+			return {}
+		moved[other] = layout[key]
+	moved[key] = target
+	return moved if valid_ally_layout(layout.keys(),moved) else {}
+
+static func _overlaps(origin: Vector2i, layout: Dictionary) -> bool:
+	var frame := Rect2i(origin,UNIT_SIZE)
+	for occupied in layout.values():
+		if frame.intersects(Rect2i(occupied,UNIT_SIZE)):
+			return true
+	return false
 
 ## 敵の数と配置専用の乱数から、出現順に重複しない2×2枠の左上を返す。
 ## count は1以上、ENEMY_LIMIT以下。rng はこの抽選で進む。

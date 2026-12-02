@@ -36,7 +36,9 @@ const BUTTON_ROLES := {
 const BATTLE_CELL_EDGE := 25
 const BATTLE_CELL_GAP := 3
 const BATTLE_FORMATION_CREST_EDGE := 34
-const BATTLE_INFO_WIDTH := 263
+const BATTLE_INFO_WIDTH := 277
+const EDIT_FORMATION_EDGE := 44
+const EDIT_FORMATION_CREST_EDGE := 48
 const BATTLE_INFO_FONT := 14
 const BATTLE_INFO_CREST_EDGE := 22
 const BATTLE_STAGE_WEIGHT := 0.66
@@ -91,6 +93,9 @@ const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","
 var game: Session
 var _screen: Control
 var _editor := false
+var _formation_open := false
+var _formation_draft := {}
+var _formation_selected := ""
 var _facilities_open := false
 var _resources_open := false
 var _web_demo := OS.has_feature("web")
@@ -163,6 +168,10 @@ func _input(event: InputEvent) -> void:
 		_close_resources()
 		get_viewport().set_input_as_handled()
 		return
+	if event.keycode == KEY_ESCAPE and _formation_open:
+		_close_unit_formation()
+		get_viewport().set_input_as_handled()
+		return
 	if event.keycode == KEY_ESCAPE and (_editor or _facilities_open):
 		_facilities_open = false
 		_close_editor()
@@ -185,6 +194,9 @@ func _start(check_onboarding := false) -> void:
 	var loaded := Tuning.read()
 	_startup_error = loaded.get("error", "")
 	_editor = false
+	_formation_open = false
+	_formation_draft.clear()
+	_formation_selected = ""
 	_facilities_open = false
 	_resources_open = false
 	_onboarding_open = false
@@ -322,6 +334,8 @@ func _render() -> void:
 		_resource_panel()
 	elif _facilities_open:
 		_facility_panel()
+	elif _formation_open:
+		_unit_formation()
 	elif _editor:
 		_loadout()
 
@@ -1253,6 +1267,7 @@ func _loadout() -> void:
 	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,CYAN)
 	for key in game.recruited:
 		_member_card(party,key)
+	_button(party,"ユニット配置",_open_unit_formation,"OpenUnitFormation").disabled = not game.can_edit("formation")
 	var middle := _column(line,9)
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
@@ -1265,6 +1280,114 @@ func _loadout() -> void:
 		"parts": _parts(middle)
 		_: _protocols(middle)
 	_button(_dialog_actions(panel),"閉じる",_close_editor,"CloseLoadout")
+
+func _open_unit_formation() -> void:
+	if not game.can_edit("formation"):
+		return
+	_formation_open = true
+	_formation_draft = game.ally_formation()
+	_formation_selected = ""
+	_render()
+
+func _close_unit_formation() -> void:
+	_formation_open = false
+	_formation_draft.clear()
+	_formation_selected = ""
+	_render()
+	_screen.find_child("OpenUnitFormation",true,false).grab_focus()
+
+func _apply_unit_formation() -> void:
+	if game.apply_ally_formation(_formation_draft):
+		_close_unit_formation()
+
+func _unit_formation() -> void:
+	var portrait := _formation_is_portrait()
+	var zoom := 3 if portrait else 1
+	var panel := _overlay(0,0) if portrait else _overlay(430,408)
+	var shell := panel.get_parent() as PanelContainer
+	shell.name = "UnitFormationPanel"
+	if portrait:
+		shell.custom_minimum_size = Vector2(1040,1250)
+		shell.add_theme_stylebox_override("panel",_style(LIFT,CYAN,14,2,48))
+		panel.add_theme_constant_override("separation",28)
+	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
+	_label(panel,"ユニット配置",20 * zoom if portrait else 26,TEXT)
+	var hint := _label(panel,"家紋を選んで配置を変更" if _formation_selected.is_empty() else "光るマスへ移動／別の家紋と入れ替え",16 * zoom,MUTED)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var stage := CenterContainer.new()
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(stage)
+	var board := _card(stage,PANEL,EDGE,8)
+	var edge := EDIT_FORMATION_EDGE * zoom
+	var grid := _formation_grid(board,Formation.ALLY_SIZE,edge,"UnitFormationGrid")
+	var field := grid.get_parent() as Control
+	var pitch := edge + BATTLE_CELL_GAP
+	var targets: Array[Vector2i] = []
+	grid.mouse_filter = Control.MOUSE_FILTER_PASS
+	# 家紋の中心は4マスのすき間にあるため、盤面でも押下を受け付ける。
+	field.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			var cell := Vector2i((event.position / float(pitch)).floor())
+			var tile := grid.get_node_or_null("FormationTile_%d_%d" % [cell.x,cell.y]) as Button
+			if tile != null and not tile.disabled:
+				_pick_formation_cell(cell)
+	)
+	for y in Formation.ALLY_SIZE.y:
+		for x in Formation.ALLY_SIZE.x:
+			var cell := Vector2i(x,y)
+			var occupant := Formation.ally_at(_formation_draft,cell)
+			var draft := Formation.ally_move(_formation_draft,_formation_selected,cell)
+			var tile := _button(grid,"",_pick_formation_cell.bind(cell),"FormationTile_%d_%d" % [x,y])
+			tile.custom_minimum_size = Vector2.ONE * edge
+			tile.disabled = occupant.is_empty() and draft.is_empty()
+			tile.add_theme_stylebox_override("disabled",_style(INK,EDGE,2))
+			tile.add_theme_stylebox_override("normal",_style(INK,EDGE,2))
+			tile.add_theme_stylebox_override("hover",_style(LIFT,CYAN,2))
+			tile.add_theme_stylebox_override("pressed",_style(LIFT,CYAN,2))
+			if not occupant.is_empty():
+				tile.tooltip_text = game.data.characters[occupant].name
+			if not draft.is_empty():
+				targets.append(cell)
+	for key in game.active:
+		_formation_emblem(field,_formation_draft[key],pitch,key,Crest.Kind.UNIT,CYAN,
+			"EditFormationCrest_" + key,EDIT_FORMATION_CREST_EDGE * zoom,true,key == _formation_selected)
+	for cell in targets:
+		var mark := Panel.new()
+		mark.name = "FormationTarget_%d_%d" % [cell.x,cell.y]
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark.position = Vector2(cell) * pitch + Vector2.ONE * (5 * zoom)
+		mark.size = Vector2(8,8) * zoom
+		mark.add_theme_stylebox_override("panel",_style(CYAN,CYAN,3,0))
+		field.add_child(mark)
+	var actions := _dialog_actions(panel)
+	var apply := _button(actions,"適用",_apply_unit_formation,"ApplyUnitFormation",ButtonRole.PRIMARY)
+	apply.disabled = _formation_draft == game.ally_formation()
+	var close := _button(actions,"閉じる",_close_unit_formation,"CloseUnitFormation")
+	if portrait:
+		actions.add_theme_constant_override("separation",24)
+		for action in [apply,close]:
+			action.custom_minimum_size = Vector2(213,134)
+			action.add_theme_font_size_override("font_size",44)
+
+func _formation_is_portrait() -> bool:
+	var dimensions := get_viewport_rect().size
+	return dimensions.x < dimensions.y
+
+func _refresh_formation_orientation(was_portrait: bool) -> void:
+	if _formation_open and was_portrait != _formation_is_portrait():
+		_render.call_deferred()
+
+func _pick_formation_cell(cell: Vector2i) -> void:
+	var occupant := Formation.ally_at(_formation_draft,cell)
+	var target: Vector2i = _formation_draft[occupant] if not occupant.is_empty() and occupant != _formation_selected else cell
+	var moved := Formation.ally_move(_formation_draft,_formation_selected,target)
+	if not moved.is_empty():
+		_formation_draft = moved
+		_formation_selected = ""
+	else:
+		_formation_selected = "" if _formation_selected == occupant else occupant
+	_render()
+	_screen.find_child("FormationTile_%d_%d" % [cell.x,cell.y],true,false).grab_focus()
 
 func _member_card(parent: Control, key: String) -> void:
 	var member := _card(parent,LIFT, CYAN if key == _member else EDGE,8)
@@ -1705,38 +1828,48 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 	var board := _card(parent,PANEL,EDGE,8)
 	board.get_parent().name = "BattleAllyFormation" if allied else "BattleEnemyFormation"
 	var dimensions := Formation.ALLY_SIZE if allied else Formation.ENEMY_SIZE
-	var pitch := BATTLE_CELL_EDGE + BATTLE_CELL_GAP
-	var field := Control.new()
-	field.custom_minimum_size = Vector2(dimensions) * pitch - Vector2.ONE * BATTLE_CELL_GAP
-	board.add_child(field)
-	var grid := GridContainer.new()
-	grid.name = "AllyFormationGrid" if allied else "EnemyFormationGrid"
-	grid.columns = dimensions.x
-	grid.add_theme_constant_override("h_separation",BATTLE_CELL_GAP)
-	grid.add_theme_constant_override("v_separation",BATTLE_CELL_GAP)
-	field.add_child(grid)
+	var grid := _formation_grid(board,dimensions,BATTLE_CELL_EDGE,"AllyFormationGrid" if allied else "EnemyFormationGrid")
 	for index in dimensions.x * dimensions.y:
 		var tile := PanelContainer.new()
 		tile.custom_minimum_size = Vector2.ONE * BATTLE_CELL_EDGE
 		tile.add_theme_stylebox_override("panel",_style(INK,EDGE,2))
 		grid.add_child(tile)
+	var field := grid.get_parent() as Control
 	var color := CYAN if allied else RED
 	var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 	for actor: Dictionary in actors:
-		var alive := int(actor.hp) > 0
-		var frame := Panel.new()
-		frame.position = Vector2(actor.formation_cell) * pitch
-		frame.size = Vector2(Formation.UNIT_SIZE) * pitch - Vector2.ONE * BATTLE_CELL_GAP
-		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_theme_stylebox_override("panel",_style(Color(color,0.10 if alive else 0.03),color.darkened(0.40) if alive else EDGE,3))
-		field.add_child(frame)
-		var center := CenterContainer.new()
-		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_child(center)
-		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var mark := _crest(center,actor.key,kind,"FormationCrest_%s_%d" % [actor.team,actor.row],BATTLE_FORMATION_CREST_EDGE)
-		if not alive:
-			mark.modulate.a = 0.32
+		_formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,color,
+			"FormationCrest_%s_%d" % [actor.team,actor.row],BATTLE_FORMATION_CREST_EDGE,int(actor.hp) > 0)
+
+func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier: String) -> GridContainer:
+	var field := Control.new()
+	field.custom_minimum_size = Vector2(dimensions) * (edge + BATTLE_CELL_GAP) - Vector2.ONE * BATTLE_CELL_GAP
+	board.add_child(field)
+	var grid := GridContainer.new()
+	grid.name = identifier
+	grid.columns = dimensions.x
+	grid.add_theme_constant_override("h_separation",BATTLE_CELL_GAP)
+	grid.add_theme_constant_override("v_separation",BATTLE_CELL_GAP)
+	field.add_child(grid)
+	return grid
+
+func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
+		color: Color, identifier: String, edge: int, alive: bool, selected := false) -> void:
+	var frame := Panel.new()
+	frame.position = Vector2(cell) * pitch
+	frame.size = Vector2(Formation.UNIT_SIZE) * pitch - Vector2.ONE * BATTLE_CELL_GAP
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rim := color if selected else (color.darkened(0.40) if alive else EDGE)
+	var fill := Color(color,0.20 if selected else (0.10 if alive else 0.03))
+	frame.add_theme_stylebox_override("panel",_style(fill,rim,3,2 if selected else 1))
+	field.add_child(frame)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mark := _crest(center,key,kind,identifier,edge)
+	if not alive:
+		mark.modulate.a = 0.32
 
 func _fighters(parent: Control, actors: Array, color: Color, hp_width: float, allied := false) -> void:
 	var card := _card(parent,PANEL,EDGE,8)

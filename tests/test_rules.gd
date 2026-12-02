@@ -50,6 +50,7 @@ func _run() -> void:
 	_test_south_loop()
 	_test_encounters()
 	_test_battle_formation()
+	_test_unit_formation()
 	_test_facility()
 	_test_facility_revisit()
 	_test_disconnections()
@@ -103,8 +104,8 @@ func _test_battle_formation() -> void:
 		var battle = game.combat
 		var friendly: Array = battle.allies.map(func(actor): return actor.get("formation_cell"))
 		var hostile: Array = battle.enemies.map(func(actor): return actor.get("formation_cell"))
-		_expect(friendly == [Vector2i(2,2),Vector2i(0,2),Vector2i(0,4)],"先頭を前衛、ほかを後衛に置く")
-		_check_formation_footprints(friendly,Vector2i(4,6))
+		_expect(friendly == [Vector2i(1,2),Vector2i(0,0),Vector2i(0,4)],"初期位置を重複しない3段にする")
+		_check_formation_footprints(friendly,Vector2i(3,6))
 		_check_formation_footprints(hostile,Vector2i(8,6))
 		_expect(rolls == [game._encounter_rng.state,game._loot_rng.state,game._compute_drop_rng.state],
 			"配置で既存の乱数を進めない")
@@ -128,6 +129,55 @@ func _test_battle_formation() -> void:
 	var positions: Array = full.combat.enemies.map(func(actor): return actor.get("formation_cell"))
 	_check_formation_footprints(positions,Vector2i(8,6))
 	_expect(positions.size() == 12,"12体は2×2ずつ盤面を埋める")
+
+# REQ-038-S02
+func _test_unit_formation() -> void:
+	var game = _session()
+	if not game.has_method("apply_ally_formation") or not game.has_method("ally_formation"):
+		_expect(false,"表示用の味方配置を適用できる")
+		return
+	var original: Dictionary = game.ally_formation()
+	_expect(not game.apply_ally_formation({"sift":Vector2i(2,0)}) and game.ally_formation() == original,
+		"はみ出しを拒否して設定を保つ")
+	_expect(not game.apply_ally_formation({}) and not game.apply_ally_formation({"sift":Vector2i.ZERO,"patch":Vector2i(0,2)}),
+		"出撃メンバーに過不足のある設定を拒否する")
+	_expect(game.apply_ally_formation({"sift":Vector2i(1,1)}),"端数位置に1体置ける")
+	for key in ["pulse","patch"]:
+		game.recruited.append(key)
+		game._init_character(key)
+		game.data.characters[key].cost = 0
+		game.data.characters[key].skill_cost = 0
+		_budget_fixture(game,{})
+		_expect(game.set_active(key,true),"編成に追加する: "+key)
+		if key == "pulse":
+			_expect(game.ally_formation() == {"sift":Vector2i(1,1),"pulse":Vector2i(0,4)},"空きがある間は既存位置を移動しない")
+	if game.active != ["sift","pulse","patch"]:
+		_expect(false,"3体の出撃順を保つ")
+		return
+	var plan: Dictionary = game.ally_formation()
+	_check_formation_footprints(plan.values(),Vector2i(3,6))
+	_expect(not game.apply_ally_formation({"sift":Vector2i.ZERO,"pulse":Vector2i(1,1),"patch":Vector2i(0,4)})
+		and game.ally_formation() == plan,"一部が重なる配置を拒否する")
+	_expect(game.set_active("patch",false) and not game.ally_formation().has("patch"),"待機すると枠を空ける")
+	_expect(game.set_active("patch",true) and game.ally_formation() == plan,"再出撃では既存位置を維持して空きに置く")
+	var edited := {"sift":Vector2i(0,4),"pulse":Vector2i(1,2),"patch":Vector2i(0,0)}
+	_expect(game.apply_ally_formation(edited),"出撃順とは異なる配置を適用する")
+	var control = _session()
+	control.data = game.data
+	for key in ["pulse","patch"]:
+		control.recruited.append(key)
+		control.active.append(key)
+		control._init_character(key)
+	for session in [game,control]:
+		session.start_battle(["runner","scout","drone"],false)
+	_expect(not game.apply_ally_formation(plan),"戦闘中の位置編集を拒否する")
+	_expect(game.combat.allies.map(func(actor): return actor.row) == [0,1,2]
+		and game.combat.allies.map(func(actor): return actor.formation_cell) == [Vector2i(0,4),Vector2i(1,2),Vector2i.ZERO],
+		"適用した位置を戦闘に渡し、内部の行番号を変えない")
+	for step in 8:
+		game.combat.step()
+		control.combat.step()
+	_expect(game.combat.history == control.combat.history,"異なる味方配置で同じ戦闘ログを得る")
 
 func _check_formation_footprints(origins: Array, dimensions: Vector2i) -> void:
 	var taken := {}

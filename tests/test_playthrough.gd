@@ -117,6 +117,7 @@ func _play() -> void:
 		await _check_exploration_map()
 		await _capture("field-narrow-map")
 		await _click("Loadout")
+	await _check_unit_formation_editor()
 	_check_first_part_preview()
 	await _check_allocation_ui()
 	game = screen.game
@@ -1933,6 +1934,58 @@ func _check_enemy_marks(actors: Array) -> void:
 		for label in battle_panel.find_children("*","Label",true,false):
 			_expect(label.text not in ["味方","敵"],"戦闘画面に味方や敵の陣営見出しを置かない")
 
+# REQ-038-S01
+func _check_unit_formation_editor() -> void:
+	if not _expect(screen.find_child("OpenUnitFormation",true,false) is Button,"編成管理からユニット配置を開ける"):
+		return
+	var original = screen.game
+	var config: Dictionary = original.data.duplicate(true)
+	screen.game = original.get_script().new(config,original.seed)
+	for key in ["pulse","patch"]:
+		screen.game.recruited.append(key)
+		screen.game.active.append(key)
+		screen.game._init_character(key)
+	screen._render()
+	await _frames()
+	await _click("OpenUnitFormation")
+	var board := screen.find_child("UnitFormationGrid",true,false) as GridContainer
+	_expect(board != null and board.columns == 3 and board.get_child_count() == 18,"編集画面も横3×縦6")
+	_expect(screen.find_child("CloseLoadout",true,false) == null,"編成管理と配置を同時に操作しない")
+	var trace := screen.find_child("EditFormationCrest_sift",true,false) as Control
+	if not _expect(trace != null,"出撃ユニットの家紋を表示する"):
+		return
+	await _mouse(trace.get_global_rect().get_center())
+	_expect(screen.find_child("FormationTarget_0_2",true,false) != null and screen.find_child("FormationTarget_2_2",true,false) == null,
+		"選択後に枠が収まる置き先だけを示す")
+	await _click("FormationTile_0_2")
+	await _click("CloseUnitFormation")
+	_expect(screen.game.ally_formation().sift == Vector2i(1,2),"閉じるとドラフトを破棄する")
+	await _click("OpenUnitFormation")
+	await _click("FormationTile_1_3")
+	await _click("FormationTile_0_2")
+	await _click("FormationTile_1_3")
+	await _click("FormationTile_1_1")
+	await _click("ApplyUnitFormation")
+	_expect(screen.find_child("OpenUnitFormation",true,false) != null
+		and screen.game.ally_formation() == {"sift":Vector2i(0,0),"pulse":Vector2i(0,2),"patch":Vector2i(0,4)},
+		"空きへの移動と別の家紋との入れ替えを適用し、編成管理へ戻る")
+	await _click("OpenUnitFormation")
+	await _send_key(KEY_ESCAPE)
+	_expect(screen.find_child("OpenUnitFormation",true,false) != null,"Esc でも配置だけを閉じる")
+	await _click("CloseLoadout")
+	_expect(screen.game.start_battle(["scout"],false),"確定した配置で次の戦闘を始める")
+	screen._paused = true
+	screen._render()
+	await _frames()
+	_expect(screen.game.combat.allies.map(func(actor): return [actor.key,actor.row,actor.formation_cell]) ==
+		[["sift",0,Vector2i.ZERO],["pulse",1,Vector2i(0,2)],["patch",2,Vector2i(0,4)]],"3体を入れ替えても同じ出撃順で配置を戦闘に引き継ぐ")
+	_check_battle_formation()
+	screen._paused = false
+	screen._editor = true
+	screen.game = original
+	screen._render()
+	await _frames()
+
 # REQ-037-S01
 func _check_battle_formation() -> void:
 	var panes := screen.find_child("BattleFormation",true,false) as HBoxContainer
@@ -1946,7 +1999,7 @@ func _check_battle_formation() -> void:
 	for side: String in ["ally","enemy"]:
 		var ally := side == "ally"
 		var board := screen.find_child("AllyFormationGrid" if ally else "EnemyFormationGrid",true,false) as GridContainer
-		var columns := 4 if ally else 8
+		var columns := 3 if ally else 8
 		var layers := 6
 		if not _expect(board != null and board.columns == columns and board.get_child_count() == columns * layers,"陣営ごとの配置マスを表示する"):
 			continue

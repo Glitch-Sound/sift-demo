@@ -118,7 +118,7 @@ static func _validate(data: Dictionary) -> String:
 	for key in ["initial_maintenance_allocation","initial_storage_allocation"]:
 		if not data.has("initial_budgets") and data.has(key) and not _integer(data[key],0):
 			return "旧形式の初期配分を確認する"
-	if data.max_party > Formation.ALLY_CELLS.size() or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
+	if data.max_party > Formation.ALLY_LIMIT or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
 		return "最大編成は3人、回復対象の閾値は100%まで"
 	if not _seconds(data.get("normal_battle_seconds")) or not _seconds(data.get("fast_battle_seconds")):
 		return "戦闘の表示間隔は正の秒数にする"

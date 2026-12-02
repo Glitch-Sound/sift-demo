@@ -28,6 +28,7 @@ var inventory: Array = []
 var _budgets: Dictionary
 var recruited: Array = ["sift"]
 var active: Array = ["sift"]
+var _ally_layout := {}
 var hp := {}
 var protocols := {}
 var triggers := {}
@@ -316,7 +317,7 @@ func action_name(action: String) -> String:
 ## 現在の場所と状態でカテゴリを編集できるか返す。
 func can_edit(kind: String) -> bool:
 	return (combat == null and summary.is_empty() and loot.is_empty() and not completed
-		and return_alert.is_empty() and recruitment_notice.is_empty() and (kind in ["skill","line","trigger","party_add"] or connected_facilities.has(position)))
+		and return_alert.is_empty() and recruitment_notice.is_empty() and (kind in ["skill","line","trigger","party_add","formation"] or connected_facilities.has(position)))
 
 ## 部品定義 key から個体を作成して返す。owner が空なら予備品となる。
 func grant(key: String, owner := "") -> int:
@@ -386,6 +387,7 @@ func party_add_issue(character: String) -> String:
 
 ## 仲間を出撃または待機に切り替える。待機にすると所持部品は予備に戻る。
 func set_active(character: String, enabled: bool) -> bool:
+	var prior_layout := ally_formation()
 	if enabled:
 		var issue := party_add_issue(character)
 		if not issue.is_empty():
@@ -404,8 +406,20 @@ func set_active(character: String, enabled: bool) -> bool:
 		for instance in inventory:
 			if instance.owner == character:
 				instance.owner = ""
-		_normalize(character)
+		_ally_layout = Formation.ally_layout(active,prior_layout)
+	_normalize(character)
 	_log("%s を%s。" % [data.characters[character].name, "クラスタに追加" if enabled else "待機に変更"])
+	return true
+
+## 現在出撃するユニットの表示用位置を、ユニットキーと枠の左上の組で返す。
+func ally_formation() -> Dictionary:
+	return Formation.ally_layout(active,_ally_layout)
+
+## 盤面内に収まる全出撃ユニットの位置を確定する。不正な配置や戦闘中の変更は受け付けない。
+func apply_ally_formation(layout: Dictionary) -> bool:
+	if not can_edit("formation") or not Formation.valid_ally_layout(active,layout):
+		return false
+	_ally_layout = layout.duplicate()
 	return true
 
 ## 末尾追加または既存行更新を行う。index は0始まり。
@@ -630,6 +644,7 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 		return false
 	var allies: Array = []
 	var gear_names := {}
+	var ally_positions := ally_formation()
 	for index in active.size():
 		var character: String = active[index]
 		var values := stats(character)
@@ -637,7 +652,7 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			gear_names[action] = action_name(action)
 		allies.append({
 			"key":character,"name":values.name,"hp":hp[character],"max_hp":values.hp,"row":index,
-			"formation_cell":Formation.ALLY_CELLS[index],
+			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
 		})
