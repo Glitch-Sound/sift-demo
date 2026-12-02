@@ -58,7 +58,7 @@ const BUDGET_GUIDE := {
 	"maintenance":"移動や回復に使えるエネルギーの最大量",
 	"components":"ステータス強化やギアの採用に使う容量",
 	"storage":"保管できる予備品の数",
-	"facility":"各ネットワークの接続に使う容量",
+	"facility":"各ノードの接続に使う容量",
 	"software":"スキルや戦闘時の行動設定に使う容量の合計",
 	"skill":"戦闘で使うスキルを採用するための容量",
 	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
@@ -398,7 +398,7 @@ func _show_coach() -> void:
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
 		if _coach_seen.has("map"):
 			key = "compute"
-			message = "演算資源は敵対勢力やアーカイブから取得可能\nネットワーク維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
+			message = "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
 			target_names = ["ComputeReadings"]
 		else:
 			key = "map"
@@ -536,8 +536,8 @@ func _field_tools(parent: Control) -> void:
 	_field_tool(tools,"Loadout","編成管理","settings-2",_open_editor,finished)
 	var facility_lock := finished
 	if facility_lock.is_empty() and not game.owned_facilities.has(game.position):
-		facility_lock = "確保済みネットワークの現地で開けます。"
-	_field_tool(tools,"Facilities","ネットワーク管理","network",_open_facilities,facility_lock)
+		facility_lock = "確保済みノードの現地で開けます。"
+	_field_tool(tools,"Facilities","ノード管理","network",_open_facilities,facility_lock)
 	var return_lock := finished
 	if return_lock.is_empty() and not game.underway:
 		return_lock = "探索に出発すると帰還できます。"
@@ -760,7 +760,7 @@ func _map_legend(parent: Control) -> void:
 	_map_legend_item(locations,"return","帰還先")
 	var network := _row(locations,12)
 	network.name = "Legend_network"
-	_map_legend_item(network,"site","ネットワーク：未確保")
+	_map_legend_item(network,"site","ノード：未確保")
 	_map_legend_item(network,"offline","未接続")
 	_map_legend_item(network,"base","接続済")
 
@@ -871,12 +871,7 @@ func _close_facilities() -> void:
 func _facility_panel() -> void:
 	var panel := _overlay(570,0)
 	panel.get_parent().name = "FacilityPanel"
-	_label(panel,"ネットワーク管理",26,TEXT)
-	var budget := int(game.capacity_budget().facility)
-	var used := game.connection_capacity()
-	_label(panel,"接続 %d　　%s %d / %d　　空き %d" % [
-		game.connected_facilities.size(),KIND.facility,used,budget,budget-used
-	],16,CYAN).name = "FacilityBudget"
+	_label(panel,"ノード管理",26,TEXT)
 	var gap := Control.new()
 	gap.name = "FacilityHeaderGap"
 	gap.custom_minimum_size.y = 14
@@ -1408,7 +1403,7 @@ func _member_card(parent: Control, key: String) -> void:
 	if in_party:
 		change.disabled = not game.can_edit("party") or game.active.size() == 1
 		if not game.can_edit("party"):
-			change.tooltip_text = "待機への変更は接続済みのネットワークで行う。"
+			change.tooltip_text = "待機への変更は接続済みのノードで行う。"
 	else:
 		var issue := game.party_add_issue(key)
 		change.disabled = not issue.is_empty()
@@ -1661,7 +1656,7 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = "この部品は接続済みのネットワークで採用する。"
+			adopt.tooltip_text = "この部品は接続済みのノードで採用する。"
 		elif not valid_owner:
 			adopt.tooltip_text = "出撃中のユニットを選ぶ。"
 		elif not issue.is_empty():

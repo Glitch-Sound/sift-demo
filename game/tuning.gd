@@ -95,7 +95,7 @@ static func _validate_compute(options: Variant, facility_count: int) -> String:
 	if options.enemy_drop_percent > 100 or options.chest_drop_percent > 100:
 		return "演算資源のドロップ率は100%まで"
 	if int(options.initial_goal) + maxi(0,facility_count-1) * int(options.facility_increment) > int(options.max_amount):
-		return "全ネットワークを接続したときの演算資源の目標は上限以下にする"
+		return "全ノードを接続したときの演算資源の目標は上限以下にする"
 	return ""
 
 static func _numeric_fields(record: Dictionary, fields: Dictionary) -> bool:
@@ -230,7 +230,7 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 				"B", "F":
 					var site: Variant = data.facilities.get(key)
 					if not site is Dictionary or not site.get("name") is String:
-						return "ネットワーク情報がない: " + key
+						return "ノード情報がない: " + key
 					if not _integer(site.get("connection_cost"),1):
 						return "接続容量は正の整数にする: " + key
 					if tile == "B":
@@ -242,10 +242,10 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 						if reserves > Capacity.storage_limit(data,int(budget.storage)):
 							return "初期の予備品がストレージを超える"
 						if site.get("recruit") != "":
-							return "開始ネットワークの固有キャラは空にする"
+							return "開始ノードの固有キャラは空にする"
 						starts += 1
 					elif site.get("recruit") == "sift" or not data.characters.has(site.get("recruit")):
-						return "ネットワークの固有キャラ参照を確認する: " + key
+						return "ノードの固有キャラ参照を確認する: " + key
 					facilities += 1
 				"C":
 					if not _refs(data.chests.get(key), data.items):
@@ -258,5 +258,5 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 				_:
 					return "不明な地図記号: " + tile
 	if starts != 1 or bosses != 1 or facilities != data.facilities.size() or chests != data.chests.size():
-		return "地図とネットワーク、アーカイブ、最終AIの定義を一致させる"
+		return "地図とノード、アーカイブ、最終AIの定義を一致させる"
 	return ""

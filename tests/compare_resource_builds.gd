@@ -42,7 +42,7 @@ func _compare(seed: int, profile: String) -> bool:
 	if _walk(NORTH_PATH.slice(0,2)) and _game.return_to_base():
 		_equip("force")
 		_equip("actions")
-		stop = "観測ネットワーク"
+		stop = "観測ノード"
 		if _walk(NORTH_PATH) and _game.connect_facility(OBSERVATORY) and _game.register_base():
 			stop = "編成"
 			if _prepare_party(profile) and _game.set_trigger("sift",0,"ally_hp_cross_below","heal") and _game.move_line("sift",1,-1) and _game.return_to_base():

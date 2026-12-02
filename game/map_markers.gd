@@ -10,7 +10,7 @@ const STYLE := {
 	"barrier": {"name":"障害物","icon":"construction","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"door": {"name":"扉","icon":"door-closed","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"crate": {"name":"アーカイブ","icon":"package","fill":Color("#15292e"),"ink":Color("#8be3de")},
-	"site": {"name":"未確保ネットワーク","icon":"radar","fill":Color("#18252a"),"ink":Color("#8be3de")},
+	"site": {"name":"未確保ノード","icon":"radar","fill":Color("#18252a"),"ink":Color("#8be3de")},
 	"base": {"name":"接続済み","icon":"link-2","fill":Color("#142728"),"ink":Color("#d9ef9e")},
 	"offline": {"name":"未接続","icon":"unlink-2","fill":Color("#292017"),"ink":Color("#e7b28a")},
 	"return": {"name":"帰還先","icon":"log-in","fill":Color("#142728"),"ink":Color("#d9ef9e")},

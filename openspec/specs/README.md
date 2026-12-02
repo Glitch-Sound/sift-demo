@@ -9,7 +9,7 @@
 | --- | --- |
 
 | [loadout](loadout/spec.md) | 個体選択と共有容量 |
-| [expeditions](expeditions/spec.md) | 地図、周期、ネットワーク、AI 停止 |
+| [expeditions](expeditions/spec.md) | 地図、周期、ノード、AI 停止 |
 | [protocol-combat](protocol-combat/spec.md) | 全自動戦闘と精算 |
 | [window-presentation](window-presentation/spec.md) | Mac の全画面開始、切替、リサイズ |
 

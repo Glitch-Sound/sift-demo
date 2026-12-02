@@ -51,9 +51,9 @@
     "#################"
   ],
   "facilities": {
-    "1,1": {"name":"中継ネットワーク 01","connection_cost":1,"recruit":""},
-    "6,1": {"name":"観測ネットワーク","connection_cost":2,"recruit":"pulse"},
-    "2,5": {"name":"修復ネットワーク","connection_cost":3,"recruit":"patch"}
+    "1,1": {"name":"中継ノード 01","connection_cost":1,"recruit":""},
+    "6,1": {"name":"観測ノード","connection_cost":2,"recruit":"pulse"},
+    "2,5": {"name":"修復ノード","connection_cost":3,"recruit":"patch"}
   },
   "chests": {
     "3,1":["force","mesh","actions"],
