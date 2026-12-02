@@ -544,12 +544,10 @@ func _grow_capacity_budget(bonus: int) -> void:
 	_budgets.software += software_bonus
 	_budgets.skill += software_bonus
 
-## 現在地で帰還先を登録するか、最終 AI との交戦を開始する。
+## 現在地で最終 AI との交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
-	if connected_facilities.has(position):
-		return register_base()
 	if tile_at(position) == "A":
 		return start_battle(data.boss_group,true)
 	return _reject("現在地に調べるものがない。")

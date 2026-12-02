@@ -197,7 +197,8 @@ func _play() -> void:
 			var interact := screen.find_child("Interact",true,false) as Button
 			_expect(interact != null and interact.text == "AI と交戦","最終AIでは現地操作を使える")
 			await _capture("field-boss-action-%dx%d" % [dims.x,dims.y])
-	await _click("Interact")
+	await _send_key(KEY_E)
+	_expect(game.combat != null,"最終AIの現地ではEで交戦できる")
 	await _battle(true,true)
 	_expect(game.completed and game.position == Vector2i(9,1),"ゲーム画面経由で旧人類 AI を停止する")
 	_expect(_label("RunState") == "走破完了","決着表示が探索画面に残る")
@@ -498,6 +499,7 @@ func _confirm_first_chest() -> void:
 	_expect(_label("LootEffect_0").contains("攻撃") and _label("LootEffect_0").contains("容量"),"候補の効果と容量が読める")
 	await _capture("rewards-chest-narrow")
 	var switch := screen.find_child("LootChoice_1",true,false) as CheckButton
+	_expect(not _label("RewardSpace").contains("全取得は見送り分"),"アーカイブの全取得に通常時の説明を出さない")
 	var width := switch.size.x
 	var first := screen.find_child("LootChoice_0",true,false) as CheckButton
 	first.grab_focus()
@@ -530,6 +532,7 @@ func _check_result_columns(count: int) -> void:
 	_check_report_actions(stats,screen.game.summary)
 	var ids := ["LootCount","ContinueBattle"]
 	if count > 0:
+		_expect(not _label("RewardSpace").contains("全取得は見送り分"),"戦闘結果の全取得に通常時の説明を出さない")
 		ids.append_array(["RewardStorage","ClaimAllLoot"])
 		_expect(right.find_child("LootChoice_0",true,false) != null,"獲得候補は右列に置く")
 	for id in ids:
@@ -901,9 +904,15 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 		_check_field_tools()
 		await _capture("field-facility-toolbar-800x540")
 	await _click("Facilities")
-	_expect(_label("FacilityRegistrationHint") == "接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。","ネットワーク接続と帰還先登録の違いを表示する")
+	_expect((screen.find_child("CloseFacilities",true,false) as Button).text == "閉じる","ネットワーク管理を閉じる表記を揃える")
+	_expect(_label("FacilityRegistrationHint").is_empty() and screen.find_child("FacilityHeaderGap",true,false) != null
+		and _label("FacilityCost_%d_%d" % [site.x,site.y]) == "容量 %d" % cost,
+		"ネットワークの説明は容量だけとし、上に空行分の余白を置く")
+	var register_id := "FacilityRegister_%d_%d" % [site.x,site.y]
+	var unavailable := screen.find_child(register_id,true,false) as Button
+	_expect(unavailable != null and unavailable.disabled,"未接続のネットワークは登録できない")
 	var connect := "FacilityConnect_%d_%d" % [site.x,site.y]
-	_check_visible_controls(["FacilityPanel","FacilityBudget","FacilityRegistrationHint",connect,"CloseFacilities"])
+	_check_visible_controls(["FacilityPanel","FacilityBudget",connect,"CloseFacilities"])
 	_expect(_has_text("ネットワーク管理") and _label("FacilityBudget").contains("ネットワーク"),"管理画面の見出しと容量にネットワークを使う")
 	if key == "pulse":
 		await _capture("ux-facility")
@@ -917,18 +926,46 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	_expect(game.used_capacity() == initial_capacity + cost and game.connected_facilities.has(site) and game.registered_base == before
 		and game.maintenance == before_maintenance and game.cycles == before_cycles,"接続を選んだときだけ容量を使う")
 	var locked := screen.find_child("FacilityDisconnect_%d_%d" % [before.x,before.y],true,false) as Button
-	_expect(locked != null and locked.disabled and _has_text("帰還先に登録中"),"ネットワーク管理で登録先の解除が使えない理由を表示する")
+	_expect(locked != null and locked.disabled and locked.tooltip_text.contains("帰還先に登録中"),"ネットワーク管理で登録先の解除が使えない理由を表示する")
 	await _click("CloseFacilities")
-	var register := screen.find_child("Interact",true,false) as Button
-	_expect(register != null and register.text == "帰還先に登録","接続後に独立した登録操作がある")
-	_check_visible_controls(["MapPanel","ResourcePanel","Interact"])
-	await _click("Interact")
+	await _send_key(KEY_E)
+	_expect(screen.find_child("FacilityPanel",true,false) != null and game.registered_base == before,
+		"Eはネットワーク管理を開くだけで、帰還先を変えない")
+	await _click("CloseFacilities")
+	await _tile(site.x,site.y)
+	_expect(screen.find_child("FacilityPanel",true,false) != null and game.registered_base == before,
+		"現在地のマスでもネットワーク管理を開くだけで、帰還先を変えない")
+	var register := screen.find_child(register_id,true,false) as CheckButton
+	_expect(register != null and not register.disabled and not register.button_pressed and register.text.is_empty()
+		and register.get_parent().get_index() == register.get_parent().get_parent().get_child_count()-1,
+		"接続後、そのままネットワーク管理から帰還先に登録できる")
+	if register != null:
+		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+			_expect(register.get_theme_stylebox(state) is StyleBoxEmpty,
+				"帰還先の文字とスイッチを囲む枠や背景を描かない: " + state)
+	if key == "pulse":
+		await _capture("SIFT-network-registration")
+	await _click(register_id)
+	register = screen.find_child(register_id,true,false) as CheckButton
+	var former := screen.find_child("FacilityRegister_%d_%d" % [before.x,before.y],true,false) as CheckButton
+	var return_caption := screen.find_child("FacilityReturnLabel_%d_%d" % [site.x,site.y],true,false) as Label
+	_expect(register != null and register.button_pressed and register.disabled and register.text.is_empty()
+		and former != null and not former.button_pressed and former.text.is_empty()
+		and is_equal_approx(register.global_position.x,former.global_position.x),
+		"新しい帰還先だけをオンにし、各行のスイッチ位置を揃える")
+	_expect(return_caption != null and return_caption.text == "帰還先"
+		and return_caption.global_position.x >= register.get_global_rect().end.x
+		and _label("FacilityReturnLabel_%d_%d" % [before.x,before.y]).is_empty(),
+		"オンのスイッチの右にだけ帰還先と表示する")
+	await _click("CloseFacilities")
+	_expect(screen.find_child("Interact",true,false) == null,"登録ボタンを探索画面に置かない")
 	_expect(game.registered_base == site and screen.find_child("RegisteredBase",true,false) == null,
 		"帰還先を更新し、地図で確認する")
 	_check_tile_mark("Tile_%d_%d" % [site.x,site.y],"current","帰還先")
 	var registered := await _measure_facility_layouts(key,"registered")
 	_expect(registered == original,"帰還先を登録しても地図の配置とセル寸法を維持する")
 	await _click("Loadout")
+	_expect((screen.find_child("CloseLoadout",true,false) as Button).text == "閉じる","編成管理を閉じる表記を揃える")
 	var member := screen.find_child("Member_" + key,true,false) as Button
 	_expect(member != null and member.text == name and not _crest_shape("RosterCrest_" + key).is_empty(),"新メンバーが編成画面に名前と紋で並ぶ: " + name)
 
@@ -1142,9 +1179,7 @@ func _check_facility_map_states() -> void:
 	await _click("DismissRecruitment")
 	await _click("Facilities")
 	await _click("FacilityConnect_2_5")
-	await _click("CloseFacilities")
-	await _click("Interact")
-	await _click("Facilities")
+	await _click("FacilityRegister_2_5")
 	var used: int = game.used_capacity()
 	await _click("FacilityDisconnect_1_1")
 	_expect(game.used_capacity() == used - game.facility_cost(Vector2i(1,1)) and game.registered_base == Vector2i(2,5)
@@ -2063,10 +2098,15 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 		var marker := row.get_node("BattleEventMarker") as ColorRect
 		var event: Dictionary = events[index]
 		var columns := row.get_node("BattleEventBody").get_child(0)
-		_expect(columns.get_children().map(func(cell): return str(cell.name)) == ["LogActor","LogTarget","LogAction","LogResult","LogExtra"],
-			"ラウンド番号を表示せず行動ログは5列にする")
+		_expect(columns.get_children().map(func(cell): return str(cell.name)) == ["LogActor","LogArrow","LogTarget","LogAction","LogResult","LogExtra"],
+			"ラウンド番号を表示せず行動ログで矢印を名前の間に置く")
 		_expect((marker.color.a > 0.0) == (index == rows.get_child_count() - 1),"最新にだけ左罫線を表示する")
 		_check_actor_crest(row,event)
+		var arrow := row.find_child("LogArrow",true,false) as Label
+		_expect(arrow != null and arrow.text == ("→" if not event.target.is_empty() else ""),
+			"対象がある行でだけ矢印を表示する")
+		_expect(columns.get_theme_constant("separation") <= 6 and columns.get_child(0).size.x <= 72
+			and columns.get_child(2).size.x <= 72,"戦闘ログの短い列を詰める")
 		for key: String in keys:
 			var label := row.find_child("Log"+key,true,false) as Label
 			if not _expect(label != null,"行動ログに列がある: "+key):
@@ -2138,8 +2178,8 @@ func _check_marker_cues() -> void:
 	await _click("DismissRecruitment")
 	await _click("Facilities")
 	await _click("FacilityConnect_2_5")
+	await _click("FacilityRegister_2_5")
 	await _click("CloseFacilities")
-	await _click("Interact")
 	await _tile(3,5)
 	_check_tile_mark("Tile_1_1","base","接続済み")
 	_check_tile_mark("Tile_2_5","return","帰還先")
@@ -2303,7 +2343,8 @@ func _check_first_start(path: String) -> void:
 	var untouched_apply := screen.find_child("ApplyBudget",true,false) as Button
 	var exit_button := screen.find_child("CloseResources",true,false) as Button
 	_expect(exit_button != null and untouched_apply.get_parent() == exit_button.get_parent()
-		and untouched_apply.position.x < exit_button.position.x,"適用の右隣に探索に戻るを置く")
+		and untouched_apply.position.x < exit_button.position.x and exit_button.text == "閉じる",
+		"適用の右隣に閉じるを置く")
 	_check_button_role(untouched_apply,"PrimaryAction")
 	_check_button_role(exit_button,"")
 	_expect(_label("BudgetMessage").is_empty() and untouched_apply != null and untouched_apply.disabled,
@@ -2366,11 +2407,14 @@ func _check_joining_tactical(key: String) -> void:
 	await _capture("ux-join-notice")
 	await _click("OpenJoinedLoadout")
 	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入した義体のタクティカルを開く")
-	_expect(_label("TacticalApplyHint") == "タクティカルの変更は即時反映。","タクティカルは即時反映と示す")
+	_expect(_label("TacticalApplyHint").is_empty() and not _has_text("プロトコルは自分の手番に"),
+		"タクティカルの定型説明を表示しない")
 	_expect(_has_text("編成に加えるとタクティカルを設定できる。"),"待機中は編成に加える操作を案内する")
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
 	await _click("Active_" + key)
+	_expect(not _has_text("トリガーメモリを接続済みのネットワークで採用"),
+		"トリガー枠がなくても採用方法の定型説明を表示しない")
 	var skill: String = screen.game.data.characters[key].skill
 	var label := "攻撃行が未設定。「一番近い敵 → %s」を設定できる。" % screen.game.data.skills[skill].name
 	_expect(_label("AttackSetupHint") == label,"使える攻撃がない場合に固有攻撃を案内する")

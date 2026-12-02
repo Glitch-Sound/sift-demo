@@ -822,7 +822,7 @@ func _exploration_actions(parent: Control) -> void:
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
 	status.tooltip_text = message
 	if _can_interact():
-		_button(actions,_interact_name(),func(): _act(game.interact),"Interact",ButtonRole.PRIMARY).tooltip_text = "E で現在地の操作を行う。"
+		_button(actions,"AI と交戦",func(): _act(game.interact),"Interact",ButtonRole.PRIMARY).tooltip_text = "E で現在地の操作を行う。"
 
 func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保。接続は現地で行う（容量 %d）。" % int(site.connection_cost)
@@ -832,7 +832,7 @@ func _facility_tip(site: Dictionary) -> String:
 	return tip
 
 func _interact() -> void:
-	if game.owned_facilities.has(game.position) and not _can_interact():
+	if game.owned_facilities.has(game.position):
 		_open_facilities()
 	else:
 		_act(game.interact)
@@ -856,29 +856,55 @@ func _facility_panel() -> void:
 	_label(panel,"接続 %d　　%s %d / %d　　空き %d" % [
 		game.connected_facilities.size(),KIND.facility,used,budget,budget-used
 	],16,CYAN).name = "FacilityBudget"
-	_wrap(panel,"接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。",14,MUTED).name = "FacilityRegistrationHint"
+	var gap := Control.new()
+	gap.name = "FacilityHeaderGap"
+	gap.custom_minimum_size.y = 14
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(gap)
 	var list := _scroll(panel)
 	(list.get_parent() as ScrollContainer).custom_minimum_size.y = minf(200,game.owned_facilities.size()*68)
 	for point: Vector2i in game.owned_facilities:
 		var row := _row(list,10)
 		var connected := game.connected_facilities.has(point)
-		var status := "帰還先" if point == game.registered_base else ("接続済み" if connected else "未接続")
+		var is_return := point == game.registered_base
+		var status := "接続済み" if connected else "未接続"
 		var item := _column(row,3)
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var here := "　現在地" if point == game.position else ""
 		_label(item,"%s　%s%s" % [game.base_name(point),status,here],16,LIME if connected else TEXT)
 		var reason := game.disconnection_issue(point) if connected else game.connection_issue(point)
-		var cost := game.facility_cost(point)
-		var details := "容量 %d" % cost
-		if not reason.is_empty():
-			details += "　" + reason
-		_wrap(item,details,14,MUTED)
+		_label(item,"容量 %d" % game.facility_cost(point),14,MUTED).name = "FacilityCost_%d_%d" % [point.x,point.y]
 		var verb := "Disconnect" if connected else "Connect"
 		var action := game.disconnect_facility if connected else game.connect_facility
 		var button := _button(row,"解除" if connected else "接続",_act.bind(action.bind(point)),
 			"Facility%s_%d_%d" % [verb,point.x,point.y])
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = not reason.is_empty()
+		button.tooltip_text = reason
+		var destination := _row(row,5)
+		var register := _item_switch(destination,"FacilityRegister_%d_%d" % [point.x,point.y],
+			game.base_name(point),"帰還先",is_return)
+		register.text = ""
+		register.custom_minimum_size.x = 40
+		var caption := _label(destination,"帰還先" if is_return else "",14,CYAN)
+		caption.name = "FacilityReturnLabel_%d_%d" % [point.x,point.y]
+		caption.custom_minimum_size.x = 48
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		register.accessibility_name = "%sを帰還先に設定" % game.base_name(point)
+		register.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		register.disabled = is_return or not connected or point != game.position
+		register.add_theme_icon_override("checked_disabled",register.get_theme_icon("checked"))
+		register.add_theme_icon_override("unchecked_disabled",register.get_theme_icon("unchecked"))
+		var plain := StyleBoxEmpty.new()
+		for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
+			plain.set_content_margin(side,4 if side in [SIDE_LEFT,SIDE_RIGHT] else 9)
+		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+			register.add_theme_stylebox_override(state,plain)
+		register.add_theme_color_override("font_disabled_color",CYAN)
+		register.tooltip_text = ""
+		register.toggled.connect(func(selected: bool):
+			if selected:
+				_act(game.register_base))
 	_button(_dialog_actions(panel),"閉じる",_close_facilities,"CloseFacilities")
 
 func _recruit_name(key: String) -> String:
@@ -903,7 +929,7 @@ func _recruitment() -> void:
 	_label(panel,"総容量 +%d" % int(notice.capacity_bonus),16,CYAN).name = "JoinedCapacity"
 	var actions := _dialog_actions(panel)
 	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout")
-	_button(actions,"探索を続ける",func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
+	_button(actions,"閉じる",func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
 
 func _open_joined_tactical(key: String) -> void:
 	if not game.dismiss_recruitment():
@@ -999,17 +1025,8 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	parent.add_child(cell)
 	MapMarkers.add_symbol(cell,kind,TILE_SYMBOL_EDGE)
 
-func _interact_name() -> String:
-	if game.connected_facilities.has(game.position):
-		return "帰還先に登録"
-	return "AI と交戦"
-
 func _can_interact() -> bool:
-	if game.completed:
-		return false
-	if game.connected_facilities.has(game.position):
-		return game.position != game.registered_base
-	return game.tile_at(game.position) == "A"
+	return not game.completed and game.tile_at(game.position) == "A"
 
 func _forced_return() -> void:
 	var alert := game.return_alert
@@ -1128,9 +1145,11 @@ func _update_reward_space() -> void:
 	var selected_issue := game.reserve_issue(_loot_selection.count(true))
 	var all_issue := game.reserve_issue(game.loot.size())
 	var guidance := selected_issue
-	if guidance.is_empty():
-		guidance = "全取得には %d 枠必要。" % game.loot.size() if not all_issue.is_empty() else "全取得は見送り分も取得して進む。"
-	message.text = "保管の空き %d / %d 枠\n%s" % [game.reserve_free(),game.reserve_limit(),guidance]
+	if guidance.is_empty() and not all_issue.is_empty():
+		guidance = "全取得には %d 枠必要。" % game.loot.size()
+	message.text = "保管の空き %d / %d 枠" % [game.reserve_free(),game.reserve_limit()]
+	if not guidance.is_empty():
+		message.text += "\n" + guidance
 	message.add_theme_color_override("font_color",AMBER if not all_issue.is_empty() else MUTED)
 	all.disabled = not all_issue.is_empty()
 	all.tooltip_text = all_issue
@@ -1167,7 +1186,7 @@ func _storage() -> void:
 	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var confirm := _button(footer,"この個体を破棄",_discard_confirm,"ConfirmDiscard",ButtonRole.DANGER)
-	var close := _button(footer,"戻る",_close_storage_step,"CloseStorage")
+	var close := _button(footer,"閉じる",_close_storage_step,"CloseStorage")
 	var choices := {}
 	for item in game.inventory:
 		if not item.owner.is_empty():
@@ -1190,7 +1209,7 @@ func _review_discard(choices: Dictionary, target: Label, confirm: Button, close:
 	var selected := choices.has(_discard_id)
 	target.text = "%s を破棄する。ストレージが1つ空く。" % choices[_discard_id].title if selected else ""
 	confirm.disabled = not selected
-	close.text = "選択を解除" if selected else "戻る"
+	close.text = "選択を解除" if selected else "閉じる"
 
 func _discard_confirm() -> void:
 	game.discard_reserve(_discard_id)
@@ -1241,7 +1260,7 @@ func _loadout() -> void:
 	match _tab:
 		"parts": _parts(middle)
 		_: _protocols(middle)
-	_button(_dialog_actions(panel),"探索に戻る",_close_editor,"CloseLoadout")
+	_button(_dialog_actions(panel),"閉じる",_close_editor,"CloseLoadout")
 
 func _member_card(parent: Control, key: String) -> void:
 	var member := _card(parent,LIFT, CYAN if key == _member else EDGE,8)
@@ -1341,7 +1360,7 @@ func _resource_panel() -> void:
 	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var apply := _button(footer,"適用",_apply_budget_edit,"ApplyBudget",ButtonRole.PRIMARY)
 	apply.custom_minimum_size.x = 76
-	_button(footer,"探索に戻る",_close_resources,"CloseResources")
+	_button(footer,"閉じる",_close_resources,"CloseResources")
 
 	var inputs := {}
 	var preview := _review_budget.bind(ring,inputs,message,apply)
@@ -1513,8 +1532,6 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 			adopt.tooltip_text = "ギアの共通枠は%d個まで。" % Capacity.GEAR_SLOTS
 
 func _protocols(parent: VBoxContainer) -> void:
-	_wrap(parent,"タクティカルの変更は即時反映。",13,MUTED).name = "TacticalApplyHint"
-	_wrap(parent,"プロトコルは自分の手番に、上から最初に成立する1行を実行。",13,MUTED)
 	if not game.active.has(_member):
 		_label(parent,"編成に加えるとタクティカルを設定できる。",14,AMBER)
 		return
@@ -1560,8 +1577,6 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 	if rules.is_empty():
 		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(_member,0,Combat.LOW_HP_TRIGGER,"heal")),
 			"AddTrigger").disabled = limit == 0
-		if limit == 0:
-			_wrap(box,"トリガーメモリを接続済みのネットワークで採用すると設定できる。",13,MUTED)
 	else:
 		var row := _row(box,8)
 		_wrap(row,pair,14,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1660,8 +1675,14 @@ func _append_battle_log(parent: VBoxContainer, battle: Combat) -> void:
 		var previous := _battle_lines.get_child(-1)
 		previous.get_node("BattleEventMarker").color = Color.TRANSPARENT
 		previous.find_child("LatestBattleEvent",true,false).name = "BattleEventHeadline"
-	for index in range(count,battle.history.size()):
-		_battle_event(_battle_lines,battle.history[index],index == battle.history.size() - 1)
+	if count < battle.history.size():
+		var name_width := 32.0
+		var font := parent.get_theme_default_font()
+		for actor: Dictionary in battle.allies + battle.enemies:
+			name_width = maxf(name_width,ceilf(font.get_string_size(actor.name,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x))
+		name_width = minf(name_width,72.0)
+		for index in range(count,battle.history.size()):
+			_battle_event(_battle_lines,battle.history[index],index == battle.history.size() - 1,name_width)
 	_restore_battle_scroll.call_deferred(parent,_battle_log,_battle_log_offset)
 
 func _restore_battle_scroll(parent: Control, scroll: ScrollContainer, offset: int) -> void:
@@ -1703,7 +1724,7 @@ func _fighters(parent: Control, actors: Array, color: Color, hp_width: float, al
 				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_meter(card,actor.hp,actor.max_hp,color)
 
-func _battle_event(parent: Control, event: Dictionary, latest: bool) -> void:
+func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
 	var action := game.action_name(event.action)
 	var outcome := ""
 	var extra := ""
@@ -1730,12 +1751,17 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool) -> void:
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else CYAN) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
-	var columns := _row(body,10)
+	var columns := _row(body,4)
 	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
-	_battle_log_cell(columns,event.actor,124,TEXT).name = "LogActor"
-	_battle_log_cell(columns,event.target,124,TEXT).name = "LogTarget"
-	_battle_log_cell(columns,action,192,TEXT).name = "LogAction"
-	_battle_log_cell(columns,outcome,102,TEXT).name = "LogResult"
+	_battle_log_cell(columns,event.actor,name_width,TEXT).name = "LogActor"
+	var arrow := _label(columns,"" if event.target.is_empty() else "→",15,MUTED)
+	arrow.name = "LogArrow"
+	arrow.custom_minimum_size.x = 18
+	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_battle_log_cell(columns,event.target,name_width,TEXT).name = "LogTarget"
+	_battle_log_cell(columns,action,178,TEXT).name = "LogAction"
+	_battle_log_cell(columns,outcome,88,TEXT).name = "LogResult"
 	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
 
 func _battle_log_cell(parent: Control, value: String, width: float, color: Color) -> Label:

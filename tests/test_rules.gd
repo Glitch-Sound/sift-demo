@@ -901,7 +901,7 @@ func _test_facility_revisit() -> void:
 	var observer := Vector2i(6,1)
 	_walk_to_observatory(game)
 	_expect(game.recruitment_notice.get("name") == "観測ネットワーク" and game.recruitment_notice.get("recruit") == "pulse" and not game.register_base(),"初回加入中は登録を操作できない")
-	_expect(game.dismiss_recruitment() and game.connect_facility(observer) and game.interact() and game.registered_base == observer,
+	_expect(game.dismiss_recruitment() and game.connect_facility(observer) and not game.interact() and game.register_base() and game.registered_base == observer,
 		"通知を閉じ、現地で接続してから明示登録する")
 	var budget: Dictionary = game.capacity_budget()
 	_expect(game.move(Vector2i.RIGHT) and game.move(Vector2i.LEFT) and game.recruitment_notice.is_empty() and game.recruited.count("pulse") == 1
