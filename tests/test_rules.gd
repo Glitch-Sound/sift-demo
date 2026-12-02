@@ -93,7 +93,7 @@ func _budget_fixture(game, requested: Dictionary) -> void:
 			if requested.has(category):
 				budget[group] += int(requested[category]) - int(budget[category])
 				budget[category] = requested[category]
-	_expect(game.apply_capacity_plan(Capacity.complete_legacy_budget(budget,int(game.data.capacity))),"検査用の予算に振り替え: " + game.notice)
+	_expect(game.apply_capacity_plan(Capacity.complete_legacy_budget(budget,game.total_capacity())),"検査用の予算に振り替え: " + game.notice)
 
 func _set_resource_budget(game, kind: String, target: int) -> bool:
 	var budget: Dictionary = game.capacity_budget()
@@ -297,8 +297,9 @@ func _test_capacity_budget_transfer() -> void:
 		"親に空きがある候補も拒否し、投入を保持する")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
+	before = game.capacity_budget()
 	_expect(not game.apply_capacity_plan(before) and game.capacity_budget() == before,
-		"未接続の施設では予算を適用できない")
+		"未接続のネットワークでは予算を適用できない")
 	_expect(not game.connect_facility(observer) and game.notice == "ネットワーク予算の容量が 1 不足。必要 2 / 空き 1。",
 		"ネットワーク3に投入2の場合は容量2の接続を拒否する")
 	game.return_to_base()
@@ -505,19 +506,19 @@ func _test_long_capacity_readings() -> void:
 # REQ-022-S03
 func _test_facility_capacity_ring() -> void:
 	var game = _session()
-	var before := _ring_for(game)
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
+	var before := _ring_for(game)
 	game.connect_facility(game.position)
 	var after := _ring_for(game)
 	var sector: Array = after[2].filter(func(part): return part.kind == "facility")
-	_expect(sector.size() == 1 and is_equal_approx(sector[0].end - sector[0].start,float(game.connection_capacity())/game.data.capacity),
+	_expect(sector.size() == 1 and is_equal_approx(sector[0].end - sector[0].start,float(game.connection_capacity())/game.total_capacity()),
 		"接続容量をネットワークの外周で示す")
 	_expect(before[1] == after[1] and before[0] == after[0] and before[2] != after[2],
-		"施設接続で内周と中周の予算は維持する")
+		"ネットワーク接続で内周と中周の予算は維持する")
 
 func _ring_for(game) -> Array:
-	var band := CapacityRing.new(game.capacity_budget(),game.capacity_breakdown(),int(game.data.capacity),
+	var band := CapacityRing.new(game.capacity_budget(),game.capacity_breakdown(),game.total_capacity(),
 		[game.maintenance,game.maintenance_limit()])
 	var layers := band.sectors()
 	band.free()
@@ -529,7 +530,7 @@ func _test_editing() -> void:
 	_budget_fixture(game,{"maintenance":5,"skill":2})
 	var cell := _id(game, "maintenance_cell")
 	var skill: int = game.grant("patch_kit")
-	_expect(game.equip(cell, "party") and game.unequip(cell), "拠点で共有のエネルギーセルを編集できる")
+	_expect(game.equip(cell, "party") and game.unequip(cell), "ネットワークで共有のエネルギーセルを編集できる")
 	game.move(Vector2i.RIGHT)
 	_expect(not game.equip(cell, "party") and game.equip(skill, "sift"), "探索中はスキルだけ着脱できる")
 	_expect(game.set_line("sift", 0, "self", "skill:kit"), "探索中に行を編集できる")
@@ -563,6 +564,7 @@ func _test_field_recruitment() -> void:
 	limited.components = invested
 	_expect(constrained.apply_capacity_plan(limited),
 		"検査用に採用中の分だけコンポーネント予算を確保する")
+	constrained.data.characters.pulse.cost = ceili(int(constrained.data.recruit_capacity_bonus) / 2.0) + 1
 	_walk_to_observatory(constrained)
 	constrained.dismiss_recruitment()
 	_expect(not constrained.set_active("pulse",true) and constrained.notice.contains("コンポーネント予算")
@@ -578,7 +580,7 @@ func _test_field_recruitment() -> void:
 	_expect(game.set_active("pulse",true) and game.active == ["sift","pulse"]
 		and game.inventory == items and game.hp == hp and game.capacity_budget() == budget
 		and game.used_capacity() == before+int(recruit.cost)+int(recruit.skill_cost) and game.maintenance == energy,
-		"未接続の施設を離れた後でも、容量を計上して手動で追加できる")
+		"未接続のネットワークを離れた後でも、容量を計上して手動で追加できる")
 	_expect(not game.set_active("pulse",false) and not game.can_edit("gear") and not game.can_edit("allocation")
 		and not game.equip(_id(game,"maintenance_cell"),"party"),"探索先での待機やHW変更は拒否する")
 	_expect(game.start_battle(["scout"],false) and game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
@@ -696,7 +698,7 @@ func _test_return() -> void:
 	var cell := _id(game,"maintenance_cell")
 	var boosted := int(game.maintenance) + int(game.data.maintenance_per_capacity) + Capacity.energy_cell_bonus(game.data,game.data.items.maintenance_cell)
 	_expect(_set_resource_budget(game,"maintenance",int(game.capacity_budget().maintenance)+1) and game.equip(cell,"party"),
-		"接続拠点で数値配分とセルで帰還時の上限を増やす")
+		"接続済みのネットワークで数値配分とセルで帰還時の上限を増やす")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
 	game.move(Vector2i.RIGHT)
@@ -784,7 +786,7 @@ func _test_expansion() -> void:
 	game.move(Vector2i.RIGHT)
 	game.move(Vector2i.RIGHT)
 	game.move(Vector2i.UP)
-	_expect(game.position == Vector2i(11,4) and game.loot == ["clock","patch_kit"], "登録した修復施設から東の補給に届く")
+	_expect(game.position == Vector2i(11,4) and game.loot == ["clock","patch_kit"], "登録した修復ネットワークから東の補給に届く")
 	_skip_loot(game)
 	var east_path := [Vector2i(12,4),Vector2i(12,3),Vector2i(13,3),Vector2i(14,3),Vector2i(15,3),
 		Vector2i(15,4),Vector2i(15,5),Vector2i(14,5),Vector2i(13,5),Vector2i(12,5),Vector2i(11,5)]
@@ -806,7 +808,7 @@ func _test_south_loop() -> void:
 		Vector2i(6,7),Vector2i(6,8),Vector2i(7,8),Vector2i(8,8),Vector2i(8,9)]
 	_expect(not game.discovered.has(cache),"南の新しい固定アーカイブは最初は未踏")
 	_expect(_walk_steps(game,branch) and game.move(cache - game.position) and game.position == cache,
-		"修復施設から11歩で南の追加アーカイブに到達する")
+		"修復ネットワークから11歩で南の追加アーカイブに到達する")
 	_expect(game.loot == ["cells","patch_kit"],"南の新しい箱に増設セルと修復ルーチンがある")
 	_skip_loot(game)
 	game.return_to_base()
@@ -856,15 +858,26 @@ func _test_facility() -> void:
 	var base := Vector2i(1,1)
 	var observatory := Vector2i(6,1)
 	var initial: int = game.used_capacity()
+	var original: Dictionary = game.capacity_budget()
+	var growth := int(game.data.recruit_capacity_bonus)
+	var hw_growth := ceili(growth / 2.0)
+	var expected := original.duplicate()
+	expected.hardware += hw_growth
+	expected.components += hw_growth
+	expected.software += growth-hw_growth
+	expected.skill += growth-hw_growth
 	_expect(game.connected_facilities.keys() == [base] and game.registered_base == base and game.connection_capacity() == 1,
-		"初期拠点は接続・登録済みで負担を計上する")
+		"初期ネットワークは接続・登録済みで負担を計上する")
 	_walk_to_observatory(game)
 	_expect(game.owned_facilities.has(observatory) and game.recruited.has("pulse") and game.registered_base == base
-		and not game.connected_facilities.has(observatory) and game.used_capacity() == initial,"到着で確保・加入し、接続と容量と帰還先はそのまま")
+		and not game.connected_facilities.has(observatory) and game.used_capacity() == initial,"到着で確保・加入し、接続と容量の使用量と帰還先はそのまま")
+	_expect(game.capacity_budget() == expected and game.active == ["sift"] and game.total_capacity() == int(game.data.capacity)+growth
+		and game.maintenance_limit() == int(game.data.base_maintenance) + int(original.maintenance)*int(game.data.maintenance_per_capacity),
+		"待機加入で総容量を増やし、増えた分だけを配分して最大エネルギーを維持する")
 	_expect(not game.connect_facility(observatory) and not game.register_base(),"加入通知中に接続と登録を操作できない")
 	game.dismiss_recruitment()
 	_expect(not game.register_base() and not game.can_edit("gear") and not game.can_edit("party")
-		and game.can_edit("line") and game.can_edit("skill"),"未接続施設では登録とHWを制限し、プロトコルとスキルは編集できる")
+		and game.can_edit("line") and game.can_edit("skill"),"未接続ネットワークでは登録とHWを制限し、プロトコルとスキルは編集できる")
 	var held: Array = game.inventory.duplicate(true)
 	var before_hp: Dictionary = game.hp.duplicate()
 	_expect(not game.connect_facility(observatory) and game.notice.contains("容量が 1 不足")
@@ -880,18 +893,21 @@ func _test_facility() -> void:
 		"接続で容量だけを使い、帰還登録、エネルギー、HPと周期に影響しない")
 	_expect(not game.connect_facility(observatory) and game.used_capacity() == initial + 2
 		and game.set_active("pulse",true) and game.available_actions("pulse").has("skill:surge"),
-		"二重接続で容量を重ねず、接続拠点で出撃を変更できる")
+		"二重接続で容量を重ねず、接続済みのネットワークで出撃を変更できる")
 
 # REQ-008-S03
 func _test_facility_revisit() -> void:
 	var game = _session()
 	var observer := Vector2i(6,1)
 	_walk_to_observatory(game)
-	_expect(game.recruitment_notice == {"name":"観測施設","recruit":"pulse"} and not game.register_base(),"初回加入中は登録を操作できない")
+	_expect(game.recruitment_notice.get("name") == "観測ネットワーク" and game.recruitment_notice.get("recruit") == "pulse" and not game.register_base(),"初回加入中は登録を操作できない")
 	_expect(game.dismiss_recruitment() and game.connect_facility(observer) and game.interact() and game.registered_base == observer,
 		"通知を閉じ、現地で接続してから明示登録する")
-	_expect(game.move(Vector2i.RIGHT) and game.move(Vector2i.LEFT) and game.recruitment_notice.is_empty() and game.recruited.count("pulse") == 1,
-		"確保済み施設では加入を繰り返さない")
+	var budget: Dictionary = game.capacity_budget()
+	_expect(game.move(Vector2i.RIGHT) and game.move(Vector2i.LEFT) and game.recruitment_notice.is_empty() and game.recruited.count("pulse") == 1
+		and game.capacity_budget() == budget,"確保済みネットワークでは加入と容量増加を繰り返さない")
+	_expect(game.set_active("pulse",true) and game.set_active("pulse",false) and game.capacity_budget() == budget,
+		"出撃と待機の切り替えでは総容量を変えない")
 
 # REQ-006-S05
 func _test_site_depletion() -> void:
@@ -912,11 +928,11 @@ func _test_site_depletion() -> void:
 	game.cycles = 1
 	game.maintenance = game.move_cost()
 	_expect(game.move(Vector2i.RIGHT) and game.position == Vector2i(6,1) and game.return_alert.is_empty()
-		and not game.connected_facilities.has(Vector2i(6,1)) and game.recruited.has("pulse"),"0になる歩でも施設を確保し、加入通知を優先する")
+		and not game.connected_facilities.has(Vector2i(6,1)) and game.recruited.has("pulse"),"0になる歩でもネットワークを確保し、加入通知を優先する")
 	_expect(not game.move(Vector2i.LEFT) and not game.return_to_base() and not game.interact() and not game.can_edit("line"),"通知中は移動、帰還、登録と編成を受け付けない")
 	_expect(game.dismiss_recruitment() and game.position == Vector2i(1,1) and game.return_alert.destination == Vector2i(1,1)
 		and game.owned_facilities.has(Vector2i(6,1)) and not game.connected_facilities.has(Vector2i(6,1)) and game.cycles == 2,
-		"加入通知を閉じると元の登録先に戻り、施設は未接続で残る")
+		"加入通知を閉じると元の登録先に戻り、ネットワークは未接続で残る")
 	_expect(not game.dismiss_recruitment() and game.dismiss_return_alert() and game.cycles == 2,
 		"通知の追加操作で周期を進めない")
 
@@ -926,11 +942,11 @@ func _test_disconnections() -> void:
 	var base := Vector2i(1,1)
 	var observer := Vector2i(6,1)
 	var initial: int = game.used_capacity()
-	_expect(not game.disconnect_facility(base) and game.notice.contains("最後の1施設") and game.used_capacity() == initial,
+	_expect(not game.disconnect_facility(base) and game.notice.contains("最後の接続") and game.used_capacity() == initial,
 		"最後の接続の解除を拒否する")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
-	_expect(not game.disconnect_facility(base) and game.notice.contains("接続中の拠点で解除"),"未接続の現地から別の施設を解除できない")
+	_expect(not game.disconnect_facility(base) and game.notice.contains("接続済みのネットワークで解除"),"未接続の現地から別のネットワークを解除できない")
 	game.connect_facility(observer)
 	game.set_active("pulse",true)
 	_expect(not game.disconnect_facility(base) and game.notice.contains("帰還先に登録中")
@@ -941,17 +957,17 @@ func _test_disconnections() -> void:
 	var opened: Dictionary = game.opened.duplicate()
 	var inventory: Array = game.inventory.duplicate(true)
 	_expect(game.disconnect_facility(observer) and game.used_capacity() == old_capacity - 2 and game.registered_base == base,
-		"接続拠点からの解除で空きが増え、登録先を変えない")
+		"接続済みのネットワークからの解除で空きが増え、登録先を変えない")
 	_expect(game.owned_facilities.has(observer) and game.discovered == discovered and game.opened == opened and game.inventory == inventory
 		and game.recruited.has("pulse") and game.active.has("pulse") and game.available_actions("pulse").has("skill:surge"),
 		"解除後も確保、地図、通路、装備、出撃と固有スキルを保持する")
 	_expect(not game.connect_facility(observer) and game.notice.contains("現地") and not game.connected_facilities.has(observer),
-		"離れた拠点は遠隔接続できない")
+		"離れたネットワークは遠隔接続できない")
 	_walk_to_observatory(game)
 	_expect(game.position == observer and game.recruitment_notice.is_empty() and game.connect_facility(observer)
 		and game.used_capacity() == old_capacity,"現地の再接続で元の負担に戻り加入を繰り返さない")
 	_expect(game.register_base() and game.disconnect_facility(base) and game.registered_base == observer
-		and game.connected_facilities.keys() == [observer],"別の施設を登録すると旧帰還先の解除が可能になる")
+		and game.connected_facilities.keys() == [observer],"別のネットワークを登録すると旧帰還先の解除が可能になる")
 
 # REQ-025-S02
 func _test_reserve_protection() -> void:
@@ -1202,7 +1218,7 @@ func _test_wipe() -> void:
 	var cell := _id(game,"maintenance_cell")
 	var boosted := int(game.maintenance) + int(game.data.maintenance_per_capacity) + Capacity.energy_cell_bonus(game.data,game.data.items.maintenance_cell)
 	_expect(_set_resource_budget(game,"maintenance",int(game.capacity_budget().maintenance)+1) and game.equip(cell,"party"),
-		"接続拠点で数値配分とセルで帰還時の上限を増やす")
+		"接続済みのネットワークで数値配分とセルで帰還時の上限を増やす")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
 	game.connect_facility(game.position)
@@ -1214,7 +1230,7 @@ func _test_wipe() -> void:
 	game.set_line("sift", 0, "self", "guard")
 	game.start_battle(["ai"], false)
 	_settle(game)
-	_expect(game.summary.result == "wipe" and game.position == Vector2i(6, 1) and game.combat == null, "全滅は登録済みの拠点に即時帰還し戦闘を解除")
+	_expect(game.summary.result == "wipe" and game.position == Vector2i(6, 1) and game.combat == null, "全滅は登録済みのネットワークに即時帰還し戦闘を解除")
 	_expect(game.inventory == held and game.hp.sift == game.stats("sift").hp and game.maintenance == boosted, "全滅でも所持品を保持してHPと増やしたエネルギーの上限まで補充する")
 	game.confirm_loot([])
 	_expect(game.cycles == 1 and game.return_alert.is_empty(), "全滅と枯渇が重なっても帰還は1回")
@@ -1373,7 +1389,7 @@ func _test_trigger_editor() -> void:
 	_expect(not game.set_trigger("sift",0,condition,"heal"),"枠なしでは設定できない")
 	var first: int = game.grant("actions")
 	var second: int = game.grant("actions")
-	_expect(game.equip(first,"sift") and game.equip(second,"sift"),"接続拠点でトリガー枠を増やす")
+	_expect(game.equip(first,"sift") and game.equip(second,"sift"),"接続済みのネットワークでトリガー枠を増やす")
 	game.move(Vector2i.RIGHT)
 	_expect(not game.unequip(second) and not game.set_trigger("sift",0,condition,"guard")
 		and game.set_trigger("sift",0,condition,"heal"),"探索中は部品を外せず、対応ペアだけ設定できる")

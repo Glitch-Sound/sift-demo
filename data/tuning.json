@@ -1,6 +1,7 @@
 {
   "seed": 7419,
   "capacity": 100,
+  "recruit_capacity_bonus": 10,
   "max_party": 3,
   "compute": {
     "max_amount": 999,
@@ -50,9 +51,9 @@
     "#################"
   ],
   "facilities": {
-    "1,1": {"name":"中継拠点 01","connection_cost":1,"recruit":""},
-    "6,1": {"name":"観測施設","connection_cost":2,"recruit":"pulse"},
-    "2,5": {"name":"修復施設","connection_cost":3,"recruit":"patch"}
+    "1,1": {"name":"中継ネットワーク 01","connection_cost":1,"recruit":""},
+    "6,1": {"name":"観測ネットワーク","connection_cost":2,"recruit":"pulse"},
+    "2,5": {"name":"修復ネットワーク","connection_cost":3,"recruit":"patch"}
   },
   "chests": {
     "3,1":["force","mesh","actions"],

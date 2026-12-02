@@ -68,7 +68,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	maintenance = maintenance_limit()
 	_init_character("sift")
 	_reveal()
-	_log("中継拠点から探索開始。外周の回収兵とは資材を争う。")
+	_log("中継ネットワークから探索開始。外周の回収兵とは資材を争う。")
 
 ## 座標に対応する地図記号を返す。範囲外は壁。
 func tile_at(point: Vector2i) -> String:
@@ -76,7 +76,7 @@ func tile_at(point: Vector2i) -> String:
 		return "#"
 	return data.map[point.y][point.x]
 
-## 拠点の名称を返す。
+## ネットワークの名称を返す。
 func base_name(point: Vector2i) -> String:
 	var site: Dictionary = data.facilities.get(_key(point), {})
 	return site.get("name", "未確保")
@@ -101,11 +101,15 @@ func capacity_breakdown(budget := {}) -> Dictionary:
 	costs.storage = int(plan.storage)
 	return costs
 
-## 採用品、施設と予備品を保持できる最小の予算。
+## 採用品、ネットワークと予備品を保持できる最小の予算。
 func budget_minimum() -> Dictionary:
 	var required := _capacity_commitments()
 	required.storage = Capacity.storage_needed(data,reserve_count())
 	return Capacity.minimum_budget(required)
+
+## 初期値に待機を含む初期ユニット以外の加入分を足した共有容量を返す。
+func total_capacity() -> int:
+	return int(data.capacity) + (recruited.size()-1)*int(data.recruit_capacity_bonus)
 
 ## 総容量の配分済みの合計を返す。
 func used_capacity() -> int:
@@ -118,15 +122,15 @@ func capacity_budget() -> Dictionary:
 ## 予算を適用できない理由を返す。可能なら空文字。
 func capacity_plan_issue(budget: Dictionary) -> String:
 	if not can_edit("allocation"):
-		return "容量配分は接続中の拠点で編集する。"
-	var issue := Capacity.budget_issue(int(data.capacity),budget,_capacity_commitments())
+		return "容量配分は接続済みのネットワークで編集する。"
+	var issue := Capacity.budget_issue(total_capacity(),budget,_capacity_commitments())
 	if not issue.is_empty():
 		return issue
 	var storage := Capacity.storage_limit(data,int(budget.storage))
 	return "ストレージを縮小できない。予備 %d 個 / 変更後 %d 枠、現在の空き %d 枠。" % [
 		reserve_count(),storage,reserve_free()] if reserve_count() > storage else ""
 
-## 拠点で予算を変更する。拒否時は予算と現在の残量を維持する。
+## ネットワークで予算を変更する。拒否時は予算と現在の残量を維持する。
 func apply_capacity_plan(budget: Dictionary) -> bool:
 	var issue := capacity_plan_issue(budget)
 	if not issue.is_empty():
@@ -150,7 +154,7 @@ func maintenance_limit(budget := {}) -> int:
 			maximum += Capacity.energy_cell_bonus(data,data.items[instance.key])
 	return maximum
 
-## 接続中の施設の定期取込に必要な演算資源の量を返す。
+## 接続済みのネットワークの定期取込に必要な演算資源の量を返す。
 func compute_goal() -> int:
 	var rules: Dictionary = data.compute
 	return int(rules.initial_goal) + maxi(0,connected_facilities.size()-1)*int(rules.facility_increment)
@@ -192,11 +196,11 @@ func discard_reserve(id: int) -> bool:
 			return true
 	return _reject("指定した予備品が見つからない。")
 
-## 施設の接続容量を返す。施設がないマスは0。
+## ネットワークの接続容量を返す。ネットワークがないマスは0。
 func facility_cost(point: Vector2i) -> int:
 	return int(data.facilities.get(_key(point),{}).get("connection_cost",0))
 
-## 接続中の施設が占める総容量を返す。
+## 接続済みのネットワークが占める総容量を返す。
 func connection_capacity() -> int:
 	var used := 0
 	for point: Vector2i in connected_facilities:
@@ -206,28 +210,28 @@ func connection_capacity() -> int:
 ## 接続できない理由を返す。操作可能なら空文字。
 func connection_issue(point: Vector2i) -> String:
 	if not _can_explore() or position != point or not owned_facilities.has(point):
-		return "確保済み施設の現地で接続する。"
+		return "確保済みネットワークの現地で接続する。"
 	if connected_facilities.has(point):
-		return "すでに接続中。"
+		return "すでに接続済み。"
 	var free := int(_budgets.facility) - connection_capacity()
 	var cost := facility_cost(point)
 	if cost > free:
 		return "%s予算の容量が %d 不足。必要 %d / 空き %d。" % [Capacity.LABELS.facility,cost-free,cost,free]
 	return ""
 
-## 接続中の施設を解除できない理由を返す。操作可能なら空文字。
+## 接続済みのネットワークを解除できない理由を返す。操作可能なら空文字。
 func disconnection_issue(point: Vector2i) -> String:
 	if not _can_explore() or not connected_facilities.has(position):
-		return "接続中の拠点で解除する。"
+		return "接続済みのネットワークで解除する。"
 	if not connected_facilities.has(point):
-		return "接続中の施設を選ぶ。"
+		return "接続済みのネットワークを選ぶ。"
 	if connected_facilities.size() <= 1:
-		return "最後の1施設は解除できない。"
+		return "最後の接続は解除できない。"
 	if point == registered_base:
-		return "帰還先に登録中。別の施設を帰還先に登録する。"
+		return "帰還先に登録中。別のネットワークを帰還先に登録する。"
 	return ""
 
-## 現地の確保済み施設に容量を割いて接続する。
+## 現地の確保済みネットワークに容量を割いて接続する。
 func connect_facility(point: Vector2i) -> bool:
 	var issue := connection_issue(point)
 	if not issue.is_empty():
@@ -236,7 +240,7 @@ func connect_facility(point: Vector2i) -> bool:
 	_log("%s に接続。容量 +%d。" % [base_name(point),facility_cost(point)])
 	return true
 
-## 接続中の拠点で施設の接続を解除し、共有容量を返す。
+## 接続済みのネットワークでネットワークの接続を解除し、共有容量を返す。
 func disconnect_facility(point: Vector2i) -> bool:
 	var issue := disconnection_issue(point)
 	if not issue.is_empty():
@@ -245,7 +249,7 @@ func disconnect_facility(point: Vector2i) -> bool:
 	_log("%s の接続を解除。空き容量 +%d。" % [base_name(point),facility_cost(point)])
 	return true
 
-## point にある未確保施設の定義を返す。対象施設がなければ空の辞書を返す。
+## point にある未確保ネットワークの定義を返す。対象ネットワークがなければ空の辞書を返す。
 func facility_offer(point: Vector2i) -> Dictionary:
 	if tile_at(point) != "F" or owned_facilities.has(point):
 		return {}
@@ -327,7 +331,7 @@ func equip(id: int, owner: String) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("この部品は接続中の拠点で編集する。" if combat == null else "戦闘中は変更できない。")
+			return _reject("この部品は接続済みのネットワークで編集する。" if combat == null else "戦闘中は変更できない。")
 		if not instance.owner.is_empty():
 			return _reject("使用中の個体は取り外してから採用する。")
 		if item.kind == "maintenance":
@@ -375,7 +379,7 @@ func party_add_issue(character: String) -> String:
 	if active.size() >= int(data.max_party):
 		return "編成人数は最大%d人。" % int(data.max_party)
 	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
-	return Capacity.budget_issue(int(data.capacity),_budgets,amounts)
+	return Capacity.budget_issue(total_capacity(),_budgets,amounts)
 
 ## 仲間を出撃または待機に切り替える。待機にすると所持部品は予備に戻る。
 func set_active(character: String, enabled: bool) -> bool:
@@ -467,7 +471,7 @@ func remove_trigger(character: String, index: int) -> bool:
 	notice = ""
 	return true
 
-## 上下左右へ1歩移動し、アーカイブ、施設や遭遇の到着処理を行う。
+## 上下左右へ1歩移動し、アーカイブ、ネットワークや遭遇の到着処理を行う。
 func move(direction: Vector2i) -> bool:
 	if not _can_explore():
 		return false
@@ -527,8 +531,18 @@ func _secure_facility(site: Dictionary) -> void:
 		return
 	recruited.append(character)
 	_init_character(character)
-	recruitment_notice = {"name":site.name,"recruit":character}
+	var bonus := int(data.recruit_capacity_bonus)
+	_grow_capacity_budget(bonus)
+	recruitment_notice = {"name":site.name,"recruit":character,"capacity_bonus":bonus}
 	_log("%s を確保。%s が合流。" % [site.name,data.characters[character].name])
+
+func _grow_capacity_budget(bonus: int) -> void:
+	var hardware_bonus := ceili(bonus / 2.0)
+	var software_bonus := bonus - hardware_bonus
+	_budgets.hardware += hardware_bonus
+	_budgets.components += hardware_bonus
+	_budgets.software += software_bonus
+	_budgets.skill += software_bonus
 
 ## 現在地で帰還先を登録するか、最終 AI との交戦を開始する。
 func interact() -> bool:
@@ -585,12 +599,12 @@ func confirm_loot(decisions: Array) -> bool:
 	_finish_if_empty()
 	return true
 
-## 現在地が接続中なら、帰還先に登録する。
+## 現在地が接続済みなら、帰還先に登録する。
 func register_base() -> bool:
 	if not _can_explore() or not connected_facilities.has(position):
-		return _reject("接続中の拠点で登録する。")
+		return _reject("接続済みのネットワークで登録する。")
 	if registered_base == position:
-		return _reject("この拠点は帰還先に登録済み。")
+		return _reject("このネットワークは帰還先に登録済み。")
 	registered_base = position
 	_log("%s を帰還先に登録。" % base_name(position))
 	return true
@@ -602,7 +616,7 @@ func dismiss_return_alert() -> bool:
 	return_alert = {}
 	return true
 
-## 同じ探索周期を閉じ、登録済みの拠点へ帰還する。
+## 同じ探索周期を閉じ、登録済みのネットワークへ帰還する。
 func return_to_base() -> bool:
 	if not _can_explore() or not underway:
 		return _reject("帰還できる探索がない。")

@@ -138,7 +138,7 @@ func _play() -> void:
 	await _confirm_first_chest()
 	_expect(game.inventory.size() == 7 and game.reserve_count() == 5,"回収と見送りが編成用の予備に反映される")
 	await _click("Return")
-	_expect(game.position == Vector2i(1,1) and game.cycles == 1,"中継拠点で第1周期を終える")
+	_expect(game.position == Vector2i(1,1) and game.cycles == 1,"中継ネットワークで第1周期を終える")
 	_check_resource_gauges()
 	await _capture("deadline-after-return")
 	await _click("Loadout")
@@ -146,7 +146,7 @@ func _play() -> void:
 	await _click("Equip_7")
 	await _capture("02-loadout")
 	await _click("CloseLoadout")
-	_expect(game.stats("sift").attack == int(game.data.characters.sift.attack + game.data.items.force.value) and game.stats("sift").triggers == int(game.data.base_trigger_slots + game.data.items.actions.value),"拠点で能力値とトリガー枠を組み替える")
+	_expect(game.stats("sift").attack == int(game.data.characters.sift.attack + game.data.items.force.value) and game.stats("sift").triggers == int(game.data.base_trigger_slots + game.data.items.actions.value),"ネットワークで能力値とトリガー枠を組み替える")
 
 	await _tile(2,1)
 	await _battle(false)
@@ -158,10 +158,10 @@ func _play() -> void:
 	await _tile(4,1)
 	await _tile(5,1)
 	_check_tile_mark("Tile_6_1","site","未確保")
-	await _facility_join("pulse",Vector2i(6,1),"PULSE","観測施設","過負荷")
-	_check_tile_mark("Tile_1_1","base","接続中")
+	await _facility_join("pulse",Vector2i(6,1),"PULSE","観測ネットワーク","過負荷")
+	_check_tile_mark("Tile_1_1","base","接続済み")
 	await _click("Active_pulse")
-	_expect(game.active.has("pulse") and game.used_capacity() == 47,"筋力コアを残し、2施設とPULSEに容量を配分する")
+	_expect(game.active.has("pulse") and game.used_capacity() == 47,"筋力コアを残し、2ネットワークとPULSEに容量を配分する")
 	_record_roster_marks()
 	if display_probe or window_probe:
 		await _capture_partial_capacity()
@@ -179,7 +179,7 @@ func _play() -> void:
 	_check_resource_gauges()
 	var held: Array = game.inventory.duplicate(true)
 	await _click("Return")
-	_expect(game.cycles == 2 and game.position == Vector2i(6,1) and game.inventory == held,"接続した観測施設へ帰還しても予備品を保持する")
+	_expect(game.cycles == 2 and game.position == Vector2i(6,1) and game.inventory == held,"接続した観測ネットワークへ帰還しても予備品を保持する")
 	_check_resource_gauges()
 	await _capture("05-maintenance")
 
@@ -203,7 +203,7 @@ func _play() -> void:
 	_expect(_label("RunState") == "走破完了","決着表示が探索画面に残る")
 	_check_resource_gauges()
 	await _capture("08-complete")
-	print("既定シード %d / 容量 %d/%d / 帰還 %d / 最終エネルギー %d / 接続 %d" % [game.seed,game.used_capacity(),game.data.capacity,game.cycles,game.maintenance,game.connected_facilities.size()])
+	print("既定シード %d / 容量 %d/%d / 帰還 %d / 最終エネルギー %d / 接続 %d" % [game.seed,game.used_capacity(),game.total_capacity(),game.cycles,game.maintenance,game.connected_facilities.size()])
 	for line in reports:
 		print(line)
 	await _check_wipe_details()
@@ -331,7 +331,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(not copy.text.contains(paren),"案内にカッコ書きを含めない: " + key)
 		var lines := copy.text.split("\n",false)
 		if key == "resources":
-			_expect(copy.text == "リソースの総容量は決まっている\n自分のスタイルに合わせ、各リソース要素の上限を調整すること\n総容量はユニットのレベルが上がれば増えていく",
+			_expect(copy.text == "総容量を各リソースに配分する\n自分のスタイルに合わせて上限を調整すること\nユニットの加入、またはレベルアップにより総容量が増える",
 				"リソース管理の案内は指定の3行で句点を付けない")
 		elif key == "map":
 			_expect(copy.text == "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標",
@@ -661,7 +661,7 @@ func _check_allocation_ui() -> void:
 		"適用可能な変更は状態ラベルを出さず適用ボタンを有効にする")
 	var pending_ring := screen.find_child("BudgetRing",true,false) as Control
 	var pending_outer: Array = pending_ring.call("sectors")[2]
-	var pending_share := float(int(initial.maintenance)+1)/int(game.data.capacity)*supply/(limit+int(game.data.maintenance_per_capacity))
+	var pending_share := float(int(initial.maintenance)+1)/int(game.total_capacity())*supply/(limit+int(game.data.maintenance_per_capacity))
 	_expect(pending_outer[0].kind == "maintenance" and is_equal_approx(float(pending_outer[0].end),pending_share),
 		"未適用のエネルギー配分案もリングで確認できる")
 	await _click("ApplyBudget")
@@ -669,7 +669,7 @@ func _check_allocation_ui() -> void:
 		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),"中円の予算適用で上限を変え、残量を補充しない")
 	var draft_ring := screen.find_child("BudgetRing",true,false) as Control
 	var outer: Array = draft_ring.call("sectors")[2]
-	var energy_share := float(game.capacity_budget().maintenance)/int(game.data.capacity)*supply/int(game.maintenance_limit())
+	var energy_share := float(game.capacity_budget().maintenance)/int(game.total_capacity())*supply/int(game.maintenance_limit())
 	_expect(outer[0].kind == "maintenance" and is_equal_approx(float(outer[0].end),energy_share),
 		"外周の残量割合の分母も、新しい上限に変わる")
 	await _capture("resource-limits-800x540")
@@ -722,7 +722,7 @@ func _check_resource_readonly() -> void:
 	if not _expect(ring != null and energy != null and not energy.editable and apply != null and apply.disabled,
 		"接続外では資源の配分を閲覧できる"):
 		return
-	_expect(_label("BudgetMessage").contains("接続中の拠点"),"閲覧だけになる理由を表示する")
+	_expect(_label("BudgetMessage").contains("接続済みのネットワーク"),"閲覧だけになる理由を表示する")
 	var start := _budget_point(ring,"",0,initial.hardware)
 	_push_budget_button(start,true)
 	await _push_budget_motion(_budget_point(ring,"",0,initial.hardware+8),true)
@@ -750,7 +750,7 @@ func _check_budget_plan(hardware: int, software: int, reason: String) -> void:
 func _budget_point(ring: Control, group: String, index: int, units: int) -> Vector2:
 	var point: Vector2 = ring.call("boundary_point",group,index)
 	var radius := point.distance_to(ring.size*0.5)
-	var turn := float(units)/int(screen.game.data.capacity)
+	var turn := float(units)/int(screen.game.total_capacity())
 	return ring.get_global_rect().get_center()+Vector2.from_angle(TAU*turn-PI*0.5)*radius
 
 func _push_budget_button(point: Vector2, pressed: bool) -> void:
@@ -781,7 +781,7 @@ func _check_budget_alignment() -> void:
 			continue
 		var line := input.get_line_edit()
 		var style := line.get_theme_stylebox("normal")
-		var digits := str(int(screen.game.data.capacity))
+		var digits := str(screen.game.total_capacity())
 		var width := line.get_theme_font("font").get_string_size(digits,HORIZONTAL_ALIGNMENT_LEFT,-1,
 			line.get_theme_font_size("font_size")).x
 		_expect(line.alignment == HORIZONTAL_ALIGNMENT_RIGHT and style.get_margin(SIDE_RIGHT) > 0.0
@@ -857,6 +857,9 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	var before: Vector2i = game.registered_base
 	var cost: int = game.facility_cost(site)
 	var initial_capacity: int = game.used_capacity()
+	var budget: Dictionary = game.capacity_budget()
+	var total_before := int(budget.hardware) + int(budget.software)
+	var gain := int(game.data.recruit_capacity_bonus)
 	var target := screen.find_child("Tile_%d_%d" % [site.x,site.y],true,false) as Button
 	_expect(target != null and target.tooltip_text.contains("加入  %s（%s）" % [name,skill])
 		and target.tooltip_text.contains("帰還先 " + game.base_name(before))
@@ -866,10 +869,14 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	var original := await _measure_facility_layouts(key,"before-entry")
 	await _tile(site.x,site.y)
 	_expect(game.registered_base == before and game.recruited.has(key) and game.owned_facilities.has(site)
-		and not game.connected_facilities.has(site) and game.used_capacity() == initial_capacity,"到着で加入し、接続と容量と帰還先は変更しない")
-	_expect(_label("ConfirmedFacility") == "%sを確保" % facility,"確保した施設名を通知する")
+		and not game.connected_facilities.has(site) and game.used_capacity() == initial_capacity,"到着で加入し、接続と容量の使用量と帰還先は変更しない")
+	_expect(_label("ConfirmedFacility") == "%sを確保" % facility,"確保したネットワーク名を通知する")
 	_expect(_label("JoinedMember") == "%s（%s）" % [name,skill],"確保直後に義体の名前と固有スキルを表示する")
 	_expect(_crest_shape("JoinedCrest") == Crest.shape_for(key,Crest.Kind.UNIT),"加入した義体の紋を表示する")
+	_expect(_label("JoinedCapacity") == "総容量 +%d" % gain
+		and _label("CapacityReading").replace("\n"," ") == "%d / %d" % [initial_capacity,total_before+gain],
+		"加入の増加量と更新された総容量を同時に表示する")
+	await _capture("recruit-capacity-" + key)
 	var showing := await _measure_facility_layouts(key,"notice")
 	_expect(showing == original,"加入通知を開いても同一寸法で枠、グリッド、マスを維持する")
 	var previous := screen.find_child("Tile_%d_%d" % [site.x-1,site.y],true,false) as Control
@@ -887,17 +894,17 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 		await _click("DismissRecruitment")
 	var closed := await _measure_facility_layouts(key,"closed")
 	_expect(closed == original,"通知を閉じても地図の配置とセル寸法を維持する")
-	_expect(screen.find_child("Interact",true,false) == null and not game.can_edit("gear"),"未接続施設では登録とHW変更を制限する")
+	_expect(screen.find_child("Interact",true,false) == null and not game.can_edit("gear"),"未接続ネットワークでは登録とHW変更を制限する")
 	var before_maintenance: int = game.maintenance
 	var before_cycles: int = game.cycles
 	if window_probe and key == "pulse":
 		_check_field_tools()
 		await _capture("field-facility-toolbar-800x540")
 	await _click("Facilities")
-	_expect(_label("FacilityRegistrationHint") == "接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。","施設接続と帰還先登録の違いを表示する")
+	_expect(_label("FacilityRegistrationHint") == "接続しても帰還先は変わらない。探索画面の「帰還先に登録」で切り替える。","ネットワーク接続と帰還先登録の違いを表示する")
 	var connect := "FacilityConnect_%d_%d" % [site.x,site.y]
 	_check_visible_controls(["FacilityPanel","FacilityBudget","FacilityRegistrationHint",connect,"CloseFacilities"])
-	_expect(_label("FacilityBudget").contains("ネットワーク"),"施設管理でもネットワークと表示する")
+	_expect(_has_text("ネットワーク管理") and _label("FacilityBudget").contains("ネットワーク"),"管理画面の見出しと容量にネットワークを使う")
 	if key == "pulse":
 		await _capture("ux-facility")
 	if window_probe and key == "pulse":
@@ -910,7 +917,7 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	_expect(game.used_capacity() == initial_capacity + cost and game.connected_facilities.has(site) and game.registered_base == before
 		and game.maintenance == before_maintenance and game.cycles == before_cycles,"接続を選んだときだけ容量を使う")
 	var locked := screen.find_child("FacilityDisconnect_%d_%d" % [before.x,before.y],true,false) as Button
-	_expect(locked != null and locked.disabled and _has_text("帰還先に登録中"),"施設管理で登録先の解除が使えない理由を表示する")
+	_expect(locked != null and locked.disabled and _has_text("帰還先に登録中"),"ネットワーク管理で登録先の解除が使えない理由を表示する")
 	await _click("CloseFacilities")
 	var register := screen.find_child("Interact",true,false) as Button
 	_expect(register != null and register.text == "帰還先に登録","接続後に独立した登録操作がある")
@@ -963,9 +970,9 @@ func _check_facility_tile() -> void:
 	var current := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
 	var map := screen.find_child("MapArea",true,false) as ScrollContainer
 	_expect(current != null and map != null and map.get_global_rect().encloses(current.get_global_rect()),
-		"施設の表示を出していても現在地のマスに到達できる")
+		"ネットワークの表示を出していても現在地のマスに到達できる")
 	if current != null:
-		_expect(is_equal_approx(current.size.x,current.size.y),"施設の表示を出していてもマスが正方形")
+		_expect(is_equal_approx(current.size.x,current.size.y),"ネットワークの表示を出していてもマスが正方形")
 
 # REQ-008-S03
 func _check_join_text(identifier: String, key: String) -> void:
@@ -1030,7 +1037,7 @@ func _check_field_recruitment() -> void:
 	await _click("DismissRecruitment")
 	await _tile(5,1)
 	_expect(game.recruited.has("pulse") and game.active == ["sift"] and game.position == Vector2i(5,1),
-		"加入通知を閉じて施設を離れても、手動で加えるまで待機する")
+		"加入通知を閉じてネットワークを離れても、手動で加えるまで待機する")
 	var max_party: int = game.data.max_party
 	game.data.max_party = game.active.size()
 	await _click("Loadout")
@@ -1096,7 +1103,7 @@ func _reach_repair_facility() -> void:
 		await _tile(point.x,point.y)
 		if screen.game.combat != null:
 			await _battle(false)
-	await _facility_join("patch",Vector2i(2,5),"PATCH","修復施設","修復パルス")
+	await _facility_join("patch",Vector2i(2,5),"PATCH","修復ネットワーク","修復パルス")
 	await _click("CloseLoadout")
 
 # REQ-025-S01, REQ-022-S05
@@ -1117,7 +1124,7 @@ func _check_facility_map_states() -> void:
 	await _click("Return")
 	await _click("Facilities")
 	var remote := screen.find_child("FacilityConnect_6_1",true,false) as Button
-	_expect(remote != null and remote.disabled and _has_text("現地で接続"),"離れた未接続施設は現地限定と明示する")
+	_expect(remote != null and remote.disabled and _has_text("現地で接続"),"離れた未接続ネットワークは現地限定と明示する")
 	await _click("CloseFacilities")
 	for y in range(2,5):
 		await _tile(1,y)
@@ -1129,8 +1136,6 @@ func _check_facility_map_states() -> void:
 		_check_tile_mark("Tile_1_1","return","帰還先")
 		_check_tile_mark("Tile_6_1","offline","確保済み・未接続")
 		_check_tile_mark("Tile_2_5","site","未確保")
-		var cell := screen.find_child("Tile_6_1",true,false)
-		_expect(cell.find_child("OfflineSlash",true,false) != null,"マスにも未接続の斜線を描く")
 		await _capture("facility-map-%dx%d" % [dims.x,dims.y])
 	await _resize_for_probe(Vector2i(800,540))
 	await _tile(2,5)
@@ -1144,7 +1149,7 @@ func _check_facility_map_states() -> void:
 	await _click("FacilityDisconnect_1_1")
 	_expect(game.used_capacity() == used - game.facility_cost(Vector2i(1,1)) and game.registered_base == Vector2i(2,5)
 		and not game.connected_facilities.has(Vector2i(1,1)) and game.owned_facilities.has(Vector2i(1,1)),
-		"施設管理の解除ボタンで旧帰還先の空きを確保する")
+		"ネットワーク管理の解除ボタンで旧帰還先の空きを確保する")
 	await _capture("facility-disconnected-800x540")
 	await _click("CloseFacilities")
 
@@ -1295,11 +1300,14 @@ func _capture_hardware_panels() -> void:
 		if sector.kind == "empty":
 			unused += float(sector.end) - float(sector.start)
 	var middle: Array = layers[1]
-	var expected_gap := 1.0 - (51.0 - 12.0) / 100 - 0.12 * 21.0 / 23
-	_expect(_label("CapacityReading") == "51 / 100" and inner.size() == 2
-		and is_equal_approx(inner[0].end,0.5) and is_equal_approx(inner[1].start,0.5)
+	var expected_total := int(game.data.capacity) + 2 * int(game.data.recruit_capacity_bonus)
+	var expected_hw := int(game.data.initial_budgets.hardware) + 2 * ceili(int(game.data.recruit_capacity_bonus) / 2.0)
+	var split := float(expected_hw) / expected_total
+	var expected_gap := 1.0 - (51.0 - 12.0) / expected_total - 12.0 / expected_total * 21.0 / 23
+	_expect(_label("CapacityReading") == "51 / %d" % expected_total and inner.size() == 2
+		and is_equal_approx(inner[0].end,split) and is_equal_approx(inner[1].start,split)
 		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical"]
-		and is_equal_approx(unused,expected_gap),"50:50の内周と全周の中周、エネルギーと他の弧の空きを描く")
+		and is_equal_approx(unused,expected_gap),"2回の加入後の配分を全層に反映し、エネルギーと他の弧の空きを描く")
 	_expect(_label("CapacityRate_slots") == "7%" and _label("CapacityRate_triggers") == "20%",
 		"2種類の投入を共通予算30に対する比率で表示する")
 	_expect(game.maintenance == 21 and game.maintenance_limit() == 23 and _label("CapacityRate_maintenance") == "21 / 23",
@@ -1442,7 +1450,7 @@ func _check_forced_return() -> void:
 	await _capture("all-loot-depleted-chest")
 	await _click("ClaimAllLoot")
 	_expect(game.position == Vector2i(1,1) and game.cycles == cycles+1 and game.inventory.size() == before + count,"アーカイブの全取得で見送り分も保管し、一度帰還する")
-	_expect(_label("ForcedReturnReason").contains("使い切った") and _label("ForcedReturnDestination").contains("中継拠点 01"),"ダイアログに資材と登録先の理由を表示する")
+	_expect(_label("ForcedReturnReason").contains("使い切った") and _label("ForcedReturnDestination").contains("中継ネットワーク 01"),"ダイアログに資材と登録先の理由を表示する")
 	await _capture("field-forced-return")
 	await _click("DismissReturn")
 	_check_capacity_legend()
@@ -1486,7 +1494,7 @@ func _check_map_legend() -> void:
 	var area := screen.find_child("MapArea",true,false) as Control
 	_expect(legend.get_global_rect().position.y >= area.get_global_rect().end.y - 1.0,"凡例は地図の下に置く")
 	var seen := {}
-	for kind in ["current","wall","barrier","door","crate","site","base","return","ai"]:
+	for kind in ["current","wall","barrier","door","crate","site","base","offline","return","ai"]:
 		var badge := screen.find_child("Legend_" + kind,true,false) as Control
 		var icon := badge.find_child("Symbol",true,false) as TextureRect if badge != null else null
 		if _expect(icon != null and icon.texture != null,"マップ用 SVG を表示する: " + kind):
@@ -1496,11 +1504,16 @@ func _check_map_legend() -> void:
 	_check_visible_controls(["MapLegend","Loadout","Return"])
 	for kind in ["unknown","trail"]:
 		_expect(screen.find_child("Legend_" + kind,true,false) != null,"未踏と通路の見本がある")
-	_expect(_legend_uses_svg("base","map-pin"),"接続中の拠点と凡例に地図ピンを使う")
-	_expect(_legend_uses_svg("return","house"),"登録した帰還先と凡例に家を使う")
-	var offline := screen.find_child("Legend_offline",true,false) as Control
-	_expect(offline != null and offline.find_child("OfflineSlash",true,false) != null,
-		"未接続と接続中はピンに重なる斜線で区別する")
+	_expect(_legend_uses_svg("base","link-2"),"接続済みのノードに鎖を使う")
+	_expect(_legend_uses_svg("return","log-in"),"帰還先に入口への矢印を使う")
+	_expect(_legend_uses_svg("offline","unlink-2"),"未接続のノードに切れた鎖を使う")
+	_expect(_legend_uses_svg("site","radar"),"未確保のノードにレーダーを使う")
+	var captions := {"current":"現在地","return":"帰還先","site":"ネットワーク：未確保","offline":"未接続","base":"接続済"}
+	for kind in captions:
+		var badge := screen.find_child("Legend_" + kind,true,false) as Control
+		var caption := badge.get_child(0) as Label
+		_expect(caption != null and caption.text == captions[kind],
+			"凡例は帰還先と接続状態の呼び方を区別する")
 
 # REQ-022-S03
 func _check_resource_gauges() -> void:
@@ -1511,7 +1524,7 @@ func _check_resource_gauges() -> void:
 		var total := graph.find_child("CapacityReading",true,false) as Label
 		if _expect(title != null and total != null,"中央に総容量の見出しと値を表示する"):
 			_expect(total.get_parent().get_children() == [title,total] and title.text == "総容量"
-				and total.text.replace("\n"," ") == "%d / %d" % [game.used_capacity(),game.data.capacity],
+				and total.text.replace("\n"," ") == "%d / %d" % [game.used_capacity(),game.total_capacity()],
 				"中央の文字は総容量の見出しと値の2つ")
 			_expect(title.get_global_rect().end.y <= total.get_global_rect().position.y
 				and total.get_theme_font_size("font_size") > title.get_theme_font_size("font_size"),
@@ -1524,11 +1537,11 @@ func _check_resource_gauges() -> void:
 			_expect(corner.length() < inner - 2 and labels.get_center().distance_to(center) <= 1.0,
 				"中央のラベルをリングの中心に揃える")
 		var layers: Array = graph.call("sectors")
-		var ratio: float = float(game.connection_capacity()) / game.data.capacity
+		var ratio: float = float(game.connection_capacity()) / game.total_capacity()
 		var connected: Array = layers[2].filter(func(sector): return sector.kind == "facility")
 		_expect(connected.size() == 1 and is_equal_approx(connected[0].end-connected[0].start,ratio),
-			"施設接続をハードウェアの扇に反映する")
-		_expect(layers.size() == 3 and _label("CapacityReading") == "%d / %d" % [game.used_capacity(),game.data.capacity],"三層と中央の総容量を表示する")
+			"ネットワーク接続をハードウェアの扇に反映する")
+		_expect(layers.size() == 3 and _label("CapacityReading") == "%d / %d" % [game.used_capacity(),game.total_capacity()],"三層と中央の総容量を表示する")
 		var allocation: Dictionary = game.capacity_breakdown()
 		if int(allocation.maintenance) > 0:
 			_expect(layers[1][0].kind == "maintenance" and layers[2][0].kind == "maintenance"
@@ -1586,12 +1599,12 @@ func _capture_partial_capacity() -> void:
 	var inner: Array = layers[0]
 	var budget: Dictionary = game.capacity_budget()
 	if _expect(inner.size() == 2,"内周にHWとSWの予算を表示する"):
-		_expect(is_equal_approx(inner[0].end,float(budget.hardware)/game.data.capacity) and inner[1].end == 1.0,
-			"投入を外しても固定総容量を分母にした親予算を保つ")
+		_expect(is_equal_approx(inner[0].end,float(budget.hardware)/int(game.total_capacity())) and inner[1].end == 1.0,
+			"投入を外しても現在の総容量を分母にした親予算を保つ")
 		var radius := minf(graph.size.x,graph.size.y) * 0.5 * 0.742
 		var point := graph.size * 0.5 + Vector2.from_angle(TAU*0.98 - PI*0.5) * radius
 		var hint: String = graph.call("_get_tooltip",point)
-		_expect(hint.contains("SW予算 %d / 総容量 %d" % [budget.software,game.data.capacity]),"内周を指すと予算と固定総容量が分かる")
+		_expect(hint.contains("SW予算 %d / 総容量 %d" % [budget.software,game.total_capacity()]),"内周を指すと予算と現在の総容量が分かる")
 	await _capture("capacity-mixed-800x540")
 	if window_probe:
 		await _resize_for_probe(Vector2i(1200,800))
@@ -2128,10 +2141,10 @@ func _check_marker_cues() -> void:
 	await _click("CloseFacilities")
 	await _click("Interact")
 	await _tile(3,5)
-	_check_tile_mark("Tile_1_1","base","接続中")
+	_check_tile_mark("Tile_1_1","base","接続済み")
 	_check_tile_mark("Tile_2_5","return","帰還先")
-	_expect(_legend_uses_svg("base","map-pin"),"接続中の拠点と凡例に地図ピンを使う")
-	_expect(_legend_uses_svg("return","house"),"登録した帰還先と凡例に家を使う")
+	_expect(_legend_uses_svg("base","link-2"),"接続済みのノードに鎖を使う")
+	_expect(_legend_uses_svg("return","log-in"),"帰還先に入口への矢印を使う")
 	await _capture_marker_sizes("markers-map")
 
 	game.start_battle(["scout"],false)
@@ -2297,7 +2310,7 @@ func _check_first_start(path: String) -> void:
 		"未変更の配分は状態ラベルを出さず適用ボタンを無効にする")
 	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
 	var terms := {"hardware":["義体","探索"],"software":["スキル","戦闘"],"maintenance":["移動","回復"],
-		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["施設"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}
+		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["ネットワーク"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}
 	for key: String in terms:
 		var title_text := _label("BudgetLabel_"+key)
 		var help := _label("BudgetGuide_"+key)
@@ -2452,8 +2465,8 @@ func _check_field_tools() -> void:
 	var game = screen.game
 	var expected := ["Resources","Loadout","Facilities","Return"]
 	_expect(tools.get_children().map(func(button): return str(button.name)) == expected,
-		"リソース、編成、施設、帰還を常に同じ順に表示する")
-	var names := {"Resources":"リソース管理","Loadout":"編成管理","Facilities":"施設管理","Return":"帰還"}
+		"リソース、編成、ネットワーク、帰還を常に同じ順に表示する")
+	var names := {"Resources":"リソース管理","Loadout":"編成管理","Facilities":"ネットワーク管理","Return":"帰還"}
 	var icons := {}
 	for key in expected:
 		var button := tools.get_node_or_null(key) as Button
@@ -2465,12 +2478,14 @@ func _check_field_tools() -> void:
 		icons[button.icon] = true
 		_expect(screen.find_children(key,"Button",true,false).size() == 1,"同じ操作を重複表示しない: " + key)
 	var facility := tools.get_node_or_null("Facilities") as Button
+	_expect(facility != null and facility.icon != null and facility.icon.resource_path == "res://assets/lucide/network.svg",
+		"ネットワーク管理は地図ピンではなく接続を表す図柄を使う")
 	_expect(facility != null and facility.disabled == (game.completed or not game.owned_facilities.has(game.position)),
-		"施設管理を確保済み施設の現地でのみ有効にする")
+		"ネットワーク管理を確保済みネットワークの現地でのみ有効にする")
 	var return_button := tools.get_node_or_null("Return") as Button
 	_expect(return_button != null and return_button.disabled == (not game.underway or game.completed),"帰還の有効条件を保つ")
 	if facility != null and facility.disabled:
-		_expect(facility.tooltip_text.contains("確保済み") or facility.tooltip_text.contains("完了"),"施設管理の無効理由を示す")
+		_expect(facility.tooltip_text.contains("確保済み") or facility.tooltip_text.contains("完了"),"ネットワーク管理の無効理由を示す")
 	if return_button != null and return_button.disabled:
 		_expect(return_button.tooltip_text.contains("出発") or return_button.tooltip_text.contains("完了"),"帰還の無効理由を示す")
 	_expect(screen.find_child("Restart",true,false) == null,"探索下部に常設の再開始ボタンを置かない")
@@ -2512,7 +2527,7 @@ func _check_tool_keyboard() -> void:
 	var site := screen.find_child("Facilities",true,false) as Button
 	site.grab_focus()
 	await _send_key(KEY_ENTER)
-	_expect(screen.find_child("CloseFacilities",true,false) != null,"施設管理のアイコンをEnterで開ける")
+	_expect(screen.find_child("CloseFacilities",true,false) != null,"ネットワーク管理のアイコンをEnterで開ける")
 	await _send_key(KEY_ESCAPE)
 
 # REQ-022-S04
@@ -2522,7 +2537,7 @@ func _check_map_legend_rows() -> void:
 		return
 	var expected := [
 		["unknown","trail","wall","barrier","door","crate","ai"],
-		["current","site","base","offline","return"],
+		["current","return","network"],
 	]
 	var bounds := legend.get_global_rect()
 	var previous_bottom := bounds.position.y
@@ -2542,6 +2557,10 @@ func _check_map_legend_rows() -> void:
 			_expect(bounds.encloses(rect) and absf(rect.get_center().y - first.get_center().y) <= 1.0
 				and rect.position.x >= right,"同じ段に全項目が見切れず並ぶ: " + str(item.name))
 			right = rect.end.x
+	var network := legend.find_child("Legend_network",true,false) as Control
+	if _expect(network != null,"ネットワークの状態を1つにまとめる"):
+		_expect(network.get_children().map(func(item): return str(item.name)) == ["Legend_site","Legend_offline","Legend_base"],
+			"未確保、未接続、接続済をこの順で並べる")
 
 # REQ-022-S06
 func _check_party_hud() -> void:

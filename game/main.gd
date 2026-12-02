@@ -41,7 +41,7 @@ const BUDGET_GUIDE := {
 	"maintenance":"移動や回復に使えるエネルギーの最大量",
 	"components":"ステータス強化やギアの採用に使う容量",
 	"storage":"保管できる予備品の数",
-	"facility":"施設を接続するために使える容量",
+	"facility":"各ネットワークの接続に使う容量",
 	"software":"スキルや戦闘時の行動設定に使う容量の合計",
 	"skill":"戦闘で使うスキルを採用するための容量",
 	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
@@ -74,10 +74,7 @@ const PROLOGUE_PARAGRAPHS := [
 	"ある日、廃墟の深部から発せられた|奇妙な信号を受信する",
 	"生存者たちは限られた資源を取捨選択しながら、|その信号の発信源を目指す",
 ]
-const MAP_LEGEND_ROWS := [
-	["unknown","trail","wall","barrier","door","crate","ai"],
-	["current","site","base","offline","return"],
-]
+const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
 
 var game: Session
 var _screen: Control
@@ -361,7 +358,7 @@ func _show_coach() -> void:
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
 		key = "resources"
-		message = "リソースの総容量は決まっている\n自分のスタイルに合わせ、各リソース要素の上限を調整すること\n総容量はユニットのレベルが上がれば増えていく"
+		message = "総容量を各リソースに配分する\n自分のスタイルに合わせて上限を調整すること\nユニットの加入、またはレベルアップにより総容量が増える"
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif game.combat != null:
@@ -518,8 +515,8 @@ func _field_tools(parent: Control) -> void:
 	_field_tool(tools,"Loadout","編成管理","settings-2",_open_editor,finished)
 	var facility_lock := finished
 	if facility_lock.is_empty() and not game.owned_facilities.has(game.position):
-		facility_lock = "確保済み施設の現地で開けます。"
-	_field_tool(tools,"Facilities","施設管理","map-pin",_open_facilities,facility_lock)
+		facility_lock = "確保済みネットワークの現地で開けます。"
+	_field_tool(tools,"Facilities","ネットワーク管理","network",_open_facilities,facility_lock)
 	var return_lock := finished
 	if return_lock.is_empty() and not game.underway:
 		return_lock = "探索に出発すると帰還できます。"
@@ -560,7 +557,7 @@ func _resource_readings(parent: Control) -> void:
 	var amounts := game.capacity_breakdown()
 	var budget := game.capacity_budget()
 	var energy := [game.maintenance,game.maintenance_limit()]
-	var ring := CapacityRing.new(budget,amounts,int(game.data.capacity),energy)
+	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy)
 	ring.name = "CapacityGauge"
 	parent.add_child(ring)
 	_capacity_legend(parent,budget,amounts,energy)
@@ -699,7 +696,7 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	var top := _row(parent,8)
 	var point := _label(top,"%s   %02d,%02d" % [game.region_at(game.position).name,game.position.x,game.position.y],15,CYAN)
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var state := _label(top,"走破完了" if game.completed else ("探索中" if game.underway else "拠点待機"),14,LIME)
+	var state := _label(top,"走破完了" if game.completed else ("探索中" if game.underway else "待機中"),14,LIME)
 	state.name = "RunState"
 	state.mouse_filter = Control.MOUSE_FILTER_PASS
 	state.tooltip_text = "SEED %d" % game.seed
@@ -732,13 +729,21 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 func _map_legend(parent: Control) -> void:
 	var legend := _column(parent,4)
 	legend.name = "MapLegend"
-	for kinds in MAP_LEGEND_ROWS:
-		var row := _row(legend,14)
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		for kind in kinds:
-			_map_legend_item(row,kind)
+	var terrain := _row(legend,14)
+	terrain.alignment = BoxContainer.ALIGNMENT_CENTER
+	for kind in MAP_TERRAIN_LEGEND:
+		_map_legend_item(terrain,kind)
+	var locations := _row(legend,20)
+	locations.alignment = BoxContainer.ALIGNMENT_CENTER
+	_map_legend_item(locations,"current","現在地")
+	_map_legend_item(locations,"return","帰還先")
+	var network := _row(locations,12)
+	network.name = "Legend_network"
+	_map_legend_item(network,"site","ネットワーク：未確保")
+	_map_legend_item(network,"offline","未接続")
+	_map_legend_item(network,"base","接続済")
 
-func _map_legend_item(parent: Control, kind: String) -> void:
+func _map_legend_item(parent: Control, kind: String, caption_first := "") -> void:
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
 	var item := _row(parent,5)
 	item.name = "Legend_" + kind
@@ -752,8 +757,10 @@ func _map_legend_item(parent: Control, kind: String) -> void:
 		dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		dot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var caption := _label(item,appearance.name,16,MUTED)
+	var caption := _label(item,appearance.name if caption_first.is_empty() else caption_first,16,MUTED)
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if not caption_first.is_empty():
+		item.move_child(caption,0)
 
 func _fit_map(area: ScrollContainer, grid: GridContainer, resources: Control) -> void:
 	var rows: int = game.data.map.size()
@@ -843,7 +850,7 @@ func _close_facilities() -> void:
 func _facility_panel() -> void:
 	var panel := _overlay(570,0)
 	panel.get_parent().name = "FacilityPanel"
-	_label(panel,"施設管理",26,TEXT)
+	_label(panel,"ネットワーク管理",26,TEXT)
 	var budget := int(game.capacity_budget().facility)
 	var used := game.connection_capacity()
 	_label(panel,"接続 %d　　%s %d / %d　　空き %d" % [
@@ -855,7 +862,7 @@ func _facility_panel() -> void:
 	for point: Vector2i in game.owned_facilities:
 		var row := _row(list,10)
 		var connected := game.connected_facilities.has(point)
-		var status := "帰還先" if point == game.registered_base else ("接続中" if connected else "未接続")
+		var status := "帰還先" if point == game.registered_base else ("接続済み" if connected else "未接続")
 		var item := _column(row,3)
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var here := "　現在地" if point == game.position else ""
@@ -893,6 +900,7 @@ func _recruitment() -> void:
 	label.name = "JoinedMember"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_label(panel,"総容量 +%d" % int(notice.capacity_bonus),16,CYAN).name = "JoinedCapacity"
 	var actions := _dialog_actions(panel)
 	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout")
 	_button(actions,"探索を続ける",func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
@@ -947,7 +955,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 				description += " / 帰還先"
 			elif game.connected_facilities.has(point):
 				kind = "base"
-				description += " / 接続中"
+				description += " / 接続済み"
 			elif game.owned_facilities.has(point):
 				kind = "offline"
 				description += " / 確保済み・未接続 / 接続容量 %d" % game.facility_cost(point)
@@ -1210,7 +1218,7 @@ func _loadout() -> void:
 	_party_identity(_row(head,6),"Editor",str(ProjectSettings.get_setting("application/config/name")),27)
 	var title := _label(head,"編成管理",26,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var limit := int(game.data.capacity)
+	var limit := game.total_capacity()
 	var used := game.used_capacity()
 	var shared := _column(head,4)
 	_meter(shared,used,limit,CYAN,8)
@@ -1251,7 +1259,7 @@ func _member_card(parent: Control, key: String) -> void:
 	if in_party:
 		change.disabled = not game.can_edit("party") or game.active.size() == 1
 		if not game.can_edit("party"):
-			change.tooltip_text = "待機への変更は接続中の拠点で行う。"
+			change.tooltip_text = "待機への変更は接続済みのネットワークで行う。"
 	else:
 		var issue := game.party_add_issue(key)
 		change.disabled = not issue.is_empty()
@@ -1316,7 +1324,7 @@ func _resource_panel() -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
 	chart.custom_minimum_size.x = 350
-	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),int(game.data.capacity),_draft_energy(),editable)
+	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),game.total_capacity(),_draft_energy(),editable)
 	ring.name = "BudgetRing"
 	chart.add_child(ring)
 	var guide := _label(chart,"内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入",14,MUTED)
@@ -1392,7 +1400,7 @@ func _budget_input(parent: Control, key: String, title: String, editable: bool,
 	var input := SpinBox.new()
 	input.name = "Budget_"+key
 	input.custom_minimum_size.x = 76
-	input.max_value = int(game.data.capacity)
+	input.max_value = game.total_capacity()
 	input.step = 1
 	input.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	input.editable = editable
@@ -1409,14 +1417,14 @@ func _drag_boundary(group: String, index: int, target: int, preview: Callable) -
 	if _drag_budget.is_empty() or not game.can_edit("allocation"):
 		return
 	_draft_budget = _drag_budget.duplicate()
-	Capacity.move_boundary(_draft_budget,game.budget_minimum(),int(game.data.capacity),group,index,target)
+	Capacity.move_boundary(_draft_budget,game.budget_minimum(),game.total_capacity(),group,index,target)
 	preview.call()
 
 func _change_budget_input(value: float, key: String, preview: Callable) -> void:
 	if not game.can_edit("allocation"):
 		return
 	var requested := int(value)
-	var limit := int(game.data.capacity)
+	var limit := game.total_capacity()
 	var minimum := game.budget_minimum()
 	if Capacity.GROUPS.has(key):
 		Capacity.move_boundary(_draft_budget,minimum,limit,"",0,requested if key == "hardware" else limit-requested)
@@ -1438,7 +1446,7 @@ func _change_budget_input(value: float, key: String, preview: Callable) -> void:
 func _review_budget(ring: BudgetRing, inputs: Dictionary, message: Label, apply: Button) -> void:
 	var amounts := game.capacity_breakdown(_draft_budget)
 	var energy := _draft_energy()
-	ring.refresh(_draft_budget,amounts,int(game.data.capacity),energy)
+	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy)
 	for key in _draft_budget:
 		_refresh_budget_input(inputs[key],int(_draft_budget[key]))
 	var issue := game.capacity_plan_issue(_draft_budget)
@@ -1496,7 +1504,7 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = "この部品は接続中の拠点で採用する。"
+			adopt.tooltip_text = "この部品は接続済みのネットワークで採用する。"
 		elif not valid_owner:
 			adopt.tooltip_text = "出撃中の義体を選ぶ。"
 		elif not issue.is_empty():
@@ -1553,7 +1561,7 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(_member,0,Combat.LOW_HP_TRIGGER,"heal")),
 			"AddTrigger").disabled = limit == 0
 		if limit == 0:
-			_wrap(box,"トリガーメモリを接続拠点で採用すると設定できる。",13,MUTED)
+			_wrap(box,"トリガーメモリを接続済みのネットワークで採用すると設定できる。",13,MUTED)
 	else:
 		var row := _row(box,8)
 		_wrap(row,pair,14,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
