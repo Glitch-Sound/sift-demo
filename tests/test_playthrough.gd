@@ -1998,7 +1998,7 @@ func _check_escape_details() -> void:
 	var chosen := screen.find_child("Member_sift",true,false) as Button
 	var name_style := chosen.get_theme_stylebox("normal") as StyleBoxFlat
 	_expect(chosen.get_theme_color("font_color") == screen.CYAN and name_style.bg_color.a == 0.0
-		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中は名前の色のみで示す")
+		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中の名前は枠を付けず色で区別する")
 	await _click("LinesTab")
 	_check_button_role(screen.find_child("LinesTab",true,false) as Button,"SelectedAction")
 	await _click("DeleteLine_1")

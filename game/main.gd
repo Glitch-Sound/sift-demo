@@ -19,6 +19,7 @@ enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
 const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
 const INK := Color("#030405")
 const PANEL := Color("#080a0d")
+const ROSTER_SELECTED_BG := Color("#101519")
 const LIFT := Color("#0d1116")
 const EDGE := Color("#313943")
 const TEXT := Color("#e9f2f0")
@@ -1412,6 +1413,9 @@ func _pick_formation_cell(cell: Vector2i) -> void:
 func _member_card(parent: Control, key: String) -> void:
 	var member := _column(parent,3)
 	member.name = "RosterEntry_" + key
+	if key == _member:
+		member.draw.connect(func(): member.draw_rect(Rect2(Vector2.ZERO,member.size),ROSTER_SELECTED_BG))
+		member.resized.connect(member.queue_redraw)
 	var in_party := game.active.has(key)
 	var def: Dictionary = game.data.characters[key]
 	var selection := _row(member,7)
