@@ -33,6 +33,11 @@ const BUTTON_ROLES := {
 	ButtonRole.DANGER: &"DangerAction",
 }
 const LOG_CREST_EDGE := 22
+const LOG_FONT_SIZE := 15
+const LOG_COLUMN_GAP := 16
+const LOG_ACTION_INSET := 8
+# 極端に長い名前のために、最小幅で他の列が押し出されるのを防ぐ。
+const LOG_NAME_MAX_WIDTH := 150.0
 const KIND := Capacity.LABELS
 const BUDGET_GUIDE_INDENT := 20
 const BUDGET_GUIDE_GROUP_SPACE := 18
@@ -1677,10 +1682,10 @@ func _append_battle_log(parent: VBoxContainer, battle: Combat) -> void:
 		previous.find_child("LatestBattleEvent",true,false).name = "BattleEventHeadline"
 	if count < battle.history.size():
 		var name_width := 32.0
-		var font := parent.get_theme_default_font()
+		var font := parent.get_theme_font("font","Label")
 		for actor: Dictionary in battle.allies + battle.enemies:
-			name_width = maxf(name_width,ceilf(font.get_string_size(actor.name,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x))
-		name_width = minf(name_width,72.0)
+			name_width = maxf(name_width,ceilf(font.get_string_size(actor.name,HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x))
+		name_width = minf(name_width,LOG_NAME_MAX_WIDTH)
 		for index in range(count,battle.history.size()):
 			_battle_event(_battle_lines,battle.history[index],index == battle.history.size() - 1,name_width)
 	_restore_battle_scroll.call_deferred(parent,_battle_log,_battle_log_offset)
@@ -1751,21 +1756,25 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else CYAN) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
-	var columns := _row(body,4)
+	var columns := _row(body,LOG_COLUMN_GAP)
 	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
 	_battle_log_cell(columns,event.actor,name_width,TEXT).name = "LogActor"
-	var arrow := _label(columns,"" if event.target.is_empty() else "→",15,MUTED)
+	var arrow := _label(columns,"" if event.target.is_empty() else "→",LOG_FONT_SIZE,MUTED)
 	arrow.name = "LogArrow"
 	arrow.custom_minimum_size.x = 18
 	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_battle_log_cell(columns,event.target,name_width,TEXT).name = "LogTarget"
-	_battle_log_cell(columns,action,178,TEXT).name = "LogAction"
+	var action_slot := MarginContainer.new()
+	action_slot.name = "LogActionSlot"
+	action_slot.add_theme_constant_override("margin_left",LOG_ACTION_INSET)
+	columns.add_child(action_slot)
+	_battle_log_cell(action_slot,action,178,TEXT).name = "LogAction"
 	_battle_log_cell(columns,outcome,88,TEXT).name = "LogResult"
 	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
 
 func _battle_log_cell(parent: Control, value: String, width: float, color: Color) -> Label:
-	var cell := _wrap(parent,value,15,color)
+	var cell := _wrap(parent,value,LOG_FONT_SIZE,color)
 	cell.custom_minimum_size.x = width
 	cell.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	if width == 0.0:

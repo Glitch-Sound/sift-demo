@@ -2053,11 +2053,12 @@ func _check_long_battle_log() -> void:
 	var data: Dictionary = screen.game.data.duplicate(true)
 	data.characters.sift.hp = 500
 	data.enemies.scout.hp = 500
+	data.enemies.drone.hp = 500
 	data.enemies.scout.name = "長い表示名を持つ回収兵・前線の回収と資材輸送を担当する試験用の義体・狭い画面で戦闘ログの折り返しを確認するための長い名前"
 	var session: Script = screen.game.get_script()
 	var game = session.new(data,int(data.seed))
 	screen.game = game
-	game.start_battle(["scout"],false)
+	game.start_battle(["scout","drone"],false)
 	screen._paused = true
 	screen._render()
 	await _frames()
@@ -2098,15 +2099,19 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 		var marker := row.get_node("BattleEventMarker") as ColorRect
 		var event: Dictionary = events[index]
 		var columns := row.get_node("BattleEventBody").get_child(0)
-		_expect(columns.get_children().map(func(cell): return str(cell.name)) == ["LogActor","LogArrow","LogTarget","LogAction","LogResult","LogExtra"],
+		_expect(columns.get_children().map(func(cell): return str(cell.name)) == ["LogActor","LogArrow","LogTarget","LogActionSlot","LogResult","LogExtra"],
 			"ラウンド番号を表示せず行動ログで矢印を名前の間に置く")
 		_expect((marker.color.a > 0.0) == (index == rows.get_child_count() - 1),"最新にだけ左罫線を表示する")
 		_check_actor_crest(row,event)
 		var arrow := row.find_child("LogArrow",true,false) as Label
 		_expect(arrow != null and arrow.text == ("→" if not event.target.is_empty() else ""),
 			"対象がある行でだけ矢印を表示する")
-		_expect(columns.get_theme_constant("separation") <= 6 and columns.get_child(0).size.x <= 72
-			and columns.get_child(2).size.x <= 72,"戦闘ログの短い列を詰める")
+		var target := row.find_child("LogTarget",true,false) as Label
+		var action := row.find_child("LogAction",true,false) as Label
+		var result := row.find_child("LogResult",true,false) as Label
+		var action_gap := action.get_global_rect().position.x - target.get_global_rect().end.x
+		var result_gap := result.get_global_rect().position.x - action.get_global_rect().end.x
+		_expect(result_gap > 0 and action_gap > result_gap,"行動の左は通常の列間より余白を広く取る")
 		for key: String in keys:
 			var label := row.find_child("Log"+key,true,false) as Label
 			if not _expect(label != null,"行動ログに列がある: "+key):
@@ -2116,6 +2121,9 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 				positions[key] = x
 			elif positions.has(key):
 				_expect(is_equal_approx(x,positions[key]),"ログの各列は行で横ずれしない: "+key)
+			if key in ["Actor","Target"] and label.text == screen.game.data.enemies.drone.name:
+				var width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+				_expect(label.size.x >= width and label.get_line_count() == 1,"監視ドローンの名前は1行で収まる")
 			if key == "Actor":
 				_expect(label.text == event.actor,"行動者を時系列で表示する")
 			elif key == "Target":
