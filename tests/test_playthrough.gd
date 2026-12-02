@@ -1948,6 +1948,7 @@ func _check_unit_formation_editor() -> void:
 	screen._render()
 	await _frames()
 	await _click("OpenUnitFormation")
+	_expect(_label("FormationHint") == "ユニットを選んで配置を変更","配置の案内ではユニットと呼ぶ")
 	var board := screen.find_child("UnitFormationGrid",true,false) as GridContainer
 	_expect(board != null and board.columns == 3 and board.get_child_count() == 18,"編集画面も横3×縦6")
 	_expect(screen.find_child("CloseLoadout",true,false) == null,"編成管理と配置を同時に操作しない")
@@ -1955,6 +1956,7 @@ func _check_unit_formation_editor() -> void:
 	if not _expect(trace != null,"出撃ユニットの家紋を表示する"):
 		return
 	await _mouse(trace.get_global_rect().get_center())
+	_expect(_label("FormationHint") == "光るマスへ移動／別のユニットと入れ替え","選択後もユニットと呼ぶ")
 	_expect(screen.find_child("FormationTarget_0_2",true,false) != null and screen.find_child("FormationTarget_2_2",true,false) == null,
 		"選択後に枠が収まる置き先だけを示す")
 	await _click("FormationTile_0_2")

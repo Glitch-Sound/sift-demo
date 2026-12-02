@@ -1312,7 +1312,8 @@ func _unit_formation() -> void:
 		panel.add_theme_constant_override("separation",28)
 	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
 	_label(panel,"ユニット配置",20 * zoom if portrait else 26,TEXT)
-	var hint := _label(panel,"家紋を選んで配置を変更" if _formation_selected.is_empty() else "光るマスへ移動／別の家紋と入れ替え",16 * zoom,MUTED)
+	var hint := _label(panel,"ユニットを選んで配置を変更" if _formation_selected.is_empty() else "光るマスへ移動／別のユニットと入れ替え",(14 if portrait else 16) * zoom,MUTED)
+	hint.name = "FormationHint"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var stage := CenterContainer.new()
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
