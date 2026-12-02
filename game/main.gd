@@ -44,6 +44,8 @@ const BATTLE_INFO_CREST_EDGE := 22
 const BATTLE_STAGE_WEIGHT := 0.66
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
+const PART_COLUMN_GAP := 6
+const PART_ACTION_WIDTH := 68.0
 const LOG_COLUMN_GAP := 16
 const LOG_ACTION_INSET := 8
 # 極端に長い名前のために、最小幅で他の列が押し出されるのを防ぐ。
@@ -1618,35 +1620,43 @@ func _parts(parent: VBoxContainer) -> void:
 	_button(toolbar,"予備品を整理",_open_storage,"PartsStorage").disabled = game.reserve_count() == 0
 	var list := _scroll(parent,_editor_scroll)
 	list.get_parent().name = "PartsScroll"
+	var table := _column(list,7)
+	table.name = "PartsTable"
 	for in_use in [true,false]:
-		_label(list,"採用中" if in_use else "予備品",16,CYAN)
+		_label(table,"採用中" if in_use else "予備品",16,CYAN)
 		var count := 0
 		for instance in game.inventory:
 			if instance.owner.is_empty() == in_use:
 				continue
 			count += 1
-			_part_row(list,instance)
+			_part_row(table,instance)
 		if count == 0:
-			_label(list,"なし",14,FAINT)
+			_label(table,"なし",14,FAINT)
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
 func _part_row(parent: Control, instance: Dictionary) -> void:
 	var item: Dictionary = game.data.items[instance.key]
-	var row := _row(parent,8)
-	var name := _label(row,"%s #%02d" % [item.name,instance.id],15,TEXT)
+	var row := _row(parent,PART_COLUMN_GAP)
+	var name := _part_cell(row,"Name",instance.id,"%s #%02d" % [item.name,instance.id],146.0,TEXT,15)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label(row,"%s   %s" % [KIND[item.kind],_effect_note(item)],13,MUTED)
+	_part_cell(row,"Kind",instance.id,KIND[item.kind],66.0,MUTED)
+	_part_cell(row,"Effect",instance.id,_effect_note(item),104.0,MUTED)
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
-	_label(row,"容量 %d" % int(item.cost),13,RED if not issue.is_empty() else MUTED).name = "PartCapacity_%d" % instance.id
+	var owner_name := ""
 	if adopted:
-		var label := "共通" if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
-		_label(row,label,13,LIME)
-		_button(row,"外す",func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id).disabled = not game.can_edit(item.kind)
+		owner_name = "共通" if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
+	_part_cell(row,"Capacity",instance.id,"容量 %d" % int(item.cost),52.0,RED if not issue.is_empty() else MUTED)
+	_part_cell(row,"Owner",instance.id,owner_name,48.0,LIME)
+	if adopted:
+		var remove := _button(row,"外す",func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id)
+		_layout_part_action(remove)
+		remove.disabled = not game.can_edit(item.kind)
 	else:
 		var owner := Session.HOME_OWNER if item.kind == "maintenance" else _member
 		var adopt := _button(row,"採用",func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
+		_layout_part_action(adopt)
 		var can_edit := game.can_edit(item.kind)
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
@@ -1658,6 +1668,17 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 			adopt.tooltip_text = issue
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
 			adopt.tooltip_text = "ギアの共通枠は%d個まで。" % Capacity.GEAR_SLOTS
+
+func _part_cell(row: Control, column: String, id: int, value: String, width: float, color: Color, text_size := 13) -> Label:
+	var cell := _wrap(row,value,text_size,color)
+	cell.name = "Part%s_%d" % [column,id]
+	cell.custom_minimum_size.x = width
+	cell.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return cell
+
+func _layout_part_action(button: Button) -> void:
+	button.custom_minimum_size.x = PART_ACTION_WIDTH
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 func _protocols(parent: VBoxContainer) -> void:
 	if not game.active.has(_member):

@@ -119,6 +119,7 @@ func _play() -> void:
 		await _click("Loadout")
 	await _check_unit_formation_editor()
 	_check_first_part_preview()
+	_check_part_columns()
 	await _check_allocation_ui()
 	game = screen.game
 	await _click("CloseLoadout")
@@ -1806,6 +1807,36 @@ func _check_tile_mark(identifier: String, kind: String, meaning: String) -> void
 	else:
 		_expect(icon != null and sample != null and icon.texture == sample.texture and minf(icon.size.x,icon.size.y) >= 20.0,
 			"マスと凡例が同じ SVG を使う: " + meaning)
+
+# REQ-018-S01
+func _check_part_columns() -> void:
+	var table := screen.find_child("PartsTable",true,false) as Control
+	if _expect(table != null,"部品をひとつの一覧にまとめる"):
+		var content := table.get_parent() as Control
+		var title := table.get_child(0) as Label
+		var first := screen.find_child("PartName_1",true,false) as Label
+		var action := screen.find_child("Remove_1",true,false) as Button
+		_expect(is_equal_approx(title.global_position.x,content.global_position.x)
+			and is_equal_approx(first.global_position.x,content.global_position.x)
+			and is_equal_approx(action.get_global_rect().end.x,content.get_global_rect().end.x),
+			"見出しと部品名を左に、操作ボタンを右に揃える")
+	var reference: Array[float] = []
+	for id in [1,2,3,4]:
+		var columns: Array[float] = []
+		var control_names := ["PartName_", "PartKind_", "PartEffect_", "PartCapacity_", "PartOwner_", "Remove_" if id <= 2 else "Equip_"]
+		for prefix in control_names:
+			var cell := screen.find_child(prefix + str(id),true,false) as Control
+			if not _expect(cell != null,"部品の要素を個別の列に表示する: " + prefix):
+				return
+			columns.append(cell.global_position.x)
+		if reference.is_empty():
+			reference = columns
+		else:
+			_expect(columns == reference,"種別、効果、装着先が違っても採用中と予備品の列を揃える")
+	_expect(_label("PartKind_1") == "ギア" and _label("PartKind_3") == "エネルギー"
+		and _label("PartEffect_1") == "攻撃 威力 +5" and _label("PartEffect_2") == "防御 +2"
+		and _label("PartOwner_1") == "TRACE" and _label("PartOwner_3").is_empty(),
+		"部品の種別、効果、装着先をそれぞれの列で確認できる")
 
 # REQ-018-S01
 func _check_first_part_preview() -> void:
