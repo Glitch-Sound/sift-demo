@@ -189,7 +189,7 @@ func _play() -> void:
 	await _capture("05-maintenance")
 
 	var expedition := Expedition.new(game.seed)
-	if not _expect(expedition.reach_ai(),"新しい探索区画を経由して最終AIに到達: " + str(expedition.errors)):
+	if not _expect(expedition.reach_ai(true,true),"新しい探索区画を経由して最終AIの手前に到達: " + str(expedition.errors)):
 		quit(1)
 		return
 	game = expedition.game
@@ -201,15 +201,9 @@ func _play() -> void:
 	_expect(game.active.size() == 3 and game.registered_base.x > 16,"3ユニットを稼働し、東のノードを帰還先にする")
 	var ai_tile := screen.find_child("Tile_%d_%d" % [Expedition.AI.x,Expedition.AI.y],true,false) as Control
 	_expect(ai_tile != null and ai_tile.tooltip_text.contains("旧人類 AI"),"地図で最終AIの現在地を確認できる")
-	if window_probe:
-		for dims in [Vector2i(800,540),Vector2i(1200,800)]:
-			await _resize_for_probe(dims)
-			_check_visible_controls(["MapPanel","ResourcePanel","Interact"])
-			var interact := screen.find_child("Interact",true,false) as Button
-			_expect(interact != null and interact.text == "AI と交戦","最終AIでは現地操作を使える")
-			await _capture("field-boss-action-%dx%d" % [dims.x,dims.y])
-	await _send_key(KEY_E)
-	_expect(game.combat != null,"最終AIの現地ではEで交戦できる")
+	if not await _check_boss_confirmation():
+		quit(1)
+		return
 	await _battle(true,true)
 	_expect(game.completed and game.position == Expedition.AI,"ゲーム画面経由で旧人類 AI を停止する")
 	_expect(_label("RunState") == "走破完了","決着表示が探索画面に残る")
@@ -242,6 +236,43 @@ func _play() -> void:
 	await _check_coach_marks()
 	print("起動画面から走破: " + ("失敗" if failed else "成功"))
 	quit(int(failed))
+
+# REQ-010-S03
+func _check_boss_confirmation() -> bool:
+	var game = screen.game
+	var tile_id := "Tile_%d_%d" % [Expedition.AI.x,Expedition.AI.y]
+	var before: int = game.maintenance
+	var cycles: int = game.cycles
+	var unit: String = game.active.pop_back()
+	await _tile(Expedition.AI.x,Expedition.AI.y)
+	if not _expect(screen.find_child("BossConfirmation",true,false) != null and game.combat == null,
+		"最終AIのマスへの移動だけで交戦確認を開く"):
+		return false
+	_expect(screen.find_child("Interact",true,false) == null,"探索画面の右下に交戦ボタンを置かない")
+	var fight := screen.find_child("ConfirmBoss",true,false) as Button
+	_expect(fight != null and fight.disabled and _label("BossConfirmationText").contains("3体"),
+		"稼働数が2体なら交戦を無効にし、必要数を知らせる")
+	await _send_key(KEY_DOWN)
+	_expect(game.position == Expedition.AI and game.combat == null and game.maintenance == before - game.move_cost(),
+		"確認中は背後の移動を操作できない")
+	await _click("DeclineBoss")
+	_expect(screen.find_child("BossConfirmation",true,false) == null and game.combat == null and game.cycles == cycles,
+		"見送りで探索に戻り、戦闘と帰還は発生しない")
+	game.active.append(unit)
+	await _click(tile_id)
+	_expect(screen.find_child("BossConfirmation",true,false) != null and game.combat == null,
+		"同じマスを押すと確認を開き直せる")
+	if window_probe or display_probe:
+		for dims in [Vector2i(800,540),Vector2i(1200,800)]:
+			await _resize_for_probe(dims)
+			_check_visible_controls(["BossConfirmation","DeclineBoss","ConfirmBoss"])
+			await _capture("boss-confirmation-%dx%d" % [dims.x,dims.y])
+	await _send_key(KEY_ESCAPE)
+	_expect(screen.find_child("BossConfirmation",true,false) == null and game.combat == null,"Escは交戦を見送る")
+	await _send_key(KEY_E)
+	_expect(screen.find_child("BossConfirmation",true,false) != null and game.combat == null,"Eで交戦せず確認を開く")
+	await _click("ConfirmBoss")
+	return _expect(game.combat != null and game.combat.allies.size() == 3,"交戦するを選ぶと3体で戦闘を開始する")
 
 # REQ-034-S01
 func _check_startup_prologue() -> void:
@@ -3150,9 +3181,9 @@ func _click(identifier: String) -> void:
 		return
 	_check_dialog_footer(identifier,control)
 	match identifier:
-		"PrologueContinue","CoachDone","DismissReturn","DismissRecruitment","ContinueBattle","ConfirmLoot":
+		"PrologueContinue","CoachDone","DismissReturn","DismissRecruitment","ContinueBattle","ConfirmLoot","ConfirmBoss":
 			_check_button_role(control,"PrimaryAction")
-		"CloseFacilities","CloseResources","CloseLoadout","CloseStorage","ClaimAllLoot","OpenJoinedLoadout":
+		"CloseFacilities","CloseResources","CloseLoadout","CloseStorage","ClaimAllLoot","OpenJoinedLoadout","DeclineBoss":
 			_check_button_role(control,"")
 		"ConfirmDiscard":
 			_check_button_role(control,"DangerAction")
@@ -3181,7 +3212,7 @@ func _check_button_role(button: Button, role: String) -> void:
 # REQ-035-S01
 func _check_dialog_footer(identifier: String, control: Control) -> void:
 	if identifier not in ["CloseResources","ApplyBudget","CloseLoadout","CloseFacilities","OpenJoinedLoadout",
-			"DismissRecruitment","DismissReturn","CloseStorage","ConfirmDiscard","ConfirmLoot","ContinueBattle","ClaimAllLoot"]:
+			"DismissRecruitment","DismissReturn","CloseStorage","ConfirmDiscard","ConfirmLoot","ContinueBattle","ClaimAllLoot","DeclineBoss","ConfirmBoss"]:
 		return
 	var dialog := control.get_parent()
 	while dialog != null and not dialog is PanelContainer:

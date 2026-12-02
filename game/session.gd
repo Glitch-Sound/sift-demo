@@ -576,14 +576,19 @@ func _grow_capacity_budget(bonus: int) -> void:
 	_budgets.software += software_bonus
 	_budgets.skill += software_bonus
 
+## 最終 AI との交戦に必要な稼働数が足りない理由を返す。足りる場合は空文字。
+func boss_party_issue() -> String:
+	var required := int(data.get("boss_min_party",1))
+	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
+
 ## 現在地で最終 AI との交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
 	if tile_at(position) == "A":
-		var required := int(data.get("boss_min_party",1))
-		if active.size() < required:
-			return _reject("最終AIとの交戦には、稼働中のユニットが%d体必要。" % required)
+		var issue := boss_party_issue()
+		if not issue.is_empty():
+			return _reject(issue)
 		return start_battle(data.boss_group,true)
 	return _reject("現在地に調べるものがない。")
 

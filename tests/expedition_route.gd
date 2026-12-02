@@ -21,7 +21,7 @@ func _init(seed: int) -> void:
 	game = Session.new(Tuning.read().data,seed)
 
 ## リレーを更新しながら、通常のゲーム操作で最終AIへ到達する。
-func reach_ai(take_supplies := true) -> bool:
+func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	if not _walk([Vector2i(2,1),Vector2i(3,1)]) or not _return():
 		return false
 	_equip("maintenance_cell","party")
@@ -70,7 +70,7 @@ func reach_ai(take_supplies := true) -> bool:
 	if not _walk(core) or not _checkpoint():
 		return false
 	_equip("flux_core","pulse")
-	return _walk([Vector2i(21,2),Vector2i(20,2),Vector2i(19,2),Vector2i(18,2),Vector2i(17,2),AI])
+	return _walk([Vector2i(21,2),Vector2i(20,2),Vector2i(19,2),Vector2i(18,2),Vector2i(17,2)]) and (stop_before_ai or _walk([AI]))
 
 ## 報酬まで精算し、全滅や自動帰還がなければ真を返す。
 func settle() -> bool:

@@ -8,7 +8,7 @@
   "compute": {
     "max_amount": 999,
     "initial_goal": 100,
-    "facility_increment": 50,
+    "facility_increment": 110,
     "intake_cycles": 10,
     "enemy_drop_percent": 25,
     "enemy_amount": 25,
