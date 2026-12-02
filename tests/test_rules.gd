@@ -73,6 +73,8 @@ func _run() -> void:
 	_test_no_growth()
 	_test_action_miss()
 	_test_action_effect()
+	_test_relay_without_recruit()
+	_test_boss_party_size()
 	print("ルール検証: %d 件、失敗 %d 件" % [checks, failures])
 	quit(int(failures > 0))
 
@@ -305,6 +307,8 @@ func _test_gear_action() -> void:
 	game.remove_line("sift",1)
 	game.equip(game.grant("actions"),"sift")
 	game.inventory.reverse()
+	game.data.enemies.ai.speed = 6
+	game.data.enemies.ai.armor = 3
 	game.start_battle(["ai"],false)
 	var a: Dictionary = game.step_battle()
 	var b: Dictionary = game.step_battle()
@@ -323,6 +327,8 @@ func _test_gear_action() -> void:
 	_expect(not game.set_line("sift",1,"enemy",gear_action),"外したギアを新しい行には設定できない")
 	game.set_line("sift",1,"enemy","gear:%d" % scatter)
 	game.equip(game.grant("actions"),"sift")
+	game.data.enemies.ai.speed = 6
+	game.data.enemies.ai.armor = 3
 	game.start_battle(["ai"],false)
 	a = game.step_battle()
 	b = game.step_battle()
@@ -1628,3 +1634,43 @@ func _test_action_effect() -> void:
 	_expect(not event.get("failed",true) and event.success_percent == 100 and event.damage == 5
 		and event.get("armor_reduction",0) == 3 and battle.enemies[0].hp == 19,
 		"モジュールとLUKは成功率を補正し、成功後は威力とATK、DEFから効果を算出する")
+
+# REQ-008-S04
+func _test_relay_without_recruit() -> void:
+	var game = _session()
+	var relay := Vector2i(11,5)
+	var before: int = game.total_capacity()
+	game.position = relay + Vector2i.LEFT
+	var arrived: bool = game.move(Vector2i.RIGHT)
+	_expect(arrived and game.owned_facilities.has(relay) and not game.connected_facilities.has(relay)
+		and game.recruited == ["sift"] and game.recruitment_notice.is_empty() and game.total_capacity() == before,
+		"加入設定のないノードでは確保だけを行う")
+	_expect(game.connect_facility(relay) and game.register_base() and game.registered_base == relay,
+		"加入のないノードも接続と帰還先登録が可能")
+
+# REQ-010-S02
+func _test_boss_party_size() -> void:
+	var game = _session()
+	var found := false
+	for y in game.data.map.size():
+		var x: int = game.data.map[y].find("A")
+		if x >= 0:
+			game.position = Vector2i(x,y)
+			found = true
+	if not found:
+		_expect(false,"調整データに最終AIがいる")
+		return
+	game._secure_facility(game.data.facilities["6,1"])
+	game.dismiss_recruitment()
+	game.set_active("pulse",true)
+	var before: int = game.maintenance
+	var starts: bool = game.interact()
+	_expect(game.active.size() == 2 and not starts and game.combat == null and game.maintenance == before
+		and game.cycles == 0 and game.notice.contains("3体"),"最終AIは2体の稼働では交戦せず理由を示す")
+	if starts:
+		return
+	game._secure_facility(game.data.facilities["2,5"])
+	game.dismiss_recruitment()
+	game.set_active("patch",true)
+	_expect(game.interact() and game.combat != null and game.combat.allies.size() == 3 and game.cycles == 0,
+		"3体ならレベルや周期による制限なしに交戦できる")

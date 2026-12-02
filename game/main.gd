@@ -81,6 +81,7 @@ const PAGE_MARGIN := Vector2i(28,18)
 const OVERLAY_VERTICAL_INSET := 56.0
 const MIN_WINDOW_SIZE := Vector2i(800,540)
 const TILE_GAP := 2
+const MAP_DENSITY_COLUMNS := 17
 const MIN_TILE_EDGE := 30
 const MAX_TILE_EDGE := 42
 const TILE_SYMBOL_EDGE := 22
@@ -794,11 +795,12 @@ func _map_legend_item(parent: Control, kind: String, caption_first := "") -> voi
 
 func _fit_map(area: ScrollContainer, grid: GridContainer, resources: Control) -> void:
 	var rows: int = game.data.map.size()
-	var gaps := Vector2(grid.columns-1,rows-1) * TILE_GAP
+	var columns := mini(grid.columns,MAP_DENSITY_COLUMNS)
+	var gaps := Vector2(columns-1,rows-1) * TILE_GAP
 	# 演算欄に幅を足した分は、地図の密度を変えずに周囲の空きマスから使う。
 	var sidebar := _field_sidebar_width()
 	var preferred_width := area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
-	var space := (Vector2(minf(area.size.x,preferred_width),area.size.y)-gaps)/Vector2(grid.columns,rows)
+	var space := (Vector2(minf(area.size.x,preferred_width),area.size.y)-gaps)/Vector2(columns,rows)
 	var edge := clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
 	for cell in grid.get_children():
 		cell.custom_minimum_size = Vector2(edge,edge)
@@ -858,7 +860,8 @@ func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保。接続は現地で行う（容量 %d）。" % int(site.connection_cost)
 	tip += "\n現在の帰還先 %s。接続後に別途登録できる。" % game.base_name(game.registered_base)
 	var key: String = site.recruit
-	tip += "\n加入済み  %s" % game.data.characters[key].name if game.recruited.has(key) else "\n加入  %s" % _recruit_name(key)
+	if not key.is_empty():
+		tip += "\n加入済み  %s" % game.data.characters[key].name if game.recruited.has(key) else "\n加入  %s" % _recruit_name(key)
 	return tip
 
 func _interact() -> void:

@@ -1,0 +1,163 @@
+extends RefCounted
+## 既定配置の東ルートを、実際の移動・帰還・戦闘で試走する。
+
+const Session := preload("res://game/session.gd")
+const Tuning := preload("res://game/tuning.gd")
+const AI := Vector2i(17,1)
+const HOME := Vector2i(1,1)
+const PULSE := Vector2i(6,1)
+const PATCH := Vector2i(2,5)
+const KEEP := ["force","actions","scatter","cells","maintenance_cell","coil","reinforced_mesh","repair_cache","capacitor","phase_lance","flux_core"]
+
+var game: Session
+var encounters := 0
+var elite_encounters := 0
+var encounter_keys := {}
+var acquisitions := {}
+var relays := 0
+var errors: Array[String] = []
+
+func _init(seed: int) -> void:
+	game = Session.new(Tuning.read().data,seed)
+
+## リレーを更新しながら、通常のゲーム操作で最終AIへ到達する。
+func reach_ai(take_supplies := true) -> bool:
+	if not _walk([Vector2i(2,1),Vector2i(3,1)]) or not _return():
+		return false
+	_equip("maintenance_cell","party")
+	_equip("force","sift")
+	_equip("actions","sift")
+	game.set_trigger("sift",0,"ally_hp_cross_below","heal")
+	game.move_line("sift",1,-1)
+	if not _walk([Vector2i(2,1),Vector2i(3,1),Vector2i(4,1),Vector2i(5,1),PULSE]) or not _checkpoint():
+		return false
+	game.set_active("pulse",true)
+	game.set_line("pulse",0,"enemy","skill:surge")
+	if not _walk([Vector2i(5,1),Vector2i(5,2),Vector2i(5,3),Vector2i(5,4),Vector2i(5,5),Vector2i(4,5),Vector2i(3,5),PATCH]) or not _checkpoint():
+		return false
+	_allocate_expedition(17,1)
+	game.set_active("patch",true)
+	game.set_line("patch",0,"low","skill:mend")
+	_weapon("scatter","patch",1)
+	_equip("cells","sift")
+	_equip("force","pulse")
+	var reserve_outing := [Vector2i(3,5),Vector2i(4,5),Vector2i(5,5),Vector2i(6,5),Vector2i(6,6),Vector2i(7,6),Vector2i(8,6)]
+	if take_supplies and (not _walk(reserve_outing) or not _return()):
+		return false
+	if not _walk(_east_from(3,11,5)) or not _checkpoint():
+		return false
+	if not _walk([Vector2i(11,4),Vector2i(12,4),Vector2i(12,5),Vector2i(13,5),Vector2i(14,5),Vector2i(15,5)]) or not _checkpoint():
+		return false
+	var cooling := _east_from(16,21,5) + [Vector2i(21,6),Vector2i(21,7),Vector2i(21,8)]
+	if not _walk(cooling) or not _checkpoint():
+		return false
+	_weapon("coil","patch",1)
+	_equip("reinforced_mesh","pulse")
+
+	var side := [Vector2i(22,8),Vector2i(23,8),Vector2i(23,9),Vector2i(23,10),Vector2i(24,10),Vector2i(25,10),
+		Vector2i(26,10),Vector2i(26,9),Vector2i(26,8)]
+	if not _walk(side + _east_from(27,29,8)) or not _checkpoint():
+		return false
+	_equip("capacitor","party")
+	_equip("repair_cache","patch")
+	game.set_line("patch",0,"low","skill:restore")
+	if not _walk([Vector2i(29,7),Vector2i(29,6),Vector2i(29,5),Vector2i(29,4),Vector2i(29,3),Vector2i(29,2)]) or not _checkpoint():
+		return false
+	_weapon("phase_lance","pulse",0)
+	game.set_line("pulse",1,"enemy","skill:surge")
+	var core := [Vector2i(28,2),Vector2i(27,2),Vector2i(27,1),Vector2i(26,1),Vector2i(25,1),Vector2i(24,1),
+		Vector2i(24,2),Vector2i(23,2),Vector2i(22,2)]
+	if not _walk(core) or not _checkpoint():
+		return false
+	_equip("flux_core","pulse")
+	return _walk([Vector2i(21,2),Vector2i(20,2),Vector2i(19,2),Vector2i(18,2),Vector2i(17,2),AI])
+
+## 報酬まで精算し、全滅や自動帰還がなければ真を返す。
+func settle() -> bool:
+	var old_pos := game.position
+	if game.combat != null:
+		encounters += 1
+		for actor in game.combat.enemies:
+			encounter_keys[actor.key] = true
+			if actor.key in ["sentinel","warden"] and game.position != AI:
+				elite_encounters += 1
+		while game.combat != null:
+			game.step_battle()
+	if game.summary.get("result") == "wipe":
+		return _fail("全滅 %s" % old_pos)
+	if not game.loot.is_empty() or not game.summary.is_empty():
+		var remaining := game.reserve_free()
+		var decisions: Array[bool] = []
+		var kept := {}
+		for key in game.loot:
+			var take: bool = remaining > 0 and key in KEEP and not kept.has(key) and _is_useful(key)
+			decisions.append(take)
+			if take:
+				kept[key] = true
+				acquisitions[key] = true
+				remaining -= 1
+		if not game.confirm_loot(decisions):
+			return _fail("獲得を確定できない")
+	game.dismiss_recruitment()
+	if not game.return_alert.is_empty():
+		var reason: String = game.return_alert.reason
+		game.dismiss_return_alert()
+		return _fail("%s %s" % [old_pos,reason])
+	return true
+
+func _east_from(first: int,last: int,y: int) -> Array:
+	var points := []
+	for x in range(first,last+1):
+		points.append(Vector2i(x,y))
+	return points
+
+func _walk(points: Array) -> bool:
+	for point: Vector2i in points:
+		if game.tile_at(point) in ["X","D"] and not game.opened.has(point):
+			if not game.clear_tile(point) or not settle():
+				return _fail("開通 %s" % point)
+		if not game.move(point - game.position) or not settle() or game.position != point:
+			return _fail("到達 %s" % point)
+	return true
+
+func _return() -> bool:
+	if not game.return_to_base():
+		return _fail("帰還できない")
+	return true
+
+func _checkpoint() -> bool:
+	var old := game.registered_base
+	if not game.connect_facility(game.position) or not game.register_base():
+		return _fail("ノード接続")
+	if not game.disconnect_facility(old):
+		return _fail("以前のノードを解除")
+	relays += 1
+	return _return()
+
+func _allocate_expedition(energy: int, network: int) -> void:
+	var amount := energy + network
+	var budget := game.capacity_budget()
+	budget.software -= amount
+	budget.skill -= amount
+	budget.hardware += amount
+	budget.maintenance += energy
+	budget.facility += network
+	game.apply_capacity_plan(budget)
+
+func _equip(key: String, owner: String) -> int:
+	for item in game.inventory:
+		if item.key == key and item.owner.is_empty() and game.equip(item.id,owner):
+			return item.id
+	return -1
+
+func _weapon(key: String, owner: String, line: int) -> void:
+	var id := _equip(key,owner)
+	if id > 0:
+		game.set_line(owner,line,"enemy","gear:%d" % id)
+
+func _is_useful(key: String) -> bool:
+	return game.inventory.filter(func(item): return item.key == key).size() < (2 if key in ["force","cells"] else 1)
+
+func _fail(message: String) -> bool:
+	errors.append("%s: %s / %s / 周期%d / EN%d" % [message,game.position,game.notice,game.cycles,game.maintenance])
+	return false

@@ -1,7 +1,7 @@
 {
   "seed": 7419,
   "capacity": 100,
-  "recruit_capacity_bonus": 10,
+  "recruit_capacity_bonus": 24,
   "max_party": 3,
   "progression": {"level_cap":8,"xp_per_win":1,"xp_first":3,"xp_increment":1,"capacity_per_level":2},
   "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"luck_per_point":1,"dry_round_limit":3},
@@ -39,31 +39,43 @@
   "normal_battle_seconds": 1.15,
   "fast_battle_seconds": 0.09,
   "map": [
-    "#################",
-    "#B.CX.F..A#######",
-    "#.###.##D.#######",
-    "#..C..R...##....#",
-    "#.##D.###.#C.##.#",
-    "#.F..C....D.....#",
-    "#####...C.#######",
-    "######.##.#######",
-    "######....#######",
-    "########.########",
-    "########C########",
-    "#################"
+    "###############################",
+    "#B.CX.F...#######A#####...C.###",
+    "#.###.##D.#######..C..F..D...F#",
+    "#..C..R...##....#############.#",
+    "#.##D.###.#C.##.#############.#",
+    "#.F..C....DF...F.D.C..###....C#",
+    "#####...C.###########.###.###.#",
+    "######.##.###########.###.###.#",
+    "######....###########F....CX.F#",
+    "########.##############.##.####",
+    "########C##############..C.####",
+    "###############################"
   ],
   "facilities": {
     "1,1": {"name":"中継ノード 01","connection_cost":1,"recruit":""},
     "6,1": {"name":"観測ノード","connection_cost":2,"recruit":"pulse"},
-    "2,5": {"name":"修復ノード","connection_cost":3,"recruit":"patch"}
+    "2,5": {"name":"修復ノード","connection_cost":3,"recruit":"patch"},
+    "11,5": {"name":"搬送ノード","connection_cost":2,"recruit":""},
+    "15,5": {"name":"隔壁ノード","connection_cost":2,"recruit":""},
+    "21,8": {"name":"冷却ノード","connection_cost":3,"recruit":""},
+    "29,8": {"name":"深層中継ノード","connection_cost":3,"recruit":""},
+    "29,2": {"name":"制御中継ノード","connection_cost":3,"recruit":""},
+    "22,2": {"name":"中枢前ノード","connection_cost":4,"recruit":""}
   },
   "chests": {
-    "3,1":["force","mesh","actions"],
-    "3,3":["maintenance_cell","slots","patch_kit"],
-    "5,5":["scatter","force","cells"],
-    "8,6":["slots","cells"],
-    "11,4":["clock","patch_kit"],
-    "8,10":["cells","patch_kit"]
+    "3,1": ["force","mesh","actions"],
+    "3,3": ["maintenance_cell","slots","patch_kit"],
+    "5,5": ["scatter","force","cells"],
+    "8,6": ["slots","cells"],
+    "11,4": ["clock","patch_kit"],
+    "8,10": ["cells","patch_kit"],
+    "19,5": ["coil","reinforced_mesh"],
+    "26,8": ["repair_cache","cells"],
+    "25,10": ["capacitor","clock"],
+    "29,5": ["phase_lance","mesh"],
+    "26,1": ["flux_core","actions"],
+    "19,2": ["reinforced_mesh","repair_cache"]
   },
   "characters": {
     "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"luck":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"luck":0.5},"skill":""},
@@ -71,22 +83,29 @@
     "patch":{"name":"PATCH","call":"医療ユニット","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"luck":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"luck":1},"skill":"mend"}
   },
   "skills": {
-    "surge":{"name":"過負荷","effect":"attack","power":8,"cost":0},
-    "mend":{"name":"修復パルス","effect":"heal","power":9,"cost":1},
-    "kit":{"name":"簡易修復","effect":"heal","power":5,"cost":2}
+    "surge": {"name":"過負荷","effect":"attack","power":8,"cost":0},
+    "mend": {"name":"修復パルス","effect":"heal","power":9,"cost":1},
+    "kit": {"name":"簡易修復","effect":"heal","power":5,"cost":2},
+    "restore": {"name":"分散修復","effect":"heal","power":12,"cost":2}
   },
   "field_heal":{"power":6,"cost":2},
   "items": {
-    "cutter":{"name":"切断ブレード","kind":"gear","cost":4,"stat":"power","value":5,"accuracy_bonus":-1},
-    "scatter":{"name":"散弾投射器","kind":"gear","cost":6,"stat":"power","value":8,"accuracy_bonus":-12},
-    "force":{"name":"筋力コア","kind":"stat","cost":3,"stat":"attack","value":2},
-    "cells":{"name":"増設セル","kind":"stat","cost":2,"stat":"hp","value":5},
-    "clock":{"name":"加速セル","kind":"stat","cost":2,"stat":"speed","value":3},
-    "mesh":{"name":"積層メッシュ","kind":"gear","cost":3,"stat":"armor","value":2,"guard_chance":20,"guard_bonus":1},
-    "maintenance_cell":{"name":"エネルギーセル","kind":"maintenance","cost":4,"stat":"maintenance","value":6},
-    "slots":{"name":"行メモリ","kind":"slots","cost":2,"stat":"slots","value":1},
-    "actions":{"name":"トリガーメモリ","kind":"triggers","cost":6,"stat":"triggers","value":1},
-    "patch_kit":{"name":"修復ルーチン","kind":"skill","cost":2,"stat":"skill","value":"kit"}
+    "cutter": {"name":"切断ブレード","kind":"gear","cost":4,"stat":"power","value":5,"accuracy_bonus":-1},
+    "scatter": {"name":"散弾投射器","kind":"gear","cost":6,"stat":"power","value":8,"accuracy_bonus":-12},
+    "force": {"name":"筋力コア","kind":"stat","cost":3,"stat":"attack","value":2},
+    "cells": {"name":"増設セル","kind":"stat","cost":2,"stat":"hp","value":5},
+    "clock": {"name":"加速セル","kind":"stat","cost":2,"stat":"speed","value":3},
+    "mesh": {"name":"積層メッシュ","kind":"gear","cost":3,"stat":"armor","value":2,"guard_chance":20,"guard_bonus":1},
+    "maintenance_cell": {"name":"エネルギーセル","kind":"maintenance","cost":4,"stat":"maintenance","value":6},
+    "slots": {"name":"行メモリ","kind":"slots","cost":2,"stat":"slots","value":1},
+    "actions": {"name":"トリガーメモリ","kind":"triggers","cost":6,"stat":"triggers","value":1},
+    "patch_kit": {"name":"修復ルーチン","kind":"skill","cost":2,"stat":"skill","value":"kit"},
+    "coil": {"name":"誘導コイル","kind":"gear","cost":7,"stat":"power","value":9,"accuracy_bonus":-4},
+    "phase_lance": {"name":"位相ランス","kind":"gear","cost":10,"stat":"power","value":13,"accuracy_bonus":-17},
+    "reinforced_mesh": {"name":"多層シールド","kind":"gear","cost":7,"stat":"armor","value":4,"guard_chance":30,"guard_bonus":2},
+    "flux_core": {"name":"高負荷コア","kind":"stat","cost":5,"stat":"attack","value":4},
+    "capacitor": {"name":"蓄電バンク","kind":"maintenance","cost":7,"stat":"maintenance","value":11},
+    "repair_cache": {"name":"修復キャッシュ","kind":"skill","cost":5,"stat":"skill","value":"restore"}
   },
   "starting_items": [
     {"item":"cutter","owner":"sift"},
@@ -95,14 +114,19 @@
     {"item":"slots","owner":""}
   ],
   "regions": [
-    {"name":"外周区","min_x":0,"chance":0.40,"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
-    {"name":"制御区","min_x":5,"chance":0.43,"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]}
+    {"name":"外周区","min_x":0,"chance":0.4,"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
+    {"name":"制御区","min_x":5,"chance":0.43,"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
+    {"name":"搬送区","min_x":16,"chance":0.34,"groups":[["runner"],["drone"],["runner","scout"],["scout","scout"],["drone"],["sentinel"]],"drops":["force","cells","mesh","coil","slots"]},
+    {"name":"中枢区","min_x":23,"chance":0.37,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
   "enemies": {
-    "scout":{"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
-    "runner":{"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8,"luck":1},
-    "drone":{"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4,"luck":0},
-    "ai":{"name":"旧人類 AI","hp":42,"attack":9,"attack_power":3,"armor":3,"speed":6,"luck":2}
+    "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
+    "runner": {"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8,"luck":1},
+    "drone": {"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4,"luck":0},
+    "ai": {"name":"旧人類 AI","hp":118,"attack":14,"attack_power":3,"armor":8,"speed":9,"luck":5},
+    "sentinel": {"name":"重装監視機","hp":34,"attack":9,"attack_power":3,"armor":4,"speed":6,"luck":2},
+    "warden": {"name":"中枢警備機","hp":42,"attack":10,"attack_power":4,"armor":5,"speed":8,"luck":3}
   },
-  "boss_group":["ai","drone"]
+  "boss_min_party": 3,
+  "boss_group":["ai","warden"]
 }

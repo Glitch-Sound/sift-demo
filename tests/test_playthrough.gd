@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Expedition := preload("res://tests/expedition_route.gd")
 const Crest := preload("res://game/crest.gd")
 const Combat := preload("res://game/combat.gd")
 const Capacity := preload("res://game/capacity.gd")
@@ -20,7 +21,7 @@ var captured_trigger := false
 func _initialize() -> void:
 	call_deferred("_play")
 
-# REQ-010-S01
+# REQ-010-S01, REQ-043-S01
 func _play() -> void:
 	if not ResourceLoader.exists("res://game/main.tscn"):
 		_expect(false,"起動画面を読み込めない")
@@ -187,13 +188,19 @@ func _play() -> void:
 	_check_resource_gauges()
 	await _capture("05-maintenance")
 
-	await _tile(7,1)
-	await _tile(8,1)
-	await _battle(false)
-	_check_tile_mark("Tile_8_2","door","扉")
-	_check_tile_mark("Tile_9_1","ai","旧人類 AI")
-	await _capture("map-ai-door")
-	await _tile(9,1)
+	var expedition := Expedition.new(game.seed)
+	if not _expect(expedition.reach_ai(),"新しい探索区画を経由して最終AIに到達: " + str(expedition.errors)):
+		quit(1)
+		return
+	game = expedition.game
+	screen.game = game
+	screen._render()
+	await _frames()
+	_expect(expedition.relays > 2 and expedition.acquisitions.has("coil") and expedition.elite_encounters > 0,
+		"新区画のノード、新モジュール、強敵を一度の試走で確認する")
+	_expect(game.active.size() == 3 and game.registered_base.x > 16,"3ユニットを稼働し、東のノードを帰還先にする")
+	var ai_tile := screen.find_child("Tile_%d_%d" % [Expedition.AI.x,Expedition.AI.y],true,false) as Control
+	_expect(ai_tile != null and ai_tile.tooltip_text.contains("旧人類 AI"),"地図で最終AIの現在地を確認できる")
 	if window_probe:
 		for dims in [Vector2i(800,540),Vector2i(1200,800)]:
 			await _resize_for_probe(dims)
@@ -204,7 +211,7 @@ func _play() -> void:
 	await _send_key(KEY_E)
 	_expect(game.combat != null,"最終AIの現地ではEで交戦できる")
 	await _battle(true,true)
-	_expect(game.completed and game.position == Vector2i(9,1),"ゲーム画面経由で旧人類 AI を停止する")
+	_expect(game.completed and game.position == Expedition.AI,"ゲーム画面経由で旧人類 AI を停止する")
 	_expect(_label("RunState") == "走破完了","決着表示が探索画面に残る")
 	_check_resource_gauges()
 	await _capture("08-complete")
@@ -417,9 +424,10 @@ func _battle(inspect_result: bool, boss := false) -> void:
 	if boss:
 		var ranked: Array = report.get("ranked_actions",{}).get("sift",[])
 		var label := Combat.trigger_condition_name(game.data) + " → 回復"
-		_expect(captured_trigger and report.triggered.sift > 0 and ranked.size() == 2
-			and ranked[0].source == "protocol" and ranked[0].content.contains("切断ブレード #01で攻撃")
-			and ranked[1].source == "trigger" and ranked[1].content == label and ranked[1].count == report.triggered.sift,
+		var attacks := ranked.filter(func(row): return row.source == "protocol" and row.content.contains("切断ブレード #01で攻撃"))
+		var interrupts := ranked.filter(func(row): return row.source == "trigger" and row.content == label)
+		_expect(captured_trigger and report.triggered.sift > 0 and attacks.size() == 1
+			and interrupts.size() == 1 and interrupts[0].count == report.triggered.sift,
 			"最終AI戦の行動表に実際に発動した条件と回復の回数を表示する")
 	var count: int = game.loot.size()
 	var inventory_before: int = game.inventory.size()
@@ -1438,7 +1446,9 @@ func _check_dense_map() -> void:
 	var scale := root.get_stretch_transform().get_scale().x
 	var edge := 42.0 if root.size == Vector2i(1720,560) else 33.0
 	_expect(is_equal_approx(tile.size.x,edge),"左欄が縮んでも既存のセル寸法を保つ")
-	_expect(area.get_global_rect().grow(1).encloses(grid.get_global_rect()),"地図全体が凡例とともに画面に収まる")
+	_expect(area.get_global_rect().grow(1).encloses(tile.get_global_rect())
+		and (area.get_global_rect().grow(1).encloses(grid.get_global_rect()) or area.get_h_scroll_bar().visible),
+		"現在地に近いマスを表示し、広い地図はスクロールできる")
 	_expect(is_equal_approx(tile.size.x,tile.size.y) and tile.size.x < 52.0
 		and tile.size.x * scale >= 21.0,"前のマスより小さく、実寸21px以上の正方形")
 	_expect(icon != null and icon.size.x >= tile.size.x * 0.5
@@ -1458,13 +1468,14 @@ func _check_map_outside() -> void:
 	var pitch := (grid.get_child(0) as Control).size.x + 2.0
 	var core := Rect2(grid.global_position - area.global_position,grid.size)
 	var cells: Array = screen.call("_map_outside_cells",area,grid)
-	var left := floori(core.position.x/pitch)
-	var right := floori((area.size.x-core.end.x)/pitch)
-	var above := floori(core.position.y/pitch)
-	var below := floori((area.size.y-core.end.y)/pitch)
-	_expect(grid.columns == 17 and grid.get_child_count() == 204
-		and cells.size() == (17+left+right)*(12+above+below)-204 and not cells.is_empty(),
-		"17×12の地図の外側で、収まる範囲の全マスを描く")
+	var left := maxi(0,floori(core.position.x/pitch))
+	var right := maxi(0,floori((area.size.x-core.end.x)/pitch))
+	var above := maxi(0,floori(core.position.y/pitch))
+	var below := maxi(0,floori((area.size.y-core.end.y)/pitch))
+	var visible_columns := mini(grid.columns,floori((area.size.x-core.position.x+2.0)/pitch))
+	var rows: int = screen.game.data.map.size()
+	_expect(cells.size() == (visible_columns+left+right)*(rows+above+below)-visible_columns*rows and not cells.is_empty(),
+		"スクロール可能な地図の外側で、収まる範囲の全マスを描く")
 	var seen := {}
 	for cell: Rect2 in cells:
 		var step := (cell.position-core.position)/pitch
@@ -1520,7 +1531,9 @@ func _check_exploration_map() -> void:
 	var area := screen.find_child("MapArea",true,false) as ScrollContainer
 	_expect(area != null,"地図の表示範囲を確認できる")
 	var grid := screen.find_child("MapGrid",true,false) as GridContainer
-	_expect(grid != null and grid.columns == 17 and grid.get_child_count() == 17 * 12,"17列×12行のマスを表示する")
+	var map: Array = screen.game.data.map
+	_expect(grid != null and grid.columns == map[0].length() and grid.get_child_count() == grid.columns * map.size(),
+		"拡張区画を含めて設定どおりのマスを表示する")
 	for key in ["Tile_1_1","Tile_2_1","Tile_1_2"]:
 		var cell := screen.find_child(key,true,false) as Control
 		if cell != null:

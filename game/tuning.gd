@@ -136,6 +136,8 @@ static func _validate(data: Dictionary) -> String:
 	for key in ["initial_maintenance_allocation","initial_storage_allocation"]:
 		if not data.has("initial_budgets") and data.has(key) and not _integer(data[key],0):
 			return "旧形式の初期配分を確認する"
+	if not _integer(data.get("boss_min_party",1),1) or int(data.get("boss_min_party",1)) > int(data.max_party):
+		return "最終AIの最低稼働数は1以上、最大編成数以下にする"
 	if data.max_party > Formation.ALLY_LIMIT or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
 		return "最大編成は3人、回復対象の閾値は100%まで"
 	if not _seconds(data.get("normal_battle_seconds")) or not _seconds(data.get("fast_battle_seconds")):
@@ -288,7 +290,7 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 						if site.get("recruit") != "":
 							return "開始ノードの固有キャラは空にする"
 						starts += 1
-					elif site.get("recruit") == "sift" or not data.characters.has(site.get("recruit")):
+					elif site.get("recruit") != "" and (site.get("recruit") == "sift" or not data.characters.has(site.get("recruit"))):
 						return "ノードの固有キャラ参照を確認する: " + key
 					facilities += 1
 				"C":

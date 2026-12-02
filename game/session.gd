@@ -558,7 +558,7 @@ func clear_tile(point: Vector2i) -> bool:
 func _secure_facility(site: Dictionary) -> void:
 	owned_facilities[position] = true
 	var character: String = site.recruit
-	if recruited.has(character):
+	if character.is_empty() or recruited.has(character):
 		_log("%s を確保。" % site.name)
 		return
 	recruited.append(character)
@@ -581,6 +581,9 @@ func interact() -> bool:
 	if not _can_explore():
 		return false
 	if tile_at(position) == "A":
+		var required := int(data.get("boss_min_party",1))
+		if active.size() < required:
+			return _reject("最終AIとの交戦には、稼働中のユニットが%d体必要。" % required)
 		return start_battle(data.boss_group,true)
 	return _reject("現在地に調べるものがない。")
 
