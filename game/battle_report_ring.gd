@@ -1,5 +1,5 @@
 extends Control
-## 内円を指標で分け、外円をその指標に対する義体の貢献で分ける。
+## 内円を指標で分け、外円をその指標に対するユニットの貢献で分ける。
 
 const METRICS := {
 	"damage":["与ダメージ",Color("#528a96")],
@@ -16,7 +16,7 @@ var totals: Dictionary[String,int] = {}
 var _member_colors: Dictionary[String,Color] = {}
 var _rings: Dictionary[String,Array] = {}
 
-## metrics は戦闘に参加した義体IDとその実績を出撃順に並べた辞書。
+## metrics は戦闘に参加したユニットIDとその実績を出撃順に並べた辞書。
 func _init(metrics: Dictionary) -> void:
 	custom_minimum_size = Vector2(148,148)
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -42,7 +42,7 @@ func _init(metrics: Dictionary) -> void:
 		_rings[field] = segments
 	resized.connect(queue_redraw)
 
-## 戦闘に参加した義体IDの、全指標で共通の色を返す。
+## 戦闘に参加したユニットIDの、全指標で共通の色を返す。
 func member_color(member: String) -> Color:
 	return _member_colors[member]
 
@@ -55,7 +55,7 @@ func metric_span(field: String) -> Vector2:
 func metric_color(field: String) -> Color:
 	return METRICS[field][1]
 
-## 外円で指標の区画を分ける義体と、それぞれの円周上の区間を返す。
+## 外円で指標の区画を分けるユニットと、それぞれの円周上の区間を返す。
 func sectors(field: String) -> Array:
 	return _rings[field]
 

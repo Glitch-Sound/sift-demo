@@ -100,13 +100,14 @@ func _play() -> void:
 	await _click("Loadout")
 	_expect(screen.find_child("Equip_3",true,false) is Button,"通常の編成ボタンは部品タブから開く")
 	initial_mark = _crest_shape("RosterCrest_sift")
-	_expect(not initial_mark.is_empty(),"起動時に義体の紋を作る")
-	_expect(_crest_shape("PartyCrestField") == _crest_shape("PartyCrestEditor")
-		and _label("PartyNameEditor") == str(ProjectSettings.get_setting("application/config/name")),"編成は従来の見出しと共用の家紋を表示する")
-	print("初期義体の紋 %s" % str(initial_mark).sha256_text().left(12))
+	_expect(not initial_mark.is_empty(),"起動時にユニットの紋を作る")
+	_expect(screen.find_child("PartyCrestEditor",true,false) == null
+		and screen.find_child("PartyNameEditor",true,false) == null,"編成管理にクラスタ名と家紋を置かない")
+	_expect(_has_text("ユニット   1 / 3"),"編成管理の人数欄をユニットと表示する")
+	print("初期ユニットの紋 %s" % str(initial_mark).sha256_text().left(12))
 	if display_probe:
 		await _probe_overlay_sizes("LoadoutPanel",["CloseLoadout","PartsTab","Equip_3"],"loadout")
-		_expect(_crest_shape("RosterCrest_sift") == initial_mark,"リサイズしても同じ義体の紋を描く")
+		_expect(_crest_shape("RosterCrest_sift") == initial_mark,"リサイズしても同じユニットの紋を描く")
 		await _resize_for_probe(Vector2i(800,540))
 		_check_visible_controls(["CloseLoadout","PartsTab","Equip_3"])
 		await _capture("display-02-narrow-loadout")
@@ -528,7 +529,8 @@ func _check_result_columns(count: int) -> void:
 	var team := stats.find_child("ReportTeam",true,false)
 	var heading := stats.find_child("ReportActionsHeading",true,false)
 	_expect(team != null and heading != null and team.get_parent() == heading.get_parent()
-		and team.get_index() == 0 and heading.get_index() > team.get_index(),"チーム実績を左列の先頭、行動集計を下に置く")
+		and team.get_index() == 0 and heading.get_index() > team.get_index(),"クラスタ実績を左列の先頭、行動集計を下に置く")
+	_expect(team != null and team.get_child(0).get_child(0) is Label and team.get_child(0).get_child(0).text == "実績","戦闘結果の見出しを実績と表示する")
 	_check_report_actions(stats,screen.game.summary)
 	var ids := ["LootCount","ContinueBattle"]
 	if count > 0:
@@ -874,8 +876,9 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	_expect(game.registered_base == before and game.recruited.has(key) and game.owned_facilities.has(site)
 		and not game.connected_facilities.has(site) and game.used_capacity() == initial_capacity,"到着で加入し、接続と容量の使用量と帰還先は変更しない")
 	_expect(_label("ConfirmedFacility") == "%sを確保" % facility,"確保したネットワーク名を通知する")
-	_expect(_label("JoinedMember") == "%s（%s）" % [name,skill],"確保直後に義体の名前と固有スキルを表示する")
-	_expect(_crest_shape("JoinedCrest") == Crest.shape_for(key,Crest.Kind.UNIT),"加入した義体の紋を表示する")
+	_expect(_has_text("ユニットが加入"),"加入通知ではユニットと表示する")
+	_expect(_label("JoinedMember") == "%s（%s）" % [name,skill],"確保直後にユニットの名前と固有スキルを表示する")
+	_expect(_crest_shape("JoinedCrest") == Crest.shape_for(key,Crest.Kind.UNIT),"加入したユニットの紋を表示する")
 	_expect(_label("JoinedCapacity") == "総容量 +%d" % gain
 		and _label("CapacityReading").replace("\n"," ") == "%d / %d" % [initial_capacity,total_before+gain],
 		"加入の増加量と更新された総容量を同時に表示する")
@@ -1020,7 +1023,7 @@ func _check_join_text(identifier: String, key: String) -> void:
 	var font_size := label.get_theme_font_size("font_size")
 	var natural := font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size)
 	print("加入ラベル %s / %s / %s / 論理幅 %.1fpx / 一行に必要 %.1fpx / 行 %d" % [key,identifier,root.size,label.size.x,natural.x,label.get_line_count()])
-	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入する義体の名前と固有スキルを一行で表示する: " + key)
+	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入するユニットの名前と固有スキルを一行で表示する: " + key)
 
 # REQ-003-S04
 func _check_storage_switches() -> void:
@@ -1084,7 +1087,7 @@ func _check_field_recruitment() -> void:
 	game.data.max_party = max_party
 	await _click("Loadout")
 	var entry := screen.find_child("Active_pulse",true,false) as Button
-	if not _expect(entry != null and not entry.disabled and entry.text == "編成に加える","探索先の編成管理から加入済み義体を追加できる"):
+	if not _expect(entry != null and not entry.disabled and entry.text == "クラスタに加える","探索先の編成管理から加入済みユニットを追加できる"):
 		await _click("CloseLoadout")
 		return
 	_check_visible_controls(["Active_sift","Active_pulse","CloseLoadout"])
@@ -1103,14 +1106,14 @@ func _check_field_recruitment() -> void:
 		_check_visible_controls(["Active_pulse","CloseLoadout"])
 	await _capture("field-enlisted-800x540")
 	await _click("CloseLoadout")
-	_expect(screen.find_child("FieldUnit_pulse",true,false) is Button,"追加義体を探索の一覧に表示する")
+	_expect(screen.find_child("FieldUnit_pulse",true,false) is Button,"追加ユニットを探索の一覧に表示する")
 	game.region_at(Vector2i(4,1)).chance = 1.0
 	await _tile(4,1)
 	if not _expect(game.combat != null,"次のマスで検査用の交戦を開始する"):
 		return
 	await _click("PauseBattle")
 	_expect(game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
-		and _label("FighterName_ally_1").strip_edges() == "PULSE","次戦の味方欄で追加した義体を確認できる")
+		and _label("FighterName_ally_1").strip_edges() == "PULSE","次戦の味方欄で追加したユニットを確認できる")
 	await _capture("field-enlisted-battle-800x540")
 	screen._start()
 	await _frames()
@@ -1130,7 +1133,7 @@ func _check_field_recruitment() -> void:
 	await _click("OpenJoinedLoadout")
 	_expect(screen.find_child("DismissReturn",true,false) != null and not screen.get("_editor"),"編成管理より前に自動帰還を案内する")
 	await _click("DismissReturn")
-	_expect(screen.get("_editor") and screen.get("_member") == "pulse" and screen.get("_tab") == "lines","自動帰還を確認してから加入した義体のタクティカルを開く")
+	_expect(screen.get("_editor") and screen.get("_member") == "pulse" and screen.get("_tab") == "lines","自動帰還を確認してから加入したユニットのタクティカルを開く")
 	await _click("CloseLoadout")
 
 func _reach_repair_facility() -> void:
@@ -1228,7 +1231,7 @@ func _check_three_member_hud() -> void:
 	screen._render()
 	await _frames()
 	var blocked := screen.find_child("FieldUnit_patch",true,false) as Button
-	_expect(blocked != null and blocked.disabled,"戦闘中は背後の出撃義体を選べない")
+	_expect(blocked != null and blocked.disabled,"戦闘中は背後の出撃中のユニットを選べない")
 	await _battle(false)
 	await _click("DismissReturn")
 	_expect(game.active.any(func(key): return game.hp[key] > 0 and game.hp[key] < game.stats(key).hp),
@@ -1279,7 +1282,7 @@ func _check_three_member_hud() -> void:
 func _check_trigger_panel(dims: Vector2i) -> void:
 	var game = screen.game
 	await _click("FieldUnit_sift")
-	_expect(_label("TriggerCount") == "トリガー  0 / 1","探索から義体の空きトリガーを開ける")
+	_expect(_label("TriggerCount") == "トリガー  0 / 1","探索からユニットの空きトリガーを開ける")
 	await _click("AddTrigger")
 	_check_visible_controls(["RemoveTrigger","CloseLoadout"])
 	_expect(_label("TriggerCount") == "トリガー  1 / 1" and _has_text("味方 HP が %d%% 未満になった瞬間 → 回復" % game.data.trigger_hp_percent),
@@ -1325,7 +1328,7 @@ func _capture_hardware_panels() -> void:
 		"3体の探索をこれまでと同じ位置、エネルギーと総容量で表示する")
 	for member: String in game.active:
 		var row := screen.find_child("FieldUnit_" + member,true,false) as Button
-		_expect(row != null and not row.is_hovered() and not row.has_focus(),"義体の強調を外して撮影する")
+		_expect(row != null and not row.is_hovered() and not row.has_focus(),"ユニットの強調を外して撮影する")
 	var graph := screen.find_child("CapacityGauge",true,false) as Control
 	var layers: Array = graph.call("sectors")
 	var inner: Array = layers[0]
@@ -1654,15 +1657,13 @@ func _capture_partial_capacity() -> void:
 func _record_roster_marks() -> void:
 	for key in ["sift","pulse"]:
 		roster_marks[key] = _crest_shape("RosterCrest_" + key)
-	_expect(not roster_marks.sift.is_empty() and not roster_marks.pulse.is_empty() and roster_marks.sift != roster_marks.pulse,"並んでいる義体の紋を形で区別する")
+	_expect(not roster_marks.sift.is_empty() and not roster_marks.pulse.is_empty() and roster_marks.sift != roster_marks.pulse,"並んでいるユニットの紋を形で区別する")
 	var patch := Crest.shape_for("patch",Crest.Kind.UNIT)
-	_expect(patch != roster_marks.sift and patch != roster_marks.pulse,"修復義体を含む既定の3体を区別する")
-	var group := _crest_shape("PartyCrestEditor")
-	_expect(not group.is_empty() and group != roster_marks.sift and group != roster_marks.pulse and group != patch,"編成の紋は義体の紋と形が異なる")
+	_expect(patch != roster_marks.sift and patch != roster_marks.pulse,"修復ユニットを含む既定の3体を区別する")
 
 func _check_roster_marks(prefix: String) -> void:
 	for key in roster_marks:
-		_expect(not roster_marks[key].is_empty() and roster_marks[key] == _crest_shape(prefix + key),"別の画面でも義体 %s の紋を照合する" % key)
+		_expect(not roster_marks[key].is_empty() and roster_marks[key] == _crest_shape(prefix + key),"別の画面でもユニット %s の紋を照合する" % key)
 
 # REQ-024-S02
 func _crest_shape(identifier: String) -> Array:
@@ -1675,18 +1676,18 @@ func _crest_shape(identifier: String) -> Array:
 # REQ-017-S08
 func _check_report_metrics(report: Dictionary) -> void:
 	var ring := screen.find_child("ReportTeamRing",true,false) as Control
-	if not _expect(ring != null and ring.has_method("metric_span"),"チーム実績を指標と義体の2層で表示する"):
+	if not _expect(ring != null and ring.has_method("metric_span"),"クラスタ実績を指標とユニットの2層で表示する"):
 		return
 	var headings := {"damage":"与ダメージ","taken":"被ダメージ","healing":"回復"}
 	var colors := []
 	for key in report.metrics:
 		var swatch := screen.find_child("ReportSwatch_" + key,true,false) as ColorRect
 		_expect(swatch != null and swatch.color == ring.call("member_color",key) and not colors.has(swatch.color),
-			"義体の色は各リングと凡例で一致し、同じチームで区別する: " + key)
+			"ユニットの色は各リングと凡例で一致し、同じクラスタで区別する: " + key)
 		if swatch != null:
 			colors.append(swatch.color)
 		_expect(_label("ReportUnit_" + key) == report.metrics[key].name
-			and _crest_shape("ReportCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),"義体の名前と家紋を凡例に表示する: " + key)
+			and _crest_shape("ReportCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),"ユニットの名前と家紋を凡例に表示する: " + key)
 	var metric_colors := []
 	var category := 0
 	for field in headings:
@@ -1710,7 +1711,7 @@ func _check_report_metrics(report: Dictionary) -> void:
 			var value := int(report.metrics[key][field])
 			var share := "%d%%" % roundi(100.0*value/total) if total > 0 else "—"
 			_expect(_label("ReportShare_%s_%s" % [key,field]) == share,
-				"同じ指標のチーム合計で割合を表示する: %s %s" % [key,field])
+				"同じ指標のクラスタ合計で割合を表示する: %s %s" % [key,field])
 			if value == 0:
 				continue
 			if not _expect(index < segments.size(),"正の実績にはリング区画がある: %s %s" % [key,field]):
@@ -1721,16 +1722,16 @@ func _check_report_metrics(report: Dictionary) -> void:
 				"外円は親区画の中を指標別の割合で分ける: %s %s" % [key,field])
 			cumulative += value
 			index += 1
-		_expect(index == segments.size() and cumulative == total,"0の義体には区画なし、合計0なら外円が空: " + field)
+		_expect(index == segments.size() and cumulative == total,"0のユニットには区画なし、合計0なら外円が空: " + field)
 
 # REQ-017-S08
 func _check_initial_report_metrics() -> void:
 	var scroll := screen.find_child("ReportScroll",true,false) as ScrollContainer
 	var team := screen.find_child("ReportTeam",true,false) as Control
-	if not _expect(scroll != null and team != null,"左列の先頭にチーム実績がある"):
+	if not _expect(scroll != null and team != null,"左列の先頭にクラスタ実績がある"):
 		return
 	var viewport := scroll.get_global_rect()
-	_expect(viewport.encloses(team.get_global_rect()),"初期表示にリング、合計と義体別割合が収まる")
+	_expect(viewport.encloses(team.get_global_rect()),"初期表示にリング、合計とユニット別割合が収まる")
 	var ids := ["ReportTeamRing"]
 	for field in ["damage","taken","healing"]:
 		ids.append_array(["ReportTotal_" + field,"ReportMetricSwatch_" + field,"ReportMetricHeading_" + field])
@@ -1744,20 +1745,20 @@ func _check_initial_report_metrics() -> void:
 
 # REQ-017-S09
 func _check_report_actions(scroll: ScrollContainer, report: Dictionary) -> void:
-	if not _expect(report.has("ranked_actions"),"結果に義体別の上位行動がある"):
+	if not _expect(report.has("ranked_actions"),"結果にユニット別の上位行動がある"):
 		return
 	for key in report.metrics:
 		var identity := scroll.find_child("ActionIdentity_" + key,true,false) as Control
 		_expect(identity != null and _label("ActionUnit_" + key) == report.metrics[key].name
 			and _crest_shape("ActionReportCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),
-			"義体の名前と家紋の下に集計を置く: " + key)
+			"ユニットの名前と家紋の下に集計を置く: " + key)
 		var rows: Array = report.ranked_actions[key]
 		var table := scroll.find_child("ReportActionTable_" + key,true,false) as GridContainer
 		if rows.is_empty():
 			_expect(table == null and _label("ReportNoActions_" + key) == "実行なし","実行0件を短く表示する: " + key)
 			continue
 		if not _expect(table != null and table.columns == 3 and table.get_child_count() == 3*(1+rows.size()),
-			"実行件数に合わせて義体ごとに3列表を表示する: " + key):
+			"実行件数に合わせてユニットごとに3列表を表示する: " + key):
 			continue
 		var expected := ["種別","内容","回数"]
 		for entry in rows:
@@ -1836,7 +1837,7 @@ func _check_wipe_details() -> void:
 	screen._start()
 	await _frames()
 	await _click("Loadout")
-	_expect(not initial_mark.is_empty() and _crest_shape("RosterCrest_sift") == initial_mark,"ゲームを最初から始めても義体の紋が一致する")
+	_expect(not initial_mark.is_empty() and _crest_shape("RosterCrest_sift") == initial_mark,"ゲームを最初から始めてもユニットの紋が一致する")
 	await _click("LinesTab")
 	await _select("Target_0",2)
 	await _select("Action_0",0)
@@ -1928,8 +1929,57 @@ func _check_enemy_marks(actors: Array) -> void:
 				_expect(current != null and first != null and is_equal_approx(current.get_global_rect().position.x,first.get_global_rect().position.x),"HP の各項目を同じ位置に揃える: "+prefix)
 	var battle_panel := screen.find_child("BattlePanel",true,false) as Control
 	if battle_panel != null:
+		_expect(battle_panel.find_child("PartyCrestBattle",true,false) == null,"戦闘にはクラスタの紋を置かない")
 		for label in battle_panel.find_children("*","Label",true,false):
 			_expect(label.text not in ["味方","敵"],"戦闘画面に味方や敵の陣営見出しを置かない")
+
+# REQ-037-S01
+func _check_battle_formation() -> void:
+	var panes := screen.find_child("BattleFormation",true,false) as HBoxContainer
+	if not _expect(panes != null,"戦闘に4ペインの上段を置く"):
+		return
+	_expect(panes.get_children().map(func(pane): return str(pane.name))
+		== ["BattleAllies","BattleAllyFormation","BattleEnemyFormation","BattleEnemies"],"情報と配置を指定順に置く")
+	_expect(panes.get_child(0).size.x >= 250.0 and panes.get_child(3).size.x >= 250.0,"左右の情報欄に幅を取る")
+	var scroll := screen.find_child("BattleLogScroll",true,false) as Control
+	_expect(scroll != null and panes.get_global_rect().end.y <= scroll.global_position.y,"戦闘ログは4ペインの下に置く")
+	for side: String in ["ally","enemy"]:
+		var ally := side == "ally"
+		var board := screen.find_child("AllyFormationGrid" if ally else "EnemyFormationGrid",true,false) as GridContainer
+		var columns := 4 if ally else 8
+		var layers := 6
+		if not _expect(board != null and board.columns == columns and board.get_child_count() == columns * layers,"陣営ごとの配置マスを表示する"):
+			continue
+		_expect(board.find_children("*","Label",true,false).is_empty(),"配置グリッドは名前やHPを表示しない")
+		for tile in board.get_children():
+			_expect(is_equal_approx(tile.size.x,tile.size.y),"配置の各マスは正方形")
+		var actors: Array = screen.game.combat.allies if ally else screen.game.combat.enemies
+		for actor: Dictionary in actors:
+			var cell: Vector2i = actor.formation_cell
+			var mark := board.get_parent().find_child("FormationCrest_%s_%d" % [side,actor.row],true,false) as Control
+			var corner := board.get_child(cell.y * columns + cell.x) as Control
+			var opposite := board.get_child((cell.y + 1) * columns + cell.x + 1) as Control
+			if mark != null:
+				var footprint := Rect2(corner.global_position,opposite.get_global_rect().end - corner.global_position)
+				var emblem_frame := mark.get_parent().get_parent() as Control
+				_expect(emblem_frame.get_global_rect().is_equal_approx(footprint)
+					and mark.get_global_rect().get_center().distance_to(footprint.get_center()) <= 1.0,"2×2の枠の中央に紋を1つ置く")
+			var kind := Crest.Kind.UNIT if ally else Crest.Kind.ENEMY
+			_expect(mark != null and mark.get("polygons") == Crest.shape_for(actor.key,kind),"各マスで該当ユニットの家紋だけを表示する")
+	var ally_grid := screen.find_child("AllyFormationGrid",true,false) as GridContainer
+	var enemy_grid := screen.find_child("EnemyFormationGrid",true,false) as GridContainer
+	if ally_grid != null and enemy_grid != null:
+		_expect(is_equal_approx(ally_grid.size.y,enemy_grid.size.y)
+			and is_equal_approx(ally_grid.global_position.y,enemy_grid.global_position.y),"味方と敵の盤面の上下端を揃える")
+		var fine_pitch: float = enemy_grid.get_child(1).position.x - enemy_grid.get_child(0).position.x
+		var ally_pitch: float = ally_grid.get_child(1).position.x - ally_grid.get_child(0).position.x
+		_expect(is_equal_approx(ally_pitch,fine_pitch),"両陣営のマスの間隔を揃える")
+	var panel := screen.find_child("BattlePanel",true,false) as Control
+	if panel != null and scroll != null:
+		var proportion := scroll.size.y / panel.size.y
+		_expect(proportion >= 0.46 and proportion <= 0.62 and scroll.size.y > panes.size.y,"ログを広げて下段に表示する")
+	_expect(panes.find_children("*","Label",true,false).all(func(label): return label.text not in ["前衛","後衛"]),
+		"配置欄に前衛と後衛のラベルを置かない")
 
 func _check_enemy_identity() -> void:
 	var data: Dictionary = screen.game.data.duplicate(true)
@@ -1938,14 +1988,20 @@ func _check_enemy_identity() -> void:
 	var session: Script = screen.game.get_script()
 	screen.game = session.new(data,int(data.seed) + 1)
 	screen.game.start_battle(["runner","scout","scout"],false)
+	screen.game.combat.allies[0].guard = true
+	screen.game.combat.enemies[0].guard = true
 	screen._paused = true
 	screen._render()
 	await _frames()
 	_check_enemy_marks(screen.game.combat.enemies)
+	_check_battle_formation()
+	_expect(_label("FighterName_ally_0") == "TRACE" and _label("FighterName_enemy_0") == "追跡兵",
+		"味方と敵が防御中でも情報欄はユニット名だけを表示する")
 	if display_probe:
 		for dims in [Vector2i(1200,800),Vector2i(800,540)]:
 			await _resize_for_probe(dims)
 			_check_enemy_marks(screen.game.combat.enemies)
+			_check_battle_formation()
 			_check_visible_controls(["FighterHp_enemy_0","FighterHp_enemy_1","FighterHp_enemy_2","StepBattle","BattleSpeed"])
 			await _capture("enemy-crests-%dx%d" % [dims.x,dims.y])
 		for index in range(4):
@@ -2054,7 +2110,7 @@ func _check_long_battle_log() -> void:
 	data.characters.sift.hp = 500
 	data.enemies.scout.hp = 500
 	data.enemies.drone.hp = 500
-	data.enemies.scout.name = "長い表示名を持つ回収兵・前線の回収と資材輸送を担当する試験用の義体・狭い画面で戦闘ログの折り返しを確認するための長い名前"
+	data.enemies.scout.name = "長い表示名を持つ回収兵・前線の回収と資材輸送を担当する試験用のユニット・狭い画面で戦闘ログの折り返しを確認するための長い名前"
 	var session: Script = screen.game.get_script()
 	var game = session.new(data,int(data.seed))
 	screen.game = game
@@ -2358,7 +2414,7 @@ func _check_first_start(path: String) -> void:
 	_expect(_label("BudgetMessage").is_empty() and untouched_apply != null and untouched_apply.disabled,
 		"未変更の配分は状態ラベルを出さず適用ボタンを無効にする")
 	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
-	var terms := {"hardware":["義体","探索"],"software":["スキル","戦闘"],"maintenance":["移動","回復"],
+	var terms := {"hardware":["ユニット","探索"],"software":["スキル","戦闘"],"maintenance":["移動","回復"],
 		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["ネットワーク"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}
 	for key: String in terms:
 		var title_text := _label("BudgetLabel_"+key)
@@ -2414,10 +2470,10 @@ func _check_joining_tactical(key: String) -> void:
 		return
 	await _capture("ux-join-notice")
 	await _click("OpenJoinedLoadout")
-	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入した義体のタクティカルを開く")
+	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入したユニットのタクティカルを開く")
 	_expect(_label("TacticalApplyHint").is_empty() and not _has_text("プロトコルは自分の手番に"),
 		"タクティカルの定型説明を表示しない")
-	_expect(_has_text("編成に加えるとタクティカルを設定できる。"),"待機中は編成に加える操作を案内する")
+	_expect(_has_text("クラスタに加えるとタクティカルを設定できる。"),"待機中は編成に加える操作を案内する")
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
 	await _click("Active_" + key)
@@ -2560,7 +2616,7 @@ func _check_tool_keyboard() -> void:
 	var member := screen.find_child("FieldUnit_sift",true,false) as Button
 	member.grab_focus()
 	await _send_key(KEY_TAB)
-	_expect(root.gui_get_focus_owner() == entry,"Tabで義体の次に左のリソース管理アイコンへ移る")
+	_expect(root.gui_get_focus_owner() == entry,"Tabでユニットの次に左のリソース管理アイコンへ移る")
 	var hint := entry.get_node_or_null("FocusHint") as Control
 	_expect(hint != null and hint.visible and _has_text("リソース管理"),"キーボードフォーカスで操作名が表示される")
 	_check_visible_controls(["FocusHint"])
@@ -2621,26 +2677,23 @@ func _check_party_hud() -> void:
 	if not _expect(roster != null and roster.get_child_count() > 0,"探索に出撃一覧がある"):
 		return
 	_expect(roster.get_children().map(func(member): return str(member.name).trim_prefix("FieldUnit_")) == game.active,
-		"探索の一覧には出撃中の義体を出撃順に並べる")
+		"探索の一覧には出撃中のユニットを出撃順に並べる")
 	var header := screen.find_child("FieldHeader",true,false) as HBoxContainer
 	var title := screen.find_child("FieldTitle",true,false) as Label
-	var party_crest := screen.find_child("PartyCrestField",true,false) as Control
-	var party_name := screen.find_child("PartyNameField",true,false) as Control
-	if not _expect(header != null and title != null and party_crest != null and party_name != null,
-		"SIFT、パーティと義体を一行のヘッダーに置く"):
+	if not _expect(header != null and title != null,
+		"SIFTとユニットを一行のヘッダーに置く"):
 		return
-	_expect(header.get_child_count() == 3 and title.text == "SIFT" and _label("PartyNameField") == "パーティ"
-		and _crest_shape("PartyCrestField") == Crest.shape_for("sift-team",Crest.Kind.PARTY),
-		"タイトル、パーティ名、共用の紋、義体以外の見出しや区切りがない")
+	_expect(header.get_child_count() == 2 and title.text == "SIFT" and header.find_child("PartyNameField",true,false) == null
+		and header.find_child("PartyCrestField",true,false) == null,
+		"タイトルとユニットだけを置き、クラスタの表示は置かない")
 	var header_bounds := header.get_global_rect()
 	_expect(header_bounds.size.y <= 36.0,"ヘッダーは1行の高さに保つ")
-	_check_visible_controls(["FieldHeader","FieldTitle","PartyCrestField","PartyNameField","FieldRoster"])
-	_expect(title.get_global_rect().end.x < party_crest.global_position.x
-		and party_name.get_global_rect().end.x < roster.global_position.x,"グループは左から並べて余白だけで分ける")
+	_check_visible_controls(["FieldHeader","FieldTitle","FieldRoster"])
+	_expect(title.get_global_rect().end.x < roster.global_position.x,"グループは左から並べて余白だけで分ける")
 	var previous_right := roster.global_position.x
 	for key: String in game.active:
 		var button := roster.get_node_or_null("FieldUnit_" + key) as Button
-		if not _expect(button != null and button.focus_mode == Control.FOCUS_ALL,"義体の行をキーボードで選べる"):
+		if not _expect(button != null and button.focus_mode == Control.FOCUS_ALL,"ユニットの行をキーボードで選べる"):
 			continue
 		for state in ["normal","disabled"]:
 			var frame := button.get_theme_stylebox(state) as StyleBoxFlat
@@ -2652,10 +2705,10 @@ func _check_party_hud() -> void:
 			_expect(highlight != null and highlight.get_border_width_min() > 0
 				and highlight.border_color.get_luminance() > 0.45,"ホバーとフォーカスの輪郭は明瞭")
 		if key == "sift":
-			_expect(button.text == "TRACE" and button.text != title.text,"初期義体の表示名はTRACEとし、ゲームのタイトルと区別する")
+			_expect(button.text == "TRACE" and button.text != title.text,"初期ユニットの表示名はTRACEとし、ゲームのタイトルと区別する")
 		_expect(button.text == game.stats(key).name and button.get_child_count() == 1
 			and _crest_shape("FieldCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),
-			"出撃義体の家紋と名前だけを表示する: " + key)
+			"出撃中のユニットの家紋と名前だけを表示する: " + key)
 		_check_visible_controls(["FieldUnit_" + key,"FieldCrest_" + key])
 		var crest := button.get_child(0) as Control
 		_expect(crest != null and absf(crest.get_global_rect().get_center().y-button.get_global_rect().get_center().y) <= 1.0,
@@ -2667,16 +2720,16 @@ func _check_party_hud() -> void:
 		_expect(crest != null and button.global_position.x >= previous_right
 			and start > crest.get_global_rect().end.x
 			and absf(button.get_global_rect().get_center().y-header_bounds.get_center().y) <= 1.0,
-			"家紋と名前を重ねず、義体を左から同じ高さに並べる")
+			"家紋と名前を重ねず、ユニットを左から同じ高さに並べる")
 		previous_right = button.get_global_rect().end.x
 		_expect(start + name_width <= button.get_global_rect().end.x-frame.get_margin(SIDE_RIGHT),
-			"義体の名前全体がボタンの中に収まる: " + key)
+			"ユニットの名前全体がボタンの中に収まる: " + key)
 
 # REQ-022-S07
 func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 	var identifier := "FieldUnit_" + key
 	var button := screen.find_child(identifier,true,false) as Button
-	if not _expect(button != null and not button.disabled,"探索の義体を選べる: " + key):
+	if not _expect(button != null and not button.disabled,"探索のユニットを選べる: " + key):
 		return
 	var game = screen.game
 	var before := [game.position,game.maintenance,screen._member,screen._tab]
@@ -2687,7 +2740,7 @@ func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 	else:
 		await _click(identifier)
 	if not _expect(screen._member == key and screen._tab == "lines"
-		and screen.find_child("Target_0",true,false) is OptionButton,"指定した義体のプロトコルを直接開く: " + key):
+		and screen.find_child("Target_0",true,false) is OptionButton,"指定したユニットのプロトコルを直接開く: " + key):
 		return
 	_expect((screen.find_child(identifier,true,false) as Button).disabled,"編成ダイアログの背後から再選択できない")
 	_check_visible_controls(["DetailCrest_" + key,"Target_0","CloseLoadout"])
@@ -2697,10 +2750,10 @@ func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 	var expected: Dictionary = previous.duplicate(true)
 	var first: Dictionary = expected[key].pop_front()
 	expected[key].insert(1,first)
-	_expect(game.protocols == expected,"選んだ義体の実行順だけを変更できる")
+	_expect(game.protocols == expected,"選んだユニットの実行順だけを変更できる")
 	await _click("LineUp_1")
-	_expect(game.protocols == previous,"選んだ義体の実行順を元に戻せる")
-	_expect(screen.find_child("AllocationTab",true,false) == null,"義体ショートカットにも予算タブを表示しない")
+	_expect(game.protocols == previous,"選んだユニットの実行順を元に戻せる")
+	_expect(screen.find_child("AllocationTab",true,false) == null,"ユニットショートカットにも予算タブを表示しない")
 	if keyboard:
 		await _send_key(KEY_ESCAPE)
 	else:

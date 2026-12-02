@@ -15,7 +15,7 @@ const LABELS := {
 	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル",
 }
 
-## 出撃義体、装備とネットワーク接続から、8種類それぞれの総容量負担を返す。
+## 出撃中のユニット、装備とネットワーク接続から、8種類それぞれの総容量負担を返す。
 static func distribute(data: Dictionary, active: Array, inventory: Array, facility_cost: int) -> Dictionary:
 	var amounts := {}
 	for kind in KINDS:

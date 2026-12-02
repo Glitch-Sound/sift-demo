@@ -2,6 +2,7 @@ extends RefCounted
 ## 編成、探索、戦闘の精算を1回の走破の状態として管理する。
 
 const Combat := preload("res://game/combat.gd")
+const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const DEFAULT_LINES := [{"target":"low","action":"heal"}, {"target":"enemy","action":Combat.GEAR_PREFIX}, {"target":"self","action":"guard"}]
 const HOME_OWNER := "party"
@@ -41,6 +42,7 @@ var _boss_battle := false
 var _battle_pool := 0
 var _finish_pending := false
 var _encounter_rng := RandomNumberGenerator.new()
+var _formation_rng := RandomNumberGenerator.new()
 var _loot_rng := RandomNumberGenerator.new()
 var _compute_drop_rng := RandomNumberGenerator.new()
 var _compute_loss_rng := RandomNumberGenerator.new()
@@ -50,6 +52,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	data = config
 	seed = run_seed
 	_encounter_rng.seed = seed
+	_formation_rng.seed = seed ^ 0xF04D
 	_loot_rng.seed = seed ^ 0x51F7
 	_compute_drop_rng.seed = seed ^ 0xC034
 	_compute_loss_rng.seed = seed ^ 0x1095
@@ -259,7 +262,7 @@ func facility_offer(point: Vector2i) -> Dictionary:
 func move_cost() -> int:
 	return int(data.move_cost)
 
-## 義体の実効能力、プロトコルとトリガーの枠数、使用できるギア攻撃とスキルを返す。
+## ユニットの実効能力、プロトコルとトリガーの枠数、使用できるギア攻撃とスキルを返す。
 func stats(character: String) -> Dictionary:
 	var definition: Dictionary = data.characters[character]
 	var values := {"name":definition.name,"hp":int(definition.hp),"attack":int(definition.attack),
@@ -284,7 +287,7 @@ func stats(character: String) -> Dictionary:
 				values[item.stat] += int(item.value)
 	return values
 
-## 義体の行に設定できる基礎行動、ギア攻撃と採用スキルを返す。
+## ユニットの行に設定できる基礎行動、ギア攻撃と採用スキルを返す。
 func available_actions(character: String) -> Array:
 	var values := stats(character)
 	var actions: Array = values.gear_attacks.keys() + Combat.ACTIONS.keys()
@@ -372,12 +375,12 @@ func unequip(id: int) -> bool:
 		return true
 	return _reject("採用品が見つからない。")
 
-## 加入済みの義体を編成に追加できない理由を返す。可能なら空文字。
+## 加入済みのユニットを編成に追加できない理由を返す。可能なら空文字。
 func party_add_issue(character: String) -> String:
 	if not can_edit("party_add") or not recruited.has(character) or active.has(character):
 		return "ここでは編成を変更できない。"
 	if active.size() >= int(data.max_party):
-		return "編成人数は最大%d人。" % int(data.max_party)
+		return "クラスタは最大%dユニット。" % int(data.max_party)
 	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
 	return Capacity.budget_issue(total_capacity(),_budgets,amounts)
 
@@ -392,7 +395,7 @@ func set_active(character: String, enabled: bool) -> bool:
 		if not can_edit("party") or not active.has(character):
 			return _reject("ここでは編成を変更できない。")
 		if active.size() == 1:
-			return _reject("出撃する義体が1人以上必要。")
+			return _reject("出撃するユニットが最低1体必要。")
 		var required := inventory.filter(func(item): return item.owner == character).size()
 		var issue := reserve_issue(required)
 		if not issue.is_empty():
@@ -402,7 +405,7 @@ func set_active(character: String, enabled: bool) -> bool:
 			if instance.owner == character:
 				instance.owner = ""
 		_normalize(character)
-	_log("%s を%s。" % [data.characters[character].name, "編成に追加" if enabled else "待機に変更"])
+	_log("%s を%s。" % [data.characters[character].name, "クラスタに追加" if enabled else "待機に変更"])
 	return true
 
 ## 末尾追加または既存行更新を行う。index は0始まり。
@@ -454,7 +457,7 @@ func set_trigger(character: String, index: int, condition: String, action: Strin
 		return _reject("この条件と行動の組は設定できない。")
 	for other in rules.size():
 		if other != index and rules[other].condition == condition:
-			return _reject("同じ条件は義体ごとに1つまで設定できる。")
+			return _reject("同じ条件はユニットごとに1つまで設定できる。")
 	var rule := {"condition":condition,"action":action}
 	if index == rules.size():
 		rules.append(rule)
@@ -623,7 +626,7 @@ func return_to_base() -> bool:
 
 ## 敵の種別リストを現在地での戦闘に変える。is_boss は走破の決着戦を示す。
 func start_battle(group: Array, is_boss: bool) -> bool:
-	if not _can_explore() or group.is_empty():
+	if not _can_explore() or group.is_empty() or group.size() > Formation.ENEMY_LIMIT:
 		return false
 	var allies: Array = []
 	var gear_names := {}
@@ -634,16 +637,18 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			gear_names[action] = action_name(action)
 		allies.append({
 			"key":character,"name":values.name,"hp":hp[character],"max_hp":values.hp,"row":index,
+			"formation_cell":Formation.ALLY_CELLS[index],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
 		})
 	var opponents: Array = []
+	var positions := Formation.enemy_cells(group.size(),_formation_rng)
 	for index in group.size():
 		var key: String = group[index]
 		var def: Dictionary = data.enemies[key]
 		opponents.append({
 			"key":key,"name":"%s %02d" % [def.name,index + 1] if group.count(key) > 1 else def.name,
-			"hp":int(def.hp),"max_hp":int(def.hp),"row":index,
+			"hp":int(def.hp),"max_hp":int(def.hp),"row":index,"formation_cell":positions[index],
 			"attack":int(def.attack),"armor":int(def.armor),"speed":int(def.speed),"attack_power":int(def.attack_power),"gear_attacks":{},
 			"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})

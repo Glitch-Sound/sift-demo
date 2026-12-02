@@ -64,9 +64,9 @@
     "8,10":["cells","patch_kit"]
   },
   "characters": {
-    "sift":{"name":"TRACE","call":"回収義体","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"skill":""},
-    "pulse":{"name":"PULSE","call":"観測義体","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"skill":"surge"},
-    "patch":{"name":"PATCH","call":"医療義体","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"skill":"mend"}
+    "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"skill":""},
+    "pulse":{"name":"PULSE","call":"観測ユニット","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"skill":"surge"},
+    "patch":{"name":"PATCH","call":"医療ユニット","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"skill":"mend"}
   },
   "skills": {
     "surge":{"name":"過負荷","effect":"attack","power":8,"cost":0},

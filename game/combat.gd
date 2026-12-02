@@ -98,7 +98,7 @@ static func trigger_condition_name(config: Dictionary, condition := LOW_HP_TRIGG
 		return "味方 HP が %d%% 未満になった瞬間" % int(config.trigger_hp_percent)
 	return condition
 
-## 義体ごとの実行上位を返す。同じ回数の内容は、最初に実行した順に並ぶ。
+## ユニットごとの実行上位を返す。同じ回数の内容は、最初に実行した順に並ぶ。
 func action_rankings() -> Dictionary:
 	var ranked := {}
 	for actor in allies:

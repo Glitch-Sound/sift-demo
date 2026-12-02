@@ -4,6 +4,7 @@ extends Control
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
 const Combat := preload("res://game/combat.gd")
+const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 const CoachOverlay := preload("res://game/coach_overlay.gd")
@@ -32,6 +33,13 @@ const BUTTON_ROLES := {
 	ButtonRole.SELECTED: &"SelectedAction",
 	ButtonRole.DANGER: &"DangerAction",
 }
+const BATTLE_CELL_EDGE := 25
+const BATTLE_CELL_GAP := 3
+const BATTLE_FORMATION_CREST_EDGE := 34
+const BATTLE_INFO_WIDTH := 263
+const BATTLE_INFO_FONT := 14
+const BATTLE_INFO_CREST_EDGE := 22
+const BATTLE_STAGE_WEIGHT := 0.66
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
 const LOG_COLUMN_GAP := 16
@@ -42,7 +50,7 @@ const KIND := Capacity.LABELS
 const BUDGET_GUIDE_INDENT := 20
 const BUDGET_GUIDE_GROUP_SPACE := 18
 const BUDGET_GUIDE := {
-	"hardware":"義体や探索に使う容量の合計",
+	"hardware":"ユニットや探索に使う容量の合計",
 	"maintenance":"移動や回復に使えるエネルギーの最大量",
 	"components":"ステータス強化やギアの採用に使う容量",
 	"storage":"保管できる予備品の数",
@@ -63,7 +71,6 @@ const TILE_GAP := 2
 const MIN_TILE_EDGE := 30
 const MAX_TILE_EDGE := 42
 const TILE_SYMBOL_EDGE := 22
-const PARTY_CREST_KEY := "sift-team"
 const FIELD_SIDEBAR_WIDTH := 250.0
 const FIELD_SIDEBAR_MAX_WIDTH := 320.0
 const FIELD_TOOLS_WIDTH := 50.0
@@ -369,7 +376,7 @@ func _show_coach() -> void:
 	elif game.combat != null:
 		key = "battle"
 		message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
-		target_names = ["BattleAllies"]
+		target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
@@ -466,19 +473,12 @@ func _field_sidebar_width() -> float:
 	var extra := maxf(0.0,_screen.size.x-1200.0)
 	return minf(FIELD_SIDEBAR_MAX_WIDTH,FIELD_SIDEBAR_WIDTH+extra*0.15)
 
-func _party_identity(parent: Control, place: String, title: String, edge: int) -> void:
-	_crest(parent,PARTY_CREST_KEY,Crest.Kind.PARTY,"PartyCrest" + place,edge)
-	var name := _label(parent,title,17,TEXT)
-	name.name = "PartyName" + place
-	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-
 func _field_header(parent: Control) -> void:
 	var header := _row(parent,21)
 	header.name = "FieldHeader"
 	var title := _label(header,"SIFT",20,TEXT)
 	title.name = "FieldTitle"
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_party_identity(_row(header,6),"Field","パーティ",23)
 	var roster := _row(header,8)
 	roster.name = "FieldRoster"
 	var frame := _style(INK,CYAN,6,0,8)
@@ -923,7 +923,7 @@ func _recruitment() -> void:
 	var notice := game.recruitment_notice
 	var panel := _overlay(555,0)
 	panel.get_parent().name = "RecruitmentPanel"
-	_label(panel,"義体が加入",27,LIME)
+	_label(panel,"ユニットが加入",27,LIME)
 	_wrap(panel,"%sを確保" % notice.name,16,CYAN).name = "ConfirmedFacility"
 	var row := _row(panel,8)
 	_crest(row,notice.recruit,Crest.Kind.UNIT,"JoinedCrest",24)
@@ -1239,7 +1239,6 @@ func _loadout() -> void:
 	var panel := _overlay(1060,645)
 	panel.get_parent().name = "LoadoutPanel"
 	var head := _row(panel,10)
-	_party_identity(_row(head,6),"Editor",str(ProjectSettings.get_setting("application/config/name")),27)
 	var title := _label(head,"編成管理",26,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var limit := game.total_capacity()
@@ -1251,7 +1250,7 @@ func _loadout() -> void:
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var party := _card(line,PANEL,EDGE,12)
 	party.get_parent().custom_minimum_size.x = 232
-	_label(party,"義体   %d / %d" % [game.active.size(),game.data.max_party],17,CYAN)
+	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,CYAN)
 	for key in game.recruited:
 		_member_card(party,key)
 	var middle := _column(line,9)
@@ -1278,7 +1277,7 @@ func _member_card(parent: Control, key: String) -> void:
 	_label(member,"%s  ·  %s" % [def.call,"出撃中" if in_party else "待機"],13,MUTED)
 	if not def.skill.is_empty():
 		_label(member,"固有  " + game.data.skills[def.skill].name,13,LIME)
-	var change := _button(member,"待機にする" if in_party else "編成に加える",
+	var change := _button(member,"待機にする" if in_party else "クラスタに加える",
 		func(): _act(game.set_active.bind(key,not in_party)),"Active_" + key)
 	if in_party:
 		change.disabled = not game.can_edit("party") or game.active.size() == 1
@@ -1530,7 +1529,7 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		if not can_edit:
 			adopt.tooltip_text = "この部品は接続済みのネットワークで採用する。"
 		elif not valid_owner:
-			adopt.tooltip_text = "出撃中の義体を選ぶ。"
+			adopt.tooltip_text = "出撃中のユニットを選ぶ。"
 		elif not issue.is_empty():
 			adopt.tooltip_text = issue
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
@@ -1538,7 +1537,7 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 
 func _protocols(parent: VBoxContainer) -> void:
 	if not game.active.has(_member):
-		_label(parent,"編成に加えるとタクティカルを設定できる。",14,AMBER)
+		_label(parent,"クラスタに加えるとタクティカルを設定できる。",14,AMBER)
 		return
 	var list := _scroll(parent)
 	var lines: Array = game.protocols[_member]
@@ -1577,7 +1576,7 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 	_label(box,"トリガー  %d / %d" % [rules.size(),limit],15,CYAN).name = "TriggerCount"
 	var condition := Combat.trigger_condition_name(game.data)
 	var pair := "%s → 回復" % condition
-	var timing := "同じ義体・条件で1ラウンド1回  ·  エネルギー −%d" % int(game.data.field_heal.cost)
+	var timing := "同じユニット・条件で1ラウンド1回  ·  エネルギー −%d" % int(game.data.field_heal.cost)
 	_wrap(box,timing,13,MUTED)
 	if rules.is_empty():
 		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(_member,0,Combat.LOW_HP_TRIGGER,"heal")),
@@ -1629,13 +1628,20 @@ func _battle() -> void:
 	var title := _label(heading,"交戦   /   ROUND %02d" % battle.round_number,25,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_label(heading,"エネルギー残量 %d" % game.maintenance,16,LIME)
-	var formation := _row(panel,10)
+	var stage := CenterContainer.new()
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.size_flags_stretch_ratio = BATTLE_STAGE_WEIGHT
+	panel.add_child(stage)
+	var formation := _row(stage,8)
+	formation.name = "BattleFormation"
 	var digits := 1
 	for actor: Dictionary in battle.allies + battle.enemies:
 		digits = maxi(digits,str(actor.max_hp).length())
 	var hp_font := get_theme_default_font()
-	var hp_width := ceilf(hp_font.get_string_size("0".repeat(digits),HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
+	var hp_width := ceilf(hp_font.get_string_size("0".repeat(digits),HORIZONTAL_ALIGNMENT_LEFT,-1,BATTLE_INFO_FONT).x)
 	_fighters(formation,battle.allies,CYAN,hp_width,true)
+	_formation_board(formation,battle.allies,true)
+	_formation_board(formation,battle.enemies,false)
 	_fighters(formation,battle.enemies,RED,hp_width)
 	var card := _card(panel,PANEL,EDGE,12)
 	card.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1695,39 +1701,73 @@ func _restore_battle_scroll(parent: Control, scroll: ScrollContainer, offset: in
 	if is_instance_valid(scroll) and scroll.get_parent() == parent:
 		scroll.scroll_vertical = ceili(scroll.get_v_scroll_bar().max_value) if offset < 0 else offset
 
+func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
+	var board := _card(parent,PANEL,EDGE,8)
+	board.get_parent().name = "BattleAllyFormation" if allied else "BattleEnemyFormation"
+	var dimensions := Formation.ALLY_SIZE if allied else Formation.ENEMY_SIZE
+	var pitch := BATTLE_CELL_EDGE + BATTLE_CELL_GAP
+	var field := Control.new()
+	field.custom_minimum_size = Vector2(dimensions) * pitch - Vector2.ONE * BATTLE_CELL_GAP
+	board.add_child(field)
+	var grid := GridContainer.new()
+	grid.name = "AllyFormationGrid" if allied else "EnemyFormationGrid"
+	grid.columns = dimensions.x
+	grid.add_theme_constant_override("h_separation",BATTLE_CELL_GAP)
+	grid.add_theme_constant_override("v_separation",BATTLE_CELL_GAP)
+	field.add_child(grid)
+	for index in dimensions.x * dimensions.y:
+		var tile := PanelContainer.new()
+		tile.custom_minimum_size = Vector2.ONE * BATTLE_CELL_EDGE
+		tile.add_theme_stylebox_override("panel",_style(INK,EDGE,2))
+		grid.add_child(tile)
+	var color := CYAN if allied else RED
+	var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
+	for actor: Dictionary in actors:
+		var alive := int(actor.hp) > 0
+		var frame := Panel.new()
+		frame.position = Vector2(actor.formation_cell) * pitch
+		frame.size = Vector2(Formation.UNIT_SIZE) * pitch - Vector2.ONE * BATTLE_CELL_GAP
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_theme_stylebox_override("panel",_style(Color(color,0.10 if alive else 0.03),color.darkened(0.40) if alive else EDGE,3))
+		field.add_child(frame)
+		var center := CenterContainer.new()
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var mark := _crest(center,actor.key,kind,"FormationCrest_%s_%d" % [actor.team,actor.row],BATTLE_FORMATION_CREST_EDGE)
+		if not alive:
+			mark.modulate.a = 0.32
+
 func _fighters(parent: Control, actors: Array, color: Color, hp_width: float, allied := false) -> void:
-	var card := _card(parent,PANEL,EDGE,10)
-	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var card := _card(parent,PANEL,EDGE,8)
+	card.get_parent().custom_minimum_size.x = BATTLE_INFO_WIDTH
 	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
-	var band := _row(card,6)
-	band.custom_minimum_size.y = 20
-	if allied:
-		_crest(band,PARTY_CREST_KEY,Crest.Kind.PARTY,"PartyCrestBattle",20)
+	var list := _scroll(card)
 	for actor in actors:
-		var line := _row(card,7)
+		var line := _row(list,4)
 		var is_alive: bool = actor.hp > 0
 		var suffix := "%s_%d" % [actor.team,actor.row]
 		if allied:
-			_crest(line,actor.key,Crest.Kind.UNIT,"BattleCrest_" + actor.key,24)
+			_crest(line,actor.key,Crest.Kind.UNIT,"BattleCrest_" + actor.key,BATTLE_INFO_CREST_EDGE)
 		else:
-			_crest(line,actor.key,Crest.Kind.ENEMY,"EnemyCrest_%d" % actor.row,24)
-		var label := _wrap(line,"%s   %s" % [actor.name,"防御中" if actor.guard else ""],14,TEXT if is_alive else FAINT)
+			_crest(line,actor.key,Crest.Kind.ENEMY,"EnemyCrest_%d" % actor.row,BATTLE_INFO_CREST_EDGE)
+		var label := _wrap(line,actor.name,BATTLE_INFO_FONT,TEXT if is_alive else FAINT)
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var hp := _row(line,4)
-		var health := _label(hp,"HP",14,color)
+		var hp := _row(line,3)
+		var health := _label(hp,"HP",BATTLE_INFO_FONT,color)
 		health.name = "FighterHp_" + suffix
 		health.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for value_key in ["Current","Divider","Max"]:
 			var number := "/" if value_key == "Divider" else str(actor.hp if value_key == "Current" else actor.max_hp)
-			var value := _label(hp,number,14,color)
+			var value := _label(hp,number,BATTLE_INFO_FONT,color)
 			value.name = "FighterHp%s_%s" % [value_key,suffix]
 			value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			if value_key != "Divider":
 				value.custom_minimum_size.x = hp_width
 				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_meter(card,actor.hp,actor.max_hp,color)
+		_meter(list,actor.hp,actor.max_hp,color)
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
 	var action := game.action_name(event.action)
@@ -1833,7 +1873,7 @@ func _summary() -> void:
 	reward_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_compute_reward(rewards)
 	if report.result == "wipe":
-		_wrap(rewards,"義体のリストアで演算資源を消費。保有 0。",14,AMBER).name = "ComputeRestore"
+		_wrap(rewards,"ユニットのリストアで演算資源を消費。保有 0。",14,AMBER).name = "ComputeRestore"
 	var count := _reward_count(rewards)
 	var list := _scroll(rewards)
 	list.get_parent().name = "ReportRewardScroll"
@@ -1848,7 +1888,7 @@ func _battle_supplies(parent: Control, report: Dictionary) -> void:
 func _team_performance(parent: Control, metrics: Dictionary) -> void:
 	var team := _card(parent,PANEL,EDGE,8)
 	team.get_parent().name = "ReportTeam"
-	_label(team,"チーム実績",16,CYAN)
+	_label(team,"実績",16,CYAN)
 	var layout := _row(team,12)
 	var ring := BattleReportRing.new(metrics)
 	ring.name = "ReportTeamRing"
@@ -1871,7 +1911,7 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 		heading.name = "ReportMetricHeading_" + field
 		if field == "healing":
 			heading.mouse_filter = Control.MOUSE_FILTER_PASS
-			heading.tooltip_text = "戦闘中に義体が回復した量。戦後回復の消費は上のエネルギー内訳に表示。"
+			heading.tooltip_text = "戦闘中にユニットが回復した量。戦後回復の消費は上のエネルギー内訳に表示。"
 	var total_heading := _label(table,"合計",15,TEXT)
 	total_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for field in BattleReportRing.METRICS:
@@ -1985,7 +2025,7 @@ func _fit_overlay(box: PanelContainer, minimum: Vector2) -> void:
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
 func _crest(parent: Control, key: String, kind: Crest.Kind, identifier: String, edge: int) -> Crest:
-	var colors := {Crest.Kind.UNIT:CYAN,Crest.Kind.PARTY:LIME,Crest.Kind.ENEMY:RED}
+	var colors := {Crest.Kind.UNIT:CYAN,Crest.Kind.ENEMY:RED}
 	var mark := Crest.new(key,kind,colors[kind],edge)
 	mark.name = identifier
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER

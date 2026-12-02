@@ -49,6 +49,7 @@ func _run() -> void:
 	_test_expansion()
 	_test_south_loop()
 	_test_encounters()
+	_test_battle_formation()
 	_test_facility()
 	_test_facility_revisit()
 	_test_disconnections()
@@ -85,6 +86,61 @@ func _session(quiet := true):
 		for region in data.regions:
 			region.chance = 0
 	return session_script.new(data, int(data.seed))
+
+# REQ-037-S02
+func _test_battle_formation() -> void:
+	var config := _data()
+	var group := ["runner","scout","drone","ai"]
+	var snapshots := []
+	for run_seed in [71,71,72]:
+		var game = session_script.new(config,run_seed)
+		for key in ["pulse","patch"]:
+			game.recruited.append(key)
+			game.active.append(key)
+			game._init_character(key)
+		var rolls: Array = [game._encounter_rng.state,game._loot_rng.state,game._compute_drop_rng.state]
+		_expect(game.start_battle(group,false),"配置を伴う戦闘を開始する")
+		var battle = game.combat
+		var friendly: Array = battle.allies.map(func(actor): return actor.get("formation_cell"))
+		var hostile: Array = battle.enemies.map(func(actor): return actor.get("formation_cell"))
+		_expect(friendly == [Vector2i(2,2),Vector2i(0,2),Vector2i(0,4)],"先頭を前衛、ほかを後衛に置く")
+		_check_formation_footprints(friendly,Vector2i(4,6))
+		_check_formation_footprints(hostile,Vector2i(8,6))
+		_expect(rolls == [game._encounter_rng.state,game._loot_rng.state,game._compute_drop_rng.state],
+			"配置で既存の乱数を進めない")
+		for index in 5:
+			battle.step()
+		_expect(hostile == battle.enemies.map(func(actor): return actor.get("formation_cell"))
+			and friendly == battle.allies.map(func(actor): return actor.get("formation_cell")),"行動後も最初の配置を保つ")
+		snapshots.append([hostile,battle.history.duplicate(true)])
+	_expect(snapshots[0][0] == snapshots[1][0] and snapshots[1][0] != snapshots[2][0],"シードで再現し、別シードでは配置が変わる")
+	_expect(snapshots[1][1] == snapshots[2][1],"配置が異なっても対象、ダメージや行動順は同じ")
+
+	var full = session_script.new(config,72)
+	var crowd := []
+	crowd.resize(13)
+	crowd.fill("scout")
+	_expect(not full.start_battle(crowd,false),"13体は2×2ずつでは48マスに収まらない")
+	crowd.pop_back()
+	if not full.start_battle(crowd,false):
+		_expect(false,"12体は配置できる")
+		return
+	var positions: Array = full.combat.enemies.map(func(actor): return actor.get("formation_cell"))
+	_check_formation_footprints(positions,Vector2i(8,6))
+	_expect(positions.size() == 12,"12体は2×2ずつ盤面を埋める")
+
+func _check_formation_footprints(origins: Array, dimensions: Vector2i) -> void:
+	var taken := {}
+	var bounds := Rect2i(Vector2i.ZERO,dimensions)
+	for origin in origins:
+		if not origin is Vector2i:
+			continue
+		for y in 2:
+			for x in 2:
+				var cell: Vector2i = origin + Vector2i(x,y)
+				if bounds.has_point(cell):
+					taken[cell] = true
+	_expect(taken.size() == origins.size() * 4,"全ユニットが範囲内で重複せずに2×2マスを使う")
 
 func _budget_fixture(game, requested: Dictionary) -> void:
 	var budget := Capacity.minimum_budget(game.capacity_breakdown())
@@ -554,7 +610,7 @@ func _test_field_recruitment() -> void:
 	var max_party: int = game.data.max_party
 	game.data.max_party = active.size()
 	_expect(not game.set_active("pulse",true) and game.notice.contains("最大") and game.active == active,
-		"空き枠がなければ加入済み義体も追加しない")
+		"空き枠がなければ加入済みユニットも追加しない")
 	game.data.max_party = max_party
 
 	var constrained = _session()
@@ -574,7 +630,7 @@ func _test_field_recruitment() -> void:
 	locked.dismiss_recruitment()
 	_expect(locked.party_add_issue("pulse").is_empty() and locked.start_battle(["scout"],false)
 		and not locked.set_active("pulse",true) and locked.combat.allies.size() == 1,
-		"戦闘前に追加可能だった義体も交戦中は加えられない")
+		"戦闘前に追加可能だったユニットも交戦中は加えられない")
 
 	var recruit: Dictionary = game.data.characters.pulse
 	_expect(game.set_active("pulse",true) and game.active == ["sift","pulse"]
@@ -584,7 +640,7 @@ func _test_field_recruitment() -> void:
 	_expect(not game.set_active("pulse",false) and not game.can_edit("gear") and not game.can_edit("allocation")
 		and not game.equip(_id(game,"maintenance_cell"),"party"),"探索先での待機やHW変更は拒否する")
 	_expect(game.start_battle(["scout"],false) and game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
-		and game.combat.allies[1].skills.has("surge"),"次戦で追加義体と固有スキルを使える")
+		and game.combat.allies[1].skills.has("surge"),"次戦で追加ユニットと固有スキルを使える")
 
 # REQ-003-S01
 func _test_pickup() -> void:
@@ -1143,7 +1199,7 @@ func _test_targets() -> void:
 # REQ-013-S01
 # REQ-017-S02
 func _test_priorities() -> void:
-	var medic := _fighter("義体", 20, 9, 5, 0)
+	var medic := _fighter("ユニット", 20, 9, 5, 0)
 	medic.hp = 10
 	medic.lines = [{"target":"low","action":"heal"}, {"target":"enemy","action":"gear:1"}]
 	var enemy := _fighter("敵", 80, 1, 1, 0, 0, true)
@@ -1152,21 +1208,21 @@ func _test_priorities() -> void:
 	var a: Dictionary = combat.step()
 	var b: Dictionary = combat.step()
 	var c: Dictionary = combat.step()
-	_expect([a.actor,b.actor,c.actor] == ["義体","敵","義体"] and a.line == 1 and c.line == 2
+	_expect([a.actor,b.actor,c.actor] == ["ユニット","敵","ユニット"] and a.line == 1 and c.line == 2
 		and c.skips[0].reason == "瀕死の味方なし", "通常手番は1行動で、次の手番に結果を反映して先頭から判定する")
-	_expect(combat.get("passed") == {"義体":{}}, "後続の攻撃ギアが実行された判定を見送りに数えない")
+	_expect(combat.get("passed") == {"ユニット":{}}, "後続の攻撃ギアが実行された判定を見送りに数えない")
 	_expect(a.spend == int(data.field_heal.cost) and b.spend == 0 and c.spend == 0, "回復だけがエネルギーを消費する")
 
 # REQ-013-S02
 # REQ-017-S03
 func _test_invalid_actions() -> void:
-	var actor := _fighter("義体", 20, 9, 5, 0)
+	var actor := _fighter("ユニット", 20, 9, 5, 0)
 	actor.lines = [{"target":"self","action":"gear:1"},{"target":"enemy","action":"guard"},{"target":"self","action":"heal"}]
 	var enemy := _fighter("敵", 80, 1, 1, 0, 0, true)
 	var combat = combat_script.new(_data(), [actor], [enemy], 0)
 	var event: Dictionary = combat.step()
 	_expect(event.kind == "pass" and event.skips.map(func(skip): return skip.reason) == ["攻撃は敵のみ","防御は自身のみ","HP満タン"], "不適合な対象と満タンを理由に順番送り")
-	_expect(combat.get("passed") == {"義体":{"1行 攻撃は敵のみ / 2行 防御は自身のみ / 3行 HP満タン":1}}, "全行の不成立理由を1回の見送りにまとめる")
+	_expect(combat.get("passed") == {"ユニット":{"1行 攻撃は敵のみ / 2行 防御は自身のみ / 3行 HP満タン":1}}, "全行の不成立理由を1回の見送りにまとめる")
 	actor.hp -= 1
 	combat = combat_script.new(_data(), [actor], [enemy], 0)
 	event = combat.step()
@@ -1210,7 +1266,7 @@ func _test_recovery() -> void:
 	game.maintenance = int(game.data.recovery_cost)
 	game.start_battle(["scout"], false)
 	_settle(game)
-	_expect(game.hp.pulse == int(game.data.recovery_hp), "エネルギーを払い戦闘不能の義体を戦後に復旧する")
+	_expect(game.hp.pulse == int(game.data.recovery_hp), "エネルギーを払い戦闘不能のユニットを戦後に復旧する")
 
 # REQ-015-S01
 func _test_wipe() -> void:
@@ -1250,7 +1306,7 @@ func _test_escape() -> void:
 	_expect(game.loot.size() == 1, "部分撃破の物品報酬のみ")
 	var picked_before: int = game.inventory.size()
 	_expect(game.confirm_loot([true]) and game.summary.is_empty() and game.inventory.size() == picked_before + 1, "逃走時も部分ドロップだけ取得できる")
-	var guard := _fighter("防御義体", 12, 5, 0, 0)
+	var guard := _fighter("防御ユニット", 12, 5, 0, 0)
 	guard.lines = [{"target":"self","action":"guard"}]
 	var other := _fighter("防御敵", 12, 4, 0, 0)
 	other.lines = guard.lines.duplicate(true)
@@ -1342,7 +1398,7 @@ func _test_ranked_actions() -> void:
 	var idle := _fighter("次任",20,3,1,0)
 	var combat = combat_script.new(data,[first,idle],[_fighter("敵",20,1,1,0,0,true)],40,{"gear:1":"切断ブレード #01で攻撃"})
 	if not combat.has_method("action_rankings"):
-		_expect(false,"戦闘から義体別の上位行動を集計する")
+		_expect(false,"戦闘からユニット別の上位行動を集計する")
 		return
 	var entries := [
 		{"kind":"attack","line":1,"action":"gear:1"},

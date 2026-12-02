@@ -1,14 +1,14 @@
 extends Control
-## 編成、義体と敵種を識別する SIFT の紋を描く。紋は表示にだけ使う。
+## ユニットと敵種を識別する SIFT の紋を描く。紋は表示にだけ使う。
 
-enum Kind { UNIT, PARTY, ENEMY }
+enum Kind { UNIT, ENEMY }
 
-const NAMESPACE := {Kind.UNIT:"unit",Kind.PARTY:"party",Kind.ENEMY:"enemy"}
+const NAMESPACE := {Kind.UNIT:"unit",Kind.ENEMY:"enemy"}
 
 var polygons: Array
 var _ink: Color
 
-## key は不変の識別子。kind は編成、義体、敵のいずれか。
+## key は不変の識別子。kind はユニットまたは敵。
 func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	polygons = shape_for(key,kind)
 	_ink = ink
@@ -19,8 +19,6 @@ func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 ## 同じ識別子と種類から単位正方形内の図形を返す。
 static func shape_for(key: String, kind: Kind) -> Array:
 	var bytes := ("SIFT/crest/v1/%s\n%s" % [NAMESPACE[kind],key]).sha256_buffer()
-	if kind == Kind.PARTY:
-		return _party_shape(bytes[0])
 	var folds: int = [2,3,4,3,2][bytes[0]%5]
 	var orientation := -PI/2 + (TAU/folds) * float(bytes[1]%4) * 0.25
 	var width := 0.17 + float(bytes[2]%3)*0.04
@@ -34,22 +32,6 @@ static func shape_for(key: String, kind: Kind) -> Array:
 		shape.append(_rotate(arm,orientation+TAU*branch/folds))
 	var hub := [Vector2(-0.15,-0.15),Vector2(0.15,-0.15),Vector2(0.15,0.15),Vector2(-0.15,0.15)]
 	shape.append(_rotate(hub,orientation+PI/4))
-	return shape
-
-static func _party_shape(seed_byte: int) -> Array:
-	var notch := 0.44 + float(seed_byte%3)*0.07
-	var corner := [
-		Vector2(notch,-0.83),Vector2(0.83,-0.83),Vector2(0.83,-notch),
-		Vector2(0.66,-notch),Vector2(0.66,-0.66),Vector2(notch,-0.66),
-	]
-	var shape: Array = []
-	for quadrant in 4:
-		shape.append(_rotate(corner,quadrant*PI/2))
-	for shift in [-0.32,0.0,0.32]:
-		shape.append(_rotate([
-			Vector2(shift-0.08,-0.26),Vector2(shift+0.08,-0.26),
-			Vector2(shift+0.08,0.26),Vector2(shift-0.08,0.26),
-		],-PI/6))
 	return shape
 
 static func _rotate(points: Array, angle: float) -> PackedVector2Array:

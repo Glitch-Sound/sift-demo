@@ -1,6 +1,7 @@
 extends RefCounted
 ## 試遊データを読み込み、起動前に設定の整合を検査する。
 
+const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const PATH := "res://data/tuning.json"
 const NUMBERS := {
@@ -117,7 +118,7 @@ static func _validate(data: Dictionary) -> String:
 	for key in ["initial_maintenance_allocation","initial_storage_allocation"]:
 		if not data.has("initial_budgets") and data.has(key) and not _integer(data[key],0):
 			return "旧形式の初期配分を確認する"
-	if data.max_party > 3 or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
+	if data.max_party > Formation.ALLY_CELLS.size() or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
 		return "最大編成は3人、回復対象の閾値は100%まで"
 	if not _seconds(data.get("normal_battle_seconds")) or not _seconds(data.get("fast_battle_seconds")):
 		return "戦闘の表示間隔は正の秒数にする"
@@ -143,7 +144,7 @@ static func _validate(data: Dictionary) -> String:
 		if not _actor(character) or not _numeric_fields(character, {"cost":1,"skill_cost":0}) or not character.get("call") is String or (character.get("skill") != "" and not data.skills.has(character.get("skill"))):
 			return "キャラの能力または固有スキルを確認する"
 		if character.skill.is_empty() and character.skill_cost != 0:
-			return "固有スキルがない義体のスキル容量は0にする"
+			return "固有スキルがないユニットのスキル容量は0にする"
 	if not data.characters.has("sift"):
 		return "初期キャラ sift が必要"
 	for enemy in data.enemies.values():
@@ -183,6 +184,8 @@ static func _validate(data: Dictionary) -> String:
 		return "初期予算をオブジェクトで指定する"
 	if not _refs(data.boss_group, data.enemies) or not data.boss_group.has("ai"):
 		return "最終戦の敵と ai の指定を確認する"
+	if data.boss_group.size() > Formation.ENEMY_LIMIT:
+		return "最終戦の敵は配置マス数以下にする"
 	var previous_x := -1
 	for region in data.regions:
 		if not region is Dictionary or not region.get("name") is String or not _integer(region.get("min_x"), 0):
@@ -197,6 +200,8 @@ static func _validate(data: Dictionary) -> String:
 		for group in region.groups:
 			if not _refs(group, data.enemies):
 				return "遭遇グループの敵が見つからない"
+			if group.size() > Formation.ENEMY_LIMIT:
+				return "遭遇グループの敵は配置マス数以下にする"
 		previous_x = int(region.min_x)
 	return _map_error(data,starting_amounts,reserves)
 
