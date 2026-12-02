@@ -1693,7 +1693,7 @@ func _check_maintenance_move() -> void:
 	await _tile(1,5)
 	_check_resource_gauges()
 	_check_capacity_legend()
-	_expect(previous_rate != _label("CapacityRate_maintenance"),"消費に合わせて凡例のエネルギー残量を更新する")
+	_expect(previous_rate != _label("CapacityRate_maintenance"),"消費に合わせて凡例のエネルギーを更新する")
 	graph = screen.find_child("CapacityGauge",true,false) as Control
 	var after: Array = graph.call("sectors")
 	_expect(_map_geometry() == map and game.capacity_breakdown() == capacity and _label("CapacityReading") == capacity_reading,
@@ -3051,7 +3051,7 @@ func _check_capacity_ring_pixels() -> void:
 	var panel_pixel := frame.get_pixelv(Vector2i(transform * (center + tail * radius * 0.94)))
 	_expect((tail_pixel != panel_pixel) == (ratio > 0.95),"末尾は消費後に背景、満量でエネルギー色")
 	var hint: String = graph.call("_get_tooltip",tail_point)
-	_expect(hint == "エネルギー残量 %d / %d\n容量投入 %d / 予算 %d" % [
+	_expect(hint == "エネルギー %d / %d\n容量投入 %d / 予算 %d" % [
 		game.maintenance,game.maintenance_limit(),game.capacity_breakdown().maintenance,game.capacity_budget().maintenance],
 		"外周のエネルギーは色付きと空白の両方で残量、投入と予算を示す")
 	print("容量リング実画素 %s / 充足率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
@@ -3067,7 +3067,7 @@ func _check_capacity_legend() -> void:
 			and sw.global_position.y > hw.get_global_rect().end.y,"同じ列のHWの下にSWを置く"):
 		return
 	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
-	var labels := ["HW","エネルギー残量","コンポーネント","ステータス","ギア","ストレージ","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
+	var labels := ["HW","エネルギー","コンポーネント","ステータス","ギア","ストレージ","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
 	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
 		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
 	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")
@@ -3095,7 +3095,7 @@ func _check_capacity_legend() -> void:
 				limit = int(screen.game.maintenance_limit())
 				amount = int(screen.game.maintenance)
 				var fraction := "%d / %d" % [amount,limit]
-				_expect(entry.tooltip_text == "エネルギー残量 " + fraction,"凡例のホバーにエネルギー残量と最大量を示す")
+				_expect(entry.tooltip_text == "エネルギー " + fraction,"凡例のホバーにエネルギーの現在量と最大量を示す")
 			var expected := "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
 			if key == "maintenance":
 				expected = "%d / %d" % [amount,limit]

@@ -80,7 +80,7 @@ func _add_usage_sectors(layer: Array, kind: String, start: int, end: int, total:
 	var maximum: int = reading[1] if not reading.is_empty() else 0
 	var portion := clampf(float(current) / maximum,0.0,1.0) if maximum > 0 else 0.0
 	var filled := start + (end - start) * portion
-	var title := "ストレージ" if kind == "storage" else "エネルギー残量"
+	var title := "ストレージ" if kind == "storage" else "エネルギー"
 	var unit := " 枠" if kind == "storage" else ""
 	var hint := "%s %d / %d%s\n容量投入 %d / 予算 %d" % [title,current,maximum,unit,invested,end-start]
 	_add_sector(layer,kind,start,filled,total,hint)

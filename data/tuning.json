@@ -22,7 +22,7 @@
   "storage_per_capacity": 1,
   "initial_budgets": {
     "hardware": 120, "software": 80,
-    "maintenance": 18, "components": 64, "storage": 26, "facility": 12,
+    "maintenance": 35, "components": 30, "storage": 35, "facility": 20,
     "skill": 55, "tactical": 25
   },
   "reveal_radius": 1,

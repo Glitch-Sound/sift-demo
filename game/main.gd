@@ -710,7 +710,7 @@ func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) 
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	entry.mouse_filter = Control.MOUSE_FILTER_PASS
 	if key == "maintenance":
-		entry.tooltip_text = "エネルギー残量 " + reading
+		entry.tooltip_text = "エネルギー " + reading
 	elif key == "storage":
 		entry.tooltip_text = "ストレージ " + reading
 	else:
@@ -732,7 +732,7 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	entry.add_child(swatch)
-	var caption: String = "エネルギー残量" if key == "maintenance" else KIND[key]
+	var caption: String = KIND[key]
 	_label(entry,caption,15,TEXT)
 	return entry
 
@@ -1923,7 +1923,7 @@ func _battle() -> void:
 	var heading := _row(panel,12)
 	var title := _label(heading,"交戦   /   ROUND %02d" % battle.round_number,25,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label(heading,"エネルギー残量 %d" % game.maintenance,16,LIME)
+	_label(heading,"エネルギー %d" % game.maintenance,16,LIME)
 	var stage := CenterContainer.new()
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.size_flags_stretch_ratio = BATTLE_STAGE_WEIGHT
