@@ -3,6 +3,8 @@
   "capacity": 100,
   "recruit_capacity_bonus": 10,
   "max_party": 3,
+  "progression": {"level_cap":8,"xp_per_win":1,"xp_first":3,"xp_increment":1,"capacity_per_level":2},
+  "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"luck_per_point":1,"dry_round_limit":3},
   "compute": {
     "max_amount": 999,
     "initial_goal": 100,
@@ -64,9 +66,9 @@
     "8,10":["cells","patch_kit"]
   },
   "characters": {
-    "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"skill":""},
-    "pulse":{"name":"PULSE","call":"観測ユニット","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"skill":"surge"},
-    "patch":{"name":"PATCH","call":"医療ユニット","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"skill":"mend"}
+    "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"luck":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"luck":0.5},"skill":""},
+    "pulse":{"name":"PULSE","call":"観測ユニット","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"luck":3,"growth":{"hp":1.5,"attack":1.5,"armor":0.5,"speed":0.75,"luck":1},"skill":"surge"},
+    "patch":{"name":"PATCH","call":"医療ユニット","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"luck":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"luck":1},"skill":"mend"}
   },
   "skills": {
     "surge":{"name":"過負荷","effect":"attack","power":8,"cost":0},
@@ -75,12 +77,12 @@
   },
   "field_heal":{"power":6,"cost":2},
   "items": {
-    "cutter":{"name":"切断ブレード","kind":"gear","cost":4,"stat":"power","value":5},
-    "scatter":{"name":"散弾投射器","kind":"gear","cost":6,"stat":"power","value":8},
+    "cutter":{"name":"切断ブレード","kind":"gear","cost":4,"stat":"power","value":5,"accuracy_bonus":-1},
+    "scatter":{"name":"散弾投射器","kind":"gear","cost":6,"stat":"power","value":8,"accuracy_bonus":-12},
     "force":{"name":"筋力コア","kind":"stat","cost":3,"stat":"attack","value":2},
     "cells":{"name":"増設セル","kind":"stat","cost":2,"stat":"hp","value":5},
     "clock":{"name":"加速セル","kind":"stat","cost":2,"stat":"speed","value":3},
-    "mesh":{"name":"積層メッシュ","kind":"gear","cost":3,"stat":"armor","value":2},
+    "mesh":{"name":"積層メッシュ","kind":"gear","cost":3,"stat":"armor","value":2,"guard_chance":20,"guard_bonus":1},
     "maintenance_cell":{"name":"エネルギーセル","kind":"maintenance","cost":4,"stat":"maintenance","value":6},
     "slots":{"name":"行メモリ","kind":"slots","cost":2,"stat":"slots","value":1},
     "actions":{"name":"トリガーメモリ","kind":"triggers","cost":6,"stat":"triggers","value":1},
@@ -97,10 +99,10 @@
     {"name":"制御区","min_x":5,"chance":0.43,"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]}
   ],
   "enemies": {
-    "scout":{"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5},
-    "runner":{"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8},
-    "drone":{"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4},
-    "ai":{"name":"旧人類 AI","hp":42,"attack":9,"attack_power":3,"armor":3,"speed":6}
+    "scout":{"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
+    "runner":{"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8,"luck":1},
+    "drone":{"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4,"luck":0},
+    "ai":{"name":"旧人類 AI","hp":42,"attack":9,"attack_power":3,"armor":3,"speed":6,"luck":2}
   },
   "boss_group":["ai","drone"]
 }

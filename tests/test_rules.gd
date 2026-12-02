@@ -69,6 +69,10 @@ func _run() -> void:
 	_test_recovery()
 	_test_wipe()
 	_test_escape()
+	_test_unit_growth()
+	_test_no_growth()
+	_test_action_miss()
+	_test_action_effect()
 	print("ルール検証: %d 件、失敗 %d 件" % [checks, failures])
 	quit(int(failures > 0))
 
@@ -1102,12 +1106,12 @@ func _test_compute_drops() -> void:
 	var starting_reserves: int = game.reserve_count()
 	game.compute_held = int(config.compute.max_amount) - 1
 	_expect(game.confirm_loot([false,false,false]) and game.compute_held == int(config.compute.max_amount)
-		and game.reserve_count() == starting_reserves and game.compute_pending == 0,"部品を全見送りにしても別枠で上限まで取得する")
+		and game.reserve_count() == starting_reserves and game.compute_pending == 0,"モジュールを全見送りにしても別枠で上限まで取得する")
 	game.compute_held = 0
 	game.start_battle(["scout"],false)
 	_settle(game)
 	_expect(game.compute_pending == int(config.compute.enemy_amount) and game.confirm_loot([false])
-		and game.compute_held == int(config.compute.enemy_amount),"撃破報酬の演算資源は部品と独立して受け取る")
+		and game.compute_held == int(config.compute.enemy_amount),"撃破報酬の演算資源はモジュールと独立して受け取る")
 
 # REQ-032-S02, REQ-032-S03, REQ-032-S04
 func _test_compute_intake() -> void:
@@ -1224,7 +1228,7 @@ func _test_tuning() -> void:
 		and result.data.items.actions.kind == "triggers" and result.data.items.actions.stat == "triggers"
 		and result.data.items.actions.cost == config.items.actions.cost and result.data.base_trigger_slots == 0
 		and result.data.trigger_hp_percent == 50 and not result.data.has("base_actions"),
-		"旧共有予算と部品を読み込み、旧設定の複数行動は引き継がない")
+		"旧共有予算とモジュールを読み込み、旧設定の複数行動は引き継がない")
 	config.starting_items.append({"item":"scatter","owner":"sift"})
 	file = FileAccess.open(path,FileAccess.WRITE)
 	file.store_string(JSON.stringify(config))
@@ -1498,7 +1502,7 @@ func _test_trigger_editor() -> void:
 	_expect(game.equip(first,"sift") and game.equip(second,"sift"),"接続済みのノードでトリガー枠を増やす")
 	game.move(Vector2i.RIGHT)
 	_expect(not game.unequip(second) and not game.set_trigger("sift",0,condition,"guard")
-		and game.set_trigger("sift",0,condition,"heal"),"探索中は部品を外せず、対応ペアだけ設定できる")
+		and game.set_trigger("sift",0,condition,"heal"),"探索中はモジュールを外せず、対応ペアだけ設定できる")
 	_expect(not game.set_trigger("sift",1,condition,"heal") and game.triggers.sift.size() == 1,"同じ条件の二重登録を拒否する")
 	game.start_battle(["scout"],false)
 	_expect(not game.remove_trigger("sift",0),"戦闘中は設定を変更できない")
@@ -1507,3 +1511,120 @@ func _test_trigger_editor() -> void:
 	game.return_to_base()
 	game.unequip(second)
 	_expect(game.triggers.sift.size() == 1 and game.unequip(first) and game.triggers.sift.is_empty(),"枠が減ったときに収まる設定だけ残す")
+
+# REQ-039-S01
+func _test_unit_growth() -> void:
+	var game = _session()
+	var before: Dictionary = game.stats("sift")
+	if not before.has("level"):
+		_expect(false,"成長前のレベルと経験値が必要")
+		return
+	game.recruited.append("pulse")
+	game._init_character("pulse")
+	game.data.progression.xp_first = 1
+	game.data.progression.xp_per_win = 1
+	game.data.progression.xp_increment = 1
+	game.data.progression.level_cap = 8
+	game.data.characters.sift.growth.hp = 3
+	game.data.characters.sift.growth.attack = 1.5
+	var capacity: int = game.total_capacity()
+	game.maintenance = 0
+	game.start_battle(["scout"],false)
+	game.combat.allies[0].hp = 1
+	game.combat.result = "win"
+	game._settle_battle()
+	var values: Dictionary = game.stats("sift")
+	_expect(values.level == 2 and values.hp == before.hp + 3 and game.hp.sift == 4
+		and values.attack == before.attack + 1 and game.stats("pulse").level == 1
+		and game.total_capacity() == capacity + int(game.data.progression.capacity_per_level)
+		and game.summary.level_ups[0].name == "TRACE","勝利に参加したユニットだけ成長する")
+	game.summary.clear()
+	game.data.progression.xp_per_win = 20
+	game.data.progression.level_cap = 4
+	game.start_battle(["scout"],false)
+	game.combat.allies[0].hp = 0
+	game.combat.result = "win"
+	game._settle_battle()
+	var capped: Dictionary = game.stats("sift")
+	_expect(capped.level == 4 and capped.xp == 0 and capped.attack == before.attack + 4
+		and game.hp.sift == 0 and game.summary.capacity_gained == 2 * int(game.data.progression.capacity_per_level),
+		"連続レベルアップは成長小数を累積し、戦闘不能者の成長だけでは復帰しない")
+
+# REQ-039-S02
+func _test_no_growth() -> void:
+	var game = _session()
+	if not game.stats("sift").has("xp"):
+		_expect(false,"経験値を記録する")
+		return
+	for result in ["escape","wipe","win"]:
+		game = _session()
+		if result == "win":
+			game.data.progression.level_cap = 1
+		if not game.start_battle(["scout"],false):
+			_expect(false,"戦闘を開始できない: " + result)
+			continue
+		game.combat.result = result
+		game._settle_battle()
+		_expect(game.stats("sift").xp == 0 and game.stats("sift").level == 1
+			and game.summary.level_ups.is_empty(),"勝利以外または上限に達している場合は成長しない")
+
+# REQ-040-S01
+func _test_action_miss() -> void:
+	var config := _data()
+	if not config.has("reliability"):
+		_expect(false,"成功率の調整値が必要")
+		return
+	config.reliability.luck_per_point = 1
+	config.reliability.weapon = 90
+	var ally := _fighter("ally",24,10,4,0)
+	ally.lines = [{"target":"enemy","action":"gear:1"},{"target":"self","action":"guard"}]
+	ally.gear_attacks = {"gear:1":6}
+	ally.gear_accuracy = {"gear:1":-100}
+	ally.luck = 3
+	var enemy := _fighter("enemy",24,3,3,2,0,true)
+	var battle = combat_script.new(config,[ally],[enemy],20)
+	var event: Dictionary = battle.step()
+	_expect(event.kind == "attack" and event.get("failed",false) and event.line == 1 and event.damage == 0
+		and event.success_percent == 0 and battle.enemies[0].hp == 24 and not battle.allies[0].guard,
+		"失敗は行動を消費しHPは変化しない")
+	var rng := RandomNumberGenerator.new()
+	var chosen_seed := 0
+	for trial in 100:
+		rng.seed = trial
+		if rng.randi_range(1,100) > 50 and rng.randi_range(1,100) <= 50:
+			chosen_seed = trial
+			break
+	config.reliability.weapon = 47
+	ally.gear_accuracy["gear:1"] = 0
+	enemy.lines = [{"target":"self","action":"guard"}]
+	for attempt in 2:
+		rng.seed = chosen_seed
+		battle = combat_script.new(config,[ally],[enemy],20,{},rng)
+		var first: Dictionary = battle.step()
+		battle.step()
+		var second: Dictionary = battle.step()
+		_expect(first.get("failed",false) and not second.get("failed",true) and second.round == 2
+			and second.damage > 0 and battle.result.is_empty(),
+			"単一ラウンドの偶発的な外れで逃走せず、同じシードは同じ結果になる")
+
+# REQ-040-S02
+func _test_action_effect() -> void:
+	var config := _data()
+	if not config.has("reliability"):
+		_expect(false,"成功率の調整値が必要")
+		return
+	config.reliability.weapon = 87
+	config.reliability.luck_per_point = 2
+	var ally := _fighter("ally",24,10,4,0)
+	ally.lines = [{"target":"enemy","action":"gear:1"}]
+	ally.gear_attacks = {"gear:1":6}
+	ally.gear_accuracy = {"gear:1":7}
+	ally.luck = 3
+	var enemy := _fighter("enemy",24,3,3,2,0,true)
+	enemy.luck = 2
+	enemy.armor_procs = [{"chance":96,"reduction":3}]
+	var battle = combat_script.new(config,[ally],[enemy],20)
+	var event: Dictionary = battle.step()
+	_expect(not event.get("failed",true) and event.success_percent == 100 and event.damage == 5
+		and event.get("armor_reduction",0) == 3 and battle.enemies[0].hp == 19,
+		"モジュールとLUKは成功率を補正し、成功後は威力とATK、DEFから効果を算出する")

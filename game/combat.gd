@@ -27,10 +27,16 @@ var _pending_target := {}
 var _pending_owner := 0
 var _triggered_this_round := {}
 var _round_changed := false
+var _random_stall := false
+var _dry_rounds := 0
+var _rng: RandomNumberGenerator
 
 ## 戦闘設定、両陣営の初期状態、現在のエネルギーとギアの表示名を受け取る。
-func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, gear_names := {}) -> void:
+func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, gear_names := {}, rng: RandomNumberGenerator = null) -> void:
 	data = config
+	_rng = rng if rng != null else RandomNumberGenerator.new()
+	if rng == null:
+		_rng.seed = int(data.get("seed",0))
 	_gear_names = gear_names.duplicate()
 	allies = players.duplicate(true)
 	enemies = opponents.duplicate(true)
@@ -58,7 +64,8 @@ func step() -> Dictionary:
 			result = "wipe"
 			break
 		if _cursor >= _order.size():
-			if not _round_changed:
+			_dry_rounds = 0 if _round_changed else _dry_rounds + 1
+			if not _round_changed and (not _random_stall or _dry_rounds >= int(data.reliability.dry_round_limit)):
 				result = "escape"
 				break
 			round_number += 1
@@ -146,6 +153,7 @@ func _start_round() -> void:
 		return a.seat < b.seat)
 	_cursor = 0
 	_round_changed = false
+	_random_stall = false
 	_triggered_this_round.clear()
 
 func _living(side: Array) -> Array:
@@ -176,17 +184,21 @@ func _resolve_target(actor: Dictionary, rule: String) -> Dictionary:
 func _effect(actor: Dictionary, action: String) -> Dictionary:
 	match action:
 		ENEMY_ATTACK:
-			return {"effect":"attack","power":actor.attack_power,"cost":0}
+			return {"effect":"attack","power":actor.attack_power,"cost":0,"rate_key":"enemy"}
 		"guard":
 			return {"effect":"guard","power":0,"cost":0}
 		"heal":
 			return {"effect":"heal","power":data.field_heal.power,"cost":data.field_heal.cost}
 	if action.begins_with(GEAR_PREFIX) and actor.gear_attacks.has(action):
-		return {"effect":"attack","power":actor.gear_attacks[action],"cost":0}
+		return {"effect":"attack","power":actor.gear_attacks[action],"cost":0,"rate_key":"weapon",
+			"accuracy_bonus":actor.get("gear_accuracy",{}).get(action,0)}
 	if action.begins_with("skill:"):
 		var key := action.trim_prefix("skill:")
 		if actor.skills.has(key):
-			return data.skills[key]
+			var effect: Dictionary = data.skills[key].duplicate()
+			effect.rate_key = "attack_skill" if effect.effect == "attack" else "heal"
+			effect.accuracy_bonus = actor.get("skill_accuracy",{}).get(key,0)
+			return effect
 	return {}
 
 func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, action: String, effect: Dictionary) -> String:
@@ -231,7 +243,7 @@ func _attempt(actor: Dictionary) -> Dictionary:
 		event.action = line.action
 		var previous_hp: int = target.hp
 		_apply(actor, target, effect, event)
-		if event.kind == "attack":
+		if event.kind == "attack" and not event.failed:
 			_queue_trigger(target,previous_hp)
 		if actor.team == "ally":
 			var label := _line_label(event.line, line.target, line.action)
@@ -291,11 +303,39 @@ func _record_pass(actor: String, skips: Array) -> void:
 	var counts: Dictionary = passed[actor]
 	counts[label] = counts.get(label, 0) + 1
 
+## 行動または追加軽減の最終成功率。rate と bonus はパーセントポイント。
+static func adjusted_percent(rate: int, luck: int, bonus: int, reliability: Dictionary) -> int:
+	return clampi(rate + luck * int(reliability.luck_per_point) + bonus,0,100)
+
+func _roll(rate: int) -> bool:
+	return rate >= 100 or (rate > 0 and _rng.randi_range(1,100) <= rate)
+
 func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary) -> void:
+	var reliability: Dictionary = data.reliability
+	var rate_key: String = effect.get("rate_key",effect.effect)
+	event.success_percent = adjusted_percent(int(reliability[rate_key]),int(actor.get("luck",0)),int(effect.get("accuracy_bonus",0)),reliability)
+	event.failed = not _roll(event.success_percent)
+	if effect.effect == "heal":
+		event.spend = int(effect.cost)
+		maintenance -= event.spend
+		_round_changed = _round_changed or event.spend > 0
+	if event.failed:
+		_random_stall = _random_stall or event.success_percent > 0
+		return
 	match effect.effect:
 		"attack":
 			var reduction := int(data.guard_reduction) if target.guard else 0
-			var damage := mini(int(target.hp), maxi(0, int(effect.power) + int(actor.attack) - int(target.armor) - reduction))
+			var armor_reduction := 0
+			var raw := maxi(0,int(effect.power) + int(actor.attack) - int(target.armor) - reduction)
+			for proc in target.get("armor_procs",[]):
+				if armor_reduction >= raw:
+					break
+				var rate := adjusted_percent(int(proc.chance),int(target.get("luck",0)),0,reliability)
+				if _roll(rate):
+					armor_reduction += mini(raw-armor_reduction,int(proc.reduction))
+					_random_stall = _random_stall or rate < 100
+			event.armor_reduction = armor_reduction
+			var damage := mini(int(target.hp),raw-armor_reduction)
 			event.damage = damage
 			target.hp -= damage
 			event.defeated = target.hp == 0
@@ -310,9 +350,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 		"heal":
 			var healed := mini(int(effect.power), int(target.max_hp - target.hp))
 			event.heal = healed
-			event.spend = int(effect.cost)
 			target.hp += healed
-			maintenance -= event.spend
 			_round_changed = true
 			if actor.team == "ally":
 				metrics[actor.key].healing += healed

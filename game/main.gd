@@ -44,6 +44,14 @@ const BATTLE_INFO_CREST_EDGE := 22
 const BATTLE_STAGE_WEIGHT := 0.66
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
+# 棒の尺度は表示用の目安。能力値そのものの上限にはしない。
+const UNIT_STAT_AXES := [
+	["VIT","hp",40,Color("#7c8389")],
+	["ATK","attack",12,Color("#a15358")],
+	["DEF","armor",10,Color("#548369")],
+	["SPD","speed",14,Color("#4f77a1")],
+	["LUK","luck",10,Color("#9a8146")],
+]
 const PART_COLUMN_GAP := 6
 const PART_ACTION_WIDTH := 68.0
 const LOG_COLUMN_GAP := 16
@@ -63,7 +71,7 @@ const BUDGET_GUIDE := {
 	"skill":"戦闘で使うスキルを採用するための容量",
 	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
 }
-const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","power":"威力",
+const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","luck":"LUK","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
 const DIRECTIONS := {KEY_UP:Vector2i.UP,KEY_DOWN:Vector2i.DOWN,KEY_LEFT:Vector2i.LEFT,KEY_RIGHT:Vector2i.RIGHT,
 	KEY_W:Vector2i.UP,KEY_S:Vector2i.DOWN,KEY_A:Vector2i.LEFT,KEY_D:Vector2i.RIGHT}
@@ -1240,9 +1248,12 @@ func _effect_note(item: Dictionary) -> String:
 		return "最大量 %+d" % Capacity.energy_cell_bonus(game.data,item)
 	if item.kind == "gear":
 		if item.stat == "power":
-			return "攻撃 威力 +%d" % item.value
+			var rate := clampi(int(game.data.reliability.weapon) + int(item.get("accuracy_bonus",0)),0,100)
+			return "威力 +%d · 基礎%d%%" % [item.value,rate]
 		if item.stat == "armor":
-			return "防御 +%d" % item.value
+			if item.has("guard_bonus"):
+				return "DEF +%d · 軽減%d%%" % [item.value,item.guard_chance]
+			return "DEF +%d" % item.value
 		return "補助 %s +%d" % [STAT[item.stat],item.value]
 	return "%s +%d" % [STAT[item.stat],item.value]
 
@@ -1261,15 +1272,26 @@ func _loadout() -> void:
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var party := _card(line,PANEL,EDGE,12)
 	party.get_parent().custom_minimum_size.x = 232
-	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,CYAN)
-	for key in game.recruited:
-		_member_card(party,key)
 	_button(party,"ユニット配置",_open_unit_formation,"OpenUnitFormation").disabled = not game.can_edit("formation")
+	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,CYAN)
+	for index in game.recruited.size():
+		var key: String = game.recruited[index]
+		if index > 0:
+			var divider := HSeparator.new()
+			divider.name = "RosterDivider_" + key
+			var line_style := StyleBoxLine.new()
+			line_style.color = Color("#242d34")
+			line_style.grow_begin = 0.0
+			line_style.grow_end = 0.0
+			line_style.thickness = 1
+			divider.add_theme_stylebox_override("separator",line_style)
+			party.add_child(divider)
+		_member_card(party,key)
 	var middle := _column(line,9)
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
 	var tabs := _row(middle,8)
-	_button(tabs,"部品と採用",func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
+	_button(tabs,"モジュールと採用",func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
 	_button(tabs,"タクティカル",func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
@@ -1388,26 +1410,69 @@ func _pick_formation_cell(cell: Vector2i) -> void:
 	_screen.find_child("FormationTile_%d_%d" % [cell.x,cell.y],true,false).grab_focus()
 
 func _member_card(parent: Control, key: String) -> void:
-	var member := _card(parent,LIFT, CYAN if key == _member else EDGE,8)
+	var member := _column(parent,3)
+	member.name = "RosterEntry_" + key
 	var in_party := game.active.has(key)
 	var def: Dictionary = game.data.characters[key]
 	var selection := _row(member,7)
 	_crest(selection,key,Crest.Kind.UNIT,"RosterCrest_" + key,28)
 	var select_button := _button(selection,def.name,func(): _select_member(key),"Member_" + key,ButtonRole.SELECTED if key == _member else ButtonRole.STANDARD)
 	select_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label(member,"%s  ·  %s" % [def.call,"出撃中" if in_party else "待機"],13,MUTED)
+	select_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	select_button.custom_minimum_size.y = 30
+	var bare := _style(Color.TRANSPARENT,Color.TRANSPARENT,0,0,3)
+	for state in ["normal","pressed","hover","hover_pressed"]:
+		select_button.add_theme_stylebox_override(state,bare)
+	select_button.add_theme_color_override("font_color",CYAN if key == _member else TEXT)
+	select_button.add_theme_color_override("font_hover_color",CYAN)
+	var tip: String = def.call
 	if not def.skill.is_empty():
-		_label(member,"固有  " + game.data.skills[def.skill].name,13,LIME)
-	var change := _button(member,"待機にする" if in_party else "クラスタに加える",
-		func(): _act(game.set_active.bind(key,not in_party)),"Active_" + key)
+		tip += "\n固有  " + String(game.data.skills[def.skill].name)
+	select_button.tooltip_text = tip
+
+	# 見た目のトグル左端を、上段の名前の字面に合わせる。
+	var lower := MarginContainer.new()
+	lower.add_theme_constant_override("margin_left",27)
+	member.add_child(lower)
+	var comparison := _row(lower,6)
+	var change := _item_switch(comparison,"Active_" + key,def.name,"稼働",in_party)
+	change.text = ""
+	change.custom_minimum_size = Vector2(42,32)
+	change.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	change.add_theme_icon_override("checked_disabled",change.get_theme_icon("checked"))
+	change.add_theme_icon_override("unchecked_disabled",change.get_theme_icon("unchecked"))
+	var plain := StyleBoxEmpty.new()
+	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+		change.add_theme_stylebox_override(state,plain)
+	change.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,FAINT,5))
+	var caption := _label(comparison,"稼働" if in_party else "",13,CYAN)
+	caption.name = "SortieLabel_" + key
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var issue := ""
 	if in_party:
-		change.disabled = not game.can_edit("party") or game.active.size() == 1
 		if not game.can_edit("party"):
-			change.tooltip_text = "待機への変更は接続済みのノードで行う。"
+			issue = "待機への変更は接続済みのノードで行う。"
+		elif game.active.size() == 1:
+			issue = "稼働するユニットが最低1体必要。"
 	else:
-		var issue := game.party_add_issue(key)
-		change.disabled = not issue.is_empty()
-		change.tooltip_text = issue
+		issue = game.party_add_issue(key)
+	change.disabled = not issue.is_empty()
+	change.tooltip_text = issue if change.disabled else ("待機にする" if in_party else "稼働させる")
+	change.toggled.connect(func(enabled: bool): _act(game.set_active.bind(key,enabled)))
+	_roster_stat_bars(comparison,key)
+
+func _roster_stat_bars(parent: Control, key: String) -> void:
+	var chart := _row(parent,4)
+	chart.name = "RosterStats_" + key
+	chart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var stats := game.stats(key)
+	for axis: Array in UNIT_STAT_AXES:
+		var bar := _unit_stat_meter(axis,int(stats[axis[1]]))
+		bar.name = axis[0]
+		bar.fill_mode = ProgressBar.FILL_BOTTOM_TO_TOP
+		bar.custom_minimum_size = Vector2(8,26)
+		chart.add_child(bar)
 
 func _switch_tab(tab: String) -> void:
 	_tab = tab
@@ -1425,12 +1490,51 @@ func _editor_character(parent: Control) -> void:
 	var stats := game.stats(_member)
 	var body := _card(parent,LIFT,EDGE,10)
 	_meter(body,game.hp[_member],stats.hp,LIME)
-	var heading := _row(body,7)
+	var heading := _row(body,8)
 	_crest(heading,_member,Crest.Kind.UNIT,"DetailCrest_" + _member,22)
-	_label(heading,"%s   HP %d/%d  ·  攻撃 %d  ·  装甲 %d  ·  速度 %d" % [stats.name,game.hp[_member],stats.hp,stats.attack,stats.armor,stats.speed],16,TEXT)
-	var limits := _wrap(body,"ギア %d/%d  ·  プロトコル %d行  ·  トリガー %d枠  ·  移動費 %d" %
-		[game.gear_count(_member),Capacity.GEAR_SLOTS,stats.slots,stats.triggers,game.move_cost()],15,CYAN)
-	limits.name = "GearProtocolLimits"
+	var experience := "上限" if stats.xp_next == 0 else "EXP %d / %d" % [stats.xp,stats.xp_next]
+	var readout := _label(heading,"Lv.%d   HP %d/%d   ·   %s" % [stats.level,game.hp[_member],stats.hp,experience],16,TEXT)
+	readout.name = "UnitReadout"
+	readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 10
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	heading.add_child(gap)
+	_unit_stat_bars(heading,stats)
+
+func _unit_stat_bars(parent: Control, stats: Dictionary) -> void:
+	var chart := _row(parent,12)
+	chart.name = "UnitStats"
+	chart.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	for axis: Array in UNIT_STAT_AXES:
+		var code: String = axis[0]
+		var amount := int(stats[axis[1]])
+		var cell := _column(chart,3)
+		cell.name = code
+		cell.custom_minimum_size.x = 70
+		cell.tooltip_text = "%s %d  /  表示基準 %d" % [code,amount,axis[2]]
+		var readout := _row(cell,6)
+		readout.name = "Readout"
+		var title := _label(readout,code,12,MUTED)
+		title.name = "Title"
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var value := _label(readout,str(amount),15,TEXT)
+		value.name = "Value"
+		var bar := _unit_stat_meter(axis,amount)
+		bar.name = "Bar"
+		bar.custom_minimum_size.y = 4
+		cell.add_child(bar)
+
+func _unit_stat_meter(axis: Array, amount: int) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.show_percentage = false
+	bar.max_value = int(axis[2])
+	bar.value = amount
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background",StyleBoxEmpty.new())
+	var fill: Color = axis[3]
+	bar.add_theme_stylebox_override("fill",_style(fill,fill,1,0))
+	return bar
 
 func _open_resources() -> void:
 	if not _can_open_editor():
@@ -1636,7 +1740,17 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 	var name := _part_cell(row,"Name",instance.id,"%s #%02d" % [item.name,instance.id],146.0,TEXT,15)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_part_cell(row,"Kind",instance.id,KIND[item.kind],66.0,MUTED)
-	_part_cell(row,"Effect",instance.id,_effect_note(item),104.0,MUTED)
+	var effect := _part_cell(row,"Effect",instance.id,_effect_note(item),112.0,MUTED)
+	var owner_key: String = _member if instance.owner.is_empty() else instance.owner
+	if game.data.characters.has(owner_key):
+		var luck := int(game.stats(owner_key).luck)
+		var reliability: Dictionary = game.data.reliability
+		if item.stat == "power":
+			var rate := Combat.adjusted_percent(int(reliability.weapon),luck,int(item.get("accuracy_bonus",0)),reliability)
+			effect.tooltip_text = "%sの命中率 %d%%" % [game.stats(owner_key).name,rate]
+		elif item.has("guard_bonus"):
+			var rate := Combat.adjusted_percent(int(item.guard_chance),luck,0,reliability)
+			effect.tooltip_text = "%sの追加軽減 %d%%（ダメージ −%d）" % [game.stats(owner_key).name,rate,item.guard_bonus]
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
 	var owner_name := ""
@@ -1656,9 +1770,9 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = "この部品は接続済みのノードで採用する。"
+			adopt.tooltip_text = "このモジュールは接続済みのノードで採用する。"
 		elif not valid_owner:
-			adopt.tooltip_text = "出撃中のユニットを選ぶ。"
+			adopt.tooltip_text = "稼働中のユニットを選ぶ。"
 		elif not issue.is_empty():
 			adopt.tooltip_text = issue
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
@@ -1943,6 +2057,11 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 			extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
 		"guard":
 			outcome = "防御態勢"
+	if event.get("failed",false):
+		outcome = "失敗"
+		extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
+	elif int(event.get("armor_reduction",0)) > 0:
+		extra = ("撃破 · " if event.get("defeated",false) else "") + "追加軽減 −%d" % event.armor_reduction
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else CYAN) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
@@ -2015,6 +2134,7 @@ func _summary() -> void:
 	stats_scroll.size_flags_stretch_ratio = 1.3
 	_team_performance(stats,report.metrics)
 	_outcome_details(stats,report)
+	_growth_report(stats,report)
 	_report_actions(stats,report)
 
 	var rewards := _card(columns,PANEL,EDGE,8)
@@ -2029,6 +2149,15 @@ func _summary() -> void:
 	list.get_parent().name = "ReportRewardScroll"
 	_reward_rows(list,count)
 	_reward_actions(rewards,"ContinueBattle",true)
+
+func _growth_report(parent: Control, report: Dictionary) -> void:
+	for award in report.get("xp_awards",{}).values():
+		_label(parent,"%s   EXP +%d" % [award.name,award.xp],14,MUTED)
+	for entry in report.get("level_ups",[]):
+		_label(parent,"%s   レベルアップ   Lv.%d" % [entry.name,entry.level],15,LIME)
+	var gained := int(report.get("capacity_gained",0))
+	if gained > 0:
+		_label(parent,"総容量 +%d" % gained,14,LIME)
 
 func _battle_supplies(parent: Control, report: Dictionary) -> void:
 	var left := int(report.starting_maintenance - report.total_spend)
@@ -2145,7 +2274,7 @@ func _outcome_details(parent: Control, report: Dictionary) -> void:
 			detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_label(parent,"帰還先  %s" % game.base_name(game.registered_base),14,MUTED)
 	elif report.result == "escape":
-		_wrap(parent,"1ラウンドの間に HP とエネルギーが変わらず、敵が逃走。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,"HP とエネルギーが変わらず、敵が逃走。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
 
 func _dialog_actions(panel: Control) -> HBoxContainer:
 	var actions := _row(panel,8)

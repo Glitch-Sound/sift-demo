@@ -30,6 +30,8 @@ var recruited: Array = ["sift"]
 var active: Array = ["sift"]
 var _ally_layout := {}
 var hp := {}
+var _levels := {}
+var _experience := {}
 var protocols := {}
 var triggers := {}
 var loot: Array = []
@@ -45,6 +47,7 @@ var _finish_pending := false
 var _encounter_rng := RandomNumberGenerator.new()
 var _formation_rng := RandomNumberGenerator.new()
 var _loot_rng := RandomNumberGenerator.new()
+var _combat_rng := RandomNumberGenerator.new()
 var _compute_drop_rng := RandomNumberGenerator.new()
 var _compute_loss_rng := RandomNumberGenerator.new()
 
@@ -55,6 +58,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	_encounter_rng.seed = seed
 	_formation_rng.seed = seed ^ 0xF04D
 	_loot_rng.seed = seed ^ 0x51F7
+	_combat_rng.seed = seed ^ 0xB477
 	_compute_drop_rng.seed = seed ^ 0xC034
 	_compute_loss_rng.seed = seed ^ 0x1095
 	for y in data.map.size():
@@ -111,9 +115,12 @@ func budget_minimum() -> Dictionary:
 	required.storage = Capacity.storage_needed(data,reserve_count())
 	return Capacity.minimum_budget(required)
 
-## 初期値に待機を含む初期ユニット以外の加入分を足した共有容量を返す。
+## 初期値、加入分、全ユニットのレベルアップ分を合計した共有容量を返す。
 func total_capacity() -> int:
-	return int(data.capacity) + (recruited.size()-1)*int(data.recruit_capacity_bonus)
+	var gained_levels := 0
+	for level in _levels.values():
+		gained_levels += int(level) - 1
+	return int(data.capacity) + (recruited.size()-1)*int(data.recruit_capacity_bonus) + gained_levels*int(data.progression.capacity_per_level)
 
 ## 総容量の配分済みの合計を返す。
 func used_capacity() -> int:
@@ -266,9 +273,12 @@ func move_cost() -> int:
 ## ユニットの実効能力、プロトコルとトリガーの枠数、使用できるギア攻撃とスキルを返す。
 func stats(character: String) -> Dictionary:
 	var definition: Dictionary = data.characters[character]
-	var values := {"name":definition.name,"hp":int(definition.hp),"attack":int(definition.attack),
-		"armor":int(definition.armor),"speed":int(definition.speed),"gear_attacks":{},
+	var level := int(_levels.get(character,1))
+	var values := {"name":definition.name,"level":level,"xp":int(_experience.get(character,0)),
+		"xp_next":_xp_needed(level),"gear_attacks":{},"gear_accuracy":{},"skill_accuracy":{},"armor_procs":[],
 		"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
+	for stat in ["hp","attack","armor","speed","luck"]:
+		values[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
 	if not definition.skill.is_empty():
 		values.skills.append(definition.skill)
 	for instance in inventory:
@@ -278,12 +288,17 @@ func stats(character: String) -> Dictionary:
 		match item.kind:
 			"gear":
 				if item.stat == "power":
-					values.gear_attacks[Combat.GEAR_PREFIX + str(instance.id)] = int(item.value)
+					var action := Combat.GEAR_PREFIX + str(instance.id)
+					values.gear_attacks[action] = int(item.value)
+					values.gear_accuracy[action] = int(item.get("accuracy_bonus",0))
 				else:
 					values[item.stat] += int(item.value)
+					if item.has("guard_bonus"):
+						values.armor_procs.append({"chance":int(item.guard_chance),"reduction":int(item.guard_bonus)})
 			"skill":
 				if not values.skills.has(item.value):
 					values.skills.append(item.value)
+					values.skill_accuracy[item.value] = int(item.get("accuracy_bonus",0))
 			_:
 				values[item.stat] += int(item.value)
 	return values
@@ -319,7 +334,7 @@ func can_edit(kind: String) -> bool:
 	return (combat == null and summary.is_empty() and loot.is_empty() and not completed
 		and return_alert.is_empty() and recruitment_notice.is_empty() and (kind in ["skill","line","trigger","party_add","formation"] or connected_facilities.has(position)))
 
-## 部品定義 key から個体を作成して返す。owner が空なら予備品となる。
+## モジュール定義 key から個体を作成して返す。owner が空なら予備品となる。
 func grant(key: String, owner := "") -> int:
 	if owner.is_empty() and reserve_free() < 1:
 		_reject(reserve_issue(1))
@@ -335,7 +350,7 @@ func equip(id: int, owner: String) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("この部品は接続済みのノードで編集する。" if combat == null else "戦闘中は変更できない。")
+			return _reject("このモジュールは接続済みのノードで編集する。" if combat == null else "戦闘中は変更できない。")
 		if not instance.owner.is_empty():
 			return _reject("使用中の個体は取り外してから採用する。")
 		if item.kind == "maintenance":
@@ -362,7 +377,7 @@ func unequip(id: int) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("この部品は現在取り外せない。")
+			return _reject("このモジュールは現在取り外せない。")
 		var issue := reserve_issue(1)
 		if not issue.is_empty():
 			return _reject(issue)
@@ -385,7 +400,7 @@ func party_add_issue(character: String) -> String:
 	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
 	return Capacity.budget_issue(total_capacity(),_budgets,amounts)
 
-## 仲間を出撃または待機に切り替える。待機にすると所持部品は予備に戻る。
+## 仲間を出撃または待機に切り替える。待機にすると所持モジュールは予備に戻る。
 func set_active(character: String, enabled: bool) -> bool:
 	var prior_layout := ally_formation()
 	if enabled:
@@ -397,7 +412,7 @@ func set_active(character: String, enabled: bool) -> bool:
 		if not can_edit("party") or not active.has(character):
 			return _reject("ここでは編成を変更できない。")
 		if active.size() == 1:
-			return _reject("出撃するユニットが最低1体必要。")
+			return _reject("稼働するユニットが最低1体必要。")
 		var required := inventory.filter(func(item): return item.owner == character).size()
 		var issue := reserve_issue(required)
 		if not issue.is_empty():
@@ -512,7 +527,7 @@ func move(direction: Vector2i) -> bool:
 				emptied_chests[position] = true
 				loot = data.chests[_key(position)].duplicate()
 				compute_pending = _roll_compute("chest")
-				_log("固定アーカイブに%d個の部品。" % loot.size())
+				_log("固定アーカイブに%d個のモジュール。" % loot.size())
 		"F":
 			var site := facility_offer(position)
 			if not site.is_empty():
@@ -655,6 +670,7 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
+			"luck":values.luck,"gear_accuracy":values.gear_accuracy,"skill_accuracy":values.skill_accuracy,"armor_procs":values.armor_procs,
 		})
 	var opponents: Array = []
 	var positions := Formation.enemy_cells(group.size(),_formation_rng)
@@ -665,11 +681,11 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			"key":key,"name":"%s %02d" % [def.name,index + 1] if group.count(key) > 1 else def.name,
 			"hp":int(def.hp),"max_hp":int(def.hp),"row":index,"formation_cell":positions[index],
 			"attack":int(def.attack),"armor":int(def.armor),"speed":int(def.speed),"attack_power":int(def.attack_power),"gear_attacks":{},
-			"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
+			"luck":int(def.luck),"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
 	_battle_pool = maintenance
 	_boss_battle = is_boss
-	combat = Combat.new(data,allies,opponents,maintenance,gear_names)
+	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng)
 	_log("最終 AI と交戦。" if is_boss else "%sで敵に遭遇。" % region_at(position).name)
 	return true
 
@@ -684,6 +700,8 @@ func step_battle() -> Dictionary:
 	return event
 
 func _init_character(character: String) -> void:
+	_levels[character] = 1
+	_experience[character] = 0
 	var values := stats(character)
 	var lines := DEFAULT_LINES.slice(0,int(data.base_slots)).duplicate(true)
 	if lines.size() > 1 and not values.gear_attacks.is_empty():
@@ -789,13 +807,50 @@ func _finish_if_empty() -> void:
 		_finish_pending = false
 		_log("旧人類 AI を停止。走破完了。")
 
+func _xp_needed(level: int) -> int:
+	if level >= int(data.progression.level_cap):
+		return 0
+	return int(data.progression.xp_first) + (level-1)*int(data.progression.xp_increment)
+
+func _award_victory(battle: Combat) -> Dictionary:
+	var awards := {}
+	var levels: Array = []
+	var capacity_gained := 0
+	for actor in battle.allies:
+		var key: String = actor.key
+		if _xp_needed(_levels[key]) == 0:
+			continue
+		var amount := int(data.progression.xp_per_win)
+		awards[key] = {"name":actor.name,"xp":amount}
+		var before := stats(key)
+		_experience[key] += amount
+		var required := _xp_needed(_levels[key])
+		while required > 0 and _experience[key] >= required:
+			_experience[key] -= required
+			_levels[key] += 1
+			var bonus := int(data.progression.capacity_per_level)
+			_grow_capacity_budget(bonus)
+			capacity_gained += bonus
+			required = _xp_needed(_levels[key])
+		if required == 0:
+			_experience[key] = 0
+		if _levels[key] > before.level:
+			var after := stats(key)
+			if hp[key] > 0:
+				hp[key] += after.hp - before.hp
+			levels.append({"name":actor.name,"level":after.level})
+	return {"xp_awards":awards,"level_ups":levels,"capacity_gained":capacity_gained}
+
 func _settle_battle() -> void:
 	var battle := combat
 	var defeated: Array = []
 	var after_spend := 0
+	var growth := {"xp_awards":{},"level_ups":[],"capacity_gained":0}
 	combat = null
 	for actor in battle.allies:
 		hp[actor.key] = actor.hp
+	if battle.result == "win":
+		growth = _award_victory(battle)
 	if battle.result == "wipe":
 		_return(true)
 	else:
@@ -811,7 +866,8 @@ func _settle_battle() -> void:
 	var battle_spend := _battle_pool - battle.maintenance
 	summary = {"result":battle.result,"boss":_boss_battle,"round":battle.round_number,"defeated":defeated,
 		"battle_spend":battle_spend,"after_spend":after_spend,
-		"starting_maintenance":_battle_pool,
+		"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
+		"capacity_gained":growth.capacity_gained,
 		"total_spend":battle_spend + after_spend,"metrics":battle.metrics,"executed":battle.executed,
 		"triggered":battle.triggered,"passed":battle.passed,"ranked_actions":battle.action_rankings(),
 		"last_action":{} if battle.history.is_empty() else battle.history.back()}

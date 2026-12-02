@@ -4,6 +4,7 @@ extends RefCounted
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const PATH := "res://data/tuning.json"
+const UNIT_STATS := {"hp":1,"attack":0,"armor":0,"speed":0,"luck":0}
 const NUMBERS := {
 	"seed": 0, "capacity": 1, "recruit_capacity_bonus": 1, "max_party": 1, "base_maintenance": 1, "maintenance_per_capacity": 1,
 	"base_storage": 0, "storage_per_capacity": 1,
@@ -24,11 +25,28 @@ static func read(path := PATH) -> Dictionary:
 	_upgrade_gear(json.data)
 	_upgrade_tactics(json.data)
 	_upgrade_budget(json.data)
+	_upgrade_unit_growth(json.data)
 	var error := _validate(json.data)
 	if error.is_empty() and json.data.has("initial_budgets"):
 		for key in json.data.initial_budgets:
 			json.data.initial_budgets[key] = int(json.data.initial_budgets[key])
 	return {"data": json.data, "error": error}
+
+static func _upgrade_unit_growth(config: Dictionary) -> void:
+	if not config.has("progression"):
+		config.progression = {"level_cap":1,"xp_per_win":1,"xp_first":3,"xp_increment":1,"capacity_per_level":0}
+	if not config.has("reliability"):
+		config.reliability = {"weapon":100,"enemy":100,"attack_skill":100,"heal":100,"guard":100,"luck_per_point":0,"dry_round_limit":3}
+	for section in ["characters","enemies"]:
+		if not config.get(section) is Dictionary:
+			continue
+		for actor in config[section].values():
+			if not actor is Dictionary:
+				continue
+			if not actor.has("luck"):
+				actor.luck = 0
+			if section == "characters" and not actor.has("growth"):
+				actor.growth = {"hp":0,"attack":0,"armor":0,"speed":0,"luck":0}
 
 static func _upgrade_gear(config: Dictionary) -> void:
 	var items: Variant = config.get("items")
@@ -125,7 +143,16 @@ static func _validate(data: Dictionary) -> String:
 	for section in ["facilities","chests","characters","skills","items","enemies","field_heal"]:
 		if not data.get(section) is Dictionary:
 			return section + " の定義がない"
-	if int(data.capacity) + maxi(0,data.characters.size()-1)*int(data.recruit_capacity_bonus) > 2147483647:
+	var progression: Variant = data.get("progression")
+	var reliability: Variant = data.get("reliability")
+	if not progression is Dictionary or not _numeric_fields(progression,{"level_cap":1,"xp_per_win":1,"xp_first":1,"xp_increment":0,"capacity_per_level":0}) or progression.level_cap > 1000:
+		return "レベル上限、経験値と容量増加の設定を確認する"
+	if not reliability is Dictionary or not _numeric_fields(reliability,{"weapon":0,"enemy":0,"attack_skill":0,"heal":0,"guard":0,"luck_per_point":0,"dry_round_limit":2}):
+		return "基礎成功率とLUK補正の設定を確認する"
+	for key in ["weapon","enemy","attack_skill","heal","guard","luck_per_point"]:
+		if reliability[key] > 100:
+			return "基礎成功率とLUK補正は100以下にする"
+	if int(data.capacity) + maxi(0,data.characters.size()-1)*int(data.recruit_capacity_bonus) + data.characters.size()*(int(progression.level_cap)-1)*int(progression.capacity_per_level) > 2147483647:
 		return "加入後の総容量は整数設定の上限以下にする"
 	var compute_issue := _validate_compute(data.get("compute"),data.facilities.size())
 	if not compute_issue.is_empty():
@@ -143,6 +170,8 @@ static func _validate(data: Dictionary) -> String:
 	for character in data.characters.values():
 		if not _actor(character) or not _numeric_fields(character, {"cost":1,"skill_cost":0}) or not character.get("call") is String or (character.get("skill") != "" and not data.skills.has(character.get("skill"))):
 			return "キャラの能力または固有スキルを確認する"
+		if not _growth(character.get("growth"),character,int(progression.level_cap)):
+			return "ユニット別の5能力の成長率を確認する"
 		if character.skill.is_empty() and character.skill_cost != 0:
 			return "固有スキルがないユニットのスキル容量は0にする"
 	if not data.characters.has("sift"):
@@ -150,24 +179,30 @@ static func _validate(data: Dictionary) -> String:
 	for enemy in data.enemies.values():
 		if not _actor(enemy) or not _numeric_fields(enemy, {"attack_power":1}):
 			return "敵の能力を確認する"
-	var item_stats := {"gear":["power","hp","attack","armor","speed"],"stat":["hp","attack","armor","speed"],
+	var item_stats := {"gear":["power","hp","attack","armor","speed","luck"],"stat":["hp","attack","armor","speed","luck"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
 		if not item is Dictionary or not item.get("name") is String or not _integer(item.get("cost"), 1):
-			return "部品の名称と容量を確認する"
+			return "モジュールの名称と容量を確認する"
 		var kind: Variant = item.get("kind")
 		if not item_stats.has(kind) or item.get("stat") not in item_stats[kind]:
-			return "部品の種別と効果先を確認する"
+			return "モジュールの種別と効果先を確認する"
+		if item.has("accuracy_bonus") and (not _integer(item.accuracy_bonus,-100) or item.accuracy_bonus > 100
+				or not (kind == "skill" or (kind == "gear" and item.stat == "power"))):
+			return "行動モジュールの成功率補正を確認する"
+		if item.has("guard_chance") or item.has("guard_bonus"):
+			if kind != "gear" or item.stat != "armor" or not _numeric_fields(item,{"guard_chance":0,"guard_bonus":1}) or item.guard_chance > 100:
+				return "防御モジュールの追加軽減を確認する"
 		if kind == "skill" and not data.skills.has(item.get("value")):
-			return "部品スキルの参照先がない"
+			return "モジュールスキルの参照先がない"
 		if kind != "skill" and not _integer(item.get("value"), 1):
-			return "部品の効果は正の整数にする"
+			return "モジュールの効果は正の整数にする"
 	var inventory: Array = []
 	var reserves := 0
 	var gear_count := 0
 	for item in data.starting_items:
 		if not item is Dictionary or not data.items.has(item.get("item")) or item.get("owner") not in ["sift","party",""]:
-			return "初期部品の参照先と採用先を確認する"
+			return "初期モジュールの参照先と採用先を確認する"
 		inventory.append({"key":item.item,"owner":item.owner})
 		if item.owner.is_empty():
 			reserves += 1
@@ -209,7 +244,16 @@ static func _seconds(value: Variant) -> bool:
 	return (value is float or value is int) and value > 0.0 and value <= 30.0
 
 static func _actor(value: Variant) -> bool:
-	return value is Dictionary and value.get("name") is String and _numeric_fields(value, {"hp":1,"attack":0,"armor":0,"speed":0})
+	return value is Dictionary and value.get("name") is String and _numeric_fields(value, UNIT_STATS)
+
+static func _growth(rates: Variant, base: Dictionary, level_cap: int) -> bool:
+	if not rates is Dictionary or rates.size() != UNIT_STATS.size():
+		return false
+	for stat in UNIT_STATS:
+		var rate: Variant = rates.get(stat)
+		if not (rate is float or rate is int) or not is_finite(float(rate)) or rate < 0 or rate > 2147483647 or base[stat] + rate * (level_cap-1) > 2147483647:
+			return false
+	return true
 
 static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves: int) -> String:
 	var rows: Array = data.map

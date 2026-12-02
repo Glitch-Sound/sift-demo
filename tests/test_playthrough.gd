@@ -98,7 +98,7 @@ func _play() -> void:
 	if window_probe:
 		await _check_gear_reference_ui()
 	await _click("Loadout")
-	_expect(screen.find_child("Equip_3",true,false) is Button,"通常の編成ボタンは部品タブから開く")
+	_expect(screen.find_child("Equip_3",true,false) is Button,"通常の編成ボタンはモジュールタブから開く")
 	initial_mark = _crest_shape("RosterCrest_sift")
 	_expect(not initial_mark.is_empty(),"起動時にユニットの紋を作る")
 	_expect(screen.find_child("PartyCrestEditor",true,false) == null
@@ -120,6 +120,7 @@ func _play() -> void:
 	await _check_unit_formation_editor()
 	_check_first_part_preview()
 	_check_part_columns()
+	_check_unit_stat_bars()
 	await _check_allocation_ui()
 	game = screen.game
 	await _click("CloseLoadout")
@@ -176,7 +177,7 @@ func _play() -> void:
 	_expect(game.protocols.pulse[0] == {"target":"enemy","action":"skill:surge"},"固有スキルを対象と組み合わせて最優先行に設定する")
 	await _click("Member_sift")
 	await _click("AddTrigger")
-	_expect(_label("TriggerCount") == "トリガー  1 / 1","北経路のアーカイブの部品で回復トリガーを設定する")
+	_expect(_label("TriggerCount") == "トリガー  1 / 1","北経路のアーカイブのモジュールで回復トリガーを設定する")
 	await _click("LineUp_1")
 	await _click("CloseLoadout")
 	_check_resource_gauges()
@@ -406,6 +407,10 @@ func _battle(inspect_result: bool, boss := false) -> void:
 	if not _expect(game.combat == null and not game.summary.is_empty(),"戦闘が決着する"):
 		return
 	var report: Dictionary = game.summary
+	for award in report.xp_awards.values():
+		_expect(_has_text("%s   EXP +%d" % [award.name,award.xp]),"戦闘結果に出撃ユニットの獲得経験値を表示")
+	for entry in report.level_ups:
+		_expect(_has_text("%s   レベルアップ   Lv.%d" % [entry.name,entry.level]),"戦闘結果に到達レベルを表示")
 	_expect(_label("BattleResult") == ("旧人類 AI 停止" if boss else "勝利"),"短い結果サマリーを表示")
 	reports.append("%s / %dラウンド / 撃破 %d / 候補 %d / エネルギー %d + %d / トリガー %s" % [
 		Combat.RESULTS[report.result],report.round,report.defeated.size(),game.loot.size(),report.battle_spend,report.after_spend,str(report.triggered)])
@@ -1090,19 +1095,20 @@ func _check_field_recruitment() -> void:
 	await _click("CloseLoadout")
 	game.data.max_party = max_party
 	await _click("Loadout")
-	var entry := screen.find_child("Active_pulse",true,false) as Button
-	if not _expect(entry != null and not entry.disabled and entry.text == "クラスタに加える","探索先の編成管理から加入済みユニットを追加できる"):
+	var entry := screen.find_child("Active_pulse",true,false) as CheckButton
+	if not _expect(entry != null and not entry.disabled and not entry.button_pressed and _label("SortieLabel_pulse").is_empty(),"探索先の編成管理から加入済みユニットを追加できる"):
 		await _click("CloseLoadout")
 		return
+	_check_roster_comparison()
 	_check_visible_controls(["Active_sift","Active_pulse","CloseLoadout"])
 	await _capture("field-enlist-1200x800")
 	var items: Array = game.inventory.duplicate(true)
 	var hp: Dictionary = game.hp.duplicate()
 	await _click("Active_pulse")
-	var wait := screen.find_child("Active_pulse",true,false) as Button
+	var wait := screen.find_child("Active_pulse",true,false) as CheckButton
 	var cutter := screen.find_child("Remove_1",true,false) as Button
 	_expect(game.active == ["sift","pulse"] and game.inventory == items and game.hp == hp
-		and wait != null and wait.disabled and cutter != null and cutter.disabled
+		and wait != null and wait.button_pressed and wait.disabled and _label("SortieLabel_pulse") == "稼働" and cutter != null and cutter.disabled
 		and (screen.find_child("PartCapacity_3",true,false) as Label).get_theme_color("font_color") != screen.RED,
 		"現地の追加後も待機と既存ギアの取り外しは無効で、HPと所持品は同じ")
 	if window_probe:
@@ -1358,16 +1364,16 @@ func _capture_hardware_panels() -> void:
 	await _click("Loadout")
 	await _click("Member_sift")
 	await _click("PartsTab")
-	_expect(_has_text("ギア   攻撃 威力 +5") and _has_text("ギア   防御 +2")
-		and _label("GearProtocolLimits").contains("ギア 2/2"),"攻撃と防御の品を同じギア枠と効果で表示する")
-	_check_visible_controls(["GearProtocolLimits","Remove_1","Remove_2","CloseLoadout"])
+	_expect(_has_text("ギア   威力 +5") and _has_text("ギア   DEF +2")
+		and game.gear_count("sift") == Capacity.GEAR_SLOTS,"攻撃と防御の品を同じギア枠と効果で表示する")
+	_check_visible_controls(["UnitStats","Remove_1","Remove_2","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_1",true,false) as OptionButton
 	_expect(attack != null and attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃"
-		and _label("GearProtocolLimits").contains("プロトコル 4行  ·  トリガー 1枠"),
+		and game.stats("sift").slots == 4 and game.stats("sift").triggers == 1,
 		"攻撃の個体名と2種類の上限を同時に表示する")
-	_check_visible_controls(["GearProtocolLimits","Action_1","CloseLoadout"])
+	_check_visible_controls(["UnitStats","Action_1","CloseLoadout"])
 	await _capture("hardware-protocol-1200x800")
 	await _click("PartsTab")
 	await _click("CloseLoadout")
@@ -1633,7 +1639,7 @@ func _capture_partial_capacity() -> void:
 	await _click("CloseLoadout")
 	await _resize_for_probe(Vector2i(800,540))
 	_expect(game.used_capacity() == before - int(game.data.items.actions.cost) and game.capacity_breakdown().triggers == 0
-		and game.capacity_breakdown().skill == 1,"トリガー部品を外した分だけ投入が減り両分類を保つ")
+		and game.capacity_breakdown().skill == 1,"トリガーモジュールを外した分だけ投入が減り両分類を保つ")
 	_check_resource_gauges()
 	_check_field_layout()
 	var graph := screen.find_child("CapacityGauge",true,false) as Control
@@ -1813,7 +1819,7 @@ func _check_tile_mark(identifier: String, kind: String, meaning: String) -> void
 # REQ-018-S01
 func _check_part_columns() -> void:
 	var table := screen.find_child("PartsTable",true,false) as Control
-	if _expect(table != null,"部品をひとつの一覧にまとめる"):
+	if _expect(table != null,"モジュールをひとつの一覧にまとめる"):
 		var content := table.get_parent() as Control
 		var title := table.get_child(0) as Label
 		var first := screen.find_child("PartName_1",true,false) as Label
@@ -1821,24 +1827,87 @@ func _check_part_columns() -> void:
 		_expect(is_equal_approx(title.global_position.x,content.global_position.x)
 			and is_equal_approx(first.global_position.x,content.global_position.x)
 			and is_equal_approx(action.get_global_rect().end.x,content.get_global_rect().end.x),
-			"見出しと部品名を左に、操作ボタンを右に揃える")
+			"見出しとモジュール名を左に、操作ボタンを右に揃える")
 	var reference: Array[float] = []
 	for id in [1,2,3,4]:
 		var columns: Array[float] = []
 		var control_names := ["PartName_", "PartKind_", "PartEffect_", "PartCapacity_", "PartOwner_", "Remove_" if id <= 2 else "Equip_"]
 		for prefix in control_names:
 			var cell := screen.find_child(prefix + str(id),true,false) as Control
-			if not _expect(cell != null,"部品の要素を個別の列に表示する: " + prefix):
+			if not _expect(cell != null,"モジュールの要素を個別の列に表示する: " + prefix):
 				return
 			columns.append(cell.global_position.x)
 		if reference.is_empty():
 			reference = columns
 		else:
 			_expect(columns == reference,"種別、効果、装着先が違っても採用中と予備品の列を揃える")
+	var tuning: Dictionary = screen.game.data
+	var blade: Dictionary = tuning.items.cutter
+	var armor: Dictionary = tuning.items.mesh
+	var base_hit := clampi(int(tuning.reliability.weapon) + int(blade.accuracy_bonus),0,100)
 	_expect(_label("PartKind_1") == "ギア" and _label("PartKind_3") == "エネルギー"
-		and _label("PartEffect_1") == "攻撃 威力 +5" and _label("PartEffect_2") == "防御 +2"
+		and _label("PartEffect_1") == "威力 +%d · 基礎%d%%" % [blade.value,base_hit]
+		and _label("PartEffect_2") == "DEF +%d · 軽減%d%%" % [armor.value,armor.guard_chance]
 		and _label("PartOwner_1") == "TRACE" and _label("PartOwner_3").is_empty(),
-		"部品の種別、効果、装着先をそれぞれの列で確認できる")
+		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
+
+# REQ-042-S01
+func _check_roster_comparison() -> void:
+	var detail := screen.find_child("UnitStats",true,false) as HBoxContainer
+	var first_entry := screen.find_child("RosterEntry_sift",true,false) as VBoxContainer
+	var second_entry := screen.find_child("RosterEntry_pulse",true,false) as VBoxContainer
+	var divider := screen.find_child("RosterDivider_pulse",true,false) as HSeparator
+	var placement := screen.find_child("OpenUnitFormation",true,false) as Button
+	_expect(first_entry != null and second_entry != null and divider != null
+		and first_entry.get_parent() == divider.get_parent() and second_entry.get_parent() == divider.get_parent()
+		and placement != null and placement.get_parent() == first_entry.get_parent() and placement.get_index() == 0
+		and divider.get_index() == first_entry.get_index()+1 and second_entry.get_index() == divider.get_index()+1
+		and not is_instance_valid(screen.find_child("RosterDivider_sift",true,false)),
+		"配置ボタンを一覧より上に置き、隣り合うユニットだけを線で区切る")
+	for unit in ["sift","pulse"]:
+		var card_chart := screen.find_child("RosterStats_" + unit,true,false) as HBoxContainer
+		if not _expect(card_chart != null and card_chart.get_child_count() == 5,"左のカードには能力の縦棒を5本出す: " + unit):
+			return
+		_expect(_label("SortieLabel_" + unit) == ("稼働" if unit == "sift" else ""),"オンのトグルの横にだけ稼働を表示する")
+		var expected: Dictionary = screen.game.stats(unit)
+		var keys := ["hp","attack","armor","speed","luck"]
+		for index in keys.size():
+			var bar := card_chart.get_child(index) as ProgressBar
+			var reference := detail.get_child(index).get_node("Bar") as ProgressBar
+			_expect(bar != null and not bar.show_percentage and bar.fill_mode == ProgressBar.FILL_BOTTOM_TO_TOP
+				and bar.get_theme_stylebox("background") is StyleBoxEmpty and reference.get_theme_stylebox("background") is StyleBoxEmpty
+				and bar.max_value == reference.max_value and bar.value == minf(expected[keys[index]],reference.max_value)
+				and bar.get_theme_stylebox("fill").bg_color == reference.get_theme_stylebox("fill").bg_color,
+				"一覧と詳細は能力ごとに同じ色と尺度を使い、一覧では数値を出さない")
+
+# REQ-041-S01
+func _check_unit_stat_bars() -> void:
+	var chart := screen.find_child("UnitStats",true,false) as HBoxContainer
+	var config: Dictionary = screen.game.data
+	var start: Dictionary = config.characters.sift
+	var expected := {"VIT":int(start.hp),"ATK":int(start.attack),"DEF":int(start.armor)+int(config.items.mesh.value),
+		"SPD":int(start.speed),"LUK":int(start.luck)}
+	_expect(screen.find_child("GearProtocolLimits",true,false) == null,"ギア枠などの集計行を表示しない")
+	if not _expect(chart != null and chart.get_child_count() == 5,"5能力を棒で表示する"):
+		return
+	var readout := screen.find_child("UnitReadout",true,false) as Label
+	var roster_name := screen.find_child("Member_sift",true,false) as Button
+	var expected_readout := "Lv.1   HP %d/%d   ·   EXP 0 / %d" % [start.hp,start.hp,config.progression.xp_first]
+	_expect(readout != null and readout.get_parent() == chart.get_parent() and readout.text == expected_readout
+		and roster_name != null and roster_name.text == start.name,
+		"名前は左ペインに残し、レベル・HP・経験値と能力を同じ行に置く")
+	var titles: Array[String] = []
+	for stat in chart.get_children():
+		var name_label: Label = stat.get_node("Readout/Title")
+		var value_label: Label = stat.get_node("Readout/Value")
+		var bar: ProgressBar = stat.get_node("Bar")
+		var code := name_label.text
+		titles.append(code)
+		if not _expect(expected.has(code),"チャートには5能力だけを出す"):
+			return
+		_expect(value_label.text == str(expected[code]) and bar.value == minf(expected[code],bar.max_value)
+			and not bar.show_percentage,"実数と棒の両方に能力を反映する: " + code)
+	_expect(titles == ["VIT","ATK","DEF","SPD","LUK"],"左からVIT、ATK、DEF、SPD、LUKの順に並べる")
 
 # REQ-018-S01
 func _check_first_part_preview() -> void:
@@ -1904,10 +1973,15 @@ func _check_wipe_details() -> void:
 	_expect(cause.contains("味方が全滅したため帰還。") and _label("LastHit").contains("回収兵 → TRACE"), "敗因、最後の被弾と帰還を詳細に表示する")
 	var enemy: Dictionary = game.data.enemies.scout
 	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
-	var passes := ceili(float(game.data.characters.sift.hp) / damage)
+	var initial_hp := int(game.data.characters.sift.hp)
+	var max_reduction := int(game.data.items.mesh.guard_bonus)
+	var minimum_passes := ceili(float(initial_hp) / damage)
+	var maximum_passes := ceili(float(initial_hp) / maxi(1,damage-max_reduction))
 	var reasons: Dictionary = game.summary.passed.sift
 	var reason := "1行 攻撃は敵のみ / 2行 回復は味方のみ"
-	_expect(reasons == {reason:passes},"互換性のため見送り回数と理由を結果データに残す")
+	var passes := int(reasons.get(reason,0))
+	_expect(reasons.size() == 1 and passes >= minimum_passes and passes <= maximum_passes,
+		"見送り理由は1種類で、回数は防具の軽減がある分だけ変わる")
 	_expect(_label("ReportNoActions_sift") == "実行なし" and not _has_text(reason),
 		"見送りと理由を行動ランキングには入れない")
 	_expect(_crest_shape("LastAttackerCrest") == enemy_marks.get("scout",[]),"全滅結果でも同じ敵種の紋を使う")
@@ -1921,7 +1995,10 @@ func _check_escape_details() -> void:
 	screen._start()
 	await _frames()
 	await _click("Loadout")
-	_check_button_role(screen.find_child("Member_sift",true,false) as Button,"SelectedAction")
+	var chosen := screen.find_child("Member_sift",true,false) as Button
+	var name_style := chosen.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(chosen.get_theme_color("font_color") == screen.CYAN and name_style.bg_color.a == 0.0
+		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中は名前の色のみで示す")
 	await _click("LinesTab")
 	_check_button_role(screen.find_child("LinesTab",true,false) as Button,"SelectedAction")
 	await _click("DeleteLine_1")
@@ -2274,6 +2351,8 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 				_expect(label.text == event.target,"実際の対象を別の列に表示する")
 			elif key == "Action":
 				_expect(not label.text.contains("1行") and not label.text.contains("2行"),"実行した行の番号は表示しない")
+			elif key == "Result" and event.get("failed",false):
+				_expect(label.text == "失敗","抽選で失敗した行動を戦闘ログに示す")
 			elif key == "Extra":
 				var expected := ""
 				if event.kind == "attack":
@@ -2287,6 +2366,10 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 					expected = "順番送り"
 				elif event.kind == "heal" and event.spend > 0:
 					expected = "エネルギー −%d" % event.spend
+				if event.get("failed",false):
+					expected = "エネルギー −%d" % event.spend if event.spend > 0 else ""
+				elif int(event.get("armor_reduction",0)) > 0:
+					expected = ("撃破 · " if event.get("defeated",false) else "") + "追加軽減 −%d" % event.armor_reduction
 				_expect(label.text == expected,"補足欄には不成立の理由でなく実際の結果を表示する")
 	if latest_visible:
 		var scroll := rows.get_parent() as ScrollContainer
