@@ -1876,8 +1876,7 @@ func _layout_part_action(button: Button) -> void:
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 func _protocols(parent: VBoxContainer) -> void:
-	if not game.active.has(_member):
-		_label(parent,"クラスタに加えるとタクティカルを設定できる",14,AMBER)
+	if not game.recruited.has(_member):
 		return
 	var list := _scroll(parent)
 	var lines: Array = game.protocols[_member]
@@ -1892,7 +1891,8 @@ func _protocols(parent: VBoxContainer) -> void:
 	var target := "self" if attack.is_empty() else "enemy"
 	_button(list,"行を追加",func(): _act(game.set_line.bind(_member,lines.size(),target,action)),"AddLine").disabled = lines.size() >= stats.slots
 
-	_trigger_editor(list,stats.triggers)
+	if game.active.has(_member):
+		_trigger_editor(list,stats.triggers)
 
 func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 	for line in lines:

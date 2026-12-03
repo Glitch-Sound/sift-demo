@@ -452,7 +452,7 @@ func apply_ally_formation(layout: Dictionary) -> bool:
 
 ## 末尾追加または既存行更新を行う。index は0始まり。
 func set_line(character: String, index: int, target: String, action: String) -> bool:
-	if not can_edit("line") or not active.has(character):
+	if not can_edit("line") or not recruited.has(character):
 		return _reject("ここではプロトコルを変更できない")
 	var lines: Array = protocols[character]
 	if index < 0 or index > lines.size() or index >= stats(character).slots:
@@ -470,14 +470,14 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 
 ## 指定行を削除する。
 func remove_line(character: String, index: int) -> bool:
-	if not can_edit("line") or not active.has(character) or index < 0 or index >= protocols[character].size():
+	if not can_edit("line") or not recruited.has(character) or index < 0 or index >= protocols[character].size():
 		return _reject("削除できる行がない")
 	protocols[character].remove_at(index)
 	return true
 
 ## 指定行を相対位置 direction に移す。
 func move_line(character: String, index: int, direction: int) -> bool:
-	if not can_edit("line") or not active.has(character):
+	if not can_edit("line") or not recruited.has(character):
 		return _reject("ここではプロトコルを変更できない")
 	var lines: Array = protocols[character]
 	var destination := index + direction

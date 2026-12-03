@@ -40,6 +40,7 @@ func _run() -> void:
 	_test_editing()
 	_test_field_recruitment()
 	_test_recruit_starting_weapon()
+	_test_waiting_weapon_protocols()
 	_test_pickup()
 	_test_all_loot()
 	_test_independent_limits()
@@ -783,6 +784,32 @@ func _test_recruit_starting_weapon() -> void:
 				if game.combat == null:
 					break
 			_expect(attack,"初期プロトコルの切断ブレードで攻撃する")
+
+# REQ-002-S04
+func _test_waiting_weapon_protocols() -> void:
+	var game = _session()
+	for dir in [Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT]:
+		game.move(dir)
+	var node := Vector2i(2,5)
+	var cutter: int = game.inventory.back().id
+	var scatter: int = game.grant("scatter","patch")
+	var spare: int = game.grant("coil")
+	_expect(game.dismiss_recruitment() and not game.active.has("patch") and not game.connected_facilities.has(node),
+		"未接続で待機中のPATCHのプロトコルを確認する")
+	var choices: Array = game.available_actions("patch").filter(func(action): return action.begins_with("gear:"))
+	_expect(choices == ["gear:%d" % cutter,"gear:%d" % scatter],"採用済み2本だけが攻撃候補に出る")
+	_expect(game.set_line("patch",1,"enemy",choices[0]) and game.set_line("patch",1,"enemy",choices[1]),
+		"加入直後は待機のまま採用済みの武器をすべて選べる")
+	_expect(not game.set_line("patch",1,"enemy","gear:%d" % spare) and not game.set_line("patch",1,"enemy","gear:1"),
+		"予備品とTRACEの武器は選択できない")
+	_expect(game.move_line("patch",1,-1) and game.remove_line("patch",1)
+		and game.set_line("patch",game.protocols.patch.size(),"enemy",choices[0]),"待機中も行の順序、削除、追加を設定できる")
+	_expect(game.connect_facility(node) and game.set_line("patch",0,"enemy",choices[0])
+		and game.move(Vector2i.LEFT) and game.set_line("patch",0,"enemy",choices[1]),
+		"接続済みノードでも探索中でも武器候補は変わらない")
+	_expect(game.set_active("patch",true) and game.protocols.patch[0].action == choices[1]
+		and game.start_battle(["scout"],false) and not game.set_line("patch",0,"enemy",choices[0]),
+		"稼働後も設定を保持し、戦闘中は変更できない")
 
 # REQ-003-S01
 func _test_pickup() -> void:

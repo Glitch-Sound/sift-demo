@@ -1446,7 +1446,7 @@ func _check_new_weapon_tactical() -> void:
 		await _capture("new-weapon-tactical")
 	await _click("CloseLoadout")
 
-# REQ-008-S05
+# REQ-008-S05, REQ-002-S04
 func _check_unconnected_recruit_weapon() -> void:
 	screen._start()
 	await _frames()
@@ -1456,17 +1456,38 @@ func _check_unconnected_recruit_weapon() -> void:
 	for point in [Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),Vector2i(2,5)]:
 		await _tile(point.x,point.y)
 	await _click("OpenJoinedLoadout")
-	await _click("Active_patch")
 	var blade: Array = game.inventory.filter(func(item): return item.key == "cutter" and item.owner == "patch")
-	if not _expect(not game.connected_facilities.has(Vector2i(2,5)) and blade.size() == 1 and game.inventory[0].owner == "sift",
-			"ノード未接続でPATCHとTRACEがそれぞれ切断ブレードを採用済み"):
+	if not _expect(not game.connected_facilities.has(Vector2i(2,5)) and not game.active.has("patch")
+			and blade.size() == 1 and game.inventory[0].owner == "sift",
+			"ノード未接続かつ待機中でもPATCHとTRACEはそれぞれ切断ブレードを採用済み"):
 		return
 	var option := screen.find_child("Action_1",true,false) as OptionButton
 	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
-	_expect(option != null and choice >= 0 and option.selected == choice and not option.is_item_disabled(choice)
-		and option.get_item_text(choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
-		"初期プロトコルの攻撃が接続や手動の設定なしで有効")
-	await _capture("patch-starter-weapon-at-unconnected-node")
+	if not _expect(option != null and choice >= 0 and option.selected == choice and not option.is_item_disabled(choice)
+			and option.get_item_text(choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
+			"初期プロトコルの武器が接続と稼働の前から選択されている"):
+		return
+	# 将来の装備構成と同じように、ここでは加入済みのユニットに2本目を持たせる。
+	var second: int = game.grant("scatter","patch")
+	game.grant("coil")
+	screen._render()
+	await _frames()
+	var weapon_names := ["攻撃：切断ブレード #%02d" % blade[0].id,"攻撃：散弾投射器 #%02d" % second]
+	var actions := ["gear:%d" % blade[0].id,"gear:%d" % second]
+	for index in actions.size():
+		option = screen.find_child("Action_1",true,false) as OptionButton
+		var names: Array = []
+		for candidate in option.item_count:
+			var label := option.get_item_text(candidate)
+			if label.begins_with("攻撃：") and not option.is_item_disabled(candidate):
+				names.append(label)
+		_expect(names == weapon_names,"加入直後の武器メニューに本人の採用済み2本だけ表示する")
+		await _select("Action_1",game.available_actions("patch").find(actions[index]))
+		_expect(game.protocols.patch[1].action == actions[index] and not game.active.has("patch"),
+			"未接続の待機状態で選んだ武器を保持する")
+	await _capture("patch-protocols-before-activation")
+	await _click("Active_patch")
+	_expect(game.protocols.patch[1].action == actions[1],"参加時に待機中の設定を維持する")
 	await _click("CloseLoadout")
 
 # REQ-013-S03
@@ -2856,7 +2877,8 @@ func _check_joining_tactical(key: String) -> void:
 	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入したユニットのタクティカルを開く")
 	_expect(_label("TacticalApplyHint").is_empty() and not _has_text("プロトコルは自分の手番に"),
 		"タクティカルの定型説明を表示しない")
-	_expect(_has_text("クラスタに加えるとタクティカルを設定できる"),"待機中は編成に加える操作を案内する")
+	_expect(screen.find_child("Action_1",true,false) is OptionButton and screen.find_child("TriggerCount",true,false) == null,
+		"加入後の待機中もプロトコルを表示し、トリガーの設定は解放しない")
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
 	await _click("Active_" + key)
