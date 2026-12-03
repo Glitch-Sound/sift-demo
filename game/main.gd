@@ -415,9 +415,14 @@ func _show_coach() -> void:
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif game.combat != null:
-		key = "battle"
-		message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
-		target_names = ["BattleFormation"]
+		if _coach_seen.has("battle"):
+			key = "retreat"
+			message = "不利なときは「逃走」を試せる"
+			target_names = ["RetreatBattle"]
+		else:
+			key = "battle"
+			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
+			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _boss_confirm_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
@@ -478,7 +483,7 @@ func _finish_coach() -> void:
 	for child: Node in _coach_modes:
 		child.process_mode = _coach_modes[child]
 	_coach_modes.clear()
-	if key == "map":
+	if key in ["map","battle"]:
 		_show_coach()
 		return
 	if not restore.is_empty():

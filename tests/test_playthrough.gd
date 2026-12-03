@@ -350,6 +350,20 @@ func _check_coach_marks() -> void:
 	await create_timer(float(screen.game.data.normal_battle_seconds)+0.1).timeout
 	_expect(screen.game.combat != null and screen.game.combat.history.is_empty(),"案内中は自動戦闘を進めない")
 	await _click("CoachDone")
+	await _verify_coach("retreat","coach-05-retreat")
+	var retreat := screen.find_child("RetreatBattle",true,false) as Button
+	var overlay := screen.find_child("CoachOverlay",true,false) as Control
+	if not _expect(retreat != null and overlay != null,"逃走操作を独立して案内する"):
+		return
+	var hole: Rect2 = overlay.call("highlight_rect")
+	_expect(hole.is_equal_approx(retreat.get_global_rect().grow(7.0)),"2枚目では逃走ボタンだけを強調する")
+	await _mouse(retreat.get_global_rect().get_center())
+	await _send_key(KEY_ESCAPE)
+	screen.call("_process",float(screen.game.data.normal_battle_seconds)+0.1)
+	_expect(screen.find_child("CoachOverlay",true,false) == overlay and screen.game.combat != null
+		and screen.game.combat.history.is_empty(),"逃走案内を閉じるまでは逃走操作も自動戦闘も止める")
+	await _click("CoachDone")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"逃走案内を閉じると交戦に進む")
 	await _click("PauseBattle")
 	for action in range(60):
 		if screen.game.combat == null:
@@ -358,6 +372,11 @@ func _check_coach_marks() -> void:
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"戦闘結果にコーチマークを出さない")
 	_expect(screen.find_child("ContinueBattle",true,false) != null,"戦闘結果では次へを直接選べる")
 	await _capture("result-without-coach")
+	await _click("ContinueBattle")
+	_expect(screen.game.start_battle(["scout"],false),"同じ起動で次の戦闘を開始する")
+	screen.call("_render")
+	await _frames()
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"2回目の交戦ではどちらの案内も出さない")
 	screen.call("_start",true)
 	await _frames()
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"同じ起動内の再開始で確認済み案内を出さない")
@@ -394,7 +413,9 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(copy.text == "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる",
 				"演算資源の取得方法、期限、不足時の説明を指定の3行で示す")
 		elif key == "battle":
-			_expect(copy.text == "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること","戦闘の案内を指定の2行で表示する")
+			_expect(copy.text == "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること","交戦の1枚目は自動進行と調整を示す")
+		elif key == "retreat":
+			_expect(copy.text == "不利なときは「逃走」を試せる","交戦の2枚目は逃走だけを案内する")
 		else:
 			for line in lines:
 				_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
