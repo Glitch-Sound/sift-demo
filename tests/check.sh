@@ -9,9 +9,10 @@ trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.
 run_case() {
     test_name=$1
     completion=$2
+    frame_limit=$3
     test_log="$test_dir/$test_name.log"
     test_status=0
-    godot --headless --path "$project_dir" --log-file "$test_log" --quit-after 1800 \
+    godot --headless --path "$project_dir" --log-file "$test_log" --quit-after "$frame_limit" \
         --script "res://tests/test_$test_name.gd" || test_status=$?
     if [ "$test_status" -ne 0 ] || grep -q 'SCRIPT ERROR:' "$test_log"; then
         return 1
@@ -24,5 +25,6 @@ if grep -q 'SCRIPT ERROR:' "$test_dir/import.log"; then
     exit 1
 fi
 
-run_case rules 'ルール検証: .*失敗 0 件'
-run_case playthrough '起動画面から走破: 成功'
+run_case rules 'ルール検証: .*失敗 0 件' 1800
+# 長い最終AI戦を最後まで操作しても、残りの画面検証を実行できるようにする。
+run_case playthrough '起動画面から走破: 成功' 3600
