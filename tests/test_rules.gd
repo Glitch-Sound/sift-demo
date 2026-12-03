@@ -427,7 +427,7 @@ func _test_capacity_budget_transfer() -> void:
 	before = game.capacity_budget()
 	_expect(not game.apply_capacity_plan(before) and game.capacity_budget() == before,
 		"未接続のノードでは予算を適用できない")
-	_expect(not game.connect_facility(observer) and game.notice == "ネットワーク予算の容量が 1 不足。必要 2 / 空き 1。",
+	_expect(not game.connect_facility(observer) and game.notice == "ネットワーク予算の容量が 1 不足（必要 2 / 空き 1）",
 		"ネットワーク3に投入2の場合は容量2の接続を拒否する")
 	game.return_to_base()
 	var draft := before.duplicate()
@@ -868,7 +868,7 @@ func _test_return() -> void:
 	game.move(Vector2i.RIGHT)
 	_expect(game.position == Vector2i(1,1) and game.cycles == 2 and game.maintenance == boosted, "枯渇の自動帰還で増やした上限まで補充する")
 	var alert: Dictionary = game.return_alert
-	_expect(alert.get("destination") == Vector2i(1,1) and alert.get("reason") == "エネルギーを使い切った。", "枯渇と帰還先を通知する")
+	_expect(alert.get("destination") == Vector2i(1,1) and alert.get("reason") == "エネルギーを使い切った", "枯渇と帰還先を通知する")
 	_expect(not game.return_to_base() and game.cycles == 2, "再出発前の帰還は周期を増やさない")
 
 # REQ-006-S02

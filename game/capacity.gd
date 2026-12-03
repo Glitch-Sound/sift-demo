@@ -84,10 +84,10 @@ static func initial_budget(data: Dictionary, amounts: Dictionary, reserves: int)
 ## 全額配分と投入の上限を満たすなら空文字、それ以外は理由を返す。
 static func budget_issue(limit: int, budget: Dictionary, amounts: Dictionary) -> String:
 	if budget.size() != GROUPS.size() + ELEMENTS.size():
-		return "HW、SWと全カテゴリの予算を指定する。"
+		return "HW、SWと全カテゴリの予算を指定する"
 	for key in GROUPS.keys() + ELEMENTS.keys():
 		if not _valid_amount(budget.get(key),limit):
-			return "%s予算は0〜%dの整数で指定する。" % [LABELS[key],limit]
+			return "%s予算は0〜%dの整数で指定する" % [LABELS[key],limit]
 	var split_issue := _split_issue("総容量",int(budget.hardware)+int(budget.software),limit)
 	if not split_issue.is_empty():
 		return split_issue
@@ -109,9 +109,9 @@ static func _category_budget_sum(budget: Dictionary, group: String) -> int:
 
 static func _split_issue(title: String, assigned: int, limit: int) -> String:
 	if assigned < limit:
-		return "%sに %d 未配分。配分 %d / %d。" % [title,limit-assigned,assigned,limit]
+		return "%sに %d 未配分（配分 %d / %d）" % [title,limit-assigned,assigned,limit]
 	if assigned > limit:
-		return "%sを %d 超過。配分 %d / %d。" % [title,assigned-limit,assigned,limit]
+		return "%sを %d 超過（配分 %d / %d）" % [title,assigned-limit,assigned,limit]
 	return ""
 
 
@@ -125,7 +125,7 @@ static func _valid_amount(value: Variant, limit: int) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= limit and value == floor(value)
 
 static func _shortage(title: String, needed: int, available: int) -> String:
-	return "%sが %d 不足。必要 %d / 予算 %d。" % [title,needed-available,needed,available]
+	return "%sが %d 不足（必要 %d / 予算 %d）" % [title,needed-available,needed,available]
 
 ## ストレージ予算に対応する保管枠数を返す。
 static func storage_limit(data: Dictionary, budget: int) -> int:

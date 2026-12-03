@@ -137,12 +137,12 @@ func capacity_budget() -> Dictionary:
 ## 予算を適用できない理由を返す。可能なら空文字。
 func capacity_plan_issue(budget: Dictionary) -> String:
 	if not can_edit("allocation"):
-		return "容量配分は接続済みのノードで編集する。"
+		return "容量配分は接続済みのノードで編集する"
 	var issue := Capacity.budget_issue(total_capacity(),budget,_capacity_commitments())
 	if not issue.is_empty():
 		return issue
 	var storage := Capacity.storage_limit(data,int(budget.storage))
-	return "ストレージを縮小できない。予備 %d 個 / 変更後 %d 枠、現在の空き %d 枠。" % [
+	return "ストレージを縮小できない（予備 %d 個 / 変更後 %d 枠 / 現在の空き %d 枠）" % [
 		reserve_count(),storage,reserve_free()] if reserve_count() > storage else ""
 
 ## ノードで予算を変更する。拒否時は予算と現在の残量を維持する。
@@ -197,19 +197,19 @@ func reserve_free() -> int:
 
 ## required 個の追加が収まらない場合の理由を返す。収まる場合は空文字。
 func reserve_issue(required: int) -> String:
-	return "ストレージが不足。空き %d 枠、必要 %d 枠。" % [reserve_free(),required] if required > reserve_free() else ""
+	return "ストレージが不足（空き %d 枠 / 必要 %d 枠）" % [reserve_free(),required] if required > reserve_free() else ""
 
 ## id で指定した予備品1個を破棄する。採用品は対象外。
 func discard_reserve(id: int) -> bool:
 	if combat != null or completed or not return_alert.is_empty() or not recruitment_notice.is_empty():
-		return _reject("現在は予備品を整理できない。")
+		return _reject("現在は予備品を整理できない")
 	for index in inventory.size():
 		var item: Dictionary = inventory[index]
 		if item.id == id and item.owner.is_empty():
 			inventory.remove_at(index)
 			_log("%s #%d を破棄。" % [data.items[item.key].name,id])
 			return true
-	return _reject("指定した予備品が見つからない。")
+	return _reject("指定した予備品が見つからない")
 
 ## ノードの接続容量を返す。ノードがないマスは0。
 func facility_cost(point: Vector2i) -> int:
@@ -225,25 +225,25 @@ func connection_capacity() -> int:
 ## 接続できない理由を返す。操作可能なら空文字。
 func connection_issue(point: Vector2i) -> String:
 	if not _can_explore() or position != point or not owned_facilities.has(point):
-		return "確保済みノードの現地で接続する。"
+		return "確保済みノードの現地で接続する"
 	if connected_facilities.has(point):
-		return "すでに接続済み。"
+		return "すでに接続済み"
 	var free := int(_budgets.facility) - connection_capacity()
 	var cost := facility_cost(point)
 	if cost > free:
-		return "%s予算の容量が %d 不足。必要 %d / 空き %d。" % [Capacity.LABELS.facility,cost-free,cost,free]
+		return "%s予算の容量が %d 不足（必要 %d / 空き %d）" % [Capacity.LABELS.facility,cost-free,cost,free]
 	return ""
 
 ## 接続済みのノードを解除できない理由を返す。操作可能なら空文字。
 func disconnection_issue(point: Vector2i) -> String:
 	if not _can_explore() or not connected_facilities.has(position):
-		return "接続済みのノードで解除する。"
+		return "接続済みのノードで解除する"
 	if not connected_facilities.has(point):
-		return "接続済みのノードを選ぶ。"
+		return "接続済みのノードを選ぶ"
 	if connected_facilities.size() <= 1:
-		return "最後の接続は解除できない。"
+		return "最後の接続は解除できない"
 	if point == registered_base:
-		return "帰還先に登録中。別のノードを帰還先に登録する。"
+		return "帰還先に登録中のため、接続解除の前に帰還先を変更する"
 	return ""
 
 ## 現地の確保済みノードに容量を割いて接続する。
@@ -354,16 +354,16 @@ func equip(id: int, owner: String) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("このモジュールは接続済みのノードで編集する。" if combat == null else "戦闘中は変更できない。")
+			return _reject("このモジュールは接続済みのノードで編集する" if combat == null else "戦闘中は変更できない")
 		if not instance.owner.is_empty():
-			return _reject("使用中の個体は取り外してから採用する。")
+			return _reject("使用中の個体は取り外してから採用する")
 		if item.kind == "maintenance":
 			if owner != HOME_OWNER:
-				return _reject("エネルギーセルは共通枠に採用する。")
+				return _reject("エネルギーセルは共通枠に採用する")
 		elif not active.has(owner):
-			return _reject("編成中のキャラを選ぶ。")
+			return _reject("編成中のキャラを選ぶ")
 		if item.kind == "gear" and gear_count(owner) >= Capacity.GEAR_SLOTS:
-			return _reject("ギアの共通枠は%d個まで。先に使用中のギアを外す。" % Capacity.GEAR_SLOTS)
+			return _reject("ギア枠の上限は%d個のため、先に使用中のギアを外す" % Capacity.GEAR_SLOTS)
 		var issue := part_budget_issue(instance.key)
 		if not issue.is_empty():
 			return _reject(issue)
@@ -372,7 +372,7 @@ func equip(id: int, owner: String) -> bool:
 			maintenance = mini(maintenance,maintenance_limit())
 		_log("%s #%d を採用。" % [item.name, id])
 		return true
-	return _reject("個体が見つからない。")
+	return _reject("個体が見つからない")
 
 ## 採用中の個体を外して予備に戻す。
 func unequip(id: int) -> bool:
@@ -381,7 +381,7 @@ func unequip(id: int) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("このモジュールは現在取り外せない。")
+			return _reject("このモジュールは現在取り外せない")
 		var issue := reserve_issue(1)
 		if not issue.is_empty():
 			return _reject(issue)
@@ -393,14 +393,14 @@ func unequip(id: int) -> bool:
 			_normalize(owner)
 		_log("%s #%d を予備へ戻した。" % [item.name,id])
 		return true
-	return _reject("採用品が見つからない。")
+	return _reject("採用品が見つからない")
 
 ## 加入済みのユニットを編成に追加できない理由を返す。可能なら空文字。
 func party_add_issue(character: String) -> String:
 	if not can_edit("party_add") or not recruited.has(character) or active.has(character):
-		return "ここでは編成を変更できない。"
+		return "ここでは編成を変更できない"
 	if active.size() >= int(data.max_party):
-		return "クラスタは最大%dユニット。" % int(data.max_party)
+		return "クラスタは最大%dユニット" % int(data.max_party)
 	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
 	return Capacity.budget_issue(total_capacity(),_budgets,amounts)
 
@@ -414,9 +414,9 @@ func set_active(character: String, enabled: bool) -> bool:
 		active.append(character)
 	else:
 		if not can_edit("party") or not active.has(character):
-			return _reject("ここでは編成を変更できない。")
+			return _reject("ここでは編成を変更できない")
 		if active.size() == 1:
-			return _reject("稼働するユニットが最低1体必要。")
+			return _reject("稼働するユニットが最低1体必要")
 		var required := inventory.filter(func(item): return item.owner == character).size()
 		var issue := reserve_issue(required)
 		if not issue.is_empty():
@@ -444,13 +444,13 @@ func apply_ally_formation(layout: Dictionary) -> bool:
 ## 末尾追加または既存行更新を行う。index は0始まり。
 func set_line(character: String, index: int, target: String, action: String) -> bool:
 	if not can_edit("line") or not active.has(character):
-		return _reject("ここではプロトコルを変更できない。")
+		return _reject("ここではプロトコルを変更できない")
 	var lines: Array = protocols[character]
 	if index < 0 or index > lines.size() or index >= stats(character).slots:
-		return _reject("プロトコルの行数上限に達した。")
+		return _reject("プロトコルの行数上限に達した")
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
 	if not Combat.TARGETS.has(target) or (not unchanged_action and not available_actions(character).has(action)):
-		return _reject("対象または行動を設定できない。")
+		return _reject("対象または行動を設定できない")
 	var line := {"target":target,"action":action}
 	if index == lines.size():
 		lines.append(line)
@@ -462,18 +462,18 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 ## 指定行を削除する。
 func remove_line(character: String, index: int) -> bool:
 	if not can_edit("line") or not active.has(character) or index < 0 or index >= protocols[character].size():
-		return _reject("削除できる行がない。")
+		return _reject("削除できる行がない")
 	protocols[character].remove_at(index)
 	return true
 
 ## 指定行を相対位置 direction に移す。
 func move_line(character: String, index: int, direction: int) -> bool:
 	if not can_edit("line") or not active.has(character):
-		return _reject("ここではプロトコルを変更できない。")
+		return _reject("ここではプロトコルを変更できない")
 	var lines: Array = protocols[character]
 	var destination := index + direction
 	if index < 0 or index >= lines.size() or destination < 0 or destination >= lines.size():
-		return _reject("行を移動できない。")
+		return _reject("行を移動できない")
 	var line: Dictionary = lines[index]
 	lines.remove_at(index)
 	lines.insert(destination,line)
@@ -482,15 +482,15 @@ func move_line(character: String, index: int, direction: int) -> bool:
 ## トリガーを末尾に追加するか、指定した設定を更新する。
 func set_trigger(character: String, index: int, condition: String, action: String) -> bool:
 	if not can_edit("trigger") or not active.has(character):
-		return _reject("ここではトリガーを変更できない。")
+		return _reject("ここではトリガーを変更できない")
 	var rules: Array = triggers[character]
 	if index < 0 or index > rules.size() or index >= stats(character).triggers:
-		return _reject("トリガーの設定枠が足りない。")
+		return _reject("トリガーの設定枠が足りない")
 	if condition != Combat.LOW_HP_TRIGGER or action != "heal":
-		return _reject("この条件と行動の組は設定できない。")
+		return _reject("この条件と行動の組は設定できない")
 	for other in rules.size():
 		if other != index and rules[other].condition == condition:
-			return _reject("同じ条件はユニットごとに1つまで設定できる。")
+			return _reject("同じ条件はユニットごとに1つまで設定できる")
 	var rule := {"condition":condition,"action":action}
 	if index == rules.size():
 		rules.append(rule)
@@ -502,7 +502,7 @@ func set_trigger(character: String, index: int, condition: String, action: Strin
 ## 指定したトリガーを外す。
 func remove_trigger(character: String, index: int) -> bool:
 	if not can_edit("trigger") or not active.has(character) or index < 0 or index >= triggers[character].size():
-		return _reject("削除できるトリガーがない。")
+		return _reject("削除できるトリガーがない")
 	triggers[character].remove_at(index)
 	notice = ""
 	return true
@@ -512,13 +512,13 @@ func move(direction: Vector2i) -> bool:
 	if not _can_explore():
 		return false
 	if absi(direction.x) + absi(direction.y) != 1:
-		return _reject("上下左右に1マスずつ進める。")
+		return _reject("上下左右に1マスずつ進める")
 	var next := position + direction
 	var tile := tile_at(next)
 	if tile == "#":
-		return _reject("壁は通れない。")
+		return _reject("壁は通れない")
 	if tile in ["X","D"] and not opened.has(next):
-		return _reject("隣の障害物・扉を開通させる。")
+		return _reject("隣の障害物・扉を開通させる")
 	var cost := move_cost()
 	if not _spend(cost, "移動"):
 		return false
@@ -544,10 +544,10 @@ func move(direction: Vector2i) -> bool:
 ## 現在地に隣接する障害物または扉を開通する。
 func clear_tile(point: Vector2i) -> bool:
 	if not _can_explore() or absi(point.x - position.x) + absi(point.y - position.y) != 1:
-		return _reject("隣接する障害物・扉を選ぶ。")
+		return _reject("隣接する障害物・扉を選ぶ")
 	var tile := tile_at(point)
 	if tile not in ["X","D"] or opened.has(point):
-		return _reject("ここはすでに通行可能。")
+		return _reject("ここはすでに通行可能")
 	var cost := int(data.debris_cost if tile == "X" else data.door_cost)
 	var action := "障害物除去" if tile == "X" else "扉のハック"
 	if not _spend(cost, action):
@@ -594,7 +594,7 @@ func interact() -> bool:
 		if not issue.is_empty():
 			return _reject(issue)
 		return start_battle(data.boss_group,true)
-	return _reject("現在地に調べるものがない。")
+	return _reject("現在地に調べるものがない")
 
 ## 初回加入の通知を閉じ、エネルギーが尽きている場合は登録先へ帰還する。
 func dismiss_recruitment() -> bool:
@@ -644,9 +644,9 @@ func confirm_loot(decisions: Array) -> bool:
 ## 現在地が接続済みなら、帰還先に登録する。
 func register_base() -> bool:
 	if not _can_explore() or not connected_facilities.has(position):
-		return _reject("接続済みのノードで登録する。")
+		return _reject("接続済みのノードで登録する")
 	if registered_base == position:
-		return _reject("このノードは帰還先に登録済み。")
+		return _reject("このノードは帰還先に登録済み")
 	registered_base = position
 	_log("%s を帰還先に登録。" % base_name(position))
 	return true
@@ -661,7 +661,7 @@ func dismiss_return_alert() -> bool:
 ## 同じ探索周期を閉じ、登録済みのノードへ帰還する。
 func return_to_base() -> bool:
 	if not _can_explore() or not underway:
-		return _reject("帰還できる探索がない。")
+		return _reject("帰還できる探索がない")
 	_return(false)
 	return true
 
@@ -773,7 +773,7 @@ func _log(message: String) -> void:
 
 func _spend(cost: int, title: String) -> bool:
 	if maintenance < cost:
-		_auto_return("%sに必要なエネルギーが足りない。" % title,cost)
+		_auto_return("%sに必要なエネルギーが足りない" % title,cost)
 		return false
 	maintenance -= cost
 	notice = ""
@@ -831,7 +831,7 @@ func _finish_if_empty() -> void:
 	if combat != null or not summary.is_empty() or not loot.is_empty() or not recruitment_notice.is_empty():
 		return
 	if maintenance <= 0 and underway:
-		_auto_return("エネルギーを使い切った。")
+		_auto_return("エネルギーを使い切った")
 	if _finish_pending:
 		completed = true
 		_finish_pending = false

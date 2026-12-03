@@ -561,16 +561,16 @@ func _field_tools(parent: Control) -> void:
 	var tools := _column(parent,8)
 	tools.name = "FieldTools"
 	tools.custom_minimum_size.x = FIELD_TOOLS_WIDTH
-	var finished := "走破を完了しました。" if game.completed else ""
+	var finished := "走破を完了しました" if game.completed else ""
 	_field_tool(tools,"Resources","リソース管理","cpu",_open_resources,finished)
 	_field_tool(tools,"Loadout","編成管理","settings-2",_open_editor,finished)
 	var facility_lock := finished
 	if facility_lock.is_empty() and not game.owned_facilities.has(game.position):
-		facility_lock = "確保済みノードの現地で開けます。"
+		facility_lock = "確保済みノードの現地で開けます"
 	_field_tool(tools,"Facilities","ノード管理","network",_open_facilities,facility_lock)
 	var return_lock := finished
 	if return_lock.is_empty() and not game.underway:
-		return_lock = "探索に出発すると帰還できます。"
+		return_lock = "探索に出発すると帰還できます"
 	_field_tool(tools,"Return","帰還","undo-2",func(): _act(game.return_to_base),return_lock)
 
 func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable, disabled_reason: String) -> Button:
@@ -876,8 +876,8 @@ func _exploration_actions(parent: Control) -> void:
 	status.tooltip_text = message
 
 func _facility_tip(site: Dictionary) -> String:
-	var tip := "\n入ると自動で確保。接続は現地で行う（容量 %d）。" % int(site.connection_cost)
-	tip += "\n現在の帰還先 %s。接続後に別途登録できる。" % game.base_name(game.registered_base)
+	var tip := "\n入ると自動で確保\n接続は現地で行う（容量 %d）" % int(site.connection_cost)
+	tip += "\n現在の帰還先 %s\n接続後に別途登録できる" % game.base_name(game.registered_base)
 	var key: String = site.recruit
 	if not key.is_empty():
 		tip += "\n加入済み  %s" % game.data.characters[key].name if game.recruited.has(key) else "\n加入  %s" % _recruit_name(key)
@@ -1217,7 +1217,7 @@ func _update_reward_space() -> void:
 	var all_issue := game.reserve_issue(game.loot.size())
 	var guidance := selected_issue
 	if guidance.is_empty() and not all_issue.is_empty():
-		guidance = "全取得には %d 枠必要。" % game.loot.size()
+		guidance = "全取得には %d 枠必要" % game.loot.size()
 	message.text = "ストレージの空き %d / %d 枠" % [game.reserve_free(),game.reserve_limit()]
 	if not guidance.is_empty():
 		message.text += "\n" + guidance
@@ -1278,7 +1278,7 @@ func _review_discard(choices: Dictionary, target: Label, confirm: Button, close:
 	for id in choices:
 		_refresh_item_switch(choices[id].button,id == _discard_id,"破棄")
 	var selected := choices.has(_discard_id)
-	target.text = "%s を破棄する。ストレージが1つ空く。" % choices[_discard_id].title if selected else ""
+	target.text = "%s を破棄する" % choices[_discard_id].title if selected else ""
 	confirm.disabled = not selected
 	close.text = "選択を解除" if selected else "閉じる"
 
@@ -1502,9 +1502,9 @@ func _member_card(parent: Control, key: String) -> void:
 	var issue := ""
 	if in_party:
 		if not game.can_edit("party"):
-			issue = "待機への変更は接続済みのノードで行う。"
+			issue = "待機への変更は接続済みのノードで行う"
 		elif game.active.size() == 1:
-			issue = "稼働するユニットが最低1体必要。"
+			issue = "稼働するユニットが最低1体必要"
 	else:
 		issue = game.party_add_issue(key)
 	change.disabled = not issue.is_empty()
@@ -1820,13 +1820,13 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = "このモジュールは接続済みのノードで採用する。"
+			adopt.tooltip_text = "このモジュールは接続済みのノードで採用する"
 		elif not valid_owner:
-			adopt.tooltip_text = "稼働中のユニットを選ぶ。"
+			adopt.tooltip_text = "稼働中のユニットを選ぶ"
 		elif not issue.is_empty():
 			adopt.tooltip_text = issue
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
-			adopt.tooltip_text = "ギアの共通枠は%d個まで。" % Capacity.GEAR_SLOTS
+			adopt.tooltip_text = "ギアの共通枠は%d個まで" % Capacity.GEAR_SLOTS
 
 func _part_cell(row: Control, column: String, id: int, value: String, width: float, color: Color, text_size := 13) -> Label:
 	var cell := _wrap(row,value,text_size,color)
@@ -1841,7 +1841,7 @@ func _layout_part_action(button: Button) -> void:
 
 func _protocols(parent: VBoxContainer) -> void:
 	if not game.active.has(_member):
-		_label(parent,"クラスタに加えるとタクティカルを設定できる。",14,AMBER)
+		_label(parent,"クラスタに加えるとタクティカルを設定できる",14,AMBER)
 		return
 	var list := _scroll(parent)
 	var lines: Array = game.protocols[_member]
@@ -1871,7 +1871,7 @@ func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 			var key: String = line.action.trim_prefix("skill:")
 			if stats.skills.has(key) and game.data.skills[key].effect == "attack":
 				return ""
-	return "攻撃行が未設定。「%s → %s」を設定できる。" % [
+	return "攻撃行が未設定なら「%s → %s」を設定する" % [
 		Combat.target_name("enemy",game.data),game.action_name("skill:" + innate)]
 
 func _trigger_editor(parent: Control, limit: int) -> void:
@@ -2201,7 +2201,7 @@ func _summary() -> void:
 	reward_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_compute_reward(rewards)
 	if report.result == "wipe":
-		_wrap(rewards,"ユニットのリストアで演算資源を消費。保有 0。",14,AMBER).name = "ComputeRestore"
+		_wrap(rewards,"ユニットのリストアで演算資源を消費し、保有0",14,AMBER).name = "ComputeRestore"
 	var count := _reward_count(rewards)
 	var list := _scroll(rewards)
 	list.get_parent().name = "ReportRewardScroll"
@@ -2248,7 +2248,7 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 		heading.name = "ReportMetricHeading_" + field
 		if field == "healing":
 			heading.mouse_filter = Control.MOUSE_FILTER_PASS
-			heading.tooltip_text = "戦闘中にユニットが回復した量。戦後回復の消費は上のエネルギー内訳に表示。"
+			heading.tooltip_text = "戦闘中にユニットが回復した量"
 	var total_heading := _label(table,"合計",15,TEXT)
 	total_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for field in BattleReportRing.METRICS:
@@ -2320,21 +2320,21 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 
 func _outcome_details(parent: Control, report: Dictionary) -> void:
 	if report.result == "wipe":
-		_wrap(parent,"味方が全滅したため帰還。",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,"味方が全滅したため帰還",15,AMBER).name = "OutcomeDetails"
 		var last: Dictionary = report.last_action
 		if last.get("kind") == "attack" and last.team == "enemy":
 			var hit := _row(parent,6)
 			_label(hit,"最後の被弾",15,AMBER).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			_crest(hit,last.actor_key,Crest.Kind.ENEMY,"LastAttackerCrest",22)
-			var detail := _wrap(hit,"%s → %s  ダメージ %d。" % [last.actor,last.target,last.damage],15,AMBER)
+			var detail := _wrap(hit,"%s → %s  ダメージ %d" % [last.actor,last.target,last.damage],15,AMBER)
 			detail.name = "LastHit"
 			detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_label(parent,"帰還先  %s" % game.base_name(game.registered_base),14,MUTED)
 	elif report.result == "retreat":
-		_wrap(parent,"交戦から離脱。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,"逃走時の報酬は撃破済みの敵だけが対象",15,AMBER).name = "OutcomeDetails"
 	elif report.result == "escape":
-		_wrap(parent,"HP とエネルギーが変わらず、敵が逃走。撃破済みの敵だけが報酬の対象。",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,"HPとエネルギーが変わらず敵が逃走し、撃破済みの敵だけが報酬の対象",15,AMBER).name = "OutcomeDetails"
 
 func _dialog_actions(panel: Control) -> HBoxContainer:
 	var actions := _row(panel,8)

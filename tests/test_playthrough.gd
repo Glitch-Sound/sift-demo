@@ -2065,7 +2065,7 @@ func _check_wipe_details() -> void:
 			_check_initial_report_metrics()
 			await _capture("no-reward-%dx%d" % [dims.x,dims.y])
 	var cause := _label("OutcomeDetails")
-	_expect(cause.contains("味方が全滅したため帰還。") and _label("LastHit").contains("回収兵 → TRACE"), "敗因、最後の被弾と帰還を詳細に表示する")
+	_expect(cause.contains("味方が全滅したため帰還") and _label("LastHit").contains("回収兵 → TRACE"), "敗因、最後の被弾と帰還を詳細に表示する")
 	var enemy: Dictionary = game.data.enemies.scout
 	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
 	var initial_hp := int(game.data.characters.sift.hp)
@@ -2111,7 +2111,7 @@ func _check_escape_details() -> void:
 				and not _has_text("設定行なし"),"順番送りは実際の結果だけを表示する")
 	if not _expect(_label("BattleResult") == "敵逃走","膠着した交戦の短い要約"):
 		return
-	_expect(_label("OutcomeDetails").contains("HP とエネルギーが変わらず、敵が逃走"), "膠着による決着を詳細で確認する")
+	_expect(_label("OutcomeDetails") == "HPとエネルギーが変わらず敵が逃走し、撃破済みの敵だけが報酬の対象", "膠着による決着を詳細で確認する")
 
 # REQ-024-S03
 func _check_enemy_marks(actors: Array) -> void:
@@ -2762,14 +2762,14 @@ func _check_joining_tactical(key: String) -> void:
 	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入したユニットのタクティカルを開く")
 	_expect(_label("TacticalApplyHint").is_empty() and not _has_text("プロトコルは自分の手番に"),
 		"タクティカルの定型説明を表示しない")
-	_expect(_has_text("クラスタに加えるとタクティカルを設定できる。"),"待機中は編成に加える操作を案内する")
+	_expect(_has_text("クラスタに加えるとタクティカルを設定できる"),"待機中は編成に加える操作を案内する")
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
 	await _click("Active_" + key)
 	_expect(not _has_text("トリガーメモリを接続済みのノードで採用"),
 		"トリガー枠がなくても採用方法の定型説明を表示しない")
 	var skill: String = screen.game.data.characters[key].skill
-	var label := "攻撃行が未設定。「一番近い敵 → %s」を設定できる。" % screen.game.data.skills[skill].name
+	var label := "攻撃行が未設定なら「一番近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
 	_expect(_label("AttackSetupHint") == label,"使える攻撃がない場合に固有攻撃を案内する")
 	await _capture("ux-tactical-attack")
 	var choices := screen.find_child("Action_1",true,false) as OptionButton
