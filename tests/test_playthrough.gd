@@ -27,6 +27,9 @@ func _play() -> void:
 		_expect(false,"起動画面を読み込めない")
 		quit(1)
 		return
+	if not _check_boot_mark():
+		quit(1)
+		return
 	display_probe = OS.get_cmdline_user_args().has("--probe-display")
 	window_probe = OS.get_cmdline_user_args().has("--probe-windowed")
 	for argument in OS.get_cmdline_user_args():
@@ -285,6 +288,15 @@ func _check_boss_confirmation() -> bool:
 	_expect(screen.find_child("BossConfirmation",true,false) != null and game.combat == null,"Eで交戦せず確認を開く")
 	await _click("ConfirmBoss")
 	return _expect(game.combat != null and game.combat.allies.size() == 3,"交戦するを選ぶと3体で戦闘を開始する")
+
+# REQ-046-S01
+func _check_boot_mark() -> bool:
+	var mark: String = ProjectSettings.get_setting("application/boot_splash/image")
+	var icon: String = ProjectSettings.get_setting("application/config/icon")
+	return _expect(mark == "res://assets/branding/sift-mark.png" and icon == mark \
+		and ProjectSettings.get_setting("application/boot_splash/show_image") == true \
+		and ProjectSettings.get_setting("application/boot_splash/bg_color").get_luminance() < 0.05 \
+		and ResourceLoader.exists(mark),"起動画面とアプリに同じSIFTのマークを使う")
 
 # REQ-034-S01
 func _check_startup_prologue() -> void:
