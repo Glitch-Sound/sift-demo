@@ -23,7 +23,8 @@ const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
 const INK := Color("#030405")
 const PANEL := Color("#080a0d")
-const ROSTER_SELECTED_BG := Color("#101519")
+const ROSTER_SELECTED_BG := Color("#152126")
+const ROSTER_SELECTED_MARK := Color("#74b8b7")
 const LIFT := Color("#0d1116")
 const EDGE := Color("#313943")
 const TEXT := Color("#e9f2f0")
@@ -1498,6 +1499,16 @@ func _member_card(parent: Control, key: String) -> void:
 	if key == _member:
 		member.draw.connect(func(): member.draw_rect(Rect2(Vector2.ZERO,member.size),ROSTER_SELECTED_BG))
 		member.resized.connect(member.queue_redraw)
+		var mark := Line2D.new()
+		mark.name = "RosterSelection_" + key
+		mark.default_color = ROSTER_SELECTED_MARK
+		mark.width = 3.0
+		member.add_child(mark)
+		var fit_mark := func():
+			# 行の左余白に描き、紋やユニット名の位置は動かさない。
+			mark.points = PackedVector2Array([Vector2(-5.5,7.0),Vector2(-5.5,maxf(7.0,member.size.y-7.0))])
+		member.resized.connect(fit_mark)
+		fit_mark.call()
 	var in_party := game.active.has(key)
 	var def: Dictionary = game.data.characters[key]
 	var selection := _row(member,7)

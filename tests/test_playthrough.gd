@@ -1211,6 +1211,14 @@ func _check_field_recruitment() -> void:
 		await _click("CloseLoadout")
 		return
 	_check_roster_comparison()
+	# REQ-042-S02
+	_check_roster_selection("sift","pulse","TRACE")
+	await _click("Member_pulse")
+	_check_roster_selection("pulse","sift","PULSE")
+	_expect(game.active == ["sift"],"待機ユニットを選んでも稼働は切り替わらない")
+	await _capture("roster-selected-waiting-unit")
+	await _click("Member_sift")
+	_check_roster_selection("sift","pulse","TRACE")
 	_check_visible_controls(["Active_sift","Active_pulse","CloseLoadout"])
 	await _capture("field-enlist-1200x800")
 	var items: Array = game.inventory.duplicate(true)
@@ -2137,6 +2145,17 @@ func _check_part_columns() -> void:
 		and _label("PartEffect_2") == "DEF +%d · 軽減%d%%" % [armor.value,armor.guard_chance]
 		and _label("PartOwner_1") == "TRACE" and _label("PartOwner_3").is_empty(),
 		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
+
+# REQ-042-S02
+func _check_roster_selection(selected: String, other: String, unit_name: String) -> void:
+	var row := screen.find_child("RosterEntry_" + selected,true,false) as Control
+	var mark := screen.find_child("RosterSelection_" + selected,true,false) as Line2D
+	_expect(row != null and mark != null and mark.get_parent() == row and mark.get_point_count() == 2
+		and mark.get_point_position(0).x == mark.get_point_position(1).x
+		and mark.get_point_position(0).x <= 0.0 and mark.get_point_position(1).y > row.size.y / 2.0
+		and screen.find_child("RosterSelection_" + other,true,false) == null
+		and _label("DetailUnitName") == unit_name,
+		"左端の目印は選択中の1行だけにあり、詳細と同じユニットを示す: " + unit_name)
 
 # REQ-042-S01
 func _check_roster_comparison() -> void:
