@@ -1787,21 +1787,39 @@ func _test_retreat_failure() -> void:
 	_expect(battle.can_retreat(),"次のラウンドで再試行できる")
 
 
-func _guard_fixture(build: String, level := 1):
+func _guard_fixture(build: String, level := 1, three := true):
 	var game = _session()
 	for step in 2:
 		game.move(Vector2i.RIGHT)
-	if not game.confirm_all_loot() or not game.return_to_base():
-		_expect(false,"最初のアーカイブから警備機に挑む準備ができる")
+	if not game.confirm_all_loot():
+		_expect(false,"最初のアーカイブを取得できる")
+		return game
+	if three:
+		game.position = Vector2i(5,1)
+		_expect(game.move(Vector2i.RIGHT) and game.dismiss_recruitment() and game.set_active("pulse",true),
+			"観測ノードで加入したユニットを稼働させる")
+		game.position = Vector2i(1,5)
+		_expect(game.move(Vector2i.RIGHT) and game.dismiss_recruitment() and game.set_active("patch",true),
+			"修復ノードで加入したユニットを稼働させる")
+	if build == "trigger":
+		game.position = Vector2i(4,5)
+		_expect(game.move(Vector2i.RIGHT) and game.confirm_all_loot(),"近くのアーカイブで散弾投射器を取得できる")
+	if not game.return_to_base():
+		_expect(false,"警備機に向かう前に登録先で準備できる")
 		return game
 	if build == "force_attack":
-		_expect(game.equip(_id(game,"force"),"sift") and game.move_line("sift",1,-1),
-			"最初に得た筋力コアを採用し、攻撃を優先できる")
+		_expect(game.equip(_id(game,"force"),"sift") and game.move_line("sift",1,-1)
+			and game.set_line("pulse",0,"enemy","skill:surge"),
+			"筋力コアの採用と攻撃の優先設定ができる")
 	elif build == "trigger":
-		_expect(game.equip(_id(game,"actions"),"sift") and game.set_trigger("sift",0,"ally_hp_cross_below","heal"),
-			"最初に得たトリガーメモリで回復を設定できる")
-	game._levels.sift = level
-	game.hp.sift = game.stats("sift").hp
+		_expect(game.equip(_id(game,"actions"),"sift") and game.set_trigger("sift",0,"ally_hp_cross_below","heal")
+			and game.equip(_id(game,"scatter"),"pulse")
+			and game.set_line("pulse",1,"enemy",game.stats("pulse").gear_attacks.keys()[0])
+			and game.set_line("patch",0,"low","skill:mend"),
+			"回復トリガーと医療ユニットの回復を設定できる")
+	for unit in game.active:
+		game._levels[unit] = level
+		game.hp[unit] = game.stats(unit).hp
 	for direction in [Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT]:
 		game.move(direction)
 		_skip_loot(game)
@@ -1809,7 +1827,7 @@ func _guard_fixture(build: String, level := 1):
 
 # REQ-045-S02
 func _test_guard_rechallenge() -> void:
-	var lost = _guard_fixture("default")
+	var lost = _guard_fixture("default",1,false)
 	var opened: bool = lost.interact() and lost.combat != null
 	_expect(opened,"警備機を調べて通常の戦闘を開始する")
 	if opened:
@@ -1831,13 +1849,28 @@ func _test_guard_rechallenge() -> void:
 
 # REQ-045-S03
 func _test_guard_builds() -> void:
-	for entry in [["default",1,"wipe"],["default",3,"wipe"],["default",4,"win"],["force_attack",1,"win"],["trigger",1,"win"]]:
+	const DRAWS := 48
+	for entry in [["default",1,0,0],["default",2,0,0],["default",3,0,0],["default",4,1,DRAWS - 1],
+		["default",5,36,DRAWS],["force_attack",1,36,DRAWS],["trigger",1,36,DRAWS]]:
 		var game = _guard_fixture(entry[0],entry[1])
-		_expect(game.stats("sift").level == entry[1] and game.active == ["sift"],"TRACE1体で指定のレベルと編成を比較する")
-		var opened: bool = game.interact() and game.combat != null
-		_expect(opened,"警備機との比較戦を開始する: " + entry[0])
-		if opened:
-			_settle(game)
-			_expect(game.summary.result == entry[2],"警備機への編成による勝敗: %s Lv.%d" % [entry[0],entry[1]])
-			if entry[0] == "trigger":
-				_expect(game.summary.triggered.sift > 0,"回復トリガーの発動が勝利につながる")
+		_expect(game.active == ["sift","pulse","patch"] and game.active.all(func(unit): return game.stats(unit).level == entry[1]),
+			"初期状態から加入させた3体を指定レベルで比較する")
+		var wins := 0
+		var trigger_wins := 0
+		game.maintenance = game.maintenance_limit()
+		for draw in DRAWS:
+			game._combat_rng.seed = 7419000 + draw
+			if not game.interact():
+				continue
+			var fight = game.combat
+			for tick in 150:
+				fight.step()
+				if not fight.result.is_empty():
+					break
+			if fight.result == "win":
+				wins += 1
+				trigger_wins += int(int(fight.triggered.sift) > 0)
+			game.combat = null
+		_expect(wins >= entry[2] and wins <= entry[3],"警備機への3体編成の勝数: %s Lv.%d (%d/%d)" % [entry[0],entry[1],wins,DRAWS])
+		if entry[0] == "trigger":
+			_expect(trigger_wins > 0,"回復トリガーを実際に発動して勝てる")

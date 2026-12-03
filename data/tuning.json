@@ -117,16 +117,16 @@
     {"item":"slots","owner":""}
   ],
   "regions": [
-    {"name":"外周区","min_x":0,"chance":0.32,"patrol_chance":0.10,"patrol_group":["patrol"],"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
-    {"name":"制御区","min_x":5,"chance":0.34,"patrol_chance":0.10,"patrol_group":["patrol"],"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
-    {"name":"搬送区","min_x":16,"chance":0.28,"groups":[["runner"],["drone"],["runner","scout"],["scout","scout"],["drone"],["sentinel"]],"drops":["force","cells","mesh","coil","slots"]},
-    {"name":"中枢区","min_x":23,"chance":0.3,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
+    {"name":"外周区","min_x":0,"chance":0.29,"patrol_chance":0.09,"patrol_group":["patrol"],"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
+    {"name":"制御区","min_x":5,"chance":0.31,"patrol_chance":0.09,"patrol_group":["patrol"],"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
+    {"name":"搬送区","min_x":16,"chance":0.25,"groups":[["runner"],["drone"],["runner","scout"],["scout","scout"],["drone"],["sentinel"]],"drops":["force","cells","mesh","coil","slots"]},
+    {"name":"中枢区","min_x":23,"chance":0.27,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
   "enemies": {
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
     "runner": {"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1},
     "drone": {"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0},
-    "guard": {"name":"高出力警備機","hp":16,"attack":10,"attack_power":2,"armor":2,"speed":6,"luck":0},
+    "guard": {"name":"高出力警備機","hp":20,"attack":15,"attack_power":2,"armor":5,"speed":6,"luck":0},
     "patrol": {"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"footprint":[3,2]},
     "ai": {"footprint":[4,4],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5},
     "sentinel": {"footprint":[2,3],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2},
