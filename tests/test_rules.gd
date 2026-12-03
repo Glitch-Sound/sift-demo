@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_facility_capacity_ring()
 	_test_editing()
 	_test_field_recruitment()
+	_test_first_recruit_weapon()
 	_test_pickup()
 	_test_all_loot()
 	_test_independent_limits()
@@ -747,6 +748,40 @@ func _test_field_recruitment() -> void:
 		and not game.equip(_id(game,"maintenance_cell"),"party"),"探索先での待機やHW変更は拒否する")
 	_expect(game.start_battle(["scout"],false) and game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
 		and game.combat.allies[1].skills.has("surge"),"次戦で追加ユニットと固有スキルを使える")
+
+# REQ-002-S04
+func _test_first_recruit_weapon() -> void:
+	for transfer in [false,true]:
+		var game = _session()
+		var spare: int = game.grant("scatter")
+		var armor: int = game.grant("mesh")
+		for dir in [Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT]:
+			game.move(dir)
+		var site := Vector2i(2,5)
+		_expect(game.position == site and not game.connected_facilities.has(site)
+			and game.dismiss_recruitment() and game.set_active("patch",true),"未接続の修復ノードでPATCHを稼働させる")
+		_expect(not game.equip(armor,"patch") and not game.equip(spare,"sift"),"防具と既存ユニットへの新規採用は解放しない")
+		var id: int = 1 if transfer else spare
+		var action := "gear:%d" % id
+		var original: Array = game.protocols.patch.duplicate(true)
+		var used: int = game.used_capacity()
+		_expect(game.equip(id,"patch") and game.available_actions("patch").has(action),
+			"加入したPATCHに接続前でも最初の武器を渡せる")
+		_expect(game.protocols.patch == original and game.set_line("patch",1,"enemy",action),
+			"攻撃行は自動変更せず、その場で武器を選べる")
+		if transfer:
+			_expect(game.used_capacity() == used and not game.available_actions("sift").has(action),
+				"付け替えは同じ個体と容量を維持し、元のユニットは使えなくなる")
+		var extra: int = game.grant("cutter")
+		_expect(not game.equip(extra,"patch") and not game.unequip(id),"未接続の初回設定は武器1個だけ")
+	var left = _session()
+	var reserve: int = left.grant("scatter")
+	for dir in [Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT]:
+		left.move(dir)
+	left.dismiss_recruitment()
+	left.set_active("patch",true)
+	_expect(left.move(Vector2i.LEFT) and not left.equip(reserve,"patch")
+		and left.move(Vector2i.RIGHT) and not left.equip(reserve,"patch"),"加入したノードを離れると再訪しても初回採用できない")
 
 # REQ-003-S01
 func _test_pickup() -> void:

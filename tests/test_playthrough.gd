@@ -253,6 +253,7 @@ func _play() -> void:
 	await _check_guard_confirmation()
 	await _check_coach_marks()
 	await _check_new_weapon_tactical()
+	await _check_unconnected_recruit_weapon()
 	print("起動画面から走破: " + ("失敗" if failed else "成功"))
 	quit(int(failed))
 
@@ -1441,6 +1442,30 @@ func _check_new_weapon_tactical() -> void:
 		_expect(game.protocols.sift[1] == {"target":"enemy","action":"gear:%d" % id}
 			and _label("AttackSetupHint").is_empty(),"行動欄で選んだ武器がプロトコルに反映される")
 		await _capture("new-weapon-tactical")
+	await _click("CloseLoadout")
+
+# REQ-002-S04
+func _check_unconnected_recruit_weapon() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	for point in [Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),Vector2i(2,5)]:
+		await _tile(point.x,point.y)
+	await _click("OpenJoinedLoadout")
+	await _click("Active_patch")
+	await _click("PartsTab")
+	await _click("Transfer_1")
+	_expect(not game.connected_facilities.has(Vector2i(2,5)) and game.inventory[0].owner == "patch",
+		"ノード未接続のまま切断ブレードをPATCHへ付け替える")
+	await _click("LinesTab")
+	var option := screen.find_child("Action_1",true,false) as OptionButton
+	var choice: int = game.available_actions("patch").find("gear:1")
+	if _expect(option != null and choice >= 0 and not option.is_item_disabled(choice),"未接続でも武器を選択できる"):
+		await _select("Action_1",choice)
+		_expect(game.protocols.patch[1] == {"target":"enemy","action":"gear:1"},"未接続のまま攻撃を設定できる")
+	await _capture("patch-weapon-at-unconnected-node")
 	await _click("CloseLoadout")
 
 # REQ-013-S03

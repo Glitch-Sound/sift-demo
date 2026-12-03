@@ -21,6 +21,7 @@ var completed := false
 var owned_facilities := {}
 var connected_facilities := {}
 var recruitment_notice := {}
+var _recruit_weapon_unit := ""
 var discovered := {}
 var opened := {}
 var emptied_chests := {}
@@ -356,15 +357,25 @@ func grant(key: String, owner := "") -> int:
 	inventory.append({"id":_id,"key":key,"owner":owner})
 	return _id
 
-## 予備の個体をキャラまたは共通枠に採用する。不可時は理由を通知する。
+## 未接続の加入ノードで、新ユニットへ最初の武器を渡せるかを返す。
+func can_initialize_weapon(instance: Dictionary, owner: String) -> bool:
+	if owner.is_empty() or owner != _recruit_weapon_unit or not active.has(owner) or not can_edit("line"):
+		return false
+	if connected_facilities.has(position) or not owned_facilities.has(position) or instance.owner == owner:
+		return false
+	var item: Dictionary = data.items[instance.key]
+	return item.kind == "gear" and item.stat == "power" and (instance.owner.is_empty() or active.has(instance.owner))
+
+## 予備の個体を採用する。加入したノードでは最初の武器だけ採用中の個体も直接渡せる。
 func equip(id: int, owner: String) -> bool:
 	for instance in inventory:
 		if instance.id != id:
 			continue
 		var item: Dictionary = data.items[instance.key]
-		if not can_edit(item.kind):
+		var first_weapon := can_initialize_weapon(instance,owner)
+		if not first_weapon and not can_edit(item.kind):
 			return _reject("このモジュールは接続済みのノードで編集する" if combat == null else "戦闘中は変更できない")
-		if not instance.owner.is_empty():
+		if not first_weapon and not instance.owner.is_empty():
 			return _reject("使用中の個体は取り外してから採用する")
 		if item.kind == "maintenance":
 			if owner != HOME_OWNER:
@@ -373,10 +384,16 @@ func equip(id: int, owner: String) -> bool:
 			return _reject("編成中のキャラを選ぶ")
 		if item.kind == "gear" and gear_count(owner) >= Capacity.GEAR_SLOTS:
 			return _reject("ギア枠の上限は%d個のため、先に使用中のギアを外す" % Capacity.GEAR_SLOTS)
-		var issue := part_budget_issue(instance.key)
-		if not issue.is_empty():
-			return _reject(issue)
+		var previous_owner: String = instance.owner
+		if previous_owner.is_empty():
+			var issue := part_budget_issue(instance.key)
+			if not issue.is_empty():
+				return _reject(issue)
 		instance.owner = owner
+		if not previous_owner.is_empty():
+			_normalize(previous_owner)
+		if owner == _recruit_weapon_unit and item.kind == "gear" and item.stat == "power":
+			_recruit_weapon_unit = ""
 		if owner == HOME_OWNER:
 			maintenance = mini(maintenance,maintenance_limit())
 		_log("%s #%d を採用。" % [item.name, id])
@@ -532,6 +549,7 @@ func move(direction: Vector2i) -> bool:
 	if not _spend(cost, "移動"):
 		return false
 	underway = true
+	_recruit_weapon_unit = ""
 	position = next
 	_reveal()
 	match tile:
@@ -578,6 +596,7 @@ func _secure_facility(site: Dictionary) -> void:
 		_log("%s を確保。" % site.name)
 		return
 	recruited.append(character)
+	_recruit_weapon_unit = character
 	_init_character(character)
 	var bonus := int(data.recruit_capacity_bonus)
 	_grow_capacity_budget(bonus)
@@ -809,6 +828,7 @@ func _auto_return(reason: String, needed := 0) -> void:
 	_return(false)
 
 func _return(wipe: bool) -> void:
+	_recruit_weapon_unit = ""
 	position = registered_base
 	maintenance = maintenance_limit()
 	underway = false
