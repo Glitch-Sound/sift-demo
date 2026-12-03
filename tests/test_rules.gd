@@ -1350,6 +1350,7 @@ func _test_recovery() -> void:
 	game.set_line("sift", 1, "enemy", "gear:1")
 	game.move(Vector2i.RIGHT)
 	game.hp.sift -= 12
+	game.data.compute.enemy_drop_percent = 100
 	game.maintenance = int(game.data.field_heal.cost) + int(game.data.recovery_cost)
 	var before: int = game.maintenance
 	game.start_battle(["scout"], false)
@@ -1357,8 +1358,16 @@ func _test_recovery() -> void:
 	var report: Dictionary = game.summary
 	_expect(report.battle_spend == int(game.data.field_heal.cost) and report.after_spend == int(game.data.recovery_cost), "戦闘と戦闘後を別集計する")
 	_expect(report.total_spend == before and game.maintenance == 0 and game.position == Vector2i(2, 1), "エネルギーが尽きても決着と表示を先に処理する")
-	_take_all(game)
-	_expect(game.position == Vector2i(1, 1), "戦闘後回復の枯渇から帰還する")
+	var payout: int = game.data.compute.enemy_amount
+	var reserve_before: int = game.reserve_count()
+	_expect(game.cycles == 0 and game.return_alert.is_empty() and game.loot.size() == 1
+		and game.compute_claimable() == payout and game.compute_held == 0, "枯渇帰還の前に獲得候補と演算資源を提示する")
+	_expect(game.confirm_all_loot() and game.position == Vector2i(1, 1) and game.cycles == 1
+		and game.maintenance == game.maintenance_limit()
+		and game.return_alert.get("reason") == "エネルギーを使い切った"
+		and game.return_alert.get("available") == 0
+		and game.reserve_count() == reserve_before + 1 and game.compute_held == payout, "獲得確定後に戦闘後回復の枯渇で帰還し、報酬を保持する")
+	_expect(not game.confirm_loot([]) and game.dismiss_return_alert() and game.cycles == 1, "報酬の再操作や帰還通知の確認で周期を二重に進めない")
 	game = _session()
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()

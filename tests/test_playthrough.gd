@@ -216,7 +216,7 @@ func _play() -> void:
 		quit(1)
 		return
 	await _battle(true,true)
-	_expect(game.completed and game.position == Expedition.AI,"ゲーム画面経由で旧人類 AI を停止する")
+	_expect(game.completed,"ゲーム画面経由で旧人類 AI を停止する")
 	_expect(_label("RunState") == "走破完了","決着表示が探索画面に残る")
 	_check_resource_gauges()
 	await _capture("08-complete")
@@ -564,7 +564,21 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		for index in range(int(boss),count-free):
 			await _click("LootChoice_%d" % index)
 			taken -= 1
+	var energy_before_claim: int = game.maintenance
+	var cycles_before_claim: int = game.cycles
 	await _click("ClaimAllLoot" if take_all else "ContinueBattle")
+	if boss:
+		if energy_before_claim == 0:
+			_expect(game.position == game.registered_base and game.cycles == cycles_before_claim + 1
+				and game.return_alert.get("available",-1) == 0
+				and screen.find_child("DismissReturn",true,false) != null,
+				"最終AIに勝利してエネルギーが0なら、獲得確定後に登録先へ帰還して通知する")
+			await _click("DismissReturn")
+			_expect(game.completed and game.cycles == cycles_before_claim + 1,
+				"帰還通知を確認しても走破完了と経過周期を維持する")
+		else:
+			_expect(game.position == Expedition.AI and game.cycles == cycles_before_claim and game.return_alert.is_empty(),
+				"最終AIに勝利してエネルギーが残れば、交戦地点で走破を完了する")
 	_expect(game.summary.is_empty() and game.loot.is_empty() and game.inventory.size() == inventory_before + taken,
 		"ストレージに合わせて戦闘報酬を一度で確定する")
 
