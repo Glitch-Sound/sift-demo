@@ -1915,8 +1915,10 @@ func _protocols(parent: VBoxContainer) -> void:
 	var attack_hint := _attack_setup_hint(stats,lines)
 	if not attack_hint.is_empty():
 		_wrap(list,attack_hint,14,AMBER).name = "AttackSetupHint"
+	var action_keys := Session.actions_from_stats(stats)
+	var action_labels := action_keys.map(func(key): return game.action_name(key,true))
 	for i in lines.size():
-		_protocol_row(list,i,lines[i],lines.size())
+		_protocol_row(list,i,lines[i],lines.size(),action_keys,action_labels)
 	var attack: Array = stats.gear_attacks.keys()
 	var action: String = "guard" if attack.is_empty() else attack[0]
 	var target := "self" if attack.is_empty() else "enemy"
@@ -1960,19 +1962,18 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 		_wrap(row,pair,14,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_button(row,"削除",func(): _act(game.remove_trigger.bind(_member,0)),"RemoveTrigger")
 
-func _protocol_row(parent: Control, index: int, line: Dictionary, count: int) -> void:
+func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, action_keys: Array, action_labels: Array) -> void:
 	var row := _row(parent,6)
 	_label(row,"%02d" % (index+1),14,CYAN)
 	var targets := Combat.TARGETS.keys()
-	var actions := game.available_actions(_member)
-	var unavailable: String = "" if actions.has(line.action) else line.action
+	var unavailable: String = "" if action_keys.has(line.action) else line.action
 	if not unavailable.is_empty():
-		actions.append(unavailable)
+		# 外したギアはその行にだけ残し、ほかの行の候補には追加しない。
+		action_keys = action_keys + [unavailable]
+		action_labels = action_labels + [game.action_name(unavailable,true) + "（使用不可）"]
 	_option(row,targets,targets.map(func(x): return Combat.target_name(x,game.data)),line.target,
 		func(key): _act(game.set_line.bind(_member,index,key,line.action)), "Target_%d" % index)
-	_option(row,actions,actions.map(func(key):
-		var title := game.action_name(key,true)
-		return title + "（使用不可）" if key == unavailable else title),line.action,
+	_option(row,action_keys,action_labels,line.action,
 		func(key): _act(game.set_line.bind(_member,index,line.target,key)), "Action_%d" % index,unavailable)
 	_button(row,"↑",func(): _act(game.move_line.bind(_member,index,-1)),"LineUp_%d" % index).disabled = index == 0
 	_button(row,"↓",func(): _act(game.move_line.bind(_member,index,1)),"LineDown_%d" % index).disabled = index == count-1

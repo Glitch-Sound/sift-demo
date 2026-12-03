@@ -7,7 +7,7 @@
 
 ```text
 <ルート>/
-├── game/               # 起動画面、探索状態、戦闘進行
+├── game/               # 画面、セッション、戦闘ルール
 ├── assets/branding/    # プロローグと探索で使うロゴ
 ├── assets/lucide/      # 地図の Lucide SVG と権利表示
 ├── data/               # 一括調整データ
@@ -20,11 +20,12 @@
 ├── .vscode/            # VS Code の設定
 ├── openspec/           # 仕様と変更の管理
 │   ├── evidence/      # 実機検証から得た画像
-│   ├── playtest.md     # 試遊と検証の記録
+│   ├── manual-checks.md # 実機確認の台帳
+│   ├── playtest.md     # 試遊と検証の履歴
 │   ├── changes/        # 進行中の変更と、アーカイブした変更
 │   ├── schemas/        # 成果物の作り方(共通 schema)
 │   └── specs/          # 正式仕様
-├── scripts/            # 検査スクリプト(テンプレートの共通部分)
+├── scripts/            # 検査、書き出しと試遊のスクリプト
 ├── AGENTS.md           # 開発エージェント向けの指示
 ├── CLAUDE.md          # Claude Code に AGENTS.md を読み込ませる
 ├── DEVELOPMENT.md      # 開発者向けの手順(OpenSpec を使った開発)

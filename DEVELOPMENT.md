@@ -1,8 +1,6 @@
 # 開発
 
-OpenSpec を使って開発する人のための文章である。\
-利用者向けの内容は、README.md に書く。\
-OpenSpec の部分を切り離して納品する場合、このファイルは `.gitattributes` の指定で納品物から除かれる。
+利用者向けの起動・書き出し方法は [README.md](README.md) を参照する。
 
 ### 開発に必要なもの
 
@@ -26,11 +24,10 @@ Windows PowerShell 5.1 では、2行目が `expected array, received string` で
 
 ### 開発の準備
 
-1. セットアップの手順で、プロダクトの依存を入れる。
-2. `npm install` で、OpenSpec を入れる。
-3. OpenSpec のグローバル設定を行う。
-4. `git config core.hooksPath .githooks` で、コミット前のフックを有効にする。
-5. `npm run check` で、全体検証が成功することを確かめる。
+1. READMEの手順でGodotを用意し、`npm ci` で開発時の依存を入れる。
+2. 上のOpenSpecグローバル設定を行う。
+3. `git config core.hooksPath .githooks` でコミット前のフックを有効にする。
+4. `npm run check` で全体検証を実行する。
 
 全体検証は、プロダクトの検査と OpenSpec の検査をまとめて実行し、コミットの前にフックで自動で実行される。\
 AI ツール向けの生成されたファイル(`.github/skills/`、`.claude/skills/`、`.agents/skills/` のうち、使うツールのもの)はコミットし、手で編集しない。\
@@ -40,4 +37,8 @@ OpenSpec を更新した後は、`npx --no-install openspec update` で生成し
 
 - プロダクトの目的と範囲: [product.md](openspec/product.md)
 - 開発の進め方: [AGENTS.md](AGENTS.md)
-- 仕様書の一覧: [openspec/specs/README.md](openspec/specs/README.md)
+- 現行仕様の入口: [openspec/specs/README.md](openspec/specs/README.md)
+
+### 調整データ
+
+数値は `data/tuning.json` を正とする。現行区画のレベル上限は `progression.level_cap` で管理し、コードに固定しない。演算資源は `compute`、戦闘のモジュール候補数は `module_drops`、遭遇と報酬候補は `regions` で独立して調整する。

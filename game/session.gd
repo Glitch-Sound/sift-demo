@@ -317,7 +317,10 @@ func stats(character: String) -> Dictionary:
 
 ## ユニットの行に設定できる基礎行動、ギア攻撃と採用スキルを返す。
 func available_actions(character: String) -> Array:
-	var values := stats(character)
+	return actions_from_stats(stats(character))
+
+## 同じ能力値を参照する処理に、候補となる行動を表示順で返す。
+static func actions_from_stats(values: Dictionary) -> Array:
 	var actions: Array = values.gear_attacks.keys() + Combat.ACTIONS.keys()
 	for skill in values.skills:
 		actions.append("skill:" + skill)
@@ -455,10 +458,13 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 	if not can_edit("line") or not recruited.has(character):
 		return _reject("ここではプロトコルを変更できない")
 	var lines: Array = protocols[character]
-	if index < 0 or index > lines.size() or index >= stats(character).slots:
+	if index < 0 or index > lines.size():
+		return _reject("プロトコルの行数上限に達した")
+	var values := stats(character)
+	if index >= values.slots:
 		return _reject("プロトコルの行数上限に達した")
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
-	if not Combat.TARGETS.has(target) or (not unchanged_action and not available_actions(character).has(action)):
+	if not Combat.TARGETS.has(target) or (not unchanged_action and not actions_from_stats(values).has(action)):
 		return _reject("対象または行動を設定できない")
 	var line := {"target":target,"action":action}
 	if index == lines.size():
@@ -760,7 +766,7 @@ func _normalize(character: String) -> void:
 	var values := stats(character)
 	hp[character] = mini(int(hp[character]), int(values.hp))
 	var lines: Array = protocols[character]
-	var actions := available_actions(character)
+	var actions := actions_from_stats(values)
 	protocols[character] = lines.filter(func(line): return actions.has(line.action) or str(line.action).begins_with(Combat.GEAR_PREFIX)).slice(0,int(values.slots))
 
 	triggers[character] = triggers[character].slice(0,int(values.triggers))
