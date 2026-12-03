@@ -11,9 +11,9 @@
     "facility_increment": 110,
     "intake_cycles": 10,
     "enemy_drop_percent": 70,
-    "enemy_amount": 9,
+    "enemy_amount": 8,
     "chest_drop_percent": 50,
-    "chest_amount": 10,
+    "chest_amount": 9,
     "max_reserve_loss": 2
   },
   "base_maintenance": 11,
@@ -123,12 +123,12 @@
   ],
   "enemies": {
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
-    "runner": {"name":"追跡兵","hp":15,"attack":5,"attack_power":2,"armor":1,"speed":8,"luck":1},
-    "drone": {"name":"監視ドローン","hp":18,"attack":6,"attack_power":2,"armor":2,"speed":4,"luck":0},
+    "runner": {"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1},
+    "drone": {"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0},
     "patrol": {"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"footprint":[3,2]},
     "ai": {"footprint":[4,4],"name":"旧人類 AI","hp":118,"attack":14,"attack_power":3,"armor":8,"speed":9,"luck":5},
-    "sentinel": {"footprint":[2,3],"name":"重装監視機","hp":34,"attack":9,"attack_power":3,"armor":4,"speed":6,"luck":2},
-    "warden": {"footprint":[3,3],"name":"中枢警備機","hp":42,"attack":10,"attack_power":4,"armor":5,"speed":8,"luck":3}
+    "sentinel": {"footprint":[2,3],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2},
+    "warden": {"footprint":[3,3],"name":"中枢警備機","hp":42,"attack":12,"attack_power":4,"armor":5,"speed":8,"luck":3}
   },
   "boss_min_party": 3,
   "boss_group":["ai","warden"]
