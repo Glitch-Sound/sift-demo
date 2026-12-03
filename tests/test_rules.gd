@@ -52,6 +52,8 @@ func _run() -> void:
 	_test_encounters()
 	_test_battle_formation()
 	_test_early_patrol()
+	_test_guard_rechallenge()
+	_test_guard_builds()
 	_test_retreat()
 	_test_unit_formation()
 	_test_facility()
@@ -1783,3 +1785,59 @@ func _test_retreat_failure() -> void:
 	_expect(is_equal_approx(battle.retreat_chance(),4 * float(game.data.retreat.luk_percent_per_point)),"LUKは逃走率を小幅に補正する")
 	battle.round_number += 1
 	_expect(battle.can_retreat(),"次のラウンドで再試行できる")
+
+
+func _guard_fixture(build: String, level := 1):
+	var game = _session()
+	for step in 2:
+		game.move(Vector2i.RIGHT)
+	if not game.confirm_all_loot() or not game.return_to_base():
+		_expect(false,"最初のアーカイブから警備機に挑む準備ができる")
+		return game
+	if build == "force_attack":
+		_expect(game.equip(_id(game,"force"),"sift") and game.move_line("sift",1,-1),
+			"最初に得た筋力コアを採用し、攻撃を優先できる")
+	elif build == "trigger":
+		_expect(game.equip(_id(game,"actions"),"sift") and game.set_trigger("sift",0,"ally_hp_cross_below","heal"),
+			"最初に得たトリガーメモリで回復を設定できる")
+	game._levels.sift = level
+	game.hp.sift = game.stats("sift").hp
+	for direction in [Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT]:
+		game.move(direction)
+		_skip_loot(game)
+	return game
+
+# REQ-045-S02
+func _test_guard_rechallenge() -> void:
+	var lost = _guard_fixture("default")
+	var opened: bool = lost.interact() and lost.combat != null
+	_expect(opened,"警備機を調べて通常の戦闘を開始する")
+	if opened:
+		_settle(lost)
+		lost.confirm_loot([])
+		for direction in [Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT]:
+			lost.move(direction)
+		_expect(lost.interact() and lost.combat != null,"負けた後に同じ警備機へ再挑戦できる")
+	var won = _guard_fixture("force_attack")
+	opened = won.interact() and won.combat != null
+	_expect(opened,"別の編成でも警備機に挑める")
+	if opened:
+		_settle(won)
+		_expect(won.summary.result == "win" and won.loot.size() == 1 and won.confirm_all_loot(),
+			"警備機を撃破して通常の報酬を受け取る")
+		_expect(not won.interact() and won.combat == null and won.move(Vector2i.RIGHT)
+			and won.move(Vector2i.LEFT) and not won.interact() and won.combat == null,
+			"勝利後は同じマスに戻っても再交戦しない")
+
+# REQ-045-S03
+func _test_guard_builds() -> void:
+	for entry in [["default",1,"wipe"],["default",3,"wipe"],["default",4,"win"],["force_attack",1,"win"],["trigger",1,"win"]]:
+		var game = _guard_fixture(entry[0],entry[1])
+		_expect(game.stats("sift").level == entry[1] and game.active == ["sift"],"TRACE1体で指定のレベルと編成を比較する")
+		var opened: bool = game.interact() and game.combat != null
+		_expect(opened,"警備機との比較戦を開始する: " + entry[0])
+		if opened:
+			_settle(game)
+			_expect(game.summary.result == entry[2],"警備機への編成による勝敗: %s Lv.%d" % [entry[0],entry[1]])
+			if entry[0] == "trigger":
+				_expect(game.summary.triggered.sift > 0,"回復トリガーの発動が勝利につながる")

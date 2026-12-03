@@ -14,6 +14,7 @@ const STYLE := {
 	"base": {"name":"接続済み","icon":"link-2","fill":Color("#142728"),"ink":Color("#d9ef9e")},
 	"offline": {"name":"未接続","icon":"unlink-2","fill":Color("#292017"),"ink":Color("#e7b28a")},
 	"return": {"name":"帰還先","icon":"log-in","fill":Color("#142728"),"ink":Color("#d9ef9e")},
+	"guard": {"name":"警備機","icon":"radar","fill":Color("#301c21"),"ink":Color("#ff9b91")},
 	"ai": {"name":"最終AI","icon":"cpu","fill":Color("#301c21"),"ink":Color("#ff9b91")},
 }
 

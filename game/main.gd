@@ -109,7 +109,7 @@ var _formation_open := false
 var _formation_draft := {}
 var _formation_selected := ""
 var _facilities_open := false
-var _boss_confirm_open := false
+var _encounter_confirm_open := false
 var _resources_open := false
 var _web_demo := OS.has_feature("web")
 var _onboarding_path := "user://onboarding.cfg"
@@ -176,9 +176,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if is_instance_valid(_coach_overlay):
 		return
-	if _boss_confirm_open:
+	if _encounter_confirm_open:
 		if event.keycode == KEY_ESCAPE:
-			_close_boss_confirmation()
+			_close_encounter_confirmation()
 			get_viewport().set_input_as_handled()
 		return
 	if event.keycode == KEY_ESCAPE and _organize:
@@ -219,7 +219,7 @@ func _start(check_onboarding := false) -> void:
 	_formation_draft.clear()
 	_formation_selected = ""
 	_facilities_open = false
-	_boss_confirm_open = false
+	_encounter_confirm_open = false
 	_resources_open = false
 	_onboarding_open = false
 	_joined_member_after_return = ""
@@ -265,12 +265,12 @@ func _tile(point: Vector2i) -> void:
 	elif point == game.position:
 		_interact()
 	else:
-		if game.move(point - game.position) and game.position == point and _can_confirm_boss():
-			_boss_confirm_open = true
+		if game.move(point - game.position) and game.position == point and _can_confirm_encounter():
+			_encounter_confirm_open = true
 		_render()
 
 func _can_open_editor() -> bool:
-	return not (_editor or _organize or _facilities_open or _resources_open or _boss_confirm_open) and game.can_edit("line")
+	return not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open) and game.can_edit("line")
 
 func _open_editor(shortcut := "") -> void:
 	if not _can_open_editor():
@@ -331,7 +331,7 @@ func _render() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _boss_confirm_open):
+			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -355,8 +355,8 @@ func _render() -> void:
 		_recruitment()
 	elif not game.return_alert.is_empty():
 		_forced_return()
-	elif _boss_confirm_open:
-		_boss_confirmation()
+	elif _encounter_confirm_open:
+		_encounter_confirmation()
 	elif _resources_open:
 		_resource_panel()
 	elif _facilities_open:
@@ -424,7 +424,7 @@ func _show_coach() -> void:
 			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
-	elif not (_editor or _organize or _resources_open or _facilities_open or _boss_confirm_open or game.completed
+	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
 		if _coach_seen.has("map"):
 			key = "compute"
@@ -886,31 +886,36 @@ func _facility_tip(site: Dictionary) -> String:
 func _interact() -> void:
 	if game.owned_facilities.has(game.position):
 		_open_facilities()
-	elif _can_confirm_boss():
-		_boss_confirm_open = true
+	elif _can_confirm_encounter():
+		_encounter_confirm_open = true
 		_render()
 	else:
 		_act(game.interact)
 
-func _boss_confirmation() -> void:
+func _encounter_confirmation() -> void:
 	var panel := _overlay(480,0)
-	panel.get_parent().name = "BossConfirmation"
-	_label(panel,"最終AI",27,TEXT)
-	var issue := game.boss_party_issue()
+	var post := game.guard_post(game.position)
+	var boss := post.is_empty()
+	var kind := "Boss" if boss else "Guard"
+	panel.get_parent().name = kind + "Confirmation"
+	_label(panel,"最終AI" if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
+	if not boss:
+		_wrap(panel,post.clue,17,AMBER)
+	var issue := game.boss_party_issue() if boss else ""
 	var detail := _wrap(panel,"交戦を開始するか" if issue.is_empty() else issue,17,TEXT if issue.is_empty() else AMBER)
-	detail.name = "BossConfirmationText"
+	detail.name = kind + "ConfirmationText"
 	var actions := _dialog_actions(panel)
-	var decline := _button(actions,"見送る",_close_boss_confirmation,"DeclineBoss")
-	var fight := _button(actions,"交戦する",_confirm_boss,"ConfirmBoss",ButtonRole.PRIMARY)
+	var decline := _button(actions,"見送る",_close_encounter_confirmation,"Decline" + kind)
+	var fight := _button(actions,"交戦する",_confirm_encounter,"Confirm" + kind,ButtonRole.PRIMARY)
 	fight.disabled = not issue.is_empty()
 	decline.grab_focus()
 
-func _close_boss_confirmation() -> void:
-	_boss_confirm_open = false
+func _close_encounter_confirmation() -> void:
+	_encounter_confirm_open = false
 	_render()
 
-func _confirm_boss() -> void:
-	_boss_confirm_open = false
+func _confirm_encounter() -> void:
+	_encounter_confirm_open = false
 	_act(game.interact)
 
 func _open_facilities() -> void:
@@ -1063,13 +1068,17 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			var emptied := game.emptied_chests.has(point)
 			kind = "trail" if emptied else "crate"
 			description = "回収済みのアーカイブ" if emptied else MapMarkers.STYLE.crate.name
+		"G":
+			var post := game.guard_post(point)
+			kind = "trail" if post.is_empty() else "guard"
+			description = "通路" if post.is_empty() else str(game.data.enemies[post.enemy].name)
 		"A":
 			kind = "ai"
 			description = "旧人類 AI"
 	if player:
 		kind = "current"
 		description = "現在地 / " + description
-	elif near and tile in [".","R","B","F","C","A"]:
+	elif near and tile in [".","R","B","F","C","A","G"]:
 		description += " / 移動 %d" % game.move_cost()
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
 	var fill: Color = appearance.fill
@@ -1091,13 +1100,13 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	cell.add_theme_color_override("font_hover_color",color)
 	cell.add_theme_color_override("font_pressed_color",color)
 	cell.add_theme_color_override("font_focus_color",color)
-	cell.disabled = game.completed or not ((near and tile != "#") or (player and (_can_confirm_boss() or game.owned_facilities.has(point))))
+	cell.disabled = game.completed or not ((near and tile != "#") or (player and (_can_confirm_encounter() or game.owned_facilities.has(point))))
 	cell.pressed.connect(_tile.bind(point))
 	parent.add_child(cell)
 	MapMarkers.add_symbol(cell,kind,TILE_SYMBOL_EDGE)
 
-func _can_confirm_boss() -> bool:
-	return game.tile_at(game.position) == "A" and game.can_edit("line")
+func _can_confirm_encounter() -> bool:
+	return (game.tile_at(game.position) == "A" or not game.guard_post(game.position).is_empty()) and game.can_edit("line")
 
 func _forced_return() -> void:
 	var alert := game.return_alert

@@ -24,6 +24,8 @@ var recruitment_notice := {}
 var discovered := {}
 var opened := {}
 var emptied_chests := {}
+var _defeated_guard_posts := {}
+var _guard_battle := false
 var inventory: Array = []
 var _budgets: Dictionary
 var recruited: Array = ["sift"]
@@ -87,6 +89,12 @@ func tile_at(point: Vector2i) -> String:
 	if point.y < 0 or point.y >= data.map.size() or point.x < 0 or point.x >= data.map[point.y].length():
 		return "#"
 	return data.map[point.y][point.x]
+
+## 未撃破の警備機の定義を返す。該当するマスでなければ空の辞書を返す。
+func guard_post(point: Vector2i) -> Dictionary:
+	if tile_at(point) != "G" or _defeated_guard_posts.has(point):
+		return {}
+	return data.get("guard_posts",{}).get(_key(point),{})
 
 ## ノードの名称を返す。
 func base_name(point: Vector2i) -> String:
@@ -536,6 +544,9 @@ func move(direction: Vector2i) -> bool:
 			var site := facility_offer(position)
 			if not site.is_empty():
 				_secure_facility(site)
+		"G":
+			if guard_post(position).is_empty():
+				_roll_encounter()
 		".","R","X","D":
 			_roll_encounter()
 	_finish_if_empty()
@@ -585,7 +596,7 @@ func boss_party_issue() -> String:
 	var required := int(data.get("boss_min_party",1))
 	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
 
-## 現在地で最終 AI との交戦を開始する。
+## 現在地で警備機または最終 AI との交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
@@ -594,6 +605,10 @@ func interact() -> bool:
 		if not issue.is_empty():
 			return _reject(issue)
 		return start_battle(data.boss_group,true)
+	var post := guard_post(position)
+	if not post.is_empty() and start_battle([post.enemy],false):
+		_guard_battle = true
+		return true
 	return _reject("現在地に調べるものがない")
 
 ## 初回加入の通知を閉じ、エネルギーが尽きている場合は登録先へ帰還する。
@@ -880,7 +895,10 @@ func _settle_battle() -> void:
 	for actor in battle.allies:
 		hp[actor.key] = actor.hp
 	if battle.result == "win":
+		if _guard_battle:
+			_defeated_guard_posts[position] = true
 		growth = _award_victory(battle)
+	_guard_battle = false
 	if battle.result == "wipe":
 		_return(true)
 	else:

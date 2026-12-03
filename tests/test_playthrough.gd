@@ -244,6 +244,7 @@ func _play() -> void:
 		await _check_skip_all_chest()
 	if display_probe or window_probe:
 		await _check_depleted_battle_rewards()
+	await _check_guard_confirmation()
 	await _check_coach_marks()
 	print("起動画面から走破: " + ("失敗" if failed else "成功"))
 	quit(int(failed))
@@ -3389,3 +3390,29 @@ func _capture(id: String) -> void:
 	var file := capture_dir.path_join(id + ".png")
 	var status: int = root.get_texture().get_image().save_png(file)
 	_expect(status == OK,"画面を保存する: " + file)
+
+
+# REQ-045-S01
+func _check_guard_confirmation() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	for point in [Vector2i(1,2),Vector2i(1,3),Vector2i(2,3),Vector2i(3,3)]:
+		await _tile(point.x,point.y)
+	await _click("ConfirmLoot")
+	await _tile(4,3)
+	if not _expect(screen.find_child("GuardConfirmation",true,false) != null and game.combat == null
+			and _has_text("正面からの削り合いは不利"),"警備機の特徴と交戦確認を先に表示する"):
+		return
+	await _capture("early-guard-confirm")
+	await _click("DeclineGuard")
+	_expect(game.position == Vector2i(4,3) and game.combat == null
+		and screen.find_child("GuardConfirmation",true,false) == null,"警備機を見送って探索を続けられる")
+	await _tile(4,3)
+	_expect(screen.find_child("GuardConfirmation",true,false) != null and game.combat == null,
+		"現在地を選ぶと警備機の確認を開き直せる")
+	await _click("ConfirmGuard")
+	_expect(game.combat != null and game.combat.enemies.size() == 1
+		and game.combat.enemies[0].key == "guard", "交戦するを選んだ時だけ警備機戦を開始する")

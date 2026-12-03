@@ -145,6 +145,8 @@ static func _validate(data: Dictionary) -> String:
 	for section in ["facilities","chests","characters","skills","items","enemies","field_heal"]:
 		if not data.get(section) is Dictionary:
 			return section + " の定義がない"
+	if not data.get("guard_posts",{}) is Dictionary:
+		return "警備機の配置を確認する"
 	var progression: Variant = data.get("progression")
 	var reliability: Variant = data.get("reliability")
 	if not progression is Dictionary or not _numeric_fields(progression,{"level_cap":1,"xp_per_win":1,"xp_first":1,"xp_increment":0,"capacity_per_level":0}) or progression.level_cap > 1000:
@@ -290,6 +292,8 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 	var bosses := 0
 	var facilities := 0
 	var chests := 0
+	var guards := 0
+	var guard_posts: Dictionary = data.get("guard_posts",{})
 	for y in rows.size():
 		if not rows[y] is String or rows[y].length() != width:
 			return "地図の行幅をそろえる"
@@ -323,10 +327,17 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 					chests += 1
 				"A":
 					bosses += 1
+				"G":
+					var guard: Variant = guard_posts.get(key)
+					if not guard is Dictionary or not data.enemies.has(guard.get("enemy")) or not guard.get("clue") is String or guard.clue.is_empty():
+						return "警備機の定義を確認する: " + key
+					guards += 1
 				"#", ".", "R", "X", "D":
 					pass
 				_:
 					return "不明な地図記号: " + tile
 	if starts != 1 or bosses != 1 or facilities != data.facilities.size() or chests != data.chests.size():
 		return "地図とノード、アーカイブ、最終AIの定義を一致させる"
+	if guards != guard_posts.size():
+		return "地図と警備機の配置を一致させる"
 	return ""
