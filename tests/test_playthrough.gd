@@ -254,6 +254,7 @@ func _play() -> void:
 	await _check_coach_marks()
 	await _check_new_weapon_tactical()
 	await _check_unconnected_recruit_weapon()
+	await _check_recruit_weapons_across_connection()
 	print("起動画面から走破: " + ("失敗" if failed else "成功"))
 	quit(int(failed))
 
@@ -1489,6 +1490,61 @@ func _check_unconnected_recruit_weapon() -> void:
 	await _click("Active_patch")
 	_expect(game.protocols.patch[1].action == actions[1],"参加時に待機中の設定を維持する")
 	await _click("CloseLoadout")
+
+# REQ-028-S04
+func _check_recruit_weapons_across_connection() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	for region in game.data.regions:
+		region.chance = 0
+	game.grant("cells") # 先に回収した予備品に番号を使うケース。
+	for point in [Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),Vector2i(2,5)]:
+		await _tile(point.x,point.y)
+	await _click("OpenJoinedLoadout")
+	var before: Dictionary = game.protocols.duplicate(true)
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #06"]
+		and game.inventory[0].owner == "sift","加入直後のPATCHは#06を使用し、#01はTRACEの武器のまま")
+	await _click("CloseLoadout")
+	await _click("Facilities")
+	await _click("FacilityConnect_2_5")
+	await _click("CloseFacilities")
+	await _click("Loadout")
+	await _click("LinesTab")
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #06"]
+		and game.protocols == before,"接続の前後で同じユニット、武器候補と設定を維持する")
+	await _click("Member_sift")
+	await _click("PartsTab")
+	_expect(_label("PartOwner_1") == "TRACE" and _label("PartOwner_6") == "PATCH",
+		"採用一覧の2本は別々のユニットの所有である")
+	await _click("Remove_1")
+	await _click("Member_patch")
+	await _click("Active_patch")
+	await _click("Equip_1")
+	await _click("LinesTab")
+	_expect(_weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
+		and game.protocols.patch[1].action == "gear:6","PATCHに2本を採用すると同名の武器を個体別に選べる")
+	await _select("Action_1",game.available_actions("patch").find("gear:1"))
+	await _click("CloseLoadout")
+	await _click("Facilities")
+	await _click("FacilityDisconnect_2_5")
+	await _click("CloseFacilities")
+	await _click("Loadout")
+	await _click("LinesTab")
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
+		and game.protocols.patch[1].action == "gear:1","解除後も同じ2本と選択済みの#01を保持する")
+	await _capture("patch-two-cutters-after-disconnect")
+	await _click("CloseLoadout")
+
+func _weapon_labels_in_protocol() -> Array[String]:
+	var names: Array[String] = []
+	var option := screen.find_child("Action_1",true,false) as OptionButton
+	if option != null:
+		for index in option.item_count:
+			var label := option.get_item_text(index)
+			if label.begins_with("攻撃：") and not option.is_item_disabled(index):
+				names.append(label)
+	return names
 
 # REQ-013-S03
 func _check_gear_reference_ui() -> void:

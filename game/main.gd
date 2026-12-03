@@ -286,7 +286,7 @@ func _open_editor(shortcut := "") -> void:
 		_editor_return = {"member":_member,"tab":_tab,"source":shortcut}
 		_member = shortcut
 		_tab = "lines"
-	elif not game.active.has(_member):
+	elif not game.recruited.has(_member):
 		_member = game.active[0]
 	_editor = true
 	_editor_scroll = 0
@@ -298,7 +298,7 @@ func _close_editor() -> void:
 	_editor = false
 	var source: String = _editor_return.get("source","")
 	if not source.is_empty():
-		_member = _editor_return.member
+		_member = _editor_return.get("member",_member)
 		_tab = _editor_return.tab
 		_editor_return.clear()
 	_render()
@@ -1044,7 +1044,7 @@ func _open_joined_tactical(key: String) -> void:
 	_show_joined_tactical(key)
 
 func _show_joined_tactical(key: String) -> void:
-	_editor_return = {"member":_member,"tab":_tab,"source":key}
+	_editor_return = {"tab":_tab,"source":key}
 	_editor = true
 	_member = key
 	_tab = "lines"
@@ -1808,7 +1808,7 @@ func _parts(parent: VBoxContainer) -> void:
 	var table := _column(list,7)
 	table.name = "PartsTable"
 	for in_use in [true,false]:
-		_label(table,"採用中" if in_use else "予備品",16,CYAN)
+		_label(table,"採用中 / 全ユニット" if in_use else "予備品",16,CYAN)
 		var count := 0
 		for instance in game.inventory:
 			if instance.owner.is_empty() == in_use:
