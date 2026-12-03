@@ -84,7 +84,7 @@
   "characters": {
     "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"luck":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"luck":0.5},"skill":""},
     "pulse":{"name":"PULSE","call":"観測ユニット","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"luck":3,"growth":{"hp":1.5,"attack":1.5,"armor":0.5,"speed":0.75,"luck":1},"skill":"surge"},
-    "patch":{"name":"PATCH","call":"医療ユニット","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"luck":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"luck":1},"skill":"mend"}
+    "patch":{"name":"PATCH","call":"医療ユニット","starting_weapon":"cutter","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"luck":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"luck":1},"skill":"mend"}
   },
   "skills": {
     "surge": {"name":"過負荷","effect":"attack","power":8,"cost":0},
@@ -127,7 +127,7 @@
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
     "runner": {"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1},
     "drone": {"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0},
-    "guard": {"name":"高出力警備機","hp":20,"attack":15,"attack_power":2,"armor":5,"speed":6,"luck":0},
+    "guard": {"name":"高出力警備機","hp":24,"attack":12,"attack_power":2,"armor":6,"speed":10,"luck":0},
     "patrol": {"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"footprint":[3,2]},
     "ai": {"footprint":[4,4],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5},
     "sentinel": {"footprint":[2,3],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2},

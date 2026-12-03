@@ -1844,12 +1844,7 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		owner_name = "共通" if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
 	_part_cell(row,"Capacity",instance.id,"容量 %d" % int(item.cost),52.0,RED if not issue.is_empty() else MUTED)
 	_part_cell(row,"Owner",instance.id,owner_name,48.0,LIME)
-	if adopted and game.can_initialize_weapon(instance,_member):
-		var transfer := _button(row,"付替",func(): _act(game.equip.bind(instance.id,_member)),"Transfer_%d" % instance.id)
-		_layout_part_action(transfer)
-		transfer.disabled = game.gear_count(_member) >= Capacity.GEAR_SLOTS
-		transfer.tooltip_text = "加入したユニットに最初の武器を渡す"
-	elif adopted:
+	if adopted:
 		var remove := _button(row,"外す",func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id)
 		_layout_part_action(remove)
 		remove.disabled = not game.can_edit(item.kind)
@@ -1857,7 +1852,7 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 		var owner := Session.HOME_OWNER if item.kind == "maintenance" else _member
 		var adopt := _button(row,"採用",func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
 		_layout_part_action(adopt)
-		var can_edit := game.can_edit(item.kind) or game.can_initialize_weapon(instance,owner)
+		var can_edit := game.can_edit(item.kind)
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:

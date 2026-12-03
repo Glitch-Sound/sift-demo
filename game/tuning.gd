@@ -216,6 +216,15 @@ static func _validate(data: Dictionary) -> String:
 			return "モジュールスキルの参照先がない"
 		if kind != "skill" and not _integer(item.get("value"), 1):
 			return "モジュールの効果は正の整数にする"
+	for key in data.characters:
+		var starter: Variant = data.characters[key].get("starting_weapon","")
+		if not starter is String:
+			return "加入時の初期武器を確認する"
+		if not starter.is_empty():
+			var definition: Dictionary = data.items.get(starter,{})
+			if key == "sift" or definition.get("kind") != "gear" or definition.get("stat") != "power" \
+					or int(definition.cost) > ceili(float(data.recruit_capacity_bonus)/2.0):
+				return "加入時の初期武器をコンポーネントの増加予算に収める"
 	var inventory: Array = []
 	var reserves := 0
 	var gear_count := 0

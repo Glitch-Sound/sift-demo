@@ -980,6 +980,8 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	var budget: Dictionary = game.capacity_budget()
 	var total_before := int(budget.hardware) + int(budget.software)
 	var gain := int(game.data.recruit_capacity_bonus)
+	var starter: String = game.data.characters[key].get("starting_weapon","")
+	var used_after := initial_capacity + int(game.data.items[starter].cost if not starter.is_empty() else 0)
 	var target := screen.find_child("Tile_%d_%d" % [site.x,site.y],true,false) as Button
 	_expect(target != null and target.tooltip_text.contains("加入  %s（%s）" % [name,skill])
 		and target.tooltip_text.contains("帰還先 " + game.base_name(before))
@@ -989,13 +991,13 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	var original := await _measure_facility_layouts(key,"before-entry")
 	await _tile(site.x,site.y)
 	_expect(game.registered_base == before and game.recruited.has(key) and game.owned_facilities.has(site)
-		and not game.connected_facilities.has(site) and game.used_capacity() == initial_capacity,"到着で加入し、接続と容量の使用量と帰還先は変更しない")
+		and not game.connected_facilities.has(site) and game.used_capacity() == used_after,"到着で加入し、装備分のみ容量を使い、接続と帰還先は変更しない")
 	_expect(_label("ConfirmedFacility") == "%sを確保" % facility,"確保したノード名を通知する")
 	_expect(_has_text("ユニットが加入"),"加入通知ではユニットと表示する")
 	_expect(_label("JoinedMember") == "%s（%s）" % [name,skill],"確保直後にユニットの名前と固有スキルを表示する")
 	_expect(_crest_shape("JoinedCrest") == Crest.shape_for(key,Crest.Kind.UNIT),"加入したユニットの紋を表示する")
 	_expect(_label("JoinedCapacity") == "総容量 +%d" % gain
-		and _label("CapacityReading").replace("\n"," ") == "%d / %d" % [initial_capacity,total_before+gain],
+		and _label("CapacityReading").replace("\n"," ") == "%d / %d" % [used_after,total_before+gain],
 		"加入の増加量と更新された総容量を同時に表示する")
 	await _capture("recruit-capacity-" + key)
 	var showing := await _measure_facility_layouts(key,"notice")
@@ -1043,7 +1045,7 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 			await _capture("facility-operations-%dx%d" % [dims.x,dims.y])
 		await _resize_for_probe(Vector2i(800,540))
 	await _click(connect)
-	_expect(game.used_capacity() == initial_capacity + cost and game.connected_facilities.has(site) and game.registered_base == before
+	_expect(game.used_capacity() == used_after + cost and game.connected_facilities.has(site) and game.registered_base == before
 		and game.maintenance == before_maintenance and game.cycles == before_cycles,"接続を選んだときだけ容量を使う")
 	var locked := screen.find_child("FacilityDisconnect_%d_%d" % [before.x,before.y],true,false) as Button
 	_expect(locked != null and locked.disabled and locked.tooltip_text.contains("帰還先に登録中"),"ノード管理で登録先の解除が使えない理由を表示する")
@@ -1444,7 +1446,7 @@ func _check_new_weapon_tactical() -> void:
 		await _capture("new-weapon-tactical")
 	await _click("CloseLoadout")
 
-# REQ-002-S04
+# REQ-008-S05
 func _check_unconnected_recruit_weapon() -> void:
 	screen._start()
 	await _frames()
@@ -1455,17 +1457,16 @@ func _check_unconnected_recruit_weapon() -> void:
 		await _tile(point.x,point.y)
 	await _click("OpenJoinedLoadout")
 	await _click("Active_patch")
-	await _click("PartsTab")
-	await _click("Transfer_1")
-	_expect(not game.connected_facilities.has(Vector2i(2,5)) and game.inventory[0].owner == "patch",
-		"ノード未接続のまま切断ブレードをPATCHへ付け替える")
-	await _click("LinesTab")
+	var blade: Array = game.inventory.filter(func(item): return item.key == "cutter" and item.owner == "patch")
+	if not _expect(not game.connected_facilities.has(Vector2i(2,5)) and blade.size() == 1 and game.inventory[0].owner == "sift",
+			"ノード未接続でPATCHとTRACEがそれぞれ切断ブレードを採用済み"):
+		return
 	var option := screen.find_child("Action_1",true,false) as OptionButton
-	var choice: int = game.available_actions("patch").find("gear:1")
-	if _expect(option != null and choice >= 0 and not option.is_item_disabled(choice),"未接続でも武器を選択できる"):
-		await _select("Action_1",choice)
-		_expect(game.protocols.patch[1] == {"target":"enemy","action":"gear:1"},"未接続のまま攻撃を設定できる")
-	await _capture("patch-weapon-at-unconnected-node")
+	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
+	_expect(option != null and choice >= 0 and option.selected == choice and not option.is_item_disabled(choice)
+		and option.get_item_text(choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
+		"初期プロトコルの攻撃が接続や手動の設定なしで有効")
+	await _capture("patch-starter-weapon-at-unconnected-node")
 	await _click("CloseLoadout")
 
 # REQ-013-S03

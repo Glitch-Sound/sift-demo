@@ -51,6 +51,13 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	var cooling := _east_from(16,21,5) + [Vector2i(21,6),Vector2i(21,7),Vector2i(21,8)]
 	if not _walk(cooling) or not _checkpoint():
 		return false
+	# 更新済みの初期武器は評価ルートの所持品に残さない。
+	for item in game.inventory:
+		if item.owner == "patch" and item.key == game.data.characters.patch.get("starting_weapon"):
+			var starter_id: int = item.id
+			if game.unequip(starter_id):
+				game.discard_reserve(starter_id)
+			break
 	_weapon("coil","patch",1)
 	_equip("reinforced_mesh","pulse")
 
