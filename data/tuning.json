@@ -117,10 +117,10 @@
     {"item":"slots","owner":""}
   ],
   "regions": [
-    {"name":"外周区","min_x":0,"chance":0.4,"patrol_chance":0.12,"patrol_group":["patrol"],"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
-    {"name":"制御区","min_x":5,"chance":0.43,"patrol_chance":0.12,"patrol_group":["patrol"],"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
-    {"name":"搬送区","min_x":16,"chance":0.34,"groups":[["runner"],["drone"],["runner","scout"],["scout","scout"],["drone"],["sentinel"]],"drops":["force","cells","mesh","coil","slots"]},
-    {"name":"中枢区","min_x":23,"chance":0.37,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
+    {"name":"外周区","min_x":0,"chance":0.32,"patrol_chance":0.10,"patrol_group":["patrol"],"groups":[["scout"],["scout","scout"],["runner"]],"drops":["force","cells","slots","patch_kit"]},
+    {"name":"制御区","min_x":5,"chance":0.34,"patrol_chance":0.10,"patrol_group":["patrol"],"groups":[["runner"],["drone"],["runner","scout"]],"drops":["actions","mesh","clock","scatter"]},
+    {"name":"搬送区","min_x":16,"chance":0.28,"groups":[["runner"],["drone"],["runner","scout"],["scout","scout"],["drone"],["sentinel"]],"drops":["force","cells","mesh","coil","slots"]},
+    {"name":"中枢区","min_x":23,"chance":0.3,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
   "enemies": {
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
