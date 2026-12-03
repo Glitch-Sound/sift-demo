@@ -1578,6 +1578,9 @@ func _editor_character(parent: Control) -> void:
 	_meter(body,game.hp[_member],stats.hp,LIME)
 	var heading := _row(body,8)
 	_crest(heading,_member,Crest.Kind.UNIT,"DetailCrest_" + _member,22)
+	var unit_name := _label(heading,String(stats.name),16,TEXT)
+	unit_name.name = "DetailUnitName"
+	unit_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var experience := "上限" if stats.xp_next == 0 else "EXP %d / %d" % [stats.xp,stats.xp_next]
 	var readout := _label(heading,"Lv.%d   HP %d/%d   ·   %s" % [stats.level,game.hp[_member],stats.hp,experience],16,TEXT)
 	readout.name = "UnitReadout"
@@ -1807,18 +1810,35 @@ func _parts(parent: VBoxContainer) -> void:
 	list.get_parent().name = "PartsScroll"
 	var table := _column(list,7)
 	table.name = "PartsTable"
-	for in_use in [true,false]:
-		_label(table,"採用中 / 全ユニット" if in_use else "予備品",16,CYAN)
-		var count := 0
-		for instance in game.inventory:
-			if instance.owner.is_empty() == in_use:
-				continue
-			count += 1
-			_part_row(table,instance)
-		if count == 0:
-			_label(table,"なし",14,FAINT)
+	var selected: Array = []
+	var common: Array = []
+	var other: Array = []
+	var reserves: Array = []
+	for instance in game.inventory:
+		match instance.owner:
+			var owner when owner == _member:
+				selected.append(instance)
+			Session.HOME_OWNER:
+				common.append(instance)
+			"":
+				reserves.append(instance)
+			_:
+				other.append(instance)
+	_parts_group(table,"採用中：%s" % game.stats(_member).name,"SelectedPartsTitle",selected)
+	if not common.is_empty():
+		_parts_group(table,"採用中：共通","CommonPartsTitle",common)
+	if not other.is_empty():
+		_parts_group(table,"ほかのユニットの採用中モジュール","OtherPartsTitle",other)
+	_parts_group(table,"予備品","ReservePartsTitle",reserves)
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
+
+func _parts_group(table: Control, title: String, identifier: String, entries: Array) -> void:
+	_label(table,title,16,CYAN).name = identifier
+	if entries.is_empty():
+		_label(table,"なし",14,FAINT)
+	for instance in entries:
+		_part_row(table,instance)
 
 func _part_row(parent: Control, instance: Dictionary) -> void:
 	var item: Dictionary = game.data.items[instance.key]

@@ -1505,6 +1505,28 @@ func _check_recruit_weapons_across_connection() -> void:
 	var before: Dictionary = game.protocols.duplicate(true)
 	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #06"]
 		and game.inventory[0].owner == "sift","加入直後のPATCHは#06を使用し、#01はTRACEの武器のまま")
+	# REQ-018-S02 / REQ-041-S02: 添付と同じ加入直後の装備と表示対象。
+	await _click("PartsTab")
+	var selected_heading := screen.find_child("SelectedPartsTitle",true,false) as Label
+	var other_heading := screen.find_child("OtherPartsTitle",true,false) as Label
+	var selected_blade := screen.find_child("PartName_6",true,false) as Label
+	var other_blade := screen.find_child("PartName_1",true,false) as Label
+	_expect(selected_heading != null and other_heading != null and selected_blade != null and other_blade != null
+		and selected_heading.text == "採用中：PATCH" and other_heading.text == "ほかのユニットの採用中モジュール"
+		and selected_heading.global_position.y < selected_blade.global_position.y
+		and selected_blade.global_position.y < other_heading.global_position.y
+		and other_heading.global_position.y < other_blade.global_position.y,
+		"加入直後の一覧ではPATCHの#06を先に示し、TRACEの#01を別の見出しに分ける")
+	var detail_name := screen.find_child("DetailUnitName",true,false) as Label
+	var detail_crest := screen.find_child("DetailCrest_patch",true,false) as Control
+	var detail_hp := screen.find_child("UnitReadout",true,false) as Control
+	_expect(detail_name != null and detail_crest != null and detail_hp != null and detail_name.text == "PATCH"
+		and detail_crest.get_parent() == detail_name.get_parent() and detail_name.get_parent() == detail_hp.get_parent()
+		and detail_crest.get_index()+1 == detail_name.get_index() and detail_name.get_index()+1 == detail_hp.get_index(),
+		"詳細の紋のすぐ右に選択中のユニット名を表示する")
+	await _capture("patch-joined-module-ownership")
+	await _click("LinesTab")
+	await _capture("patch-joined-tactical-name")
 	await _click("CloseLoadout")
 	await _click("Facilities")
 	await _click("FacilityConnect_2_5")
@@ -2160,7 +2182,7 @@ func _check_unit_stat_bars() -> void:
 	var expected_readout := "Lv.1   HP %d/%d   ·   EXP 0 / %d" % [start.hp,start.hp,config.progression.xp_first]
 	_expect(readout != null and readout.get_parent() == chart.get_parent() and readout.text == expected_readout
 		and roster_name != null and roster_name.text == start.name,
-		"名前は左ペインに残し、レベル・HP・経験値と能力を同じ行に置く")
+		"左ペインの名前は維持し、詳細のレベル・HP・経験値と能力を同じ行に置く")
 	var titles: Array[String] = []
 	for stat in chart.get_children():
 		var name_label: Label = stat.get_node("Readout/Title")
