@@ -299,7 +299,9 @@ func _check_startup_prologue() -> void:
 		"ある日、廃墟の深部から発せられた奇妙な信号を受信する",
 		"生存者たちは限られた資源を取捨選択しながら、その信号の発信源を目指す"
 	]
-	var visible_names := ["PrologueContinue"]
+	var title := screen.find_child("PrologueTitle",true,false) as TextureRect
+	_expect(_is_sift_logo(title),"プロローグにSIFTのロゴを表示する")
+	var visible_names := ["PrologueContinue","PrologueTitle"]
 	for i in range(paragraphs.size()):
 		var name := "PrologueParagraph%d" % i
 		var label := screen.find_child(name,true,false) as Label
@@ -1271,6 +1273,7 @@ func _check_facility_map_states() -> void:
 	for dims in [Vector2i(800,540),Vector2i(1200,800)]:
 		await _resize_for_probe(dims)
 		_check_field_layout()
+		_check_party_hud()
 		_check_facility_tile()
 		_check_tile_mark("Tile_1_1","return","帰還先")
 		_check_tile_mark("Tile_6_1","offline","確保済み・未接続")
@@ -2974,6 +2977,15 @@ func _check_map_legend_rows() -> void:
 		_expect(network.get_children().map(func(item): return str(item.name)) == ["Legend_site","Legend_offline","Legend_base"],
 			"未確保、未接続、接続済をこの順で並べる")
 
+func _is_sift_logo(logo: TextureRect) -> bool:
+	if logo == null or not logo.texture is DPITexture or logo.accessibility_name != "SIFT" \
+		or logo.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST:
+		return false
+	var texture := logo.texture as DPITexture
+	var source := load("res://assets/branding/sift-sunburst.svg") as DPITexture
+	return source != null and texture.get_source() == source.get_source() \
+		and is_equal_approx(texture.base_scale*source.get_height(),logo.custom_minimum_size.y)
+
 # REQ-022-S06
 func _check_party_hud() -> void:
 	var game = screen.game
@@ -2983,11 +2995,11 @@ func _check_party_hud() -> void:
 	_expect(roster.get_children().map(func(member): return str(member.name).trim_prefix("FieldUnit_")) == game.active,
 		"探索の一覧には出撃中のユニットを出撃順に並べる")
 	var header := screen.find_child("FieldHeader",true,false) as HBoxContainer
-	var title := screen.find_child("FieldTitle",true,false) as Label
+	var title := screen.find_child("FieldTitle",true,false) as TextureRect
 	if not _expect(header != null and title != null,
 		"SIFTとユニットを一行のヘッダーに置く"):
 		return
-	_expect(header.get_child_count() == 2 and title.text == "SIFT" and header.find_child("PartyNameField",true,false) == null
+	_expect(header.get_child_count() == 2 and _is_sift_logo(title) and header.find_child("PartyNameField",true,false) == null
 		and header.find_child("PartyCrestField",true,false) == null,
 		"タイトルとユニットだけを置き、クラスタの表示は置かない")
 	var header_bounds := header.get_global_rect()
@@ -3009,7 +3021,7 @@ func _check_party_hud() -> void:
 			_expect(highlight != null and highlight.get_border_width_min() > 0
 				and highlight.border_color.get_luminance() > 0.45,"ホバーとフォーカスの輪郭は明瞭")
 		if key == "sift":
-			_expect(button.text == "TRACE" and button.text != title.text,"初期ユニットの表示名はTRACEとし、ゲームのタイトルと区別する")
+			_expect(button.text == "TRACE" and button.text != title.accessibility_name,"初期ユニットの表示名はTRACEとし、ゲームのタイトルと区別する")
 		_expect(button.text == game.stats(key).name and button.get_child_count() == 1
 			and _crest_shape("FieldCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),
 			"出撃中のユニットの家紋と名前だけを表示する: " + key)

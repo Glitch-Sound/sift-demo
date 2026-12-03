@@ -8,6 +8,7 @@
 ```text
 <ルート>/
 ├── game/               # 起動画面、探索状態、戦闘進行
+├── assets/branding/    # プロローグと探索で使うロゴ
 ├── assets/lucide/      # 地図の Lucide SVG と権利表示
 ├── data/               # 一括調整データ
 ├── tests/              # Godot のルールと画面連携のテスト

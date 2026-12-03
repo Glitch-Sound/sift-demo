@@ -17,6 +17,10 @@ const Lucide := preload("res://game/lucide.gd")
 enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
 
 const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
+const SIFT_LOGO := preload("res://assets/branding/sift-sunburst.svg")
+const FIELD_LOGO_HEIGHT := 28.0
+const PROLOGUE_LOGO_HEIGHT := 48.0
+const PORTRAIT_LOGO_HEIGHT := 78.0
 const INK := Color("#030405")
 const PANEL := Color("#080a0d")
 const ROSTER_SELECTED_BG := Color("#101519")
@@ -132,6 +136,7 @@ var _logged_battle: Combat
 var _battle_log: ScrollContainer
 var _battle_lines: VBoxContainer
 var _battle_log_offset := -1 # -1 は末尾に追従する。
+var _logo_textures := {}
 var _startup_error := ""
 var _prologue_open := true
 var _editor_scroll := 0
@@ -375,7 +380,7 @@ func _show_prologue() -> void:
 	var card := _card(center,LIFT,EDGE,28)
 	var panel := card.get_parent() as PanelContainer
 	panel.name = "Prologue"
-	var title := _label(card,"SIFT",38,TEXT)
+	var title := _sift_logo(card,"PrologueTitle",PROLOGUE_LOGO_HEIGHT)
 	var passages := _column(card,0)
 	var labels: Array[Label] = []
 	for i in range(PROLOGUE_PARAGRAPHS.size()):
@@ -391,7 +396,7 @@ func _show_prologue() -> void:
 		panel.custom_minimum_size.x = 1080 if portrait else 760
 		card.add_theme_constant_override("separation",36 if portrait else 22)
 		passages.add_theme_constant_override("separation",54 if portrait else 29)
-		title.add_theme_font_size_override("font_size",62 if portrait else 38)
+		_fit_sift_logo(title,PORTRAIT_LOGO_HEIGHT if portrait else PROLOGUE_LOGO_HEIGHT)
 		for i in range(labels.size()):
 			labels[i].text = PROLOGUE_PARAGRAPHS[i].replace("|","\n" if portrait else "")
 			labels[i].add_theme_font_size_override("font_size",40 if portrait else 20)
@@ -519,12 +524,34 @@ func _field_sidebar_width() -> float:
 	var extra := maxf(0.0,_screen.size.x-1200.0)
 	return minf(FIELD_SIDEBAR_MAX_WIDTH,FIELD_SIDEBAR_WIDTH+extra*0.15)
 
+func _sift_logo(parent: Control, id: String, height: float) -> TextureRect:
+	var logo := TextureRect.new()
+	logo.name = id
+	# DPITextureの描画済みの縁を、縮小補間で二重にぼかさない。
+	logo.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	logo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	logo.accessibility_name = "SIFT"
+	_fit_sift_logo(logo,height)
+	parent.add_child(logo)
+	return logo
+
+func _fit_sift_logo(logo: TextureRect, height: float) -> void:
+	# 元のSVGを表示用の論理サイズに合わせ、描画密度はビューポートに任せる。
+	if not _logo_textures.has(height):
+		var sized := SIFT_LOGO.duplicate() as DPITexture
+		sized.base_scale = height/SIFT_LOGO.get_height()
+		_logo_textures[height] = sized
+	logo.texture = _logo_textures[height]
+	logo.custom_minimum_size = Vector2(ceilf(height*SIFT_LOGO.get_width()/SIFT_LOGO.get_height()),height)
+
 func _field_header(parent: Control) -> void:
 	var header := _row(parent,21)
 	header.name = "FieldHeader"
-	var title := _label(header,"SIFT",20,TEXT)
-	title.name = "FieldTitle"
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_sift_logo(header,"FieldTitle",FIELD_LOGO_HEIGHT)
 	var roster := _row(header,8)
 	roster.name = "FieldRoster"
 	var frame := _style(INK,CYAN,6,0,8)
