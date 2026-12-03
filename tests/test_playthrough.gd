@@ -60,6 +60,8 @@ func _play() -> void:
 	await _check_first_start(onboarding_path)
 	await _check_web_launch(onboarding_path)
 	game = screen.game
+	# 報酬UIと既定ルートの検証では候補が出る分岐を固定する。
+	game.data.module_drops = {"one_percent":0,"two_percent":100}
 	if window_probe:
 		if not _expect(OS.get_name() == "macOS" and DisplayServer.get_name() != "headless","Mac の独立ウィンドウで起動する"):
 			quit(1)
@@ -207,6 +209,7 @@ func _play() -> void:
 		quit(1)
 		return
 	game = expedition.game
+	game.data.module_drops = {"one_percent":100,"two_percent":0}
 	screen.game = game
 	screen._render()
 	await _frames()
@@ -249,6 +252,7 @@ func _play() -> void:
 		await _check_depleted_battle_rewards()
 	await _check_guard_confirmation()
 	await _check_coach_marks()
+	await _check_new_weapon_tactical()
 	print("起動画面から走破: " + ("失敗" if failed else "成功"))
 	quit(int(failed))
 
@@ -1407,13 +1411,46 @@ func _check_trigger_panel(dims: Vector2i) -> void:
 	await _click("CloseLoadout")
 
 # REQ-013-S03
+func _check_new_weapon_tactical() -> void:
+	screen._start()
+	await _frames()
+	var game = screen.game
+	var id: int = game.grant("scatter")
+	if not _expect(id > 0,"採用前の武器を用意する"):
+		return
+	await _click("Loadout")
+	await _click("Remove_1")
+	await _click("LinesTab")
+	var label := "攻撃：散弾投射器 #%02d" % id
+	var menu := screen.find_child("Action_1",true,false) as OptionButton
+	if not _expect(menu != null,"タクティカルに行動の選択欄がある"):
+		return
+	for index in menu.item_count:
+		_expect(menu.get_item_text(index) != label,"予備の武器は選択肢に出さない")
+	await _click("PartsTab")
+	await _click("Equip_%d" % id)
+	await _click("LinesTab")
+	_expect(_label("AttackSetupHint").contains(label),"採用直後は対象と武器を案内する")
+	var option := screen.find_child("Action_1",true,false) as OptionButton
+	var choice := -1
+	for index in option.item_count:
+		if option.get_item_text(index) == label and not option.is_item_disabled(index):
+			choice = index
+	if _expect(choice >= 0,"採用した武器を攻撃として選べる"):
+		await _select("Action_1",choice)
+		_expect(game.protocols.sift[1] == {"target":"enemy","action":"gear:%d" % id}
+			and _label("AttackSetupHint").is_empty(),"行動欄で選んだ武器がプロトコルに反映される")
+		await _capture("new-weapon-tactical")
+	await _click("CloseLoadout")
+
+# REQ-013-S03
 func _check_gear_reference_ui() -> void:
 	await _click("Loadout")
 	await _click("Remove_1")
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_1",true,false) as OptionButton
 	if _expect(attack != null and attack.selected >= 0,"外したギアも行に残す"):
-		_expect(attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃（使用不可）"
+		_expect(attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01（使用不可）"
 			and attack.is_item_disabled(attack.selected),"別のギアに置き換えず使用不可を示す")
 	_check_visible_controls(["Action_1","CloseLoadout"])
 	await _capture("gear-unavailable-800x540")
@@ -1422,7 +1459,7 @@ func _check_gear_reference_ui() -> void:
 	await _click("LinesTab")
 	attack = screen.find_child("Action_1",true,false) as OptionButton
 	if _expect(attack != null and attack.selected >= 0,"同じ個体を再採用すると行を使える"):
-		_expect(attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃"
+		_expect(attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01"
 			and not attack.is_item_disabled(attack.selected),"選んだ個体での攻撃が復帰する")
 	await _click("PartsTab")
 	await _click("CloseLoadout")
@@ -1483,7 +1520,7 @@ func _capture_hardware_panels() -> void:
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_1",true,false) as OptionButton
-	_expect(attack != null and attack.get_item_text(attack.selected) == "切断ブレード #01で攻撃"
+	_expect(attack != null and attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01"
 		and game.stats("sift").slots == 4 and game.stats("sift").triggers == 1,
 		"攻撃の個体名と2種類の上限を同時に表示する")
 	_check_visible_controls(["UnitStats","Action_1","CloseLoadout"])
@@ -2329,6 +2366,7 @@ func _check_depleted_battle_rewards() -> void:
 	screen._start()
 	await _frames()
 	var game = screen.game
+	game.data.module_drops = {"one_percent":0,"two_percent":100}
 	for region in game.data.regions:
 		region.chance = 0
 	await _tile(2,1)

@@ -158,6 +158,10 @@ static func _validate(data: Dictionary) -> String:
 			return "基礎成功率とLUK補正は100以下にする"
 	if int(data.capacity) + maxi(0,data.characters.size()-1)*int(data.recruit_capacity_bonus) + data.characters.size()*(int(progression.level_cap)-1)*int(progression.capacity_per_level) > 2147483647:
 		return "加入後の総容量は整数設定の上限以下にする"
+	var module_drops: Variant = data.get("module_drops")
+	if not module_drops is Dictionary or not _numeric_fields(module_drops,{"one_percent":0,"two_percent":0}) \
+		or module_drops.one_percent + module_drops.two_percent > 100:
+		return "戦闘のモジュールドロップ率は0以上で合計100%まで"
 	var compute_issue := _validate_compute(data.get("compute"),data.facilities.size())
 	if not compute_issue.is_empty():
 		return compute_issue

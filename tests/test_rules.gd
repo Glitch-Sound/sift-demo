@@ -50,6 +50,7 @@ func _run() -> void:
 	_test_expansion()
 	_test_south_loop()
 	_test_encounters()
+	_test_module_drops()
 	_test_battle_formation()
 	_test_early_patrol()
 	_test_guard_rechallenge()
@@ -779,6 +780,7 @@ func _test_all_loot() -> void:
 	_expect(not game.confirm_all_loot() and game.inventory.size() == before + 3,"候補がないとき全取得を繰り返せない")
 
 	game = _session()
+	game.data.module_drops = {"one_percent":0,"two_percent":100}
 	game.move(Vector2i.RIGHT)
 	game.maintenance = 0
 	game.cycles = 1
@@ -900,6 +902,7 @@ func _test_shortage() -> void:
 # REQ-006-S03
 func _test_return_after_rewards() -> void:
 	var game = _session()
+	game.data.module_drops = {"one_percent":0,"two_percent":100}
 	game.move(Vector2i.RIGHT)
 	game.maintenance = 0
 	game.data.enemies.scout.hp = 1
@@ -988,9 +991,32 @@ func _walk_steps(game, points: Array) -> bool:
 	return true
 
 
+# REQ-007-S03
+func _test_module_drops() -> void:
+	for item_case in [[0,0,3,0],[100,0,3,1],[0,100,3,2],[0,100,1,1],[0,100,0,0]]:
+		var game = _session()
+		game.data.module_drops = {"one_percent":item_case[0],"two_percent":item_case[1]}
+		game.data.compute.enemy_drop_percent = 100
+		game.data.retreat.base_percent = 100
+		game.position = Vector2i(16,5)
+		var enemies: Array = []
+		enemies.resize(item_case[2]+1)
+		enemies.fill("scout")
+		if not game.start_battle(enemies,false):
+			_expect(false,"報酬検査で敵と交戦する")
+			continue
+		for index in item_case[2]:
+			game.combat.enemies[index].hp = 0
+		_expect(game.try_retreat(),"撃破済みの報酬を逃走時に精算する")
+		_expect(game.loot.size() == item_case[3] and game.loot.all(func(key): return game.data.regions[2].drops.has(key)),
+			"戦闘ごとの抽選で地域の候補を %d 個得る" % item_case[3])
+		_expect(game.compute_pending == item_case[2]*int(game.data.compute.enemy_amount),
+			"モジュールの個数と独立に撃破ごとの演算資源を得る")
+
 # REQ-007-S01
 func _test_encounters() -> void:
 	var game = _session(false)
+	game.data.module_drops = {"one_percent":100,"two_percent":0}
 	for region in game.data.regions:
 		region.chance = 1.0
 	game.move(Vector2i.RIGHT)
@@ -1147,6 +1173,7 @@ func _test_compute_drops() -> void:
 	if not _require_compute(config):
 		return
 	config.compute.enemy_drop_percent = 100
+	config.module_drops = {"one_percent":0,"two_percent":0}
 	config.compute.chest_drop_percent = 100
 	for region in config.regions:
 		region.chance = 0
@@ -1161,7 +1188,7 @@ func _test_compute_drops() -> void:
 	game.compute_held = 0
 	game.start_battle(["scout"],false)
 	_settle(game)
-	_expect(game.compute_pending == int(config.compute.enemy_amount) and game.confirm_loot([false])
+	_expect(game.compute_pending == int(config.compute.enemy_amount) and game.loot.is_empty() and game.confirm_loot([])
 		and game.compute_held == int(config.compute.enemy_amount),"撃破報酬の演算資源はモジュールと独立して受け取る")
 
 # REQ-032-S02, REQ-032-S03, REQ-032-S04
@@ -1348,6 +1375,7 @@ func _test_invalid_actions() -> void:
 # REQ-014-S01
 func _test_recovery() -> void:
 	var game = _session()
+	game.data.module_drops = {"one_percent":100,"two_percent":0}
 	game.set_line("sift", 0, "self", "heal")
 	game.set_line("sift", 1, "enemy", "gear:1")
 	game.move(Vector2i.RIGHT)
@@ -1408,6 +1436,7 @@ func _test_wipe() -> void:
 # REQ-016-S01
 func _test_escape() -> void:
 	var game = _session()
+	game.data.module_drops = {"one_percent":100,"two_percent":0}
 	game.move(Vector2i.RIGHT)
 	game.data.enemies.scout.hp = 1
 	game.data.enemies.runner.armor = 99
@@ -1750,6 +1779,7 @@ func _test_early_patrol() -> void:
 # REQ-044-S01
 func _test_retreat() -> void:
 	var game = _session()
+	game.data.module_drops = {"one_percent":100,"two_percent":0}
 	if not game.has_method("try_retreat"):
 		_expect(false,"戦闘中に逃走を試せる")
 		return
@@ -1837,6 +1867,7 @@ func _test_guard_rechallenge() -> void:
 			lost.move(direction)
 		_expect(lost.interact() and lost.combat != null,"負けた後に同じ警備機へ再挑戦できる")
 	var won = _guard_fixture("force_attack")
+	won.data.module_drops = {"one_percent":100,"two_percent":0}
 	opened = won.interact() and won.combat != null
 	_expect(opened,"別の編成でも警備機に挑める")
 	if opened:

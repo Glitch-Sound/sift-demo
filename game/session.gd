@@ -332,13 +332,14 @@ func gear_count(character: String) -> int:
 	return count
 
 ## 行動の表記を返す。攻撃ギアは個体名と番号を表示する。
-func action_name(action: String) -> String:
+func action_name(action: String, tactical := false) -> String:
 	if action.begins_with(Combat.GEAR_PREFIX) and action != Combat.GEAR_PREFIX:
 		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
 		for instance in inventory:
 			if instance.id == id:
-				return "%s #%02dで攻撃" % [data.items[instance.key].name,id]
-		return "ギア #%02dで攻撃" % id
+				var name := "%s #%02d" % [data.items[instance.key].name,id]
+				return "攻撃：%s" % name if tactical else "%sで攻撃" % name
+		return "攻撃：ギア #%02d" % id if tactical else "ギア #%02dで攻撃" % id
 	return Combat.action_name(action,data)
 
 ## 現在の場所と状態でカテゴリを編集できるか返す。
@@ -886,6 +887,18 @@ func _award_victory(battle: Combat) -> Dictionary:
 			levels.append({"name":actor.name,"level":after.level})
 	return {"xp_awards":awards,"level_ups":levels,"capacity_gained":capacity_gained}
 
+## 撃破がある戦闘でだけ、地域のモジュール候補数を一度抽選する。
+func _roll_module_drops(defeated_count: int) -> void:
+	if defeated_count == 0:
+		return
+	var settings: Dictionary = data.module_drops
+	var roll := _loot_rng.randi_range(1,100)
+	var two := int(settings.two_percent)
+	var amount := 2 if roll <= two else (1 if roll <= two + int(settings.one_percent) else 0)
+	var drops: Array = region_at(position).drops
+	for index in mini(amount,defeated_count):
+		loot.append(drops[_loot_rng.randi_range(0,drops.size()-1)])
+
 func _settle_battle() -> void:
 	var battle := combat
 	var defeated: Array = []
@@ -902,12 +915,11 @@ func _settle_battle() -> void:
 	if battle.result == "wipe":
 		_return(true)
 	else:
-		var drops: Array = region_at(position).drops
 		for enemy in battle.enemies:
 			if int(enemy.hp) == 0:
 				defeated.append(enemy.key)
-				loot.append(drops[_loot_rng.randi_range(0,drops.size()-1)])
 				compute_pending += _roll_compute("enemy")
+		_roll_module_drops(defeated.size())
 		if battle.result != "retreat":
 			after_spend = _recover()
 	if _boss_battle and battle.result == "win":

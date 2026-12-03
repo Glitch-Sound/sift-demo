@@ -1895,9 +1895,6 @@ func _protocols(parent: VBoxContainer) -> void:
 	_trigger_editor(list,stats.triggers)
 
 func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
-	var innate: String = game.data.characters[_member].skill
-	if innate.is_empty() or game.data.skills[innate].effect != "attack" or not stats.skills.has(innate):
-		return ""
 	for line in lines:
 		if line.target != "enemy":
 			continue
@@ -1907,6 +1904,12 @@ func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 			var key: String = line.action.trim_prefix("skill:")
 			if stats.skills.has(key) and game.data.skills[key].effect == "attack":
 				return ""
+	if not stats.gear_attacks.is_empty():
+		return "対象は「%s」、行動は「%s」を選ぶ" % [
+			Combat.target_name("enemy",game.data),game.action_name(stats.gear_attacks.keys()[0],true)]
+	var innate: String = game.data.characters[_member].skill
+	if innate.is_empty() or game.data.skills[innate].effect != "attack" or not stats.skills.has(innate):
+		return ""
 	return "攻撃行が未設定なら「%s → %s」を設定する" % [
 		Combat.target_name("enemy",game.data),game.action_name("skill:" + innate)]
 
@@ -1937,7 +1940,7 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int) ->
 	_option(row,targets,targets.map(func(x): return Combat.target_name(x,game.data)),line.target,
 		func(key): _act(game.set_line.bind(_member,index,key,line.action)), "Target_%d" % index)
 	_option(row,actions,actions.map(func(key):
-		var title := game.action_name(key)
+		var title := game.action_name(key,true)
 		return title + "（使用不可）" if key == unavailable else title),line.action,
 		func(key): _act(game.set_line.bind(_member,index,line.target,key)), "Action_%d" % index,unavailable)
 	_button(row,"↑",func(): _act(game.move_line.bind(_member,index,-1)),"LineUp_%d" % index).disabled = index == 0
