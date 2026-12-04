@@ -40,6 +40,7 @@ func _run() -> void:
 	_test_facility_capacity_ring()
 	_test_editing()
 	_test_field_recruitment()
+	_test_initial_protocols()
 	_test_recruit_starting_weapon()
 	_test_waiting_weapon_protocols()
 	_test_pickup()
@@ -350,12 +351,10 @@ func _test_gear_action() -> void:
 	var game = _session()
 	var blade := _id(game,"cutter","sift")
 	var gear_action := "gear:%d" % blade
-	_expect(game.protocols.sift[1].action == gear_action,"初期攻撃行がギアの個体を参照する")
+	_expect(game.protocols.sift[0].action == gear_action,"初期攻撃行がギアの個体を参照する")
 	if not game.set_line("sift",0,"enemy",gear_action):
 		_expect(false,"明示した攻撃ギアの個体を行に設定できる")
 		return
-	game.remove_line("sift",2)
-	game.remove_line("sift",1)
 	game.equip(game.grant("actions"),"sift")
 	game.inventory.reverse()
 	game.data.enemies.ai.speed = 6
@@ -369,8 +368,6 @@ func _test_gear_action() -> void:
 		and a.get("damage") == blade_damage and b.get("team") == "enemy","防御ギアが先でも指定ギアで一度攻撃し次の手番に進む")
 	game = _session()
 	game.set_line("sift",0,"enemy",gear_action)
-	game.remove_line("sift",2)
-	game.remove_line("sift",1)
 	game.unequip(blade)
 	var scatter: int = game.grant("scatter")
 	game.equip(scatter,"sift")
@@ -788,6 +785,24 @@ func _test_field_recruitment() -> void:
 	_expect(game.start_battle(["scout"],false) and game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
 		and game.combat.allies[1].skills.has("surge"),"次戦で追加ユニットと固有スキルを使える")
 
+# REQ-004-S04
+func _test_initial_protocols() -> void:
+	var game = _session()
+	var blade := _id(game,"cutter","sift")
+	_expect(game.protocols.sift == [{"target":"enemy","action":"gear:%d" % blade}]
+		and game.triggers.sift.is_empty(),"TRACEは武器攻撃1行だけで開始する")
+	_walk_to_observatory(game)
+	game.dismiss_recruitment()
+	_expect(game.protocols.pulse == [{"target":"self","action":"guard"}]
+		and game.triggers.pulse.is_empty(),"武器のないPULSEは防御1行だけで加入する")
+	game.position = Vector2i(1,5)
+	game.move(Vector2i.RIGHT)
+	var patch_blade := _id(game,"cutter","patch")
+	_expect(game.protocols.patch == [{"target":"enemy","action":"gear:%d" % patch_blade}]
+		and game.triggers.patch.is_empty(),"PATCHは自身の武器攻撃1行だけで加入する")
+	_expect(game.dismiss_recruitment() and game.set_line("patch",1,"low","skill:mend"),
+		"空き枠には回復プロトコルを追加できる")
+
 # REQ-008-S05, REQ-002-S04
 func _test_recruit_starting_weapon() -> void:
 	var game = _session()
@@ -806,7 +821,7 @@ func _test_recruit_starting_weapon() -> void:
 		var id: int = weapons[0].id
 		var action := "gear:%d" % id
 		_expect(game.used_capacity() == used + int(game.data.items.cutter.cost)
-			and game.protocols.patch[1] == {"target":"enemy","action":action},"容量を計上し、武器を実際の攻撃行に割り当てる")
+			and game.protocols.patch[0] == {"target":"enemy","action":action},"容量を計上し、武器を実際の攻撃行に割り当てる")
 		_expect(game.dismiss_recruitment() and game.set_active("patch",true)
 			and game.available_actions("patch").has(action) and not game.unequip(id) and not game.equip(1,"patch"),"未接続で装備は変更せず攻撃を使える")
 		_expect(game.move(Vector2i.LEFT) and game.move(Vector2i.RIGHT) and game.recruitment_notice.is_empty()
@@ -867,7 +882,7 @@ func _test_pickup() -> void:
 	_expect(not game.confirm_loot([true,false,false,true]) and not game.confirm_loot([]) and game.inventory.size() == initial + 2, "二重確定で追加付与しない")
 	game = _session()
 	_open_first_chest(game)
-	_expect(game.confirm_loot([false,false,false]) and game.loot.is_empty() and game.inventory.size() == initial, "全見送りで所持品を増やさず探索へ戻る")
+	_expect(game.confirm_loot(game.loot.map(func(_item): return false)) and game.loot.is_empty() and game.inventory.size() == initial, "全見送りで所持品を増やさず探索へ戻る")
 
 # REQ-003-S03
 func _test_all_loot() -> void:
@@ -1047,7 +1062,7 @@ func _test_expansion() -> void:
 	game.move(Vector2i.DOWN)
 	for step in range(3):
 		game.move(Vector2i.RIGHT)
-	_expect(game.position == Vector2i(8,6) and game.loot == ["slots","cells"], "拡張した南の分岐で設定枠とHPの補給を選べる")
+	_expect(game.position == Vector2i(8,6) and game.loot == game.data.chests["8,6"], "拡張した南の分岐で設定された補給候補を開く")
 	game = _session()
 	_budget_fixture(game,{"facility":4})
 	for step in range(4):
@@ -1067,7 +1082,7 @@ func _test_expansion() -> void:
 	game.move(Vector2i.RIGHT)
 	game.move(Vector2i.RIGHT)
 	game.move(Vector2i.UP)
-	_expect(game.position == Vector2i(11,4) and game.loot == ["clock","patch_kit"], "登録した修復ノードから東の補給に届く")
+	_expect(game.position == Vector2i(11,4) and game.loot == game.data.chests["11,4"], "登録した修復ノードから東の補給に届く")
 	_skip_loot(game)
 	var east_path := [Vector2i(12,4),Vector2i(12,3),Vector2i(13,3),Vector2i(14,3),Vector2i(15,3),
 		Vector2i(15,4),Vector2i(15,5),Vector2i(14,5),Vector2i(13,5),Vector2i(12,5),Vector2i(11,5)]
@@ -1219,12 +1234,15 @@ func _test_site_depletion() -> void:
 	game.move(Vector2i.RIGHT)
 	game.maintenance = game.move_cost()
 	var start: int = game.inventory.size()
-	_expect(game.move(Vector2i.RIGHT) and game.position == Vector2i(3,1) and game.loot.size() == 3 and game.inventory.size() == start
+	var size: int = game.data.chests["3,1"].size()
+	_expect(game.move(Vector2i.RIGHT) and game.position == Vector2i(3,1) and game.loot.size() == size and game.inventory.size() == start
 		and game.return_alert.is_empty(), "アーカイブに入った時点で付与せず候補を出し、枯渇帰還を待つ")
-	if game.loot.size() != 3:
+	if game.loot.size() != size:
 		return
+	var keep: Array = game.loot.map(func(_item): return false)
+	keep[0] = true
 	_expect(not game.move(Vector2i.LEFT) and not game.interact() and not game.return_to_base(), "アーカイブ一覧で探索操作を止める")
-	_expect(game.confirm_loot([true,false,false]) and game.inventory.size() == start + 1 and game.position == Vector2i(1,1)
+	_expect(game.confirm_loot(keep) and game.inventory.size() == start + 1 and game.position == Vector2i(1,1)
 		and game.return_alert.destination == Vector2i(1,1) and game.cycles == 1, "アーカイブを確定して一度だけ帰還する")
 	_expect(not game.confirm_loot([]) and game.dismiss_return_alert() and game.cycles == 1, "二重入力で帰還と付与を繰り返さない")
 	game = _session()
@@ -1300,7 +1318,7 @@ func _test_compute_drops() -> void:
 	_expect(game.compute_pending == int(config.compute.chest_amount) and game.compute_held == 0,"アーカイブの演算資源は確定を待つ")
 	var starting_reserves: int = game.reserve_count()
 	game.compute_held = int(config.compute.max_amount) - 1
-	_expect(game.confirm_loot([false,false,false]) and game.compute_held == int(config.compute.max_amount)
+	_expect(game.confirm_loot(game.loot.map(func(_item): return false)) and game.compute_held == int(config.compute.max_amount)
 		and game.reserve_count() == starting_reserves and game.compute_pending == 0,"モジュールを全見送りにしても別枠で上限まで取得する")
 	game.compute_held = 0
 	game.start_battle(["scout"],false)
@@ -1956,14 +1974,16 @@ func _guard_fixture(build: String, level := 1, three := true):
 		_expect(false,"警備機に向かう前に登録先で準備できる")
 		return game
 	if build == "force_attack":
-		_expect(game.equip(_id(game,"force"),"sift") and game.move_line("sift",1,-1)
+		_expect(game.equip(_id(game,"force"),"sift")
 			and game.set_line("pulse",0,"enemy","skill:surge"),
 			"筋力コアの採用と攻撃の優先設定ができる")
 	elif build == "trigger":
 		_expect(game.equip(_id(game,"actions"),"sift") and game.set_trigger("sift",0,"ally_hp_cross_below","heal")
 			and game.equip(_id(game,"scatter"),"pulse")
+			and game.set_line("pulse",0,"low","heal")
 			and game.set_line("pulse",1,"enemy",game.stats("pulse").gear_attacks.keys()[0])
-			and game.set_line("patch",0,"low","skill:mend"),
+			and game.set_line("patch",0,"low","skill:mend")
+			and game.set_line("patch",1,"enemy","gear:%d" % _id(game,"cutter","patch")),
 			"回復トリガーと医療ユニットの回復を設定できる")
 	for unit in game.active:
 		game._levels[unit] = level

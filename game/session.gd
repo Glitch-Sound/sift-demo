@@ -4,7 +4,6 @@ extends RefCounted
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
-const DEFAULT_LINES := [{"target":"low","action":"heal"}, {"target":"enemy","action":Combat.GEAR_PREFIX}, {"target":"self","action":"guard"}]
 const HOME_OWNER := "party"
 
 var data: Dictionary
@@ -755,10 +754,10 @@ func _init_character(character: String) -> void:
 	_levels[character] = 1
 	_experience[character] = 0
 	var values := stats(character)
-	var lines := DEFAULT_LINES.slice(0,int(data.base_slots)).duplicate(true)
-	if lines.size() > 1 and not values.gear_attacks.is_empty():
-		lines[1].action = values.gear_attacks.keys()[0]
-	protocols[character] = lines
+	var action := {"target":"self","action":"guard"}
+	if not values.gear_attacks.is_empty():
+		action = {"target":"enemy","action":values.gear_attacks.keys()[0]}
+	protocols[character] = [action]
 	triggers[character] = []
 	hp[character] = values.hp
 

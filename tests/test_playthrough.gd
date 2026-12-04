@@ -159,14 +159,13 @@ func _play() -> void:
 	_check_tile_mark("Tile_1_1","return","帰還先")
 	await _tile(3,1)
 	await _confirm_first_chest()
-	_expect(game.inventory.size() == 7 and game.reserve_count() == 5,"回収と見送りが編成用の予備に反映される")
 	await _click("Return")
 	_expect(game.position == Vector2i(1,1) and game.cycles == 1,"中継ノードで第1周期を終える")
 	_check_resource_gauges()
 	await _capture("deadline-after-return")
 	await _click("Loadout")
-	await _click("Equip_6")
-	await _click("Equip_7")
+	await _click("Equip_%d" % _module_id("force"))
+	await _click("Equip_%d" % _module_id("actions"))
 	await _capture("02-loadout")
 	await _click("CloseLoadout")
 	_expect(game.stats("sift").attack == int(game.data.characters.sift.attack + game.data.items.force.value) and game.stats("sift").triggers == int(game.data.base_trigger_slots + game.data.items.actions.value),"ノードで能力値とトリガー枠を組み替える")
@@ -199,7 +198,6 @@ func _play() -> void:
 	await _click("Member_sift")
 	await _click("AddTrigger")
 	_expect(_label("TriggerCount") == "トリガー  1 / 1","北経路のアーカイブのモジュールで回復トリガーを設定する")
-	await _click("LineUp_1")
 	await _click("CloseLoadout")
 	_check_resource_gauges()
 	var held: Array = game.inventory.duplicate(true)
@@ -616,9 +614,13 @@ func _battle(inspect_result: bool, boss := false) -> void:
 func _confirm_first_chest() -> void:
 	var game = screen.game
 	var previous_rate := _label("CapacityRate_storage")
-	_check_reward_list(3)
+	var before: int = game.inventory.size()
+	var reserves: int = game.reserve_count()
+	var keys: Array = game.data.chests["3,1"]
+	_check_reward_list(keys.size())
 	_expect(_label("ArchiveTitle") == "アーカイブ","回収ダイアログの見出しもアーカイブを使う")
-	_expect(_label("LootItem_0") == "筋力コア" and _label("LootItem_1") == "積層メッシュ","アーカイブの全候補を同時に表示する")
+	for index in keys.size():
+		_expect(_label("LootItem_%d" % index) == game.data.items[keys[index]].name,"固定アーカイブの各候補を表示する")
 	_expect(_label("LootEffect_0").contains("攻撃") and _label("LootEffect_0").contains("容量"),"候補の効果と容量が読める")
 	await _capture("rewards-chest-narrow")
 	var switch := screen.find_child("LootChoice_1",true,false) as CheckButton
@@ -631,12 +633,14 @@ func _confirm_first_chest() -> void:
 	await _send_key(KEY_SPACE)
 	_expect(not switch.button_pressed and switch.text.is_empty() and switch.has_focus() and switch.size.x == width,
 		"アーカイブのスイッチをキーで切り替え、OFFは空ラベル、幅とフォーカスは維持する")
-	_expect(game.inventory.size() == 5 and _label("LootCount") == "獲得候補 3 個中 2 個を取得予定","見送りを切り替えても確定まで所持品を変更しない")
+	_expect(game.inventory.size() == before and _label("LootCount").ends_with("%d 個を取得予定" % (keys.size()-1)),"見送りを切り替えても確定まで所持品を変更しない")
 	await _capture_focused_switch("rewards-chest-mixed")
+	await _click("LootChoice_1")
 	await _click("ConfirmLoot")
-	_expect(game.loot.is_empty() and _label("LootCount").is_empty(),"次へ一度でアーカイブを閉じて探索へ戻る")
+	_expect(game.loot.is_empty() and _label("LootCount").is_empty() and game.inventory.size() == before+keys.size(),
+		"次へ一度で選んだ候補を取得して探索へ戻る")
 	_check_capacity_legend()
-	_expect(previous_rate != _label("CapacityRate_storage") and _label("CapacityRate_storage") == "5 / %d 枠" % game.reserve_limit(),"取得した予備品の数をストレージ欄へ反映する")
+	_expect(previous_rate != _label("CapacityRate_storage") and _label("CapacityRate_storage") == "%d / %d 枠" % [reserves+keys.size(),game.reserve_limit()],"取得した予備品の数をストレージ欄へ反映する")
 
 # REQ-017-S07, REQ-017-S08
 func _check_result_columns(count: int) -> void:
@@ -1447,7 +1451,7 @@ func _check_new_weapon_tactical() -> void:
 	await _click("Remove_1")
 	await _click("LinesTab")
 	var label := "攻撃：散弾投射器 #%02d" % id
-	var menu := screen.find_child("Action_1",true,false) as OptionButton
+	var menu := screen.find_child("Action_0",true,false) as OptionButton
 	if not _expect(menu != null,"タクティカルに行動の選択欄がある"):
 		return
 	for index in menu.item_count:
@@ -1456,14 +1460,14 @@ func _check_new_weapon_tactical() -> void:
 	await _click("Equip_%d" % id)
 	await _click("LinesTab")
 	_expect(_label("AttackSetupHint").contains(label),"採用直後は対象と武器を案内する")
-	var option := screen.find_child("Action_1",true,false) as OptionButton
+	var option := screen.find_child("Action_0",true,false) as OptionButton
 	var choice := -1
 	for index in option.item_count:
 		if option.get_item_text(index) == label and not option.is_item_disabled(index):
 			choice = index
 	if _expect(choice >= 0,"採用した武器を攻撃として選べる"):
-		await _select("Action_1",choice)
-		_expect(game.protocols.sift[1] == {"target":"enemy","action":"gear:%d" % id}
+		await _select("Action_0",choice)
+		_expect(game.protocols.sift[0] == {"target":"enemy","action":"gear:%d" % id}
 			and _label("AttackSetupHint").is_empty(),"行動欄で選んだ武器がプロトコルに反映される")
 		await _capture("new-weapon-tactical")
 	await _click("CloseLoadout")
@@ -1483,7 +1487,7 @@ func _check_unconnected_recruit_weapon() -> void:
 			and blade.size() == 1 and game.inventory[0].owner == "sift",
 			"ノード未接続かつ待機中でもPATCHとTRACEはそれぞれ切断ブレードを採用済み"):
 		return
-	var option := screen.find_child("Action_1",true,false) as OptionButton
+	var option := screen.find_child("Action_0",true,false) as OptionButton
 	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
 	if not _expect(option != null and choice >= 0 and option.selected == choice and not option.is_item_disabled(choice)
 			and option.get_item_text(choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
@@ -1497,19 +1501,19 @@ func _check_unconnected_recruit_weapon() -> void:
 	var weapon_names := ["攻撃：切断ブレード #%02d" % blade[0].id,"攻撃：散弾投射器 #%02d" % second]
 	var actions := ["gear:%d" % blade[0].id,"gear:%d" % second]
 	for index in actions.size():
-		option = screen.find_child("Action_1",true,false) as OptionButton
+		option = screen.find_child("Action_0",true,false) as OptionButton
 		var names: Array = []
 		for candidate in option.item_count:
 			var label := option.get_item_text(candidate)
 			if label.begins_with("攻撃：") and not option.is_item_disabled(candidate):
 				names.append(label)
 		_expect(names == weapon_names,"加入直後の武器メニューに本人の採用済み2本だけ表示する")
-		await _select("Action_1",game.available_actions("patch").find(actions[index]))
-		_expect(game.protocols.patch[1].action == actions[index] and not game.active.has("patch"),
+		await _select("Action_0",game.available_actions("patch").find(actions[index]))
+		_expect(game.protocols.patch[0].action == actions[index] and not game.active.has("patch"),
 			"未接続の待機状態で選んだ武器を保持する")
 	await _capture("patch-protocols-before-activation")
 	await _click("Active_patch")
-	_expect(game.protocols.patch[1].action == actions[1],"参加時に待機中の設定を維持する")
+	_expect(game.protocols.patch[0].action == actions[1],"参加時に待機中の設定を維持する")
 	await _click("CloseLoadout")
 
 # REQ-028-S04
@@ -1566,8 +1570,8 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("Equip_1")
 	await _click("LinesTab")
 	_expect(_weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
-		and game.protocols.patch[1].action == "gear:6","PATCHに2本を採用すると同名の武器を個体別に選べる")
-	await _select("Action_1",game.available_actions("patch").find("gear:1"))
+		and game.protocols.patch[0].action == "gear:6","PATCHに2本を採用すると同名の武器を個体別に選べる")
+	await _select("Action_0",game.available_actions("patch").find("gear:1"))
 	await _click("CloseLoadout")
 	await _click("Facilities")
 	await _click("FacilityDisconnect_2_5")
@@ -1575,13 +1579,13 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("Loadout")
 	await _click("LinesTab")
 	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
-		and game.protocols.patch[1].action == "gear:1","解除後も同じ2本と選択済みの#01を保持する")
+		and game.protocols.patch[0].action == "gear:1","解除後も同じ2本と選択済みの#01を保持する")
 	await _capture("patch-two-cutters-after-disconnect")
 	await _click("CloseLoadout")
 
 func _weapon_labels_in_protocol() -> Array[String]:
 	var names: Array[String] = []
-	var option := screen.find_child("Action_1",true,false) as OptionButton
+	var option := screen.find_child("Action_0",true,false) as OptionButton
 	if option != null:
 		for index in option.item_count:
 			var label := option.get_item_text(index)
@@ -1594,16 +1598,16 @@ func _check_gear_reference_ui() -> void:
 	await _click("Loadout")
 	await _click("Remove_1")
 	await _click("LinesTab")
-	var attack := screen.find_child("Action_1",true,false) as OptionButton
+	var attack := screen.find_child("Action_0",true,false) as OptionButton
 	if _expect(attack != null and attack.selected >= 0,"外したギアも行に残す"):
 		_expect(attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01（使用不可）"
 			and attack.is_item_disabled(attack.selected),"別のギアに置き換えず使用不可を示す")
-	_check_visible_controls(["Action_1","CloseLoadout"])
+	_check_visible_controls(["Action_0","CloseLoadout"])
 	await _capture("gear-unavailable-800x540")
 	await _click("PartsTab")
 	await _click("Equip_1")
 	await _click("LinesTab")
-	attack = screen.find_child("Action_1",true,false) as OptionButton
+	attack = screen.find_child("Action_0",true,false) as OptionButton
 	if _expect(attack != null and attack.selected >= 0,"同じ個体を再採用すると行を使える"):
 		_expect(attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01"
 			and not attack.is_item_disabled(attack.selected),"選んだ個体での攻撃が復帰する")
@@ -1665,11 +1669,11 @@ func _capture_hardware_panels() -> void:
 	_check_visible_controls(["UnitStats","Remove_1","Remove_2","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
-	var attack := screen.find_child("Action_1",true,false) as OptionButton
+	var attack := screen.find_child("Action_0",true,false) as OptionButton
 	_expect(attack != null and attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01"
 		and game.stats("sift").slots == 4 and game.stats("sift").triggers == 1,
 		"攻撃の個体名と2種類の上限を同時に表示する")
-	_check_visible_controls(["UnitStats","Action_1","CloseLoadout"])
+	_check_visible_controls(["UnitStats","Action_0","CloseLoadout"])
 	await _capture("hardware-protocol-1200x800")
 	await _click("PartsTab")
 	await _click("CloseLoadout")
@@ -2034,11 +2038,17 @@ func _check_maintenance_move() -> void:
 	_expect(after[2].filter(other_arcs) == before[2].filter(other_arcs) and after[2][0].end < before[2][0].end,
 		"エネルギーを消費しても他の弧は変わらず、エネルギー弧だけ短くなる")
 
+func _module_id(key: String, owner := "") -> int:
+	for item in screen.game.inventory:
+		if item.key == key and item.owner == owner:
+			return item.id
+	return -1
+
 # REQ-022-S03
 func _capture_partial_capacity() -> void:
 	var game = screen.game
 	var before: int = game.used_capacity()
-	await _click("Remove_7")
+	await _click("Remove_%d" % _module_id("actions","sift"))
 	await _click("CloseLoadout")
 	await _resize_for_probe(Vector2i(800,540))
 	_expect(game.used_capacity() == before - int(game.data.items.actions.cost) and game.capacity_breakdown().triggers == 0
@@ -2064,7 +2074,7 @@ func _capture_partial_capacity() -> void:
 		await _capture("capacity-mixed-1200x800")
 		await _resize_for_probe(Vector2i(800,540))
 	await _click("Loadout")
-	await _click("Equip_7")
+	await _click("Equip_%d" % _module_id("actions"))
 
 # REQ-024-S01
 func _record_roster_marks() -> void:
@@ -2367,8 +2377,8 @@ func _check_wipe_details() -> void:
 	await _click("LinesTab")
 	await _select("Target_0",2)
 	await _select("Action_0",0)
+	await _click("AddLine")
 	await _select("Action_1",2)
-	await _click("DeleteLine_2")
 	await _click("CloseLoadout")
 	await _tile(2,1)
 	var game = screen.game
@@ -2424,8 +2434,8 @@ func _check_escape_details() -> void:
 		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中の名前は枠を付けず色で区別する")
 	await _click("LinesTab")
 	_check_button_role(screen.find_child("LinesTab",true,false) as Button,"SelectedAction")
-	await _click("DeleteLine_1")
-	await _click("DeleteLine_0")
+	await _select("Target_0",2)
+	await _select("Action_0",screen.game.available_actions("sift").find("guard"))
 	await _click("CloseLoadout")
 	await _tile(2,1)
 	if not _expect(screen.game.combat != null,"防御だけの交戦を開始する"):
@@ -3100,7 +3110,7 @@ func _check_joining_tactical(key: String) -> void:
 	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入したユニットのタクティカルを開く")
 	_expect(_label("TacticalApplyHint").is_empty() and not _has_text("プロトコルは自分の手番に"),
 		"タクティカルの定型説明を表示しない")
-	_expect(screen.find_child("Action_1",true,false) is OptionButton and screen.find_child("TriggerCount",true,false) == null,
+	_expect(screen.find_child("Action_0",true,false) is OptionButton and screen.find_child("TriggerCount",true,false) == null,
 		"加入後の待機中もプロトコルを表示し、トリガーの設定は解放しない")
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
@@ -3111,15 +3121,16 @@ func _check_joining_tactical(key: String) -> void:
 	var label := "攻撃行が未設定なら「一番近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
 	_expect(_label("AttackSetupHint") == label,"使える攻撃がない場合に固有攻撃を案内する")
 	await _capture("ux-tactical-attack")
-	var choices := screen.find_child("Action_1",true,false) as OptionButton
+	var choices := screen.find_child("Action_0",true,false) as OptionButton
 	var selection := -1
 	for i in choices.item_count:
 		if choices.get_item_text(i) == screen.game.data.skills[skill].name:
 			selection = i
 			break
 	if _expect(selection >= 0,"行動メニューで固有攻撃を選べる"):
-		await _select("Action_1",selection)
-		_expect(screen.game.protocols[key][1].action == "skill:" + skill
+		await _select("Target_0",0)
+		await _select("Action_0",selection)
+		_expect(screen.game.protocols[key][0].action == "skill:" + skill
 			and screen.find_child("AttackSetupHint",true,false) == null,"設定は即時に反映され、案内が消える")
 	# 既存の走破検査では手動編成前の状態を使う。
 	screen.game.active.erase(key)
@@ -3370,6 +3381,8 @@ func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 		return
 	var game = screen.game
 	var before := [game.position,game.maintenance,screen._member,screen._tab]
+	var original: Array = game.protocols[key].duplicate(true)
+	_expect(game.set_line(key,1,"low","heal"),"実行順を検証するため回復行を追加する")
 	var previous: Dictionary = game.protocols.duplicate(true)
 	if keyboard:
 		button.grab_focus()
@@ -3390,6 +3403,7 @@ func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 	_expect(game.protocols == expected,"選んだユニットの実行順だけを変更できる")
 	await _click("LineUp_1")
 	_expect(game.protocols == previous,"選んだユニットの実行順を元に戻せる")
+	game.protocols[key] = original
 	_expect(screen.find_child("AllocationTab",true,false) == null,"ユニットショートカットにも予算タブを表示しない")
 	if keyboard:
 		await _send_key(KEY_ESCAPE)

@@ -28,12 +28,13 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	_equip("force","sift")
 	_equip("actions","sift")
 	game.set_trigger("sift",0,"ally_hp_cross_below","heal")
-	game.move_line("sift",1,-1)
 	if not _walk([Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),PATCH]) or not _checkpoint():
 		return false
 	_allocate_expedition(19,1)
 	game.set_active("patch",true)
-	game.set_line("patch",0,"low","skill:mend")
+	# 新規加入時は攻撃1行。先頭に回復を追加し、対象がいなければ攻撃する。
+	if not game.set_line("patch",1,"low","skill:mend") or not game.move_line("patch",1,-1):
+		return _fail("PATCHに回復を設定")
 	var cache := _east_from(3,5,5)
 	if take_supplies:
 		cache += [Vector2i(6,5),Vector2i(6,6),Vector2i(7,6),Vector2i(8,6)]
@@ -69,7 +70,10 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 		game.set_line("pulse",1,"enemy","skill:surge")
 		if game.available_actions("patch").has("skill:restore"):
 			game.set_line("patch",0,"low","skill:restore")
-		if game.stats("pulse").level < 6:
+		# 装備を揃えたうえで不足する経験値は、中枢付近の再探索で補う。
+		for _prep in 3:
+			if game.stats("pulse").level >= 6:
+				break
 			if not _walk(bottom + right) or not _return():
 				return false
 	return _walk(bottom + right + core + [Vector2i(18,2),Vector2i(17,2)]) and (stop_before_ai or _walk([AI]))
