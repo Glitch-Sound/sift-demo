@@ -421,6 +421,11 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		return
 	var hole: Rect2 = overlay.call("highlight_rect")
 	var panel := overlay.get_node("CoachCard") as Control
+	var rim := panel.get_theme_stylebox("panel") as StyleBoxFlat
+	var highlight: Variant = overlay.get("_outline")
+	_expect(highlight is Color and highlight == rim.border_color
+		and is_equal_approx(highlight.r,highlight.g) and is_equal_approx(highlight.g,highlight.b)
+		and highlight.r < 0.35,"案内カードと注目枠を同じ暗いグレーで描く")
 	_expect(hole.has_area() and not hole.intersects(panel.get_global_rect()),"案内カードで注目箇所を隠さない: " + key)
 	_check_visible_controls(["CoachText","CoachDone"])
 	var copy := overlay.find_child("CoachText",true,false) as Label
@@ -3626,7 +3631,7 @@ func _check_button_role(button: Button, role: String) -> void:
 		if role == "PrimaryAction":
 			var ink: Color = style.bg_color
 			_expect(is_equal_approx(ink.r,ink.g) and is_equal_approx(ink.g,ink.b)
-				and ink.r > base.bg_color.r and ink.r < 0.30,"主操作の背景は通常操作より少し明るい暗めのグレー")
+				and ink.r > base.bg_color.r and ink.r < 0.17,"主操作の背景は通常操作より少し明るい暗めのグレー")
 	_expect(button.get_theme_stylebox("disabled") == screen.theme.get_stylebox("disabled","Button"),
 		"無効状態は通常配色を共有する")
 

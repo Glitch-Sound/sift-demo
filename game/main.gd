@@ -27,6 +27,9 @@ const ROSTER_SELECTED_BG := Color("#1a1a1a")
 const ROSTER_SELECTED_MARK := Color("#979797")
 const LIFT := Color("#0d1116")
 const EDGE := Color("#313943")
+const DIALOG_EDGE := Color("#4b4b4b")
+const BUTTON_EDGE := Color("#353535")
+const BUTTON_FOCUS := Color("#686868")
 const TEXT := Color("#e9f2f0")
 const MUTED := Color("#abbfc9")
 const FAINT := Color("#839ba7")
@@ -399,7 +402,7 @@ func _show_prologue() -> void:
 	var center := CenterContainer.new()
 	_screen.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _card(center,LIFT,EDGE,28)
+	var card := _card(center,LIFT,DIALOG_EDGE,28)
 	var panel := card.get_parent() as PanelContainer
 	panel.name = "Prologue"
 	var title := _sift_logo(card,"PrologueTitle",PROLOGUE_LOGO_HEIGHT)
@@ -481,13 +484,14 @@ func _show_coach() -> void:
 	for child in _screen.get_children():
 		_coach_modes[child] = child.process_mode
 		child.process_mode = Node.PROCESS_MODE_DISABLED
-	var overlay := CoachOverlay.new(targets,560.0) if key in ["resources","compute","battle"] else CoachOverlay.new(targets)
+	var card_width := 560.0 if key in ["resources","compute","battle"] else CoachOverlay.CARD_WIDTH
+	var overlay := CoachOverlay.new(targets,DIALOG_EDGE,card_width)
 	_coach_overlay = overlay
 	overlay.set_meta("screen",key)
 	overlay.set_meta("restore",restore)
 	_screen.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _card(overlay,LIFT,EDGE,16)
+	var card := _card(overlay,LIFT,DIALOG_EDGE,16)
 	card.get_parent().name = "CoachCard"
 	_wrap(card,message,17,TEXT).name = "CoachText"
 	var actions := _row(card,10)
@@ -1500,7 +1504,7 @@ func _unit_formation() -> void:
 	shell.name = "UnitFormationPanel"
 	if portrait:
 		shell.custom_minimum_size = Vector2(1040,1250)
-		shell.add_theme_stylebox_override("panel",_style(LIFT,ACCENT,14,2,48))
+		shell.add_theme_stylebox_override("panel",_style(LIFT,DIALOG_EDGE,14,1,48))
 		panel.add_theme_constant_override("separation",28)
 	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
 	_label(panel,"ユニット配置",20 * zoom if portrait else 26,TEXT)
@@ -1535,8 +1539,8 @@ func _unit_formation() -> void:
 			tile.disabled = occupant.is_empty() and draft.is_empty()
 			tile.add_theme_stylebox_override("disabled",_style(INK,EDGE,2))
 			tile.add_theme_stylebox_override("normal",_style(INK,EDGE,2))
-			tile.add_theme_stylebox_override("hover",_style(LIFT,ACCENT,2))
-			tile.add_theme_stylebox_override("pressed",_style(LIFT,ACCENT,2))
+			tile.add_theme_stylebox_override("hover",_style(LIFT,DIALOG_EDGE,2))
+			tile.add_theme_stylebox_override("pressed",_style(LIFT,DIALOG_EDGE,2))
 			if not occupant.is_empty():
 				tile.tooltip_text = game.data.characters[occupant].name
 			if not draft.is_empty():
@@ -2510,7 +2514,7 @@ func _overlay(width: float, height: float) -> VBoxContainer:
 	var center := CenterContainer.new()
 	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := _card(center,LIFT,ACCENT,18)
+	var panel := _card(center,LIFT,DIALOG_EDGE,18)
 	var box := panel.get_parent() as PanelContainer
 	box.custom_minimum_size = Vector2(width,height)
 	if height > 0:
@@ -2611,7 +2615,7 @@ func _theme_button_role(palette: Theme, role: ButtonRole, fill: Color, rim: Colo
 	var variant: StringName = BUTTON_ROLES[role]
 	palette.set_type_variation(variant,&"Button")
 	palette.set_stylebox("normal",variant,_style(fill,rim,5,1,9))
-	palette.set_stylebox("hover",variant,_style(fill.lightened(0.08),rim.lightened(0.14),5,1,9))
+	palette.set_stylebox("hover",variant,_style(fill.lightened(0.045),rim.lightened(0.06),5,1,9))
 	palette.set_stylebox("pressed",variant,_style(fill.darkened(0.12),rim,5,1,9))
 
 func _scroll(parent: Control, initial := 0) -> VBoxContainer:
@@ -2667,16 +2671,16 @@ func _game_theme() -> Theme:
 		palette.set_color("font_pressed_color",node_type,ACCENT)
 		palette.set_color("font_focus_color",node_type,ACCENT)
 		palette.set_color("font_disabled_color",node_type,FAINT)
-		palette.set_stylebox("normal",node_type,_style(LIFT,EDGE,5,1,9))
-		palette.set_stylebox("hover",node_type,_style(LIFT.lightened(0.09),ACCENT,5,1,9))
-		palette.set_stylebox("pressed",node_type,_style(INK,ACCENT,5,1,9))
-		palette.set_stylebox("disabled",node_type,_style(PANEL,EDGE,5,1,9))
-		var focus := _style(Color.TRANSPARENT,Color("#8a8a8a"),5,2)
+		palette.set_stylebox("normal",node_type,_style(LIFT,BUTTON_EDGE,5,1,9))
+		palette.set_stylebox("hover",node_type,_style(LIFT.lightened(0.035),DIALOG_EDGE,5,1,9))
+		palette.set_stylebox("pressed",node_type,_style(INK,DIALOG_EDGE,5,1,9))
+		palette.set_stylebox("disabled",node_type,_style(PANEL,BUTTON_EDGE,5,1,9))
+		var focus := _style(Color.TRANSPARENT,BUTTON_FOCUS,5,2)
 		palette.set_stylebox("focus",node_type,focus)
-	_theme_button_role(palette,ButtonRole.PRIMARY,Color("#303030"),Color("#646464"))
-	_theme_button_role(palette,ButtonRole.SELECTED,LIFT,Color("#858585"))
-	_theme_button_role(palette,ButtonRole.DANGER,Color("#402529"),Color("#8b5c60"))
-	palette.set_stylebox("panel","PopupMenu",_style(LIFT,ACCENT,5,1,7))
+	_theme_button_role(palette,ButtonRole.PRIMARY,Color("#242424"),DIALOG_EDGE)
+	_theme_button_role(palette,ButtonRole.SELECTED,LIFT,Color("#5c5c5c"))
+	_theme_button_role(palette,ButtonRole.DANGER,Color("#321f22"),Color("#74484b"))
+	palette.set_stylebox("panel","PopupMenu",_style(LIFT,DIALOG_EDGE,5,1,7))
 	palette.set_stylebox("hover","PopupMenu",_style(EDGE,EDGE,3))
 	palette.set_color("font_color","PopupMenu",TEXT)
 	palette.set_color("font_hover_color","PopupMenu",LIME)

@@ -1,20 +1,21 @@
 extends Control
 ## 対象の周囲を暗くし、対象を覆わない位置に案内カードを置く。
 
-const SHADE := Color(0.016,0.023,0.031,0.79)
-const EDGE := Color("#527176")
+const SHADE := Color(0.02,0.02,0.02,0.79)
 const INSET := 20.0
 const GAP := 18.0
 const CARD_WIDTH := 452.0
 
 var _targets: Array[Control]
 var _card_width: float
+var _outline: Color
 var _hole := Rect2()
 var _card: Control
 
-## 強調するコントロールと、案内カードに確保する論理幅を受け取る。
-func _init(targets: Array[Control], card_width := CARD_WIDTH) -> void:
+## 強調するコントロール、ダイアログと共通の枠色、案内カードの論理幅を受け取る。
+func _init(targets: Array[Control], outline: Color, card_width := CARD_WIDTH) -> void:
 	_targets = targets
+	_outline = outline
 	_card_width = card_width
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	name = "CoachOverlay"
@@ -76,4 +77,4 @@ func _draw() -> void:
 	draw_rect(Rect2(0,bottom,size.x,size.y-bottom),SHADE)
 	draw_rect(Rect2(0,top,left,_hole.size.y),SHADE)
 	draw_rect(Rect2(right,top,size.x-right,_hole.size.y),SHADE)
-	draw_rect(_hole,EDGE,false,2.0)
+	draw_rect(_hole,_outline,false,2.0)
