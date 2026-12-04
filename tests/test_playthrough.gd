@@ -2415,7 +2415,7 @@ func _check_escape_details() -> void:
 	await _click("Loadout")
 	var chosen := screen.find_child("Member_sift",true,false) as Button
 	var name_style := chosen.get_theme_stylebox("normal") as StyleBoxFlat
-	_expect(chosen.get_theme_color("font_color") == screen.CYAN and name_style.bg_color.a == 0.0
+	_expect(chosen.get_theme_color("font_color") == screen.ACCENT and name_style.bg_color.a == 0.0
 		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中の名前は枠を付けず色で区別する")
 	await _click("LinesTab")
 	_check_button_role(screen.find_child("LinesTab",true,false) as Button,"SelectedAction")
@@ -2884,8 +2884,8 @@ func _check_attack_cue(index: int) -> void:
 	var team := "enemy" if index == 1 else "ally"
 	_expect(event.team == team and event.kind == "attack","味方、敵、味方の順に攻撃する")
 	var cue := rows.get_child(-1).get_node("BattleEventMarker") as ColorRect
-	var expected := Color("#ff9b91") if team == "enemy" else Color("#8be3de")
-	_expect(cue.color == expected,"最新攻撃の罫線は敵攻撃だけ赤")
+	var expected := Color("#ff9b91") if team == "enemy" else Color("#a5a5a5")
+	_expect(cue.color == expected,"最新攻撃の罫線は敵攻撃だけ赤で、その他は共通のグレー")
 	if team == "enemy":
 		var hp := screen.find_child("FighterHp_enemy_0",true,false) as Label
 		var ink := hp.get_theme_color("font_color")
@@ -3623,6 +3623,10 @@ func _check_button_role(button: Button, role: String) -> void:
 		_expect(style.bg_color == base.bg_color and style.border_color != base.border_color,"選択は塗らず枠で区別する")
 	elif role in ["PrimaryAction","DangerAction"]:
 		_expect(style.bg_color != base.bg_color,"確定と破棄は通常操作と塗り分ける")
+		if role == "PrimaryAction":
+			var ink: Color = style.bg_color
+			_expect(is_equal_approx(ink.r,ink.g) and is_equal_approx(ink.g,ink.b)
+				and ink.r > base.bg_color.r and ink.r < 0.30,"主操作の背景は通常操作より少し明るい暗めのグレー")
 	_expect(button.get_theme_stylebox("disabled") == screen.theme.get_stylebox("disabled","Button"),
 		"無効状態は通常配色を共有する")
 

@@ -23,14 +23,14 @@ const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
 const INK := Color("#030405")
 const PANEL := Color("#080a0d")
-const ROSTER_SELECTED_BG := Color("#152126")
-const ROSTER_SELECTED_MARK := Color("#74b8b7")
+const ROSTER_SELECTED_BG := Color("#1a1a1a")
+const ROSTER_SELECTED_MARK := Color("#979797")
 const LIFT := Color("#0d1116")
 const EDGE := Color("#313943")
 const TEXT := Color("#e9f2f0")
 const MUTED := Color("#abbfc9")
 const FAINT := Color("#839ba7")
-const CYAN := Color("#8be3de")
+const ACCENT := Color("#a5a5a5")
 const LIME := Color("#d9ef9e")
 const AMBER := Color("#ffc782")
 const RED := Color("#ff9b91")
@@ -576,7 +576,7 @@ func _field_header(parent: Control) -> void:
 	_sift_logo(header,"FieldTitle",FIELD_LOGO_HEIGHT)
 	var roster := _row(header,8)
 	roster.name = "FieldRoster"
-	var frame := _style(INK,CYAN,6,0,8)
+	var frame := _style(INK,ACCENT,6,0,8)
 	frame.draw_center = false
 	frame.content_margin_left = 36
 	frame.content_margin_top = 4
@@ -632,8 +632,8 @@ func _field_tool(parent: Control, key: String, title: String, icon: String, acti
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_constant_override("icon_max_width",22)
 	button.add_theme_color_override("icon_normal_color",MUTED)
-	button.add_theme_color_override("icon_hover_color",CYAN)
-	button.add_theme_color_override("icon_focus_color",CYAN)
+	button.add_theme_color_override("icon_hover_color",ACCENT)
+	button.add_theme_color_override("icon_focus_color",ACCENT)
 	button.add_theme_color_override("icon_disabled_color",FAINT.darkened(0.38))
 
 	var hint := PanelContainer.new()
@@ -680,7 +680,7 @@ func _compute_readings(parent: Control) -> void:
 	var numbers := _column(row,4)
 	numbers.name = "ComputeNumbers"
 	numbers.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label(numbers,"演算資源",16,CYAN).name = "ComputeTitle"
+	_label(numbers,"演算資源",16,ACCENT).name = "ComputeTitle"
 	var amount := _label(numbers,"%d / %d" % [game.compute_held,goal],18,TEXT)
 	amount.name = "ComputeAmount"
 	var deadline := _label(numbers,"残周期 %d" % game.compute_cycles_left(),14,MUTED)
@@ -795,7 +795,7 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 
 func _map(parent: VBoxContainer, resources: Control) -> void:
 	var top := _row(parent,8)
-	var point := _label(top,"%s   %02d,%02d" % [game.region_at(game.position).name,game.position.x,game.position.y],15,CYAN)
+	var point := _label(top,"%s   %02d,%02d" % [game.region_at(game.position).name,game.position.x,game.position.y],15,ACCENT)
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var state := _label(top,"走破完了" if game.completed else ("探索中" if game.underway else "待機中"),14,LIME)
 	state.name = "RunState"
@@ -1079,7 +1079,7 @@ func _facility_panel() -> void:
 			game.base_name(point),"帰還先",is_return)
 		register.text = ""
 		register.custom_minimum_size.x = 40
-		var caption := _label(destination,"帰還先" if is_return else "",14,CYAN)
+		var caption := _label(destination,"帰還先" if is_return else "",14,ACCENT)
 		caption.name = "FacilityReturnLabel_%d_%d" % [point.x,point.y]
 		caption.custom_minimum_size.x = 48
 		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1093,7 +1093,7 @@ func _facility_panel() -> void:
 			plain.set_content_margin(side,4 if side in [SIDE_LEFT,SIDE_RIGHT] else 9)
 		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
 			register.add_theme_stylebox_override(state,plain)
-		register.add_theme_color_override("font_disabled_color",CYAN)
+		register.add_theme_color_override("font_disabled_color",ACCENT)
 		register.tooltip_text = ""
 		register.toggled.connect(func(selected: bool):
 			if selected:
@@ -1112,14 +1112,14 @@ func _recruitment() -> void:
 	var panel := _overlay(555,0)
 	panel.get_parent().name = "RecruitmentPanel"
 	_label(panel,"ユニットが加入",27,LIME)
-	_wrap(panel,"%sを確保" % notice.name,16,CYAN).name = "ConfirmedFacility"
+	_wrap(panel,"%sを確保" % notice.name,16,ACCENT).name = "ConfirmedFacility"
 	var row := _row(panel,8)
 	_crest(row,notice.recruit,Crest.Kind.UNIT,"JoinedCrest",24)
 	var label := _wrap(row,_recruit_name(notice.recruit),19,TEXT)
 	label.name = "JoinedMember"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label(panel,"総容量 +%d" % int(notice.capacity_bonus),16,CYAN).name = "JoinedCapacity"
+	_label(panel,"総容量 +%d" % int(notice.capacity_bonus),16,ACCENT).name = "JoinedCapacity"
 	var actions := _dialog_actions(panel)
 	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout")
 	_button(actions,"閉じる",func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
@@ -1207,7 +1207,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	cell.custom_minimum_size = Vector2(MIN_TILE_EDGE,MIN_TILE_EDGE)
 	cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if near or player else Control.CURSOR_ARROW
 	cell.add_theme_font_size_override("font_size",22)
-	var border := (LIME if player else CYAN) if near and tile != "#" or player else Color("#212931")
+	var border := (LIME if player else ACCENT) if near and tile != "#" or player else Color("#212931")
 	cell.add_theme_stylebox_override("normal",_style(fill,border,3))
 	cell.add_theme_stylebox_override("disabled",_style(fill,border,3))
 	cell.add_theme_stylebox_override("hover",_style(fill.lightened(0.13),color,3))
@@ -1232,7 +1232,7 @@ func _forced_return() -> void:
 	_wrap(panel,alert.reason,17,TEXT).name = "ForcedReturnReason"
 	if alert.needed > 0:
 		_label(panel,"必要 %d   ·   残り %d" % [alert.needed,alert.available],15,AMBER).name = "ForcedReturnBudget"
-	_wrap(panel,"帰還先  %s" % game.base_name(alert.destination),16,CYAN).name = "ForcedReturnDestination"
+	_wrap(panel,"帰還先  %s" % game.base_name(alert.destination),16,ACCENT).name = "ForcedReturnDestination"
 	_button(_dialog_actions(panel),"確認",_dismiss_return_alert,"DismissReturn",ButtonRole.PRIMARY)
 
 func _dismiss_return_alert() -> void:
@@ -1267,7 +1267,7 @@ func _reward_count(parent: Control) -> Label:
 	if _loot_selection.size() != game.loot.size():
 		_loot_selection.resize(game.loot.size())
 		_loot_selection.fill(true)
-	var count := _label(parent,_reward_count_text(),16,CYAN)
+	var count := _label(parent,_reward_count_text(),16,ACCENT)
 	count.name = "LootCount"
 	return count
 
@@ -1439,14 +1439,14 @@ func _loadout() -> void:
 	var limit := game.total_capacity()
 	var used := game.used_capacity()
 	var shared := _column(head,4)
-	_meter(shared,used,limit,CYAN,8)
+	_meter(shared,used,limit,ACCENT,8)
 	_label(shared,"総容量  %d / %d   ·   未投入 %d" % [used,limit,limit-used],16,LIME)
 	var line := _row(panel,8)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var party := _card(line,PANEL,EDGE,12)
 	party.get_parent().custom_minimum_size.x = 232
 	_button(party,"ユニット配置",_open_unit_formation,"OpenUnitFormation").disabled = not game.can_edit("formation")
-	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,CYAN)
+	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,ACCENT)
 	for index in game.recruited.size():
 		var key: String = game.recruited[index]
 		if index > 0:
@@ -1500,7 +1500,7 @@ func _unit_formation() -> void:
 	shell.name = "UnitFormationPanel"
 	if portrait:
 		shell.custom_minimum_size = Vector2(1040,1250)
-		shell.add_theme_stylebox_override("panel",_style(LIFT,CYAN,14,2,48))
+		shell.add_theme_stylebox_override("panel",_style(LIFT,ACCENT,14,2,48))
 		panel.add_theme_constant_override("separation",28)
 	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
 	_label(panel,"ユニット配置",20 * zoom if portrait else 26,TEXT)
@@ -1535,8 +1535,8 @@ func _unit_formation() -> void:
 			tile.disabled = occupant.is_empty() and draft.is_empty()
 			tile.add_theme_stylebox_override("disabled",_style(INK,EDGE,2))
 			tile.add_theme_stylebox_override("normal",_style(INK,EDGE,2))
-			tile.add_theme_stylebox_override("hover",_style(LIFT,CYAN,2))
-			tile.add_theme_stylebox_override("pressed",_style(LIFT,CYAN,2))
+			tile.add_theme_stylebox_override("hover",_style(LIFT,ACCENT,2))
+			tile.add_theme_stylebox_override("pressed",_style(LIFT,ACCENT,2))
 			if not occupant.is_empty():
 				tile.tooltip_text = game.data.characters[occupant].name
 			if not draft.is_empty():
@@ -1550,7 +1550,7 @@ func _unit_formation() -> void:
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		mark.position = Vector2(cell) * pitch + Vector2.ONE * (5 * zoom)
 		mark.size = Vector2(8,8) * zoom
-		mark.add_theme_stylebox_override("panel",_style(CYAN,CYAN,3,0))
+		mark.add_theme_stylebox_override("panel",_style(ACCENT,ACCENT,3,0))
 		field.add_child(mark)
 	var actions := _dialog_actions(panel)
 	var apply := _button(actions,"適用",_apply_unit_formation,"ApplyUnitFormation",ButtonRole.PRIMARY)
@@ -1609,8 +1609,8 @@ func _member_card(parent: Control, key: String) -> void:
 	var bare := _style(Color.TRANSPARENT,Color.TRANSPARENT,0,0,3)
 	for state in ["normal","pressed","hover","hover_pressed"]:
 		select_button.add_theme_stylebox_override(state,bare)
-	select_button.add_theme_color_override("font_color",CYAN if key == _member else TEXT)
-	select_button.add_theme_color_override("font_hover_color",CYAN)
+	select_button.add_theme_color_override("font_color",ACCENT if key == _member else TEXT)
+	select_button.add_theme_color_override("font_hover_color",ACCENT)
 	var tip: String = def.call
 	if not def.skill.is_empty():
 		tip += "\n固有  " + String(game.data.skills[def.skill].name)
@@ -1631,7 +1631,7 @@ func _member_card(parent: Control, key: String) -> void:
 	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
 		change.add_theme_stylebox_override(state,plain)
 	change.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,FAINT,5))
-	var caption := _label(comparison,"稼働" if in_party else "",13,CYAN)
+	var caption := _label(comparison,"稼働" if in_party else "",13,ACCENT)
 	caption.name = "SortieLabel_" + key
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1767,7 +1767,7 @@ func _resource_panel() -> void:
 	var guide := _label(chart,"内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入",14,MUTED)
 	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if editable:
-		var hint := _label(chart,"□ 内周   ○ 中周   境界をドラッグ",14,CYAN)
+		var hint := _label(chart,"□ 内周   ○ 中周   境界をドラッグ",14,ACCENT)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var list := _scroll(content)
@@ -1934,7 +1934,7 @@ func _parts(parent: VBoxContainer) -> void:
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
 func _parts_group(table: Control, title: String, identifier: String, entries: Array) -> void:
-	_label(table,title,16,CYAN).name = identifier
+	_label(table,title,16,ACCENT).name = identifier
 	if entries.is_empty():
 		_label(table,"なし",14,FAINT)
 	for instance in entries:
@@ -2038,7 +2038,7 @@ func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 func _trigger_editor(parent: Control, limit: int) -> void:
 	var rules: Array = game.triggers[_member]
 	var box := _card(parent,PANEL,EDGE,8)
-	_label(box,"トリガー  %d / %d" % [rules.size(),limit],15,CYAN).name = "TriggerCount"
+	_label(box,"トリガー  %d / %d" % [rules.size(),limit],15,ACCENT).name = "TriggerCount"
 	var condition := Combat.trigger_condition_name(game.data)
 	var pair := "%s → 回復" % condition
 	var timing := "同じユニット・条件で1ラウンド1回  ·  エネルギー −%d" % int(game.data.field_heal.cost)
@@ -2053,7 +2053,7 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 
 func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, action_keys: Array, action_labels: Array) -> void:
 	var row := _row(parent,6)
-	_label(row,"%02d" % (index+1),14,CYAN)
+	_label(row,"%02d" % (index+1),14,ACCENT)
 	var targets := Combat.TARGETS.keys()
 	var unavailable: String = "" if action_keys.has(line.action) else line.action
 	if not unavailable.is_empty():
@@ -2282,7 +2282,7 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	elif int(event.get("armor_reduction",0)) > 0:
 		extra = ("撃破 · " if event.get("defeated",false) else "") + "追加軽減 −%d" % event.armor_reduction
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
-	var color := (RED if is_enemy_attack else CYAN) if latest else Color.TRANSPARENT
+	var color := (RED if is_enemy_attack else ACCENT) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
 	var columns := _row(body,LOG_COLUMN_GAP)
 	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
@@ -2340,7 +2340,7 @@ func _summary() -> void:
 	_label(banner,title,32,LIME if report.result == "win" else AMBER).name = "BattleResult"
 	var summary := _column(banner,2)
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label(summary,"交戦結果  /  %02d ラウンド" % report.round,15,CYAN).name = "ReportRound"
+	_label(summary,"交戦結果  /  %02d ラウンド" % report.round,15,ACCENT).name = "ReportRound"
 	_label(summary,"撃破 %d" % report.defeated.size(),14,TEXT)
 	_battle_supplies(panel,report)
 
@@ -2386,7 +2386,7 @@ func _battle_supplies(parent: Control, report: Dictionary) -> void:
 func _team_performance(parent: Control, metrics: Dictionary) -> void:
 	var team := _card(parent,PANEL,EDGE,8)
 	team.get_parent().name = "ReportTeam"
-	_label(team,"実績",16,CYAN)
+	_label(team,"実績",16,ACCENT)
 	var layout := _row(team,12)
 	var ring := BattleReportRing.new(metrics)
 	ring.name = "ReportTeamRing"
@@ -2448,7 +2448,7 @@ func _report_metric_cell(parent: Control, value: String, font_size: int, color: 
 	return cell
 
 func _report_actions(parent: Control, report: Dictionary) -> void:
-	_label(parent,"行動の集計",16,CYAN).name = "ReportActionsHeading"
+	_label(parent,"行動の集計",16,ACCENT).name = "ReportActionsHeading"
 	for key in report.metrics:
 		var body := _card(parent,PANEL,EDGE,8)
 		var identity := _row(body,6)
@@ -2471,7 +2471,7 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 		_label(table,"回数",13,MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		for entry in rows:
 			var trigger: bool = entry.source == "trigger"
-			var kind := _label(table,"トリガー" if trigger else "プロトコル",14,CYAN if trigger else MUTED)
+			var kind := _label(table,"トリガー" if trigger else "プロトコル",14,ACCENT if trigger else MUTED)
 			kind.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			var content := _wrap(table,entry.content,14,TEXT)
 			content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2510,7 +2510,7 @@ func _overlay(width: float, height: float) -> VBoxContainer:
 	var center := CenterContainer.new()
 	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := _card(center,LIFT,CYAN,18)
+	var panel := _card(center,LIFT,ACCENT,18)
 	var box := panel.get_parent() as PanelContainer
 	box.custom_minimum_size = Vector2(width,height)
 	if height > 0:
@@ -2639,8 +2639,8 @@ func _style(fill: Color, border: Color, radius: int, thickness := 1, padding := 
 
 func _switch_icon(selected: bool) -> ImageTexture:
 	var mark := Image.create_empty(32,18,false,Image.FORMAT_RGBA8)
-	var edge := CYAN if selected else FAINT
-	var track := Color("#254947") if selected else Color("#182129")
+	var edge := ACCENT if selected else FAINT
+	var track := Color("#353535") if selected else Color("#202020")
 	var knob := LIME if selected else MUTED
 	var knob_center := Vector2(23,9) if selected else Vector2(9,9)
 	for y in mark.get_height():
@@ -2664,19 +2664,19 @@ func _game_theme() -> Theme:
 	for node_type in ["Button","OptionButton"]:
 		palette.set_color("font_color",node_type,TEXT)
 		palette.set_color("font_hover_color",node_type,TEXT)
-		palette.set_color("font_pressed_color",node_type,CYAN)
-		palette.set_color("font_focus_color",node_type,CYAN)
+		palette.set_color("font_pressed_color",node_type,ACCENT)
+		palette.set_color("font_focus_color",node_type,ACCENT)
 		palette.set_color("font_disabled_color",node_type,FAINT)
 		palette.set_stylebox("normal",node_type,_style(LIFT,EDGE,5,1,9))
-		palette.set_stylebox("hover",node_type,_style(LIFT.lightened(0.09),CYAN,5,1,9))
-		palette.set_stylebox("pressed",node_type,_style(INK,CYAN,5,1,9))
+		palette.set_stylebox("hover",node_type,_style(LIFT.lightened(0.09),ACCENT,5,1,9))
+		palette.set_stylebox("pressed",node_type,_style(INK,ACCENT,5,1,9))
 		palette.set_stylebox("disabled",node_type,_style(PANEL,EDGE,5,1,9))
-		var focus := _style(Color.TRANSPARENT,Color("#83a4a9"),5,2)
+		var focus := _style(Color.TRANSPARENT,Color("#8a8a8a"),5,2)
 		palette.set_stylebox("focus",node_type,focus)
-	_theme_button_role(palette,ButtonRole.PRIMARY,Color("#284548"),Color("#52767a"))
-	_theme_button_role(palette,ButtonRole.SELECTED,LIFT,Color("#70979b"))
+	_theme_button_role(palette,ButtonRole.PRIMARY,Color("#303030"),Color("#646464"))
+	_theme_button_role(palette,ButtonRole.SELECTED,LIFT,Color("#858585"))
 	_theme_button_role(palette,ButtonRole.DANGER,Color("#402529"),Color("#8b5c60"))
-	palette.set_stylebox("panel","PopupMenu",_style(LIFT,CYAN,5,1,7))
+	palette.set_stylebox("panel","PopupMenu",_style(LIFT,ACCENT,5,1,7))
 	palette.set_stylebox("hover","PopupMenu",_style(EDGE,EDGE,3))
 	palette.set_color("font_color","PopupMenu",TEXT)
 	palette.set_color("font_hover_color","PopupMenu",LIME)
