@@ -779,7 +779,7 @@ func _reveal() -> void:
 	for dy in range(-radius,radius + 1):
 		for dx in range(-radius,radius + 1):
 			var point := position + Vector2i(dx,dy)
-			if absi(dx) + absi(dy) <= radius and point.x >= 0 and point.y >= 0 and point.y < data.map.size() and point.x < data.map[point.y].length():
+			if point.x >= 0 and point.y >= 0 and point.y < data.map.size() and point.x < data.map[point.y].length():
 				discovered[point] = true
 
 func _can_explore() -> bool:

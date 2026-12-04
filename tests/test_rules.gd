@@ -47,6 +47,7 @@ func _run() -> void:
 	_test_independent_limits()
 	_test_shared_protocol_budget()
 	_test_persistence()
+	_test_diagonal_visibility()
 	_test_return()
 	_test_shortage()
 	_test_return_after_rewards()
@@ -106,7 +107,8 @@ func _session(quiet := true):
 # REQ-037-S02
 func _test_battle_formation() -> void:
 	var config := _data()
-	var group := ["runner","scout","drone","ai"]
+	var group := ["runner","scout","drone"]
+	var sizes := group.map(func(key): return _configured_enemy_size(config,key))
 	var snapshots := []
 	for run_seed in [71,71,72]:
 		var game = session_script.new(config,run_seed)
@@ -115,14 +117,16 @@ func _test_battle_formation() -> void:
 			game.active.append(key)
 			game._init_character(key)
 		var rolls: Array = [game._encounter_rng.state,game._loot_rng.state,game._compute_drop_rng.state]
-		_expect(game.start_battle(group,false),"配置を伴う戦闘を開始する")
+		if not game.start_battle(group,false):
+			_expect(false,"配置を伴う戦闘を開始する")
+			return
 		var battle = game.combat
 		var friendly: Array = battle.allies.map(func(actor): return actor.get("formation_cell"))
 		var hostile: Array = battle.enemies.map(func(actor): return actor.get("formation_cell"))
 		_expect(friendly == [Vector2i(1,2),Vector2i(0,0),Vector2i(0,4)],"初期位置を重複しない3段にする")
 		_check_formation_footprints(friendly,Vector2i(3,6))
-		_check_formation_footprints(hostile,Vector2i(8,6),[Vector2i(2,2),Vector2i(2,2),Vector2i(2,2),Vector2i(4,4)])
-		_expect(battle.enemies.map(func(actor): return actor.get("formation_size")) == [Vector2i(2,2),Vector2i(2,2),Vector2i(2,2),Vector2i(4,4)],"強敵は調整データの面積を占有する")
+		_check_formation_footprints(hostile,Vector2i(8,6),sizes)
+		_expect(battle.enemies.map(func(actor): return actor.get("formation_size")) == sizes,"敵は調整データの面積を占有する")
 		_expect(rolls == [game._encounter_rng.state,game._loot_rng.state,game._compute_drop_rng.state],
 			"配置で既存の乱数を進めない")
 		for index in 5:
@@ -132,6 +136,35 @@ func _test_battle_formation() -> void:
 		snapshots.append([hostile,battle.history.duplicate(true)])
 	_expect(snapshots[0][0] == snapshots[1][0] and snapshots[1][0] != snapshots[2][0],"シードで再現し、別シードでは配置が変わる")
 	_expect(snapshots[1][1] == snapshots[2][1],"配置が異なっても対象、ダメージや行動順は同じ")
+
+	var previous_area := 0
+	for key in ["scout","runner","drone","sentinel","warden","patrol","ai"]:
+		var size := _configured_enemy_size(config,key)
+		var area := size.x * size.y
+		_expect(area >= 4 and area > previous_area,"敵が強くなるほど占有面積が増える: " + key)
+		previous_area = area
+	var groups := [config.boss_group]
+	for post: Dictionary in config.guard_posts.values():
+		groups.append([post.enemy])
+	for region: Dictionary in config.regions:
+		groups.append_array(region.groups)
+		if region.has("patrol_group"):
+			groups.append(region.patrol_group)
+	var tested := {}
+	for encounter: Array in groups:
+		if tested.has(encounter):
+			continue
+		tested[encounter] = true
+		var sample = session_script.new(config,72)
+		if not sample.start_battle(encounter,false):
+			_expect(false,"実際の遭遇グループを配置する: " + str(encounter))
+			continue
+		var actors: Array = sample.combat.enemies
+		var expected := encounter.map(func(key): return _configured_enemy_size(config,key))
+		_expect(actors.map(func(actor): return actor.key) == encounter
+			and actors.map(func(actor): return actor.formation_size) == expected,
+			"実際の遭遇グループで同種の複数体も出現順に置く: " + str(encounter))
+		_check_formation_footprints(actors.map(func(actor): return actor.formation_cell),Vector2i(8,6),expected)
 
 	var full = session_script.new(config,72)
 	var crowd := []
@@ -145,6 +178,10 @@ func _test_battle_formation() -> void:
 	var positions: Array = full.combat.enemies.map(func(actor): return actor.get("formation_cell"))
 	_check_formation_footprints(positions,Vector2i(8,6))
 	_expect(positions.size() == 12,"12体は2×2ずつ盤面を埋める")
+
+func _configured_enemy_size(config: Dictionary, key: String) -> Vector2i:
+	var size: Array = config.enemies[key].get("footprint",[2,2])
+	return Vector2i(int(size[0]),int(size[1]))
 
 # REQ-038-S02
 func _test_unit_formation() -> void:
@@ -895,6 +932,22 @@ func _test_shared_protocol_budget() -> void:
 		and game.stats("sift").slots == initial.slots + int(game.data.items.slots.value)
 		and game.stats("sift").triggers == initial.triggers + int(game.data.items.actions.value),
 		"十分な共有予算では両方を採用し、プロトコルとトリガーに独立した効果を得る")
+
+# REQ-005-S02
+func _test_diagonal_visibility() -> void:
+	var game = _session()
+	var initial := [Vector2i(0,0),Vector2i(1,0),Vector2i(2,0),Vector2i(0,1),Vector2i(1,1),
+		Vector2i(2,1),Vector2i(0,2),Vector2i(1,2),Vector2i(2,2)]
+	_expect(game.discovered.size() == initial.size() and initial.all(func(point): return game.discovered.has(point)),
+		"開始時は斜めを含む周囲8マスと現在地が見える")
+	_expect(game.move(Vector2i.DOWN),"上下左右の移動は従来どおり")
+	var visible := initial + [Vector2i(0,3),Vector2i(1,3),Vector2i(2,3)]
+	_expect(game.discovered.size() == visible.size() and visible.all(func(point): return game.discovered.has(point)),
+		"移動後も斜めを含む周囲が見え、以前の発見範囲は残る")
+	var energy: int = game.maintenance
+	_expect(not game.move(Vector2i(1,1)) and game.position == Vector2i(1,2) and game.maintenance == energy,
+		"斜めの通路が見えても直接進めない")
+
 
 # REQ-005-S01
 func _test_persistence() -> void:
@@ -1835,7 +1888,7 @@ func _test_early_patrol() -> void:
 		total += 1
 		var replay = session_script.new(config,seed)
 		replay.move(Vector2i.RIGHT)
-		_expect(sample.combat.enemies[0].get("formation_size") == Vector2i(3,2) and sample.combat.get("opening_seconds") > 0
+		_expect(sample.combat.enemies[0].get("formation_size") == _configured_enemy_size(config,"patrol") and sample.combat.get("opening_seconds") > 0
 			and replay.combat.enemies[0].key == "patrol","序盤の強敵は大きく、猶予があり、再現できる")
 		_settle(sample)
 		_expect(sample.summary.result == "wipe","初期ユニットと初期装備では強敵に勝てない")

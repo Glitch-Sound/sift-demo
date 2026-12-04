@@ -4,6 +4,12 @@ extends Control
 enum Kind { UNIT, ENEMY }
 
 const NAMESPACE := {Kind.UNIT:"unit",Kind.ENEMY:"enemy"}
+const UNIT_COLORS := {
+	"sift":Color("#76b9b5"),
+	"patch":Color("#cea774"),
+	"pulse":Color("#b2a0db"),
+}
+const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
 var polygons: Array
 var _ink: Color
@@ -15,6 +21,10 @@ func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	custom_minimum_size = Vector2(edge,edge)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
+
+## ユニットの識別子から、表示場所や稼働順に依存しない色を返す。
+static func unit_color(key: String) -> Color:
+	return UNIT_COLORS.get(key,DEFAULT_UNIT_COLOR)
 
 ## 同じ識別子と種類から単位正方形内の図形を返す。
 static func shape_for(key: String, kind: Kind) -> Array:

@@ -14,6 +14,7 @@ var display_probe := false
 var window_probe := false
 var reports: Array[String] = []
 var roster_marks := {}
+var roster_mark_colors := {}
 var initial_mark: Array = []
 var enemy_marks := {}
 var checked_actions := {}
@@ -2064,13 +2065,17 @@ func _capture_partial_capacity() -> void:
 func _record_roster_marks() -> void:
 	for key in ["sift","pulse"]:
 		roster_marks[key] = _crest_shape("RosterCrest_" + key)
+		roster_mark_colors[key] = _crest_ink("RosterCrest_" + key)
+	_expect(roster_mark_colors.sift.a > 0.0 and roster_mark_colors.pulse.a > 0.0
+		and roster_mark_colors.sift != roster_mark_colors.pulse,"並んでいるユニットの紋を色でも区別する")
 	_expect(not roster_marks.sift.is_empty() and not roster_marks.pulse.is_empty() and roster_marks.sift != roster_marks.pulse,"並んでいるユニットの紋を形で区別する")
 	var patch := Crest.shape_for("patch",Crest.Kind.UNIT)
 	_expect(patch != roster_marks.sift and patch != roster_marks.pulse,"修復ユニットを含む既定の3体を区別する")
 
 func _check_roster_marks(prefix: String) -> void:
 	for key in roster_marks:
-		_expect(not roster_marks[key].is_empty() and roster_marks[key] == _crest_shape(prefix + key),"別の画面でもユニット %s の紋を照合する" % key)
+		_expect(not roster_marks[key].is_empty() and roster_marks[key] == _crest_shape(prefix + key)
+			and roster_mark_colors[key] == _crest_ink(prefix + key),"別の画面でもユニット %s の紋の形と色が一致する" % key)
 
 # REQ-024-S02
 func _crest_shape(identifier: String) -> Array:
@@ -2079,6 +2084,10 @@ func _crest_shape(identifier: String) -> Array:
 		return []
 	var polygons: Variant = mark.get("polygons")
 	return polygons if polygons is Array else []
+
+func _crest_ink(identifier: String) -> Color:
+	var mark := screen.find_child(identifier,true,false) as Crest
+	return mark.get("_ink") if mark != null else Color.TRANSPARENT
 
 # REQ-017-S08
 func _check_report_metrics(report: Dictionary) -> void:
@@ -2089,7 +2098,8 @@ func _check_report_metrics(report: Dictionary) -> void:
 	var colors := []
 	for key in report.metrics:
 		var swatch := screen.find_child("ReportSwatch_" + key,true,false) as ColorRect
-		_expect(swatch != null and swatch.color == ring.call("member_color",key) and not colors.has(swatch.color),
+		_expect(swatch != null and swatch.color == ring.call("member_color",key)
+			and swatch.color == _crest_ink("ReportCrest_" + key) and not colors.has(swatch.color),
 			"ユニットの色は各リングと凡例で一致し、同じクラスタで区別する: " + key)
 		if swatch != null:
 			colors.append(swatch.color)
@@ -2550,7 +2560,8 @@ func _check_battle_formation() -> void:
 		var actors: Array = screen.game.combat.allies if ally else screen.game.combat.enemies
 		for actor: Dictionary in actors:
 			var cell: Vector2i = actor.formation_cell
-			var expected := Vector2i(3,2) if actor.key == "patrol" else Vector2i(2,2)
+			var size: Array = [2,2] if ally else screen.game.data.enemies[actor.key].get("footprint",[2,2])
+			var expected := Vector2i(int(size[0]),int(size[1]))
 			var mark := board.get_parent().find_child("FormationCrest_%s_%d" % [side,actor.row],true,false) as Control
 			var corner := board.get_child(cell.y * columns + cell.x) as Control
 			var opposite := board.get_child((cell.y + expected.y - 1) * columns + cell.x + expected.x - 1) as Control
@@ -2873,8 +2884,16 @@ func _check_attack_cue(index: int) -> void:
 	var team := "enemy" if index == 1 else "ally"
 	_expect(event.team == team and event.kind == "attack","味方、敵、味方の順に攻撃する")
 	var cue := rows.get_child(-1).get_node("BattleEventMarker") as ColorRect
-	var hp := screen.find_child("FighterHp_%s_0" % team,true,false) as Label
-	_expect(cue.color == hp.get_theme_color("font_color"),"最新攻撃の罫線は該当陣営の HP と同じ色")
+	var expected := Color("#ff9b91") if team == "enemy" else Color("#8be3de")
+	_expect(cue.color == expected,"最新攻撃の罫線は敵攻撃だけ赤")
+	if team == "enemy":
+		var hp := screen.find_child("FighterHp_enemy_0",true,false) as Label
+		var ink := hp.get_theme_color("font_color")
+		var lightest := maxf(ink.r,maxf(ink.g,ink.b))
+		var darkest := minf(ink.r,minf(ink.g,ink.b))
+		_expect(darkest >= 0.8 and lightest - darkest <= 0.06
+			and ink == _crest_ink("EnemyCrest_0") and ink == _crest_ink("FormationCrest_enemy_0"),
+			"敵の HP と紋を白系で揃え、攻撃の警告色とは区別する")
 
 func _legend_uses_svg(kind: String, asset: String) -> bool:
 	var badge := screen.find_child("Legend_" + kind,true,false) as Control

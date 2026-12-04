@@ -34,6 +34,7 @@ const CYAN := Color("#8be3de")
 const LIME := Color("#d9ef9e")
 const AMBER := Color("#ffc782")
 const RED := Color("#ff9b91")
+const ENEMY_WHITE := Color("#d9dfe4")
 const BUTTON_ROLES := {
 	ButtonRole.PRIMARY: &"PrimaryAction",
 	ButtonRole.SELECTED: &"SelectedAction",
@@ -1541,7 +1542,7 @@ func _unit_formation() -> void:
 			if not draft.is_empty():
 				targets.append(cell)
 	for key in game.active:
-		_formation_emblem(field,_formation_draft[key],pitch,key,Crest.Kind.UNIT,CYAN,
+		_formation_emblem(field,_formation_draft[key],pitch,key,Crest.Kind.UNIT,
 			"EditFormationCrest_" + key,EDIT_FORMATION_CREST_EDGE * zoom,true,key == _formation_selected)
 	for cell in targets:
 		var mark := Panel.new()
@@ -2102,10 +2103,10 @@ func _battle() -> void:
 		digits = maxi(digits,str(actor.max_hp).length())
 	var hp_font := get_theme_default_font()
 	var hp_width := ceilf(hp_font.get_string_size("0".repeat(digits),HORIZONTAL_ALIGNMENT_LEFT,-1,BATTLE_INFO_FONT).x)
-	_fighters(formation,battle.allies,CYAN,hp_width,true)
+	_fighters(formation,battle.allies,hp_width,true)
 	_formation_board(formation,battle.allies,true)
 	_formation_board(formation,battle.enemies,false)
-	_fighters(formation,battle.enemies,RED,hp_width)
+	_fighters(formation,battle.enemies,hp_width)
 	var card := _card(panel,PANEL,EDGE,12)
 	card.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if battle.history.is_empty():
@@ -2180,13 +2181,12 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 		tile.add_theme_stylebox_override("panel",_style(INK,EDGE,2))
 		grid.add_child(tile)
 	var field := grid.get_parent() as Control
-	var color := CYAN if allied else RED
 	var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 	for actor: Dictionary in actors:
 		var footprint: Vector2i = actor.get("formation_size",Formation.UNIT_SIZE)
 		var scale := sqrt(float(footprint.x * footprint.y) / 4.0)
 		var crest_edge := mini(roundi(BATTLE_FORMATION_CREST_EDGE * scale),mini(footprint.x,footprint.y) * (BATTLE_CELL_EDGE + BATTLE_CELL_GAP) - BATTLE_CELL_GAP - 2)
-		_formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,color,
+		_formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,
 			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,int(actor.hp) > 0,false,footprint)
 
 func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier: String) -> GridContainer:
@@ -2202,7 +2202,8 @@ func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier
 	return grid
 
 func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
-		color: Color, identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE) -> void:
+		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE) -> void:
+	var color := _identity_ink(key,kind)
 	var frame := Panel.new()
 	frame.position = Vector2(cell) * pitch
 	frame.size = Vector2(footprint) * pitch - Vector2.ONE * BATTLE_CELL_GAP
@@ -2219,7 +2220,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 	if not alive:
 		mark.modulate.a = 0.32
 
-func _fighters(parent: Control, actors: Array, color: Color, hp_width: float, allied := false) -> void:
+func _fighters(parent: Control, actors: Array, hp_width: float, allied := false) -> void:
 	var card := _card(parent,PANEL,EDGE,8)
 	card.get_parent().custom_minimum_size.x = BATTLE_INFO_WIDTH
 	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
@@ -2237,6 +2238,7 @@ func _fighters(parent: Control, actors: Array, color: Color, hp_width: float, al
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var hp := _row(line,3)
+		var color := _identity_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY)
 		var health := _label(hp,"HP",BATTLE_INFO_FONT,color)
 		health.name = "FighterHp_" + suffix
 		health.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2522,9 +2524,11 @@ func _fit_overlay(box: PanelContainer, minimum: Vector2) -> void:
 	var preferred := minimum.max(_screen.size * Vector2(0.74,0.78))
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
+func _identity_ink(key: String, kind: Crest.Kind) -> Color:
+	return Crest.unit_color(key) if kind == Crest.Kind.UNIT else ENEMY_WHITE
+
 func _crest(parent: Control, key: String, kind: Crest.Kind, identifier: String, edge: int) -> Crest:
-	var colors := {Crest.Kind.UNIT:CYAN,Crest.Kind.ENEMY:RED}
-	var mark := Crest.new(key,kind,colors[kind],edge)
+	var mark := Crest.new(key,kind,_identity_ink(key,kind),edge)
 	mark.name = identifier
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	parent.add_child(mark)

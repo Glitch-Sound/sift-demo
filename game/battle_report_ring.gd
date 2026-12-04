@@ -6,14 +6,13 @@ const METRICS := {
 	"taken":["被ダメージ",Color("#a66c6c")],
 	"healing":["回復",Color("#779d68")],
 }
-const MEMBER_COLORS := [Color("#8be3de"),Color("#ffc782"),Color("#c0b6f4")]
+const Crest := preload("res://game/crest.gd")
 const METRIC_RADIUS := 0.74
 const MEMBER_RADIUS := 0.88
 const STROKE := 5.5
 const SECTOR_GAP := 0.0025
 
 var totals: Dictionary[String,int] = {}
-var _member_colors: Dictionary[String,Color] = {}
 var _rings: Dictionary[String,Array] = {}
 
 ## metrics は戦闘に参加したユニットIDとその実績を出撃順に並べた辞書。
@@ -21,8 +20,6 @@ func _init(metrics: Dictionary) -> void:
 	custom_minimum_size = Vector2(148,148)
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for member in metrics:
-		_member_colors[member] = MEMBER_COLORS[_member_colors.size() % MEMBER_COLORS.size()]
 	for field in METRICS:
 		var total := 0
 		for actor in metrics.values():
@@ -44,7 +41,7 @@ func _init(metrics: Dictionary) -> void:
 
 ## 戦闘に参加したユニットIDの、全指標で共通の色を返す。
 func member_color(member: String) -> Color:
-	return _member_colors[member]
+	return Crest.unit_color(member)
 
 ## 指標の内円の区画を、全円を1とする始点と終点で返す。
 func metric_span(field: String) -> Vector2:
