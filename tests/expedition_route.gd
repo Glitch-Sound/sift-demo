@@ -5,7 +5,7 @@ const Session := preload("res://game/session.gd")
 const Tuning := preload("res://game/tuning.gd")
 const AI := Vector2i(17,1)
 const HOME := Vector2i(1,1)
-const PULSE := Vector2i(6,1)
+const PULSE := Vector2i(21,8)
 const PATCH := Vector2i(2,5)
 const KEEP := ["force","actions","scatter","cells","maintenance_cell","coil","reinforced_mesh","repair_cache","capacitor","phase_lance","flux_core"]
 
@@ -29,55 +29,50 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	_equip("actions","sift")
 	game.set_trigger("sift",0,"ally_hp_cross_below","heal")
 	game.move_line("sift",1,-1)
-	if not _walk([Vector2i(2,1),Vector2i(3,1),Vector2i(4,1),Vector2i(5,1),PULSE]) or not _checkpoint():
+	if not _walk([Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),PATCH]) or not _checkpoint():
 		return false
-	game.set_active("pulse",true)
-	game.set_line("pulse",0,"enemy","skill:surge")
-	if not _walk([Vector2i(5,1),Vector2i(5,2),Vector2i(5,3),Vector2i(5,4),Vector2i(5,5),Vector2i(4,5),Vector2i(3,5),PATCH]) or not _checkpoint():
-		return false
-	_allocate_expedition(17,1)
+	_allocate_expedition(19,1)
 	game.set_active("patch",true)
 	game.set_line("patch",0,"low","skill:mend")
+	var cache := _east_from(3,5,5)
+	if take_supplies:
+		cache += [Vector2i(6,5),Vector2i(6,6),Vector2i(7,6),Vector2i(8,6)]
+	if not _walk(cache) or not _return():
+		return false
 	_weapon("scatter","patch",1)
 	_equip("cells","sift")
+	var east := _east_from(3,11,5) + [Vector2i(11,4),Vector2i(12,4),Vector2i(12,5)]
+	if not _walk(east) or not _walk(_east_from(13,21,5) + [Vector2i(21,6),Vector2i(21,7),PULSE]) or not _checkpoint():
+		return false
+	_allocate_expedition(23,0)
+	game.set_active("pulse",true)
+	game.set_line("pulse",0,"enemy","skill:surge")
 	_equip("force","pulse")
-	var reserve_outing := [Vector2i(3,5),Vector2i(4,5),Vector2i(5,5),Vector2i(6,5),Vector2i(6,6),Vector2i(7,6),Vector2i(8,6)]
-	if take_supplies and (not _walk(reserve_outing) or not _return()):
-		return false
-	if not _walk(_east_from(3,11,5)) or not _checkpoint():
-		return false
-	if not _walk([Vector2i(11,4),Vector2i(12,4),Vector2i(12,5),Vector2i(13,5),Vector2i(14,5),Vector2i(15,5)]) or not _checkpoint():
-		return false
-	var cooling := _east_from(16,21,5) + [Vector2i(21,6),Vector2i(21,7),Vector2i(21,8)]
-	if not _walk(cooling) or not _checkpoint():
-		return false
-	# 更新済みの初期武器は評価ルートの所持品に残さない。
-	for item in game.inventory:
-		if item.owner == "patch" and item.key == game.data.characters.patch.get("starting_weapon"):
-			var starter_id: int = item.id
-			if game.unequip(starter_id):
-				game.discard_reserve(starter_id)
-			break
-	_weapon("coil","patch",1)
 	_equip("reinforced_mesh","pulse")
-
+	_weapon("coil","patch",1)
 	var side := [Vector2i(22,8),Vector2i(23,8),Vector2i(23,9),Vector2i(23,10),Vector2i(24,10),Vector2i(25,10),
 		Vector2i(26,10),Vector2i(26,9),Vector2i(26,8)]
-	if not _walk(side + _east_from(27,29,8)) or not _checkpoint():
-		return false
-	_equip("capacitor","party")
-	_equip("repair_cache","patch")
-	game.set_line("patch",0,"low","skill:restore")
-	if not _walk([Vector2i(29,7),Vector2i(29,6),Vector2i(29,5),Vector2i(29,4),Vector2i(29,3),Vector2i(29,2)]) or not _checkpoint():
-		return false
-	_weapon("phase_lance","pulse",0)
-	game.set_line("pulse",1,"enemy","skill:surge")
+	var bottom := _east_from(22,29,8)
+	var right := [Vector2i(29,7),Vector2i(29,6),Vector2i(29,5),Vector2i(29,4),Vector2i(29,3),Vector2i(29,2)]
 	var core := [Vector2i(28,2),Vector2i(27,2),Vector2i(27,1),Vector2i(26,1),Vector2i(25,1),Vector2i(24,1),
-		Vector2i(24,2),Vector2i(23,2),Vector2i(22,2)]
-	if not _walk(core) or not _checkpoint():
-		return false
-	_equip("flux_core","pulse")
-	return _walk([Vector2i(21,2),Vector2i(20,2),Vector2i(19,2),Vector2i(18,2),Vector2i(17,2)]) and (stop_before_ai or _walk([AI]))
+		Vector2i(24,2),Vector2i(23,2),Vector2i(22,2),Vector2i(21,2),Vector2i(20,2),Vector2i(19,2)]
+	if take_supplies:
+		if not _walk(side) or not _return():
+			return false
+		_equip("capacitor","party")
+		_equip("repair_cache","patch")
+		_allocate_expedition(8,0,14)
+		if not _walk(bottom + right + core) or not _return():
+			return false
+		_equip("flux_core","pulse")
+		_weapon("phase_lance","pulse",0)
+		game.set_line("pulse",1,"enemy","skill:surge")
+		if game.available_actions("patch").has("skill:restore"):
+			game.set_line("patch",0,"low","skill:restore")
+		if game.stats("pulse").level < 6:
+			if not _walk(bottom + right) or not _return():
+				return false
+	return _walk(bottom + right + core + [Vector2i(18,2),Vector2i(17,2)]) and (stop_before_ai or _walk([AI]))
 
 ## 報酬まで精算し、全滅や自動帰還がなければ真を返す。
 func settle() -> bool:
@@ -143,13 +138,14 @@ func _checkpoint() -> bool:
 	relays += 1
 	return _return()
 
-func _allocate_expedition(energy: int, network: int) -> void:
+func _allocate_expedition(energy: int, network: int, storage := 0) -> void:
 	var amount := energy + network
 	var budget := game.capacity_budget()
 	budget.software -= amount
 	budget.skill -= amount
 	budget.hardware += amount
-	budget.maintenance += energy
+	budget.maintenance += energy + storage
+	budget.storage -= storage
 	budget.facility += network
 	game.apply_capacity_plan(budget)
 

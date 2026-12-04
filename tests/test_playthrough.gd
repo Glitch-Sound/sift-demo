@@ -1,5 +1,6 @@
 extends SceneTree
 
+const NearRecruit := preload("res://tests/near_recruit_fixture.gd")
 const Expedition := preload("res://tests/expedition_route.gd")
 const Crest := preload("res://game/crest.gd")
 const Combat := preload("res://game/combat.gd")
@@ -144,6 +145,7 @@ func _play() -> void:
 	if display_probe:
 		root.mode = Window.MODE_FULLSCREEN
 		_expect(await _wait_for_display(Window.MODE_FULLSCREEN),"全画面で探索と最初の戦闘を操作する")
+	tuning = NearRecruit.apply(game.data)
 	await _tile(2,1)
 	await _battle(true)
 	await _check_resource_readonly()
@@ -214,7 +216,7 @@ func _play() -> void:
 	screen.game = game
 	screen._render()
 	await _frames()
-	_expect(expedition.relays > 2 and expedition.acquisitions.has("coil") and expedition.elite_encounters > 0,
+	_expect(expedition.relays == game.data.facilities.size()-1 and expedition.acquisitions.has("coil") and expedition.elite_encounters > 0,
 		"新区画のノード、新モジュール、強敵を一度の試走で確認する")
 	_expect(game.active.size() == 3 and game.registered_base.x > 16,"3ユニットを稼働し、東のノードを帰還先にする")
 	var ai_tile := screen.find_child("Tile_%d_%d" % [Expedition.AI.x,Expedition.AI.y],true,false) as Control
@@ -1184,6 +1186,7 @@ func _check_storage_switches() -> void:
 # REQ-028-S02
 func _check_field_recruitment() -> void:
 	screen._start()
+	NearRecruit.apply(screen.game.data)
 	await _frames()
 	var game = screen.game
 	for region in game.data.regions:
@@ -1247,6 +1250,7 @@ func _check_field_recruitment() -> void:
 		and _label("FighterName_ally_1").strip_edges() == "PULSE","次戦の味方欄で追加したユニットを確認できる")
 	await _capture("field-enlisted-battle-800x540")
 	screen._start()
+	NearRecruit.apply(screen.game.data)
 	await _frames()
 	game = screen.game
 	for region in game.data.regions:
@@ -1280,6 +1284,7 @@ func _reach_repair_facility() -> void:
 # REQ-025-S01, REQ-022-S05
 func _check_facility_map_states() -> void:
 	screen._start()
+	NearRecruit.apply(screen.game.data)
 	await _frames()
 	var game = screen.game
 	# 状態表示を検証する経路では戦闘を無効にする。
@@ -2923,7 +2928,7 @@ func _check_compute_hud() -> void:
 	var game = screen.game
 	game.compute_held = 75
 	game.cycles = 2
-	var observer := Vector2i(6,1)
+	var observer := Vector2i(2,5)
 	game.owned_facilities[observer] = true
 	game.connected_facilities[observer] = true
 	game.discovered[observer] = true

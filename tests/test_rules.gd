@@ -1,5 +1,6 @@
 extends SceneTree
 
+const NearRecruit := preload("res://tests/near_recruit_fixture.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 
@@ -96,7 +97,7 @@ func _data() -> Dictionary:
 	return tuning_script.read().data
 
 func _session(quiet := true):
-	var data := _data()
+	var data := NearRecruit.apply(_data())
 	if quiet:
 		for region in data.regions:
 			region.chance = 0
@@ -396,7 +397,7 @@ func _test_allocations() -> void:
 
 # REQ-001-S04, REQ-025-S01
 func _test_capacity_budget_transfer() -> void:
-	var data := _data()
+	var data := NearRecruit.apply(_data())
 	for region in data.regions:
 		region.chance = 0
 	data.capacity = 20
@@ -1256,7 +1257,7 @@ func _test_compute_drops() -> void:
 
 # REQ-032-S02, REQ-032-S03, REQ-032-S04
 func _test_compute_intake() -> void:
-	var config := _data()
+	var config := NearRecruit.apply(_data())
 	if not _require_compute(config):
 		return
 	var game = session_script.new(config,77)
@@ -1784,7 +1785,8 @@ func _test_action_effect() -> void:
 # REQ-008-S04
 func _test_relay_without_recruit() -> void:
 	var game = _session()
-	var relay := Vector2i(11,5)
+	var relay := Vector2i(2,5)
+	game.data.facilities["2,5"].recruit = ""
 	var before: int = game.total_capacity()
 	game.position = relay + Vector2i.LEFT
 	var arrived: bool = game.move(Vector2i.RIGHT)
