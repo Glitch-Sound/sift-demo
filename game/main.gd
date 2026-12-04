@@ -117,7 +117,9 @@ var _map_area: Control
 var _map_grid: GridContainer
 var _map_edge := MIN_TILE_EDGE
 var _map_zoom := 1.0
+var _active_touches: Dictionary[int,bool] = {}
 var _map_touches: Dictionary[int,Vector2] = {}
+var _map_emulated_press := false
 var _map_touch_start := Vector2.ZERO
 var _map_touch_is_tap := false
 var _editor := false
@@ -888,14 +890,26 @@ func _zoom_map(factor: float) -> void:
 	_place_map()
 
 func _handle_map_input(event: InputEvent) -> bool:
-	if not is_instance_valid(_map_area) or not _map_area.can_process() or is_instance_valid(_coach_overlay):
+	# 地図外で先に押された指も、単独タップの判定に含める。
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			_active_touches[event.index] = true
+		else:
+			_active_touches.erase(event.index)
+	var enabled := is_instance_valid(_map_area) and _map_area.can_process() and not is_instance_valid(_coach_overlay)
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
+		# 地図が受け取った疑似マウスの押下と解放だけを対で消費する。
+		if event.pressed:
+			_map_emulated_press = enabled and _map_area.get_global_rect().has_point(event.position)
+			return _map_emulated_press
+		var handled := _map_emulated_press
+		_map_emulated_press = false
+		return handled
+	if not enabled:
 		return false
 	var area := _map_area.get_global_rect()
 	if event is InputEventMouseButton:
 		var over_map := area.has_point(event.position)
-		if event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
-			# タップは ScreenTouch の離した時だけ処理する。
-			return over_map or not _map_touches.is_empty()
 		if over_map and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_zoom_map(MAP_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/MAP_ZOOM_STEP)
 			return true
@@ -904,12 +918,12 @@ func _handle_map_input(event: InputEvent) -> bool:
 			_zoom_map(event.factor)
 		return true
 	elif event is InputEventScreenTouch:
-		if event.pressed:
+		if event.pressed and not event.canceled:
 			if _map_touches.is_empty():
 				if not area.has_point(event.position):
 					return false
 				_map_touch_start = event.position
-				_map_touch_is_tap = true
+				_map_touch_is_tap = _active_touches.size() == 1
 			else:
 				_map_touch_is_tap = false
 			_map_touches[event.index] = event.position

@@ -1876,6 +1876,19 @@ func _check_map_zoom() -> void:
 	_map_touch(0,first,false)
 	_map_touch(1,second,false)
 	_expect([game.position,game.maintenance,game.discovered] == state,"最初の指を先に離した場合も移動しない")
+	area = screen.find_child("MapArea",true,false) as Control
+	var outside := Vector2(area.global_position.x-2.0,first.y)
+	_map_touch(0,outside,true)
+	_map_touch(1,first,true)
+	drag = InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = outside - Vector2(5,0)
+	root.push_input(drag,true)
+	_map_touch(1,first,false)
+	_map_touch(0,drag.position,false)
+	if not _expect([game.position,game.maintenance,game.discovered] == state,
+			"地図外に先に置いた指があるとき、地図内の指を離しても移動しない"):
+		return
 	for i in 16:
 		_map_wheel(center,MOUSE_BUTTON_WHEEL_UP)
 	area = screen.find_child("MapArea",true,false) as Control
