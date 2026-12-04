@@ -81,6 +81,7 @@ func _run() -> void:
 	_test_wipe()
 	_test_escape()
 	_test_unit_growth()
+	_test_level_xp_table()
 	_test_no_growth()
 	_test_action_miss()
 	_test_action_effect()
@@ -1105,7 +1106,7 @@ func _test_south_loop() -> void:
 	_expect(not game.discovered.has(cache),"南の新しい固定アーカイブは最初は未踏")
 	_expect(_walk_steps(game,branch) and game.move(cache - game.position) and game.position == cache,
 		"修復ノードから11歩で南の追加アーカイブに到達する")
-	_expect(game.loot == ["cells","patch_kit"],"南の新しい箱に増設セルと修復ルーチンがある")
+	_expect(game.loot == game.data.chests["8,10"],"南の固定アーカイブは設定された候補を開く")
 	_skip_loot(game)
 	game.return_to_base()
 	_expect(game.discovered.has(cache) and game.emptied_chests.has(cache),"帰還後も新しいマスの発見と開封を保持する")
@@ -1389,6 +1390,20 @@ func _test_tuning() -> void:
 	var result: Dictionary = tuning_script.read(path)
 	var game = session_script.new(result.data, 371)
 	_expect(int(game.data.capacity) == int(config.capacity) and game.seed == 371, "変更したファイルと指定したシードを使う")
+	var shipped_progression: Dictionary = config.progression.duplicate(true)
+	config.progression = {"level_cap":4,"xp_per_win":2,"xp_first":3,"xp_increment":2,"capacity_per_level":2}
+	file = FileAccess.open(path,FileAccess.WRITE)
+	file.store_string(JSON.stringify(config))
+	file.close()
+	result = tuning_script.read(path)
+	_expect(result.error.is_empty() and result.data.progression.xp_by_level == [3,5,7],"旧調整ファイルの経験値を同じ一覧に変換する")
+	for thresholds in [[3,5],[3,0,7],[3,4.5,7]]:
+		config.progression.xp_by_level = thresholds
+		file = FileAccess.open(path,FileAccess.WRITE)
+		file.store_string(JSON.stringify(config))
+		file.close()
+		_expect(tuning_script.read(path).error.begins_with("必要経験値"),"欠けた値、ゼロ、小数の必要経験値を拒否する")
+	config.progression = shipped_progression
 	for scenario in [[0,false],[1.5,false],[int(config.capacity),false],[2,true]]:
 		config.facilities["1,1"].connection_cost = scenario[0]
 		file = FileAccess.open(path,FileAccess.WRITE)
@@ -1745,9 +1760,8 @@ func _test_unit_growth() -> void:
 		return
 	game.recruited.append("pulse")
 	game._init_character("pulse")
-	game.data.progression.xp_first = 1
+	game.data.progression.xp_by_level = [1,2,3,4,5,6,7]
 	game.data.progression.xp_per_win = 1
-	game.data.progression.xp_increment = 1
 	game.data.progression.level_cap = 8
 	game.data.characters.sift.growth.hp = 3
 	game.data.characters.sift.growth.attack = 1.5
@@ -1773,6 +1787,23 @@ func _test_unit_growth() -> void:
 	_expect(capped.level == 4 and capped.xp == 0 and capped.attack == before.attack + 4
 		and game.hp.sift == 0 and game.summary.capacity_gained == 2 * int(game.data.progression.capacity_per_level),
 		"連続レベルアップは成長小数を累積し、戦闘不能者の成長だけでは復帰しない")
+
+# REQ-039-S03
+func _test_level_xp_table() -> void:
+	var game = _session()
+	game.data.progression.level_cap = 3
+	game.data.progression.xp_per_win = 5
+	game.data.progression.xp_by_level = [3,9]
+	_expect(game.stats("sift").xp_next == 3,"Lv1に設定した必要経験値を表示する")
+	for victory in 3:
+		game.start_battle(["scout"],false)
+		game.combat.result = "win"
+		game._settle_battle()
+		game.summary.clear()
+		game.loot.clear()
+		var stats: Dictionary = game.stats("sift")
+		var expected: Array = [[2,2,9],[2,7,9],[3,0,0]][victory]
+		_expect([stats.level,stats.xp,stats.xp_next] == expected,"各レベルの必要量と余剰経験値を反映する")
 
 # REQ-039-S02
 func _test_no_growth() -> void:

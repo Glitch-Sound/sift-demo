@@ -41,4 +41,4 @@ OpenSpec を更新した後は、`npx --no-install openspec update` で生成し
 
 ### 調整データ
 
-数値は `data/tuning.json` を正とする。現行区画のレベル上限は `progression.level_cap` で管理し、コードに固定しない。演算資源は `compute`、戦闘のモジュール候補数は `module_drops`、遭遇と報酬候補は `regions` で独立して調整する。
+数値は `data/tuning.json` を正とする。現行区画のレベル上限は `progression.level_cap`、Lv1から昇格に必要な経験値は `progression.xp_by_level` で管理する。演算資源は `compute`、戦闘のモジュール候補数は `module_drops`、遭遇と報酬候補は `regions` で独立して調整する。

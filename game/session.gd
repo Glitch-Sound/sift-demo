@@ -864,7 +864,7 @@ func _finish_if_empty() -> void:
 func _xp_needed(level: int) -> int:
 	if level >= int(data.progression.level_cap):
 		return 0
-	return int(data.progression.xp_first) + (level-1)*int(data.progression.xp_increment)
+	return int(data.progression.xp_by_level[level-1])
 
 func _award_victory(battle: Combat) -> Dictionary:
 	var awards := {}

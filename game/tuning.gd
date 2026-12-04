@@ -34,7 +34,14 @@ static func read(path := PATH) -> Dictionary:
 
 static func _upgrade_unit_growth(config: Dictionary) -> void:
 	if not config.has("progression"):
-		config.progression = {"level_cap":1,"xp_per_win":1,"xp_first":3,"xp_increment":1,"capacity_per_level":0}
+		config.progression = {"level_cap":1,"xp_per_win":1,"xp_by_level":[],"capacity_per_level":0}
+	var progression: Variant = config.progression
+	if progression is Dictionary and not progression.has("xp_by_level") \
+			and _numeric_fields(progression,{"level_cap":1,"xp_first":1,"xp_increment":0}) and progression.level_cap <= 1000:
+		var thresholds := []
+		for level in int(progression.level_cap) - 1:
+			thresholds.append(int(progression.xp_first) + level * int(progression.xp_increment))
+		progression.xp_by_level = thresholds
 	if not config.has("reliability"):
 		config.reliability = {"weapon":100,"enemy":100,"attack_skill":100,"heal":100,"guard":100,"luck_per_point":0,"dry_round_limit":3}
 	for section in ["characters","enemies"]:
@@ -149,8 +156,12 @@ static func _validate(data: Dictionary) -> String:
 		return "警備機の配置を確認する"
 	var progression: Variant = data.get("progression")
 	var reliability: Variant = data.get("reliability")
-	if not progression is Dictionary or not _numeric_fields(progression,{"level_cap":1,"xp_per_win":1,"xp_first":1,"xp_increment":0,"capacity_per_level":0}) or progression.level_cap > 1000:
+	if not progression is Dictionary or not _numeric_fields(progression,{"level_cap":1,"xp_per_win":1,"capacity_per_level":0}) or progression.level_cap > 1000:
 		return "レベル上限、経験値と容量増加の設定を確認する"
+	var thresholds: Variant = progression.get("xp_by_level")
+	if not thresholds is Array or thresholds.size() != int(progression.level_cap)-1 \
+			or thresholds.any(func(amount): return not _integer(amount,1)):
+		return "必要経験値はLv1から上限の手前まで正の整数で指定する"
 	if not reliability is Dictionary or not _numeric_fields(reliability,{"weapon":0,"enemy":0,"attack_skill":0,"heal":0,"guard":0,"luck_per_point":0,"dry_round_limit":2}):
 		return "基礎成功率とLUK補正の設定を確認する"
 	for key in ["weapon","enemy","attack_skill","heal","guard","luck_per_point"]:

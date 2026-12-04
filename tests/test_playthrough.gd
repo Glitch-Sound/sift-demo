@@ -1717,15 +1717,17 @@ func _explore_new_branch() -> void:
 	await _capture("south-cache-approach-800x540")
 	await _tile(8,10)
 	_expect(game.maintenance == before - (steps.size() + 1) * game.move_cost(),"追加区画も歩数分のエネルギーで探索する")
-	_expect(game.loot == ["cells","patch_kit"],"新しい区画のアーカイブで2候補を開く")
-	_check_reward_list(2)
-	_check_visible_controls(["LootChoice_0","LootChoice_1","ConfirmLoot"])
+	var candidates: Array = game.data.chests["8,10"]
+	_expect(game.loot == candidates,"南の固定アーカイブは設定された候補を開く")
+	_check_reward_list(candidates.size())
+	_check_visible_controls(["LootChoice_0","ConfirmLoot"])
 	await _capture("south-cache-loot-800x540")
 	var inventory_before: int = game.inventory.size()
-	await _click("LootChoice_1")
+	for index in range(1,candidates.size()):
+		await _click("LootChoice_%d" % index)
 	await _click("ConfirmLoot")
-	_expect(game.inventory.size() == inventory_before+1 and game.inventory.back().key == "cells",
-		"選んだ増設セルだけを新しい箱から取得する")
+	_expect(game.inventory.size() == inventory_before+1 and game.inventory.back().key == candidates[0],
+		"選んだモジュールだけを南のアーカイブから取得する")
 	await _click("Return")
 	_expect(game.position == Vector2i(2,5) and game.discovered.has(Vector2i(8,10))
 		and game.emptied_chests.has(Vector2i(8,10)),"帰還後も新しいマスの発見と開封を保持する")
@@ -2325,7 +2327,7 @@ func _check_unit_stat_bars() -> void:
 		return
 	var readout := screen.find_child("UnitReadout",true,false) as Label
 	var roster_name := screen.find_child("Member_sift",true,false) as Button
-	var expected_readout := "Lv.1   HP %d/%d   ·   EXP 0 / %d" % [start.hp,start.hp,config.progression.xp_first]
+	var expected_readout := "Lv.1   HP %d/%d   ·   EXP 0 / %d" % [start.hp,start.hp,config.progression.xp_by_level[0]]
 	_expect(readout != null and readout.get_parent() == chart.get_parent() and readout.text == expected_readout
 		and roster_name != null and roster_name.text == start.name,
 		"左ペインの名前は維持し、詳細のレベル・HP・経験値と能力を同じ行に置く")
