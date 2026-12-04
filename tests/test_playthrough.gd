@@ -83,6 +83,7 @@ func _play() -> void:
 	elif OS.get_name() == "macOS" and DisplayServer.get_name() != "headless":
 		_expect(await _wait_for_display(Window.MODE_FULLSCREEN),"ゲーム入力の前に全画面の切替を待つ")
 	await _check_exploration_map()
+	await _check_map_zoom()
 	_check_field_layout()
 	if DisplayServer.get_name() == "headless":
 		await _check_map_outside()
@@ -1121,18 +1122,19 @@ func _map_geometry() -> Array:
 	var values: Array = []
 	for id in ["MapPanel","MapArea","MapGrid","Tile_0_0"]:
 		var control := screen.find_child(id,true,false) as Control
-		values.append(control.get_global_rect())
+		values.append(control.get_global_rect() if id in ["MapPanel","MapArea"] else control.get_global_rect().size)
 	return values
 
 # REQ-022-S01
 func _check_facility_tile() -> void:
 	var point: Vector2i = screen.game.position
 	var current := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
-	var map := screen.find_child("MapArea",true,false) as ScrollContainer
+	var map := screen.find_child("MapArea",true,false) as Control
 	_expect(current != null and map != null and map.get_global_rect().encloses(current.get_global_rect()),
 		"ノードの表示を出していても現在地のマスに到達できる")
 	if current != null:
 		_expect(is_equal_approx(current.size.x,current.size.y),"ノードの表示を出していてもマスが正方形")
+		_expect(current.get_global_rect().get_center().distance_to(map.get_global_rect().get_center()) < 1.0,"移動や帰還後も現在地が地図の中央")
 
 # REQ-008-S03
 func _check_join_text(identifier: String, key: String) -> void:
@@ -1672,10 +1674,11 @@ func _compare_map_densities() -> void:
 		screen._render()
 		await _frames()
 		var area := screen.find_child("MapArea",true,false) as Control
-		var grid := screen.find_child("MapGrid",true,false) as Control
+		var grid := screen.find_child("MapGrid",true,false) as GridContainer
 		var scale := root.get_stretch_transform().get_scale().x
 		var tile := grid.get_child(0) as Control
-		_expect(area.get_global_rect().grow(1).encloses(grid.get_global_rect()),"候補グリッドが全体で収まる: %s" % dims)
+		var current := grid.get_child(screen.game.position.y*grid.columns+screen.game.position.x) as Control
+		_expect(current.get_global_rect().get_center().distance_to(area.get_global_rect().get_center()) < 1.0,"候補グリッドでも現在地を中央に固定: %s" % dims)
 		print("最小で候補 %s / セル %.1f px / 地図 %.1f × %.1f px" % [
 			dims,tile.size.x * scale,grid.size.x * scale,grid.size.y * scale])
 	screen.game.data.map = map
@@ -1722,8 +1725,8 @@ func _check_dense_map() -> void:
 	var edge := 42.0 if root.size == Vector2i(1720,560) else 33.0
 	_expect(is_equal_approx(tile.size.x,edge),"左欄が縮んでも既存のセル寸法を保つ")
 	_expect(area.get_global_rect().grow(1).encloses(tile.get_global_rect())
-		and (area.get_global_rect().grow(1).encloses(grid.get_global_rect()) or area.get_h_scroll_bar().visible),
-		"現在地に近いマスを表示し、広い地図はスクロールできる")
+		and area.clip_contents,
+		"現在地に近いマスを表示し、外側を地図の枠で切り取る")
 	_expect(is_equal_approx(tile.size.x,tile.size.y) and tile.size.x < 52.0
 		and tile.size.x * scale >= 21.0,"前のマスより小さく、実寸21px以上の正方形")
 	_expect(icon != null and icon.size.x >= tile.size.x * 0.5
@@ -1743,14 +1746,17 @@ func _check_map_outside() -> void:
 	var pitch := (grid.get_child(0) as Control).size.x + 2.0
 	var core := Rect2(grid.global_position - area.global_position,grid.size)
 	var cells: Array = screen.call("_map_outside_cells",area,grid)
-	var left := maxi(0,floori(core.position.x/pitch))
-	var right := maxi(0,floori((area.size.x-core.end.x)/pitch))
-	var above := maxi(0,floori(core.position.y/pitch))
-	var below := maxi(0,floori((area.size.y-core.end.y)/pitch))
-	var visible_columns := mini(grid.columns,floori((area.size.x-core.position.x+2.0)/pitch))
-	var rows: int = screen.game.data.map.size()
-	_expect(cells.size() == (visible_columns+left+right)*(rows+above+below)-visible_columns*rows and not cells.is_empty(),
-		"スクロール可能な地図の外側で、収まる範囲の全マスを描く")
+	var first := core.position.posmod(pitch)
+	var lattice := ((area.size-first+Vector2.ONE*2.0)/pitch).floor()
+	var bounds := Rect2(Vector2.ZERO,area.size)
+	var inside := 0
+	for cell: Control in grid.get_children():
+		var rect := cell.get_global_rect()
+		rect.position -= area.global_position
+		if bounds.encloses(rect):
+			inside += 1
+	_expect(cells.size() == int(lattice.x*lattice.y)-inside and not cells.is_empty(),
+		"地図の外に収まる全ての範囲外セルを描く")
 	var seen := {}
 	for cell: Rect2 in cells:
 		var step := (cell.position-core.position)/pitch
@@ -1765,7 +1771,7 @@ func _check_map_outside() -> void:
 	await _mouse(area.global_position + cells[0].get_center())
 	_expect(before == [game.position,game.maintenance,game.discovered,_map_geometry()],
 		"範囲外の中央をクリックしても位置、エネルギー、発見と地図の表示が変わらない")
-	print("範囲外 %s / %dマス / 左右上下 %s" % [root.size,cells.size(),[left,right,above,below]])
+	print("範囲外 %s / %dマス" % [root.size,cells.size()])
 
 # REQ-006-S04
 func _check_forced_return() -> void:
@@ -1803,7 +1809,7 @@ func _check_forced_return() -> void:
 func _check_exploration_map() -> void:
 	await _frames()
 	_check_visible_controls(["Tile_1_1","Tile_2_1","CapacityReading","Loadout","Return"])
-	var area := screen.find_child("MapArea",true,false) as ScrollContainer
+	var area := screen.find_child("MapArea",true,false) as Control
 	_expect(area != null,"地図の表示範囲を確認できる")
 	var grid := screen.find_child("MapGrid",true,false) as GridContainer
 	var map: Array = screen.game.data.map
@@ -1821,6 +1827,84 @@ func _check_exploration_map() -> void:
 	_check_map_legend()
 	_check_tile_mark("Tile_4_1","unknown","未踏")
 	_check_party_hud()
+
+# REQ-022-S09
+func _check_map_zoom() -> void:
+	var area := screen.find_child("MapArea",true,false) as Control
+	var center := area.get_global_rect().get_center()
+	var game = screen.game
+	var origin := Vector2i(game.position)
+	var tile := screen.find_child("Tile_%d_%d" % [origin.x,origin.y],true,false) as Button
+	var neighbor := screen.find_child("Tile_2_1",true,false) as Button
+	var inspected := screen.find_child("MapGrid",true,false) as GridContainer
+	var initial := tile.get_global_rect().size.x
+	var state := [game.position,game.maintenance,game.discovered.duplicate()]
+	_expect(tile.get_global_rect().get_center().distance_to(center) < 1.0,"現在地は初期状態から地図の中央")
+	_map_wheel(center,MOUSE_BUTTON_WHEEL_UP)
+	_expect(tile.get_global_rect().size.x > initial and neighbor.get_global_rect().size.x > initial
+		and tile.get_global_rect().get_center().distance_to(center) < 1.0,"ホイールで現在地を中心に地図のマスを拡大")
+	var scale_before := inspected.scale.x
+	_map_wheel(Vector2.ZERO,MOUSE_BUTTON_WHEEL_UP)
+	_expect(is_equal_approx(inspected.scale.x,scale_before),"地図外のホイールで倍率は変わらない")
+	screen._render()
+	await _frames()
+	inspected = screen.find_child("MapGrid",true,false) as GridContainer
+	tile = screen.find_child("Tile_%d_%d" % [origin.x,origin.y],true,false) as Button
+	neighbor = screen.find_child("Tile_2_1",true,false) as Button
+	_expect(is_equal_approx(inspected.scale.x,scale_before),"画面を再描画しても倍率を維持する")
+	_map_wheel(center,MOUSE_BUTTON_WHEEL_DOWN)
+	_expect(absf(tile.get_global_rect().size.x-initial) < 0.1,"逆のホイール操作で地図を縮小")
+	var first := neighbor.get_global_rect().get_center()
+	var second := first - Vector2(0,38)
+	_map_touch(0,first,true)
+	_map_touch(1,second,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = second - Vector2(0,19)
+	root.push_input(drag,true)
+	_expect(tile.get_global_rect().size.x > initial and tile.get_global_rect().get_center().distance_to(center) < 1.0,"ピンチアウトで中央を保って拡大")
+	drag = InputEventScreenDrag.new()
+	drag.index = 1
+	drag.position = second
+	root.push_input(drag,true)
+	_expect(absf(tile.get_global_rect().size.x-initial) < 0.1,"ピンチインで地図を縮小")
+	_map_touch(1,second,false)
+	_map_touch(0,first,false)
+	_expect([game.position,game.maintenance,game.discovered] == state,"指を離しても移動や探索の消費は発生しない")
+	_map_touch(0,first,true)
+	_map_touch(1,second,true)
+	_map_touch(0,first,false)
+	_map_touch(1,second,false)
+	_expect([game.position,game.maintenance,game.discovered] == state,"最初の指を先に離した場合も移動しない")
+	for i in 16:
+		_map_wheel(center,MOUSE_BUTTON_WHEEL_UP)
+	area = screen.find_child("MapArea",true,false) as Control
+	_expect(area.get_global_rect().grow(0.1).encloses(neighbor.get_global_rect())
+		and tile.get_global_rect().get_center().distance_to(center) < 1.0,"拡大上限でも隣接セルが地図に収まる")
+	# 以後の既存テストは初期倍率で続ける。
+	screen._map_zoom = 1.0
+	screen._place_map()
+	_map_touch(0,center,true)
+	_map_touch(0,center,false)
+	await _frames()
+	_expect(screen.find_child("FacilityPanel",true,false) != null,"ピンチの直後も1本指タップで現在地を調べられる")
+	if screen.find_child("CloseFacilities",true,false) != null:
+		await _click("CloseFacilities")
+
+func _map_wheel(point: Vector2, button: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = true
+	event.position = point
+	event.global_position = point
+	root.push_input(event,true)
+
+func _map_touch(index: int, point: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = point
+	event.pressed = pressed
+	root.push_input(event,true)
 
 # REQ-022-S04
 func _check_map_legend() -> void:
@@ -3469,6 +3553,7 @@ func _check_scroll_end(identifier: String, requires_scroll := true) -> void:
 func _tile(x: int, y: int) -> void:
 	await _click("Tile_%d_%d" % [x,y])
 	_expect(screen.game.position == Vector2i(x,y),"探索位置 %d,%d" % [x,y])
+	_check_facility_tile()
 
 func _click(identifier: String) -> void:
 	var control = screen.find_child(identifier,true,false)

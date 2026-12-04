@@ -86,6 +86,10 @@ const PAGE_MARGIN := Vector2i(28,18)
 const OVERLAY_VERTICAL_INSET := 56.0
 const MIN_WINDOW_SIZE := Vector2i(800,540)
 const TILE_GAP := 2
+const MAP_ZOOM_STEP := 1.15
+const MAP_ZOOM_MIN := 0.65
+const MAP_ZOOM_MAX := 2.5
+const MAP_TAP_SLOP := 12.0
 const MAP_DENSITY_COLUMNS := 17
 const MIN_TILE_EDGE := 30
 const MAX_TILE_EDGE := 42
@@ -109,6 +113,13 @@ const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","
 
 var game: Session
 var _screen: Control
+var _map_area: Control
+var _map_grid: GridContainer
+var _map_edge := MIN_TILE_EDGE
+var _map_zoom := 1.0
+var _map_touches: Dictionary[int,Vector2] = {}
+var _map_touch_start := Vector2.ZERO
+var _map_touch_is_tap := false
 var _editor := false
 var _formation_open := false
 var _formation_draft := {}
@@ -178,6 +189,9 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
+	if _handle_map_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not event is InputEventKey or not event.pressed or event.echo or game == null:
 		return
 	if is_instance_valid(_coach_overlay):
@@ -217,6 +231,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _start(check_onboarding := false) -> void:
+	_map_zoom = 1.0
 	_prologue_open = false
 	var loaded := Tuning.read()
 	_startup_error = loaded.get("error", "")
@@ -317,6 +332,9 @@ func _step_battle() -> void:
 
 func _render() -> void:
 	_save_battle_log_position()
+	_map_area = null
+	_map_grid = null
+	_map_touches.clear()
 	_coach_overlay = null
 	_coach_modes.clear()
 	if is_instance_valid(_screen):
@@ -780,31 +798,29 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	state.name = "RunState"
 	state.mouse_filter = Control.MOUSE_FILTER_PASS
 	state.tooltip_text = "SEED %d" % game.seed
-	var map_scroll := ScrollContainer.new()
-	map_scroll.name = "MapArea"
-	map_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_scroll.follow_focus = true
-	parent.add_child(map_scroll)
-	var center := CenterContainer.new()
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_scroll.add_child(center)
+	var area := Control.new()
+	area.name = "MapArea"
+	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	area.clip_contents = true
+	parent.add_child(area)
 	var grid := GridContainer.new()
 	grid.name = "MapGrid"
 	grid.columns = game.data.map[0].length()
 	grid.add_theme_constant_override("h_separation",TILE_GAP)
 	grid.add_theme_constant_override("v_separation",TILE_GAP)
-	center.add_child(grid)
+	area.add_child(grid)
+	_map_area = area
+	_map_grid = grid
 	for y in game.data.map.size():
 		for x in grid.columns:
 			_draw_cell(grid,Vector2i(x,y))
 	var outside := _style(PANEL,Color("#182128"),3)
-	map_scroll.draw.connect(_draw_map_outside.bind(map_scroll,grid,outside))
-	center.item_rect_changed.connect(map_scroll.queue_redraw)
-	grid.item_rect_changed.connect(map_scroll.queue_redraw)
-	map_scroll.resized.connect(_fit_map.bind(map_scroll,grid,resources))
-	_fit_map(map_scroll,grid,resources)
+	area.draw.connect(_draw_map_outside.bind(area,grid,outside))
+	grid.resized.connect(area.queue_redraw)
+	area.resized.connect(_fit_map.bind(resources))
+	_fit_map(resources)
 	_map_legend(parent)
+
 
 func _map_legend(parent: Control) -> void:
 	var legend := _column(parent,4)
@@ -842,19 +858,94 @@ func _map_legend_item(parent: Control, kind: String, caption_first := "") -> voi
 	if not caption_first.is_empty():
 		item.move_child(caption,0)
 
-func _fit_map(area: ScrollContainer, grid: GridContainer, resources: Control) -> void:
+func _fit_map(resources: Control) -> void:
 	var rows: int = game.data.map.size()
-	var columns := mini(grid.columns,MAP_DENSITY_COLUMNS)
+	var columns := mini(_map_grid.columns,MAP_DENSITY_COLUMNS)
 	var gaps := Vector2(columns-1,rows-1) * TILE_GAP
-	# 演算欄に幅を足した分は、地図の密度を変えずに周囲の空きマスから使う。
 	var sidebar := _field_sidebar_width()
-	var preferred_width := area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
-	var space := (Vector2(minf(area.size.x,preferred_width),area.size.y)-gaps)/Vector2(columns,rows)
-	var edge := clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
-	for cell in grid.get_children():
-		cell.custom_minimum_size = Vector2(edge,edge)
-	area.queue_redraw()
-	_keep_nearby_visible(area,grid,game.position)
+	var preferred_width := _map_area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
+	var space := (Vector2(minf(_map_area.size.x,preferred_width),_map_area.size.y)-gaps)/Vector2(columns,rows)
+	_map_edge = clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
+	for cell in _map_grid.get_children():
+		cell.custom_minimum_size = Vector2.ONE*_map_edge
+	_map_grid.reset_size()
+	_place_map()
+
+func _map_zoom_limit() -> float:
+	var size := _map_area.size
+	return clampf(minf(size.x,size.y)/(3.0*_map_edge+2.0*TILE_GAP),1.0,MAP_ZOOM_MAX)
+
+func _place_map() -> void:
+	var zoom := minf(_map_zoom,_map_zoom_limit())
+	var cell_center := Vector2(game.position)*(_map_edge+TILE_GAP)+Vector2.ONE*_map_edge*0.5
+	_map_grid.scale = Vector2.ONE*zoom
+	_map_grid.position = _map_area.size*0.5-cell_center*zoom
+	_map_area.queue_redraw()
+
+func _zoom_map(factor: float) -> void:
+	# 操作時は現在の実表示倍率を起点にし、上限に達しても逆向きですぐ戻せる。
+	_map_zoom = clampf(_map_grid.scale.x*factor,MAP_ZOOM_MIN,_map_zoom_limit())
+	_place_map()
+
+func _handle_map_input(event: InputEvent) -> bool:
+	if not is_instance_valid(_map_area) or not _map_area.can_process() or is_instance_valid(_coach_overlay):
+		return false
+	var area := _map_area.get_global_rect()
+	if event is InputEventMouseButton:
+		var over_map := area.has_point(event.position)
+		if event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
+			# タップは ScreenTouch の離した時だけ処理する。
+			return over_map or not _map_touches.is_empty()
+		if over_map and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_zoom_map(MAP_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/MAP_ZOOM_STEP)
+			return true
+	elif event is InputEventMagnifyGesture and area.has_point(event.position):
+		if _map_touches.is_empty() and event.factor > 0.0:
+			_zoom_map(event.factor)
+		return true
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			if _map_touches.is_empty():
+				if not area.has_point(event.position):
+					return false
+				_map_touch_start = event.position
+				_map_touch_is_tap = true
+			else:
+				_map_touch_is_tap = false
+			_map_touches[event.index] = event.position
+			return true
+		if _map_touches.has(event.index):
+			_map_touches.erase(event.index)
+			if _map_touch_is_tap and not event.canceled and event.position.distance_to(_map_touch_start) <= MAP_TAP_SLOP:
+				_tap_map_cell(_map_touch_start,event.position,area)
+			return true
+	elif event is InputEventScreenDrag and _map_touches.has(event.index):
+		var previous := _map_pinch_span()
+		_map_touches[event.index] = event.position
+		if event.position.distance_to(_map_touch_start) > MAP_TAP_SLOP:
+			_map_touch_is_tap = false
+		var span := _map_pinch_span()
+		if previous > 1.0 and span > 1.0:
+			_zoom_map(span/previous)
+		return true
+	return false
+
+func _map_pinch_span() -> float:
+	if _map_touches.size() != 2:
+		return 0.0
+	var points := _map_touches.values()
+	return points[0].distance_to(points[1])
+
+func _tap_map_cell(start: Vector2, finish: Vector2, area: Rect2) -> void:
+	if not area.has_point(finish):
+		return
+	var local := _map_grid.get_global_transform().affine_inverse() * finish
+	var point := Vector2i((local/(_map_edge+TILE_GAP)).floor())
+	if point.x < 0 or point.y < 0 or point.x >= _map_grid.columns or point.y >= game.data.map.size():
+		return
+	var cell := _map_grid.get_child(point.y*_map_grid.columns+point.x) as Button
+	if not cell.disabled and cell.get_global_rect().has_point(start) and cell.get_global_rect().has_point(finish):
+		_tile(point)
 
 func _draw_map_outside(area: Control, grid: GridContainer, style: StyleBoxFlat) -> void:
 	for cell in _map_outside_cells(area,grid):
@@ -862,36 +953,19 @@ func _draw_map_outside(area: Control, grid: GridContainer, style: StyleBoxFlat) 
 
 func _map_outside_cells(area: Control, grid: GridContainer) -> Array[Rect2]:
 	var cells: Array[Rect2] = []
-	var edge := (grid.get_child(0) as Control).size.x
-	if edge < MIN_TILE_EDGE:
-		return cells
-	var core := Rect2(grid.global_position-area.global_position,grid.size)
-	var pitch := edge + TILE_GAP
+	var edge := _map_edge*grid.scale.x
+	var gap := TILE_GAP*grid.scale.x
+	var core := Rect2(grid.position,grid.size*grid.scale)
+	var pitch := edge+gap
 	# 先頭の実セルを基準に、表示領域に完全に収まるマスだけを並べる。
 	var first := core.position.posmod(pitch)
-	var count := ((area.size-first+Vector2.ONE*TILE_GAP)/pitch).floor()
+	var count := ((area.size-first+Vector2.ONE*gap)/pitch).floor()
 	for y in range(int(count.y)):
 		for x in range(int(count.x)):
 			var cell := Rect2(first+Vector2(x,y)*pitch,Vector2.ONE*edge)
 			if not cell.intersects(core):
 				cells.append(cell)
 	return cells
-
-func _keep_nearby_visible(area: ScrollContainer, grid: GridContainer, current: Vector2i) -> void:
-	await get_tree().process_frame
-	if not is_instance_valid(area) or not area.is_inside_tree():
-		return
-	var visible_area := area.get_global_rect()
-	for offset in [Vector2i.ZERO,Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
-		var point: Vector2i = current + offset
-		if point.x < 0 or point.x >= grid.columns or point.y < 0:
-			continue
-		var index := point.y * grid.columns + point.x
-		if index >= grid.get_child_count():
-			continue
-		var cell := grid.get_child(index) as Control
-		if not visible_area.encloses(cell.get_global_rect()):
-			area.ensure_control_visible(cell)
 
 func _exploration_actions(parent: Control) -> void:
 	var actions := _row(parent,8)
