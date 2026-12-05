@@ -898,13 +898,18 @@ func _check_module_catalog() -> void:
 				"武器固有の属性、範囲、回数をパラメータの行と分ける")
 			_expect(row.is_visible_in_tree() and values != null and values.text == expected,
 				"説明はなく、ドロップ時の初期パラメータの組だけを表示する")
-			_expect(is_equal_approx(cutter.global_position.y,fixed.global_position.y),"一覧の最上段を3列で揃える")
+			_expect(is_equal_approx(cutter.global_position.y,fixed.global_position.y),"固有情報をモジュール名の1段目に揃える")
+			_expect(is_equal_approx(precision.global_position.y,row.global_position.y),"パラメータの先頭をモジュール名の2段目に揃える: %s" % str([cutter.global_position.y,cutter.size.y,fixed.global_position.y,fixed.size.y,precision.global_position.y,row.global_position.y]))
 			await _capture("module-catalog")
 			drive.pressed.emit()
 			await _frames()
 			var missing := screen.find_child("CollectionItem_clock",true,false) as Button
 			_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
 				and missing.disabled and not row.is_visible_in_tree(),"分類を切り替えると前の値を残さない")
+			force.pressed.emit()
+			await _frames()
+			_expect(fixed.text.is_empty() and is_equal_approx(missing.global_position.y,row.global_position.y),
+				"固有情報がないモジュールも1段目を空けて、パラメータは2段目に揃える")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()

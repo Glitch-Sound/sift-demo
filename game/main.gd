@@ -950,8 +950,8 @@ func _collection_panel() -> void:
 		if classifications != null:
 			var fixed := _wrap(detail,"",14,MUTED)
 			fixed.name = "CollectionModuleFixed"
-			_fit_orientation_control(fixed,19,29,14,22)
-			fixed.hide()
+			fixed.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_fit_collection_row(fixed,14,22)
 			var values_list := _column(detail,5)
 			values_list.name = "CollectionParameterRows"
 			var parameter := PanelContainer.new()
@@ -960,7 +960,7 @@ func _collection_panel() -> void:
 			var values := _wrap(parameter,"",17,TEXT)
 			values.name = "CollectionParameterText"
 			values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			_fit_orientation_control(parameter,37,66,17,27)
+			_fit_collection_row(parameter,17,27)
 			_fit_orientation_control(values,20,32,17,23)
 			parameter.hide()
 			_module_collection(classifications,list,parameter,values,fixed,rows)
@@ -983,6 +983,9 @@ func _collection_panel() -> void:
 func _collection_column_title(parent: Control, title: String) -> void:
 	_fit_orientation_control(_label(parent,title,16,MUTED),26,43,16,26)
 
+func _fit_collection_row(control: Control, font: int, tall_font: int) -> void:
+	_fit_orientation_control(control,42,66,font,tall_font)
+
 func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show: Callable) -> void:
 	var button := _button(list,row.title,show,
 		"CollectionItem_" + str(row.key).validate_node_name())
@@ -992,7 +995,7 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	button.button_group = group
 	button.disabled = not row.collected
 	button.add_theme_color_override("font_disabled_color",Color("#727981"))
-	_fit_orientation_control(button,37,66,17,27)
+	_fit_collection_row(button,17,27)
 	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
 
 func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, fixed: Label, rows: Array[Dictionary]) -> void:
@@ -1004,7 +1007,7 @@ func _module_collection(classifications: Control, list: Control, parameter: Cont
 		if selected != null:
 			selected.set_pressed_no_signal(false)
 		parameter.hide()
-		fixed.hide()
+		fixed.text = ""
 	_classified_collection(classifications,list,rows,"ModuleCategory_",add,reset)
 
 func _condition_catalog_entry(list: Control, row: Dictionary) -> void:
@@ -1060,7 +1063,6 @@ func _show_module_parameters(parameter: Control, values: Label, fixed: Label, ro
 	# ドロップが固定値の間は、定義の組だけを1行にする。
 	var item: Dictionary = game.data.items[row.key]
 	fixed.text = _module_fixed_note(item)
-	fixed.visible = not fixed.text.is_empty()
 	values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
 	parameter.show()
 
