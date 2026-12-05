@@ -651,9 +651,14 @@ func _show_coach() -> void:
 	var card := _card(overlay,LIFT,DIALOG_EDGE,16)
 	card.get_parent().name = "CoachCard"
 	_wrap(card,message,17,TEXT).name = "CoachText"
+	var action_parent: Control = card
 	if key == "capacity":
 		_show_budget_guide(card,true)
-	var actions := _row(card,10)
+		var footer := MarginContainer.new()
+		footer.add_theme_constant_override("margin_top",16)
+		card.add_child(footer)
+		action_parent = footer
+	var actions := _row(action_parent,10)
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	var done := _guide_confirm(actions,_finish_coach,"CoachDone")
 	done.custom_minimum_size.x = 76
@@ -2312,7 +2317,7 @@ func _resource_panel() -> void:
 
 func _show_budget_guide(parent: Control, compact := false) -> void:
 	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_left",0 if compact else BUDGET_GUIDE_INDENT)
+	inset.add_theme_constant_override("margin_left",BUDGET_GUIDE_INDENT)
 	parent.add_child(inset)
 	var guide := _column(inset,4)
 	guide.name = "BudgetGuide"
@@ -2320,9 +2325,9 @@ func _show_budget_guide(parent: Control, compact := false) -> void:
 	bold.base_font = WEB_FONT.base_font
 	bold.variation_opentype = {2003265652:700.0}
 	for key: String in BUDGET_GUIDE:
-		if Capacity.GROUPS.has(key) and (not compact or key != "hardware"):
+		if Capacity.GROUPS.has(key):
 			var space := Control.new()
-			space.custom_minimum_size.y = 7 if compact else BUDGET_GUIDE_GROUP_SPACE
+			space.custom_minimum_size.y = 7 if compact and key == "software" else BUDGET_GUIDE_GROUP_SPACE
 			guide.add_child(space)
 		var row := _row(guide,12)
 		var title := _label(row,KIND[key],14,TEXT)
