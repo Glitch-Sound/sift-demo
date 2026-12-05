@@ -347,6 +347,7 @@ func _check_developer_controls() -> void:
 	var close := screen.find_child("CloseDeveloperTools",true,false) as Button
 	if not _expect(reveal != null and close != null,"開発者モードを開閉できる"):
 		return
+	_check_developer_toggle_proportions(reveal)
 	reveal.button_pressed = true
 	await _capture("developer-tools")
 	close.pressed.emit()
@@ -389,3 +390,20 @@ func _check_developer_controls() -> void:
 	screen.game.position = home
 	screen._render()
 	await _frames()
+
+
+# REQ-054-S01
+func _check_developer_toggle_proportions(toggle: CheckButton) -> void:
+	var previous := screen._screen.size
+	screen._screen.size = Vector2(1200,800)
+	var landscape := toggle.get_theme_icon("unchecked").get_size()
+	var landscape_font := toggle.get_theme_font_size("font_size")
+	screen._screen.size = Vector2(1200,2200)
+	var portrait := toggle.get_theme_icon("unchecked").get_size()
+	var portrait_font := toggle.get_theme_font_size("font_size")
+	_expect(portrait.y > landscape.y and absf(portrait.y/portrait_font-landscape.y/landscape_font) < 0.1
+		and toggle.get_theme_icon("checked").get_size() == portrait,
+		"縦画面では文字に合わせてトグルのオンとオフを同じ比率で拡大する")
+	screen._screen.size = Vector2(1200,800)
+	_expect(toggle.get_theme_icon("unchecked").get_size() == landscape,"横画面に戻しても元のトグル寸法を維持する")
+	screen._screen.size = previous

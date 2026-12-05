@@ -19,6 +19,8 @@ enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
 const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
 const SIFT_LOGO := preload("res://assets/branding/sift-sunburst.svg")
 const FIELD_LOGO_HEIGHT := 28.0
+const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
+const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const DEVELOPER_OPTIONS := {
 	"reveal_map":["全体マップ表示","未踏を記録せず地図全体を表示"],
 	"warp":["任意移動","全体図から開通済みの範囲を移動"],
@@ -3115,15 +3117,15 @@ func _style(fill: Color, border: Color, radius: int, thickness := 1, padding := 
 		style.set_content_margin(side,padding)
 	return style
 
-func _switch_icon(selected: bool) -> ImageTexture:
-	var mark := Image.create_empty(32,18,false,Image.FORMAT_RGBA8)
+func _switch_icon(selected: bool, scale := 1.0) -> ImageTexture:
+	var mark := Image.create_empty(roundi(32.0*scale),roundi(18.0*scale),false,Image.FORMAT_RGBA8)
 	var edge := ACCENT if selected else FAINT
 	var track := Color("#353535") if selected else Color("#202020")
 	var knob := LIME if selected else MUTED
 	var knob_center := Vector2(23,9) if selected else Vector2(9,9)
 	for y in mark.get_height():
 		for x in mark.get_width():
-			var point := Vector2(x+0.5,y+0.5)
+			var point := Vector2(x+0.5,y+0.5)/scale
 			var center := Vector2(clampf(point.x,9.0,23.0),9.0)
 			var radius := point.distance_to(center)
 			if radius <= 8.0:
@@ -3137,6 +3139,10 @@ func _game_theme() -> Theme:
 	palette.default_font_size = 14
 	palette.set_icon("checked","CheckButton",_switch_icon(true))
 	palette.set_icon("unchecked","CheckButton",_switch_icon(false))
+	var ratio := float(DEVELOPER_TOGGLE_FONTS.y)/DEVELOPER_TOGGLE_FONTS.x
+	palette.set_type_variation(DEVELOPER_PORTRAIT_TOGGLE,&"CheckButton")
+	palette.set_icon("checked",DEVELOPER_PORTRAIT_TOGGLE,_switch_icon(true,ratio))
+	palette.set_icon("unchecked",DEVELOPER_PORTRAIT_TOGGLE,_switch_icon(false,ratio))
 	if OS.has_feature("web"):
 		palette.default_font = WEB_FONT
 	for node_type in ["Button","OptionButton"]:
@@ -3186,7 +3192,12 @@ func _developer_panel() -> void:
 		toggle.name = "DeveloperToggle_"+key
 		toggle.text = option[0]
 		toggle.button_pressed = game.developer[key]
-		_fit_developer_control(toggle,34,92,15,42)
+		_fit_developer_control(toggle,34,92,DEVELOPER_TOGGLE_FONTS.x,DEVELOPER_TOGGLE_FONTS.y)
+		var viewport := _screen
+		var fit_switch := func():
+			toggle.theme_type_variation = DEVELOPER_PORTRAIT_TOGGLE if viewport.size.x < viewport.size.y else &""
+		viewport.resized.connect(fit_switch)
+		fit_switch.call()
 		toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		section.add_child(toggle)
 		_story_copy(section,option[1],13,32,MUTED)
