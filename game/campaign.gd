@@ -22,9 +22,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			or not layout.get("sites") is Array or not layout.get("gates") is Array or not layout.get("xp_after_10") is Array:
 		return _error("4ブロック、ボス、ゲート、追加経験値を指定する")
 	var world: Array = []
-	# 単独区画のAIは残し、4ブロック版のAIだけを指定地点へ置く。
+	# 単独区画の検証用地形を保持し、4ブロック版だけAI・扉・障害物の旧マスを通路にする。
 	for y in SIDE:
-		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).replace("A",".").rpad(SIDE,"#"))
+		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).replace("A",".").replace("D",".").replace("X",".").rpad(SIDE,"#"))
 	var data := base.duplicate(true)
 	var config: Dictionary = layout.duplicate(true)
 	var narrative: Variant = config.get("narrative")
@@ -252,7 +252,7 @@ static func _freight_route_cost(world: Array, passage: Dictionary, default_cost:
 		var next_cost := int(distance[point]) + (default_cost if step == 0 else step)
 		for direction: Vector2i in DIRS:
 			var next := point + direction
-			if block_number(next) != 3 or _tile(world,next) in ["#","L","D","X"] or next_cost >= int(distance.get(next,2147483647)):
+			if block_number(next) != 3 or _tile(world,next) == "#" or next_cost >= int(distance.get(next,2147483647)):
 				continue
 			distance[next] = next_cost
 			if not pending.has(next):

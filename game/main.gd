@@ -25,7 +25,7 @@ const DEVELOPER_OPTIONS := {
 	"reveal_map":["全体マップ表示","未踏を記録せず地図全体を表示"],
 	"warp":["任意移動","全体図から開通済みの範囲を移動"],
 	"skip_battle":["戦闘スキップ","演出を省略し、報酬と進行は通常どおり確認"],
-	"free_energy":["エネルギー消費なし","移動・開通・回復・合成・復元の消費を免除"],
+	"free_energy":["エネルギー消費なし","移動・回復・合成・復元の消費を免除"],
 	"protect_reserves":["演算資源の不足ペナルティなし","取込と残周期は維持し、予備品の喪失を免除"],
 }
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
@@ -129,7 +129,8 @@ const PROLOGUE_PARAGRAPHS := [
 	"ある日、廃墟の深部から発せられた|奇妙な信号を受信する",
 	"生存者たちは限られた資源を取捨選択しながら、|その信号の発信源を目指す",
 ]
-const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","field_log","ai"]
+const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","crate","field_log","ai"]
+const LEGACY_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
 
 var game: Session
 var _screen: Control
@@ -1086,9 +1087,9 @@ func _map_legend(parent: Control) -> void:
 	legend.name = "MapLegend"
 	var terrain := _row(legend,14)
 	terrain.alignment = BoxContainer.ALIGNMENT_CENTER
-	for kind in MAP_TERRAIN_LEGEND:
-		if kind != "field_log" or game.data.has("campaign"):
-			_map_legend_item(terrain,kind)
+	var kinds := MAP_TERRAIN_LEGEND if game.data.has("campaign") else LEGACY_TERRAIN_LEGEND
+	for kind in kinds:
+		_map_legend_item(terrain,kind)
 	var locations := _row(legend,20)
 	locations.alignment = BoxContainer.ALIGNMENT_CENTER
 	_map_legend_item(locations,"current","現在地")
@@ -1678,7 +1679,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			kind = "trail" if emptied else "damaged"
 			description = "復元済みのアーカイブ" if emptied else "破損アーカイブ / 復元"
 		"L":
-			kind = "door"
+			kind = "locked_passage"
 			description = "管理者キーが必要" if game.admin_gate(point) else "未開通のブロック間ゲート"
 		"A":
 			var encounter := game.encounter_site(point)
@@ -1690,7 +1691,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 				kind = "trail" if encounter.is_empty() else "ai"
 				description = ("戦闘済み" if encounter.is_empty() else encounter.name) if game.data.has("campaign") else "旧人類 AI"
 	if game.admin_gate(point) and known and tile != "L":
-		kind = "door"
+		kind = "admin_entrance"
 		description = "管理者ゲート / 開通済み"
 	if player:
 		kind = "current"

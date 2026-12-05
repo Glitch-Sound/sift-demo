@@ -150,6 +150,8 @@ func _check_inheritance_marker() -> void:
 	game.discovered.erase(point)
 	screen._render()
 	await _frames()
+	_expect(screen.find_child("Legend_barrier",true,false) == null and screen.find_child("Legend_door",true,false) == null,
+		"4ブロック版の凡例に扉と障害物を表示しない")
 	var legend := screen.find_child("Legend_ai",true,false) as Control
 	_expect(legend != null and legend.get_child(0) is Panel and legend.get_child(1) is Label
 		and legend.get_child(1).text == "AI" and not _text_present("ボス") and not _text_present("継承システム"),

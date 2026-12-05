@@ -9,6 +9,8 @@ const STYLE := {
 	"wall": {"name":"壁","icon":"brick-wall","fill":Color("#2d353d"),"ink":Color("#a6b2b9")},
 	"barrier": {"name":"障害物","icon":"construction","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"door": {"name":"扉","icon":"door-closed","fill":Color("#292017"),"ink":Color("#ffc782")},
+	"locked_passage": {"name":"未開通","glyph":"×","fill":Color("#1b2025"),"ink":Color("#8798a4")},
+	"admin_entrance": {"name":"管理者入口","glyph":"›","fill":Color("#202936"),"ink":Color("#a5bfd3")},
 	"damaged": {"name":"破損アーカイブ","icon":"package","fill":Color("#30261b"),"ink":Color("#d5ac7f")},
 	"field_log": {"name":"探索ログ","glyph":"≡","fill":Color("#252334"),"ink":Color("#c3afd7")},
 	"crate": {"name":"アーカイブ","icon":"package","fill":Color("#15292e"),"ink":Color("#8be3de")},

@@ -23,6 +23,7 @@ func _run() -> void:
 	var campaign: Dictionary = config.campaign
 	_check_log_locations(config)
 	_check_read_log(config)
+	_check_open_campaign_paths(original.data,config)
 	_check_invalid_config(original.data)
 	_check_labyrinth(original.data,config)
 	_check_node_spacing(original.data,config)
@@ -90,6 +91,24 @@ func _deterministic_config(original: Dictionary) -> Dictionary:
 			block[phase].compute = {"enemy_drop_percent":0,"chest_drop_percent":100,"chest_amount":1 if phase == "normal" else 7}
 	return config
 
+# REQ-005-S03
+func _check_open_campaign_paths(base: Dictionary, config: Dictionary) -> void:
+	var former := 0
+	for y in base.map.size():
+		for x in base.map[y].length():
+			if base.map[y][x] not in ["D","X"]:
+				continue
+			former += 1
+			_expect(config.map[y][x] == ".","元の扉と障害物を普通の通路にした: %d,%d" % [x,y])
+	_expect(former > 0 and config.map.all(func(row): return not row.contains("X") and not row.contains("D")),
+		"4ブロック版には扉と障害物が残らない")
+	var game := Session.new(_deterministic_config(config),7419)
+	game.position = Vector2i(3,1)
+	var before := game.maintenance
+	_expect(game.move(Vector2i.RIGHT) and game.position == Vector2i(4,1)
+		and game.maintenance == before-game.move_cost() and game.opened.is_empty(),
+		"隣の元障害物には通常の移動費だけで入れる")
+
 func _check_invalid_config(base: Dictionary) -> void:
 	var layout: Variant = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	if not _expect(layout is Dictionary,"生のブロック定義を読み直せる"):
@@ -133,8 +152,8 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 	# 既存の加入とアーカイブへ、実際に地図を移動する。
 	var old_chest := Vector2i(3,1)
 	var old_node := _recruit_node(game,"pulse")
-	var first_door := Vector2i(4,1)
-	if _walk_to_side(game,old_chest).x < 0 or not _step(game,old_chest,true) or not _step(game,first_door):
+	var first_passage := Vector2i(4,1)
+	if _walk_to_side(game,old_chest).x < 0 or not _step(game,old_chest,true) or not _step(game,first_passage):
 		return
 	var old_loot: Dictionary = game.inventory.back().duplicate()
 	if not _walk(game,old_node) or not _expect(game.connect_facility(old_node),"旧区画の観測ノードに接続できる") \
@@ -200,7 +219,7 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 		if stage < 5:
 			_expect(game.feature_unlocked(["fusion","travel","restore","admin_key"][stage-1]),"必須ボスの勝利精算で機能が解放される: %d" % stage)
 		if stage == 4:
-			if not _check_release(game,locked_optional,old_chest,old_node,first_door,released_archive,old_loot):
+			if not _check_release(game,locked_optional,old_chest,old_node,first_passage,released_archive,old_loot):
 				return
 		if index < gates.size():
 			if not _walk(game,near):
@@ -269,11 +288,11 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 	return true
 
 # REQ-048-S02
-func _check_release(game: Session, optional: Array, old_chest: Vector2i, old_node: Vector2i, old_door: Vector2i, archive: Vector2i, old_loot: Dictionary) -> bool:
+func _check_release(game: Session, optional: Array, old_chest: Vector2i, old_node: Vector2i, old_passage: Vector2i, archive: Vector2i, old_loot: Dictionary) -> bool:
 	_expect(game.emptied_chests.has(old_chest) and game.owned_facilities.has(old_node)
 		and game.connected_facilities.has(old_node) and game.inventory.has(old_loot)
-		and game.opened.has(old_door) and game.discovered.has(old_chest) and game.recruited.has("patch"),
-		"監査後も既存の地図・開通・確保・取得・加入を保持する")
+		and game.tile_at(old_passage) == "." and game.discovered.has(old_passage) and game.discovered.has(old_chest) and game.recruited.has("patch"),
+		"監査後も既存の地図・確保・取得・加入を保持する")
 	# REQ-048-S03
 	_expect(game.region_at(game.position).compute.chest_amount == 7
 		and game.region_at(Vector2i(3,1)).compute.chest_amount == 7,
@@ -747,8 +766,8 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 	_expect(starter_floors >= 170 and starter_floors <= 186 and starter_exits >= 5,
 		"開始地点周辺を共通の通路と分岐で南側に接続する: %dマス、接続%d" % [starter_floors,starter_exits])
 	_expect(starter_square_windows <= 5,"開始付近に3×3の床が固まらない: %d" % starter_square_windows)
-	_expect(expanded.map[2][2] == "." and expanded.map[1][3] == "C" and expanded.map[1][4] == "X",
-		"開始地点を回れる角にし、最初のアーカイブと障害物の順は維持する")
+	_expect(expanded.map[2][2] == "." and expanded.map[1][3] == "C" and expanded.map[1][4] == ".",
+		"開始地点を回れる角にし、最初のアーカイブの先は通路にする")
 	_expect(chamber_windows.all(func(count): return count > 0),"全ブロックに広い空間を少なくとも1つ置く")
 	_expect(room_windows.all(func(count): return count <= 45),"広い床を敷き詰めず通路を主体にする: %s" % str(room_windows))
 	_expect(expanded.campaign.exterior == original.data.campaign.exterior
