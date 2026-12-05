@@ -7,14 +7,16 @@ const GAP := 18.0
 const CARD_WIDTH := 452.0
 
 var _targets: Array[Control]
+var _resolve_targets: Callable
 var _card_width: float
 var _outline: Color
 var _hole := Rect2()
 var _card: Control
 
-## 強調するコントロール、ダイアログと共通の枠色、案内カードの論理幅を受け取る。
-func _init(targets: Array[Control], outline: Color, card_width := CARD_WIDTH) -> void:
+## 強調対象、共通の枠色と案内カードの幅を受け取る。作り直される対象は現行の取得処理を使う。
+func _init(targets: Array[Control], outline: Color, card_width := CARD_WIDTH, resolve_targets := Callable()) -> void:
 	_targets = targets
+	_resolve_targets = resolve_targets
 	_outline = outline
 	_card_width = card_width
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -35,8 +37,9 @@ func _process(_delta: float) -> void:
 
 func _sync() -> void:
 	var bounds := Rect2()
-	for target in _targets:
-		if not is_instance_valid(target):
+	var targets: Array[Control] = _resolve_targets.call() if _resolve_targets.is_valid() else _targets
+	for target in targets:
+		if not is_instance_valid(target) or not target.is_inside_tree():
 			continue
 		var rect := target.get_global_rect()
 		if rect.has_area():

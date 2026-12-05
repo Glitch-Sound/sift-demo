@@ -29,6 +29,7 @@ func _run() -> void:
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _read_block_intro("居住ブロック")
+	await _check_map_coach_rebuild()
 	await _capture("block-1")
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -82,6 +83,9 @@ func _run() -> void:
 	await _frames()
 	await _capture("limiter-release")
 	var done := screen.find_child("CloseCampaignNotice",true,false) as Button
+	_expect_story_layer("CampaignNotice")
+	var question := screen.find_child("BlockQuestion",true,false) as Label
+	_expect(question != null and question.get_line_count() == question.text.split("\n").size(),"問いが意図しない場所で折り返さない")
 	if _expect(done != null and _text_present("旧ブロックに強化個体") and _text_present(String(game.data.campaign.blocks[3].question)), "解除と再探索の案内に中枢ブロックの問いを添える"):
 		done.pressed.emit()
 		await _frames()
@@ -269,6 +273,7 @@ func _read_block_intro(title: String) -> void:
 	var done := screen.find_child("CloseBlockIntro",true,false) as Button
 	if not _expect(done != null and _text_present(title),"初入場の導入を表示する: " + title):
 		return
+	_expect_story_layer("BlockIntro")
 	_expect(not screen._map_area.can_process() and done.has_focus(),"導入中は背景の探索を止める")
 	await _capture("intro-" + title)
 	done.pressed.emit()
@@ -276,3 +281,35 @@ func _read_block_intro(title: String) -> void:
 	_expect(screen.find_child("CloseBlockIntro",true,false) == null,"導入を閉じて探索を始める")
 	var header := screen.find_child("MapBlockName",true,false) as Label
 	_expect(header != null and header.text.contains(title),"探索の見出しにも同じブロック名を表示する")
+
+# REQ-053-S01
+func _expect_story_layer(name: String) -> void:
+	var shade := screen.find_child(name,true,false) as ColorRect
+	_expect(shade != null and shade.color.a >= 0.9 and shade.color.a < 1.0 and shade.color.r < 0.03
+		and shade.find_children("*","PanelContainer",true,false).is_empty(),"物語は黒に近い半透明背景に枠を付けず表示する: " + name)
+
+# REQ-053-S02
+func _check_map_coach_rebuild() -> void:
+	screen._coach_enabled = true
+	screen._show_coach()
+	await _frames()
+	var overlay := screen.find_child("CoachOverlay",true,false) as Control
+	if not _expect(overlay != null,"最初のマス案内を開く"):
+		screen._coach_enabled = false
+		return
+	var old := screen._map_grid.get_node("Tile_1_1").get_instance_id()
+	screen._map_origin = Vector2i(-12,-12)
+	screen._fill_campaign_map()
+	await _frames()
+	var current := screen._map_grid.get_node("Tile_1_1") as Button
+	var adjacent := screen._map_grid.get_node("Tile_2_1") as Button
+	var raw := current.get_global_rect().merge(adjacent.get_global_rect()).grow(7.0)
+	var expected := raw.intersection(overlay.get_global_rect())
+	var actual: Rect2 = overlay.call("highlight_rect")
+	var card := overlay.get_node("CoachCard") as Control
+	_expect(current.get_instance_id() != old and actual.is_equal_approx(expected) and not actual.intersects(card.get_global_rect()),
+		"マスの作り直し後に現在地と隣のマスへ注目枠が追従する")
+	await _capture("map-coach")
+	screen._coach_enabled = false
+	screen._finish_coach()
+	await _frames()

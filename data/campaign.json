@@ -52,7 +52,7 @@
     {
       "name": "居住ブロック",
       "intro": "ひとつの認証で、家も病院も使える街だった\nAIに認証を破られた日、無傷の設備まで使えなくなった",
-      "question": "便利な仕組みを自分たちで直せなくなったとき、誰が暮らしを守るのか",
+      "question": "便利な仕組みを自分たちで直せなくなったとき\n誰が暮らしを守るのか",
       "origin": [0,0],
       "level_cap": 10,
       "normal": {"chance":0.23,"groups":[["runner","scout"],["drone"],["sentinel"],["runner","drone"]],"drops":["mesh","clock","coil","repair_cache"],"enemy_scale":1,"patrol_chance":0.07,"patrol_group":["patrol"]},
@@ -100,7 +100,7 @@
     {
       "name": "生産ブロック",
       "intro": "一人で十人分の仕事ができるようになった\n残った一人には、翌年から二十人分が求められた",
-      "question": "仕事が減ったのに、残った人はなぜもっと働かなければならなかったのか",
+      "question": "仕事が減ったのに\n残った人はなぜもっと働かなければならなかったのか",
       "origin": [50,0],
       "level_cap": 20,
       "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache"],"enemy_scale":1.5,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":10,"chest_amount":11},"module_drops":{"one_percent":12,"two_percent":1}},
@@ -153,7 +153,7 @@
     {
       "name": "配給ブロック",
       "intro": "誰もが生きていけるだけの物資はあった\nそれでも、誰を先に救うかは決まらなかった",
-      "question": "物資は足りていたのに、なぜ争いは終わらなかったのか",
+      "question": "物資は足りていたのに\nなぜ争いは終わらなかったのか",
       "origin": [50,50],
       "level_cap": 30,
       "normal": {"chance":0.25,"groups":[["sentinel","runner"],["warden"],["warden","scout"],["drone","drone"]],"drops":["reinforced_mesh","flux_core","clock","capacitor","repair_cache"],"enemy_scale":2,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":7,"compute":{"enemy_amount":11,"chest_amount":12},"module_drops":{"one_percent":13,"two_percent":1}},
@@ -204,7 +204,7 @@
     {
       "name": "中枢ブロック",
       "intro": "人には終わりがある\nこの街は、終わらない仕組みに文明を託した",
-      "question": "管理者が替わっても、同じ基準で人を選ぶなら何が変わるのか",
+      "question": "管理者が替わっても\n同じ基準で人を選ぶなら何が変わるのか",
       "origin": [0,50],
       "level_cap": 50,
       "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","capacitor","repair_cache","phase_lance"],"enemy_scale":2.25,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":7,"compute":{"enemy_amount":12,"chest_amount":13},"module_drops":{"one_percent":14,"two_percent":1}},

@@ -311,7 +311,7 @@ func _check_boot_mark() -> bool:
 		and ProjectSettings.get_setting("application/boot_splash/bg_color").get_luminance() < 0.05 \
 		and ResourceLoader.exists(mark),"起動画面とアプリに同じSIFTのマークを使う")
 
-# REQ-034-S01
+# REQ-034-S01 / REQ-053-S01
 func _check_startup_prologue() -> void:
 	if not _expect(screen.find_child("Prologue",true,false) != null,"起動時にプロローグを表示する"):
 		return
@@ -324,6 +324,8 @@ func _check_startup_prologue() -> void:
 		"ある日、廃墟の深部から発せられた奇妙な信号を受信する",
 		"生存者たちは限られた資源を取捨選択しながら、その信号の発信源を目指す"
 	]
+	var shade := screen.find_child("Prologue",true,false) as ColorRect
+	_expect(shade != null and shade.color.a >= 0.9 and shade.color.a < 1.0 and shade.find_children("*","PanelContainer",true,false).is_empty(),"プロローグは黒に近い半透明背景の上に枠なしで表示する")
 	var title := screen.find_child("PrologueTitle",true,false) as TextureRect
 	_expect(_is_sift_logo(title),"プロローグにSIFTのロゴを表示する")
 	var visible_names := ["PrologueContinue","PrologueTitle"]

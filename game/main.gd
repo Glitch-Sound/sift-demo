@@ -19,6 +19,7 @@ enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
 const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
 const SIFT_LOGO := preload("res://assets/branding/sift-sunburst.svg")
 const FIELD_LOGO_HEIGHT := 28.0
+const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
 const INK := Color("#030405")
@@ -439,13 +440,47 @@ func _render() -> void:
 
 	_show_coach()
 
-func _show_prologue() -> void:
+func _story_layer(identifier: String, width: float) -> VBoxContainer:
+	var shade := ColorRect.new()
+	shade.name = identifier
+	shade.color = STORY_SHADE
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	_screen.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
-	_screen.add_child(center)
+	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _card(center,LIFT,DIALOG_EDGE,28)
-	var panel := card.get_parent() as PanelContainer
-	panel.name = "Prologue"
+	var body := _column(center,18)
+	var resize := func():
+		var portrait := shade.size.x < shade.size.y
+		body.custom_minimum_size.x = minf(1080.0 if portrait else width,maxf(0.0,shade.size.x-80.0))
+	shade.resized.connect(resize)
+	resize.call()
+	return body
+
+func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color) -> Label:
+	var label := _wrap(parent,value,desktop_size,color)
+	var screen := _screen
+	var resize := func():
+		label.add_theme_font_size_override("font_size",portrait_size if screen.size.x < screen.size.y else desktop_size)
+	screen.resized.connect(resize)
+	resize.call()
+	return label
+
+func _story_continue(parent: Control, action: Callable, identifier: String) -> Button:
+	var done := _guide_confirm(_dialog_actions(parent),action,identifier)
+	done.flat = true
+	var screen := _screen
+	var resize := func():
+		var portrait := screen.size.x < screen.size.y
+		done.custom_minimum_size = Vector2(160,104) if portrait else Vector2(88,40)
+		done.add_theme_font_size_override("font_size",38 if portrait else 16)
+	screen.resized.connect(resize)
+	resize.call()
+	return done
+
+func _show_prologue() -> void:
+	var card := _story_layer("Prologue",704.0)
 	var title := _sift_logo(card,"PrologueTitle",PROLOGUE_LOGO_HEIGHT)
 	var passages := _column(card,0)
 	var labels: Array[Label] = []
@@ -453,13 +488,10 @@ func _show_prologue() -> void:
 		var label := _wrap(passages,"",20,TEXT)
 		label.name = "PrologueParagraph%d" % i
 		labels.append(label)
-	var actions := _row(card,10)
-	actions.alignment = BoxContainer.ALIGNMENT_END
-	var next := _guide_confirm(actions,_start.bind(true),"PrologueContinue")
+	var next := _story_continue(card,_start.bind(true),"PrologueContinue")
 	var screen := _screen
 	var fit := func():
 		var portrait := screen.size.x < screen.size.y
-		panel.custom_minimum_size.x = 1080 if portrait else 760
 		card.add_theme_constant_override("separation",36 if portrait else 22)
 		passages.add_theme_constant_override("separation",54 if portrait else 29)
 		_fit_sift_logo(title,PORTRAIT_LOGO_HEIGHT if portrait else PROLOGUE_LOGO_HEIGHT)
@@ -467,8 +499,6 @@ func _show_prologue() -> void:
 			labels[i].text = PROLOGUE_PARAGRAPHS[i].replace("|","\n" if portrait else "")
 			labels[i].add_theme_font_size_override("font_size",40 if portrait else 20)
 			labels[i].add_theme_constant_override("line_spacing",10 if portrait else 7)
-		next.custom_minimum_size = Vector2(160,128) if portrait else Vector2(88,40)
-		next.add_theme_font_size_override("font_size",38 if portrait else 16)
 	screen.resized.connect(fit)
 	fit.call()
 	next.grab_focus()
@@ -526,7 +556,9 @@ func _show_coach() -> void:
 		_coach_modes[child] = child.process_mode
 		child.process_mode = Node.PROCESS_MODE_DISABLED
 	var card_width := 560.0 if key in ["resources","compute","battle"] else CoachOverlay.CARD_WIDTH
-	var overlay := CoachOverlay.new(targets,DIALOG_EDGE,card_width)
+	# 地図はレイアウト確定や画面サイズの変更で同じ座標のノードを再生成する。
+	var resolve_targets := _current_map_coach_targets.bind(target_names) if key == "map" else Callable()
+	var overlay := CoachOverlay.new(targets,DIALOG_EDGE,card_width,resolve_targets)
 	_coach_overlay = overlay
 	overlay.set_meta("screen",key)
 	overlay.set_meta("restore",restore)
@@ -543,6 +575,16 @@ func _show_coach() -> void:
 	done.focus_previous = NodePath(".")
 	overlay.attach_card(card.get_parent())
 	done.grab_focus()
+
+func _current_map_coach_targets(identifiers: Array[String]) -> Array[Control]:
+	var targets: Array[Control] = []
+	if not is_instance_valid(_map_grid):
+		return targets
+	for identifier in identifiers:
+		var cell := _map_grid.get_node_or_null(NodePath(identifier)) as Control
+		if cell != null:
+			targets.append(cell)
+	return targets
 
 func _finish_coach() -> void:
 	if not is_instance_valid(_coach_overlay):
@@ -1413,33 +1455,30 @@ func _can_confirm_encounter() -> bool:
 	return (not game.encounter_site(game.position).is_empty() or not game.guard_post(game.position).is_empty()) and game.can_edit("line")
 
 func _show_block_intro() -> void:
-	var panel := _overlay(600,0)
-	panel.get_parent().name = "BlockIntro"
-	_label(panel,String(_block_intro.title),26,TEXT)
-	_wrap(panel,String(_block_intro.detail),17,MUTED).name = "BlockIntroText"
-	var footer := MarginContainer.new()
-	footer.add_theme_constant_override("margin_top",12)
-	panel.add_child(footer)
-	var done := _button(_dialog_actions(footer),"OK",func():
+	var body := _story_layer("BlockIntro",640.0)
+	_story_copy(body,String(_block_intro.title),30,48,TEXT)
+	_story_copy(body,String(_block_intro.detail),20,38,MUTED).name = "BlockIntroText"
+	var done := _story_continue(body,func():
 		_block_intro.clear()
-		_render(),"CloseBlockIntro",ButtonRole.PRIMARY)
+		_render(),"CloseBlockIntro")
 	done.grab_focus()
 
 func _campaign_notice() -> void:
+	var question: String = game.story_notice.get("question","")
+	if not question.is_empty():
+		var body := _story_layer("CampaignNotice",680.0)
+		_story_copy(body,question,25,43,TEXT).name = "BlockQuestion"
+		var progress := _column(body,7)
+		_story_copy(progress,String(game.story_notice.title),16,33,ACCENT)
+		_story_copy(progress,String(game.story_notice.detail),16,31,MUTED)
+		_story_continue(body,func(): _act(game.dismiss_story),"CloseCampaignNotice").grab_focus()
+		return
 	var panel := _overlay(560,0)
 	panel.get_parent().name = "CampaignNotice"
 	_label(panel,game.story_notice.title,25,TEXT)
 	_wrap(panel,game.story_notice.detail,16,MUTED)
-	var question: String = game.story_notice.get("question","")
-	if not question.is_empty():
-		var inset := MarginContainer.new()
-		inset.add_theme_constant_override("margin_top",16)
-		inset.add_theme_constant_override("margin_bottom",10)
-		panel.add_child(inset)
-		_wrap(inset,question,17,TEXT).name = "BlockQuestion"
 	var actions := _dialog_actions(panel)
-	var done := _button(actions,"OK",func(): _act(game.dismiss_story),"CloseCampaignNotice",ButtonRole.PRIMARY)
-	done.grab_focus()
+	_button(actions,"OK",func(): _act(game.dismiss_story),"CloseCampaignNotice",ButtonRole.PRIMARY).grab_focus()
 
 func _forced_return() -> void:
 	var alert := game.return_alert
