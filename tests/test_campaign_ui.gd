@@ -28,6 +28,7 @@ func _run() -> void:
 	var game := screen.game
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
+	await _read_block_intro("居住ブロック")
 	await _capture("block-1")
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -52,12 +53,27 @@ func _run() -> void:
 		await _frames()
 		_expect(game.position == point and game.sector_number(game.position) == 2,"ゲートを通ってブロック2へ移動する")
 		_check_center(point)
+	await _read_block_intro("生産ブロック")
 	await _capture("block-2")
+	game.position = Vector2i(49,2)
+	screen._render()
+	await _frames()
+	_expect(screen.find_child("CloseBlockIntro",true,false) == null,"居住ブロックに戻っても導入を繰り返さない")
+	game.campaign_stage = 2
+	game.position = Vector2i(76,49)
+	game.data.campaign.blocks[2].normal.chance = 0.0
+	game.discovered[Vector2i(76,50)] = true
+	screen._render()
+	await _frames()
+	screen._tile(Vector2i(76,50))
+	await _frames()
+	await _read_block_intro("配給ブロック")
 	var site: Dictionary = game.data.campaign.sites.filter(func(row): return row.kind == "probe")[0]
 	game.campaign_stage = 3
 	game.position = Vector2i(int(site.at[0]),int(site.at[1]))
 	screen._render()
 	await _frames()
+	await _read_block_intro("中枢ブロック")
 	screen._interact()
 	await _frames()
 	_expect(screen.find_child("BossConfirmation",true,false) != null and _text_present(site.name),"初戦のボス名を確認画面に表示する")
@@ -66,7 +82,7 @@ func _run() -> void:
 	await _frames()
 	await _capture("limiter-release")
 	var done := screen.find_child("CloseCampaignNotice",true,false) as Button
-	if _expect(done != null and _text_present("旧ブロックに強化個体"),"解除と再探索を画面で案内する"):
+	if _expect(done != null and _text_present("旧ブロックに強化個体") and _text_present(String(game.data.campaign.blocks[3].question)), "解除と再探索の案内に中枢ブロックの問いを添える"):
 		done.pressed.emit()
 		await _frames()
 		_expect(game.story_notice.is_empty(),"確認後は探索へ戻る")
@@ -247,3 +263,16 @@ func _check_rematch_screen() -> void:
 	_expect(_text_present("高出力警備機・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
 	await _capture("guard-rematch")
 	screen._close_encounter_confirmation()
+
+# REQ-052-S01
+func _read_block_intro(title: String) -> void:
+	var done := screen.find_child("CloseBlockIntro",true,false) as Button
+	if not _expect(done != null and _text_present(title),"初入場の導入を表示する: " + title):
+		return
+	_expect(not screen._map_area.can_process() and done.has_focus(),"導入中は背景の探索を止める")
+	await _capture("intro-" + title)
+	done.pressed.emit()
+	await _frames()
+	_expect(screen.find_child("CloseBlockIntro",true,false) == null,"導入を閉じて探索を始める")
+	var header := screen.find_child("MapBlockName",true,false) as Label
+	_expect(header != null and header.text.contains(title),"探索の見出しにも同じブロック名を表示する")

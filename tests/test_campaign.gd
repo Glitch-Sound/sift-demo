@@ -202,6 +202,7 @@ func _cross_both_ways(game: Session, near: Vector2i, gate: Vector2i) -> bool:
 		return false
 	return _step(game,gate)
 
+# REQ-052-S02
 func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards := []) -> bool:
 	var before := game.campaign_stage
 	if next_stage == 5 and not _check_final_enemy(game):
@@ -226,6 +227,10 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 	if not guaranteed_rewards.is_empty():
 		_expect(game.reserve_count() == reserve_before + 1,"任意の強敵の報酬を確定すると予備に入る")
 	_expect(game.story_notice.is_empty() == (before == next_stage),"進行が変わる勝利でだけ物語を通知する")
+	if next_stage > before and next_stage < 5:
+		_expect(game.story_notice.get("question") == game.data.campaign.blocks[next_stage-1].question,"必須ボスの勝利精算で対応する問いを出す: %d" % next_stage)
+	else:
+		_expect(not game.story_notice.has("question"),"任意の戦闘と結末では問いを再表示しない")
 	if not game.story_notice.is_empty():
 		_expect(not game.move(Vector2i.RIGHT),"進行の通知を閉じるまで移動しない")
 		_expect(game.dismiss_story() and game.story_notice.is_empty(),"進行の通知を閉じられる")

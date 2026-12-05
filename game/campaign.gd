@@ -26,6 +26,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).rpad(SIDE,"#"))
 	var data := base.duplicate(true)
 	var config: Dictionary = layout.duplicate(true)
+	var narrative: Variant = config.get("narrative")
+	if not narrative is Dictionary or ["inheritance","preserved","destroyed"].any(func(key): return not _story_text(narrative.get(key))):
+		return _error("継承システムと2つの結末の本文を指定する")
 	for pair in [["new_units","characters"],["new_items","items"]]:
 		var section: Variant = config.get(pair[0])
 		if not section is Dictionary:
@@ -42,6 +45,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		if not block is Dictionary or _point(block.get("origin")) != ORIGINS[index] or not block.get("name") is String \
 				or String(block.name).is_empty() or not block.get("routes") is Array or block.routes.is_empty():
 			return _error("ブロック%dの原点、名称、経路が不正" % (index+1))
+		if not _story_text(block.get("intro")) or not _story_text(block.get("question")):
+			return _error("ブロック%dの導入と問いを指定する" % (index+1))
 		if not _int_between(block.get("level_cap"),cap,99) or (index == 0 and int(block.level_cap) != cap):
 			return _error("ブロック%dのレベル上限が不正" % (index+1))
 		cap = int(block.level_cap)
@@ -182,6 +187,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	data["campaign"] = config
 	data["map"] = world
 	return {"data":data,"error":""}
+
+static func _story_text(value: Variant) -> bool:
+	return value is String and not value.strip_edges().is_empty()
 
 static func _battle_adjustments_valid(site: Dictionary) -> bool:
 	var stats: Variant = site.get("primary",{})

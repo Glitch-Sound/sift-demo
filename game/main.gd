@@ -141,6 +141,7 @@ var _formation_selected := ""
 var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
+var _block_intro := {}
 var _roster_scroll := 0
 var _unit_axis_max := {}
 var _resources_open := false
@@ -214,6 +215,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if is_instance_valid(_coach_overlay):
 		return
+	if not _block_intro.is_empty():
+		return
 	if _archive_restore_open:
 		if event.keycode == KEY_ESCAPE:
 			_close_archive_restore()
@@ -271,6 +274,7 @@ func _start(check_onboarding := false) -> void:
 	_facilities_open = false
 	_encounter_confirm_open = false
 	_archive_restore_open = false
+	_block_intro.clear()
 	_roster_scroll = 0
 	_resources_open = false
 	_onboarding_open = false
@@ -322,7 +326,7 @@ func _tile(point: Vector2i) -> void:
 		_render()
 
 func _can_open_editor() -> bool:
-	return not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open) and game.can_edit("line")
+	return _block_intro.is_empty() and not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open) and game.can_edit("line")
 
 func _open_editor(shortcut := "") -> void:
 	if not _can_open_editor():
@@ -385,10 +389,12 @@ func _render() -> void:
 	if _prologue_open:
 		_show_prologue()
 		return
+	if game != null and _block_intro.is_empty() and _can_open_editor():
+		_block_intro = game.take_block_intro()
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open):
+			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or not _block_intro.is_empty()):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -414,6 +420,8 @@ func _render() -> void:
 		_forced_return()
 	elif not game.story_notice.is_empty():
 		_campaign_notice()
+	elif not _block_intro.is_empty():
+		_show_block_intro()
 	elif _archive_restore_open:
 		_archive_restore()
 	elif _encounter_confirm_open:
@@ -466,7 +474,7 @@ func _show_prologue() -> void:
 	next.grab_focus()
 
 func _show_coach() -> void:
-	if not _coach_enabled:
+	if not _coach_enabled or not _block_intro.is_empty():
 		return
 	var key := ""
 	var message := ""
@@ -834,8 +842,10 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	var top := _row(parent,8)
 	var caption: String = game.region_at(game.position).name
 	if game.data.has("campaign"):
-		caption = "%d / 4  ·  %s" % [game.sector_number(game.position),caption]
+		var block := game.sector_number(game.position)
+		caption = "%d / 4  ·  %s" % [block,game.data.campaign.blocks[block-1].name]
 	var point := _label(top,"%s   %02d,%02d" % [caption,game.position.x,game.position.y],15,ACCENT)
+	point.name = "MapBlockName"
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var status := "走破完了" if game.completed else ("探索中" if game.underway else "待機中")
 	if game.campaign_stage == 4:
@@ -1146,7 +1156,7 @@ func _inheritance_choice() -> void:
 	var panel := _overlay(600,0)
 	panel.get_parent().name = "InheritanceChoice"
 	_label(panel,"継承システム",26,TEXT)
-	var intro := _wrap(panel,"旧文明を維持するAIを生み出したシステム\n奇妙な信号は、次の管理者を探す引き継ぎ信号だった\nすでに次のAIの起動準備が始まっている",16,TEXT)
+	var intro := _wrap(panel,String(game.data.campaign.narrative.inheritance)+"\nすでに次のAIの起動準備が始まっている",16,TEXT)
 	intro.name = "InheritanceIntro"
 	var inset := MarginContainer.new()
 	inset.name = "InheritanceOptions"
@@ -1402,11 +1412,31 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 func _can_confirm_encounter() -> bool:
 	return (not game.encounter_site(game.position).is_empty() or not game.guard_post(game.position).is_empty()) and game.can_edit("line")
 
+func _show_block_intro() -> void:
+	var panel := _overlay(600,0)
+	panel.get_parent().name = "BlockIntro"
+	_label(panel,String(_block_intro.title),26,TEXT)
+	_wrap(panel,String(_block_intro.detail),17,MUTED).name = "BlockIntroText"
+	var footer := MarginContainer.new()
+	footer.add_theme_constant_override("margin_top",12)
+	panel.add_child(footer)
+	var done := _button(_dialog_actions(footer),"OK",func():
+		_block_intro.clear()
+		_render(),"CloseBlockIntro",ButtonRole.PRIMARY)
+	done.grab_focus()
+
 func _campaign_notice() -> void:
 	var panel := _overlay(560,0)
 	panel.get_parent().name = "CampaignNotice"
 	_label(panel,game.story_notice.title,25,TEXT)
 	_wrap(panel,game.story_notice.detail,16,MUTED)
+	var question: String = game.story_notice.get("question","")
+	if not question.is_empty():
+		var inset := MarginContainer.new()
+		inset.add_theme_constant_override("margin_top",16)
+		inset.add_theme_constant_override("margin_bottom",10)
+		panel.add_child(inset)
+		_wrap(inset,question,17,TEXT).name = "BlockQuestion"
 	var actions := _dialog_actions(panel)
 	var done := _button(actions,"OK",func(): _act(game.dismiss_story),"CloseCampaignNotice",ButtonRole.PRIMARY)
 	done.grab_focus()
@@ -1968,7 +1998,7 @@ func _close_resources() -> void:
 	_draft_budget.clear()
 	_drag_budget.clear()
 	_render()
-	if not is_instance_valid(_coach_overlay):
+	if not is_instance_valid(_coach_overlay) and _block_intro.is_empty():
 		# 閉じる操作でフォーカスを戻しても、利用者がアイコンを選び直すまでは説明を出さない。
 		var entry := _screen.find_child("Resources",true,false) as Button
 		entry.set_meta(SILENT_TOOL_FOCUS,true)

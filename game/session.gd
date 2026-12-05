@@ -22,6 +22,7 @@ var campaign_stage := 0
 var ending := ""
 var unlocked_capstones := {}
 var story_notice := {}
+var _read_block_intros := {}
 var _furthest_block := 1
 var _cleared_sites := {}
 var _cleared_rematches := {}
@@ -208,6 +209,17 @@ func capstone(character: String) -> Dictionary:
 		return {}
 	return data.campaign.capstones[character]
 
+## 探索へ戻った時点で、そのブロックの未読の導入を一度だけ返す。
+func take_block_intro() -> Dictionary:
+	if not data.has("campaign") or not _can_explore():
+		return {}
+	var index := sector_number(position)
+	if index < 1 or _read_block_intros.has(index):
+		return {}
+	var block: Dictionary = data.campaign.blocks[index-1]
+	_read_block_intros[index] = true
+	return {"title":block.name,"detail":block.intro}
+
 ## ストーリー通知を閉じ、探索に戻る。
 func dismiss_story() -> bool:
 	if story_notice.is_empty():
@@ -231,9 +243,9 @@ func _finish_inheritance(outcome: String) -> void:
 	campaign_stage = 5
 	completed = true
 	if outcome == "preserved":
-		story_notice = {"title":"走破完了：継承","detail":"一部のノードには補助電力が残った\n廃墟の奥で、新しいAIが起動した"}
+		story_notice = {"title":"走破完了：継承","detail":data.campaign.narrative.preserved}
 	else:
-		story_notice = {"title":"走破完了：新しい文明","detail":"引き継ぎ信号は途絶え、次のAIは起動しなかった\n生存者は残ったノードをつなぎ、自分たちの手で新しい文明を築き始めた"}
+		story_notice = {"title":"走破完了：新しい文明","detail":data.campaign.narrative.destroyed}
 	_log(String(story_notice.title))
 
 func _commit_campaign_site() -> void:
@@ -260,6 +272,7 @@ func _commit_campaign_site() -> void:
 	else:
 		_finish_inheritance("destroyed")
 		return
+	story_notice["question"] = data.campaign.blocks[stage-1].question
 	_log(String(story_notice.title))
 
 func _unlock_capstone(unit: String) -> void:
