@@ -9,9 +9,9 @@ class Route extends Expedition:
 	const DIRS := [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]
 	const MAIN_PATH := [
 		[Vector2i(41,2),Vector2i(58,8),Vector2i(68,16),Vector2i(76,24)],
-		[Vector2i(76,29),Vector2i(82,39),Vector2i(76,58),Vector2i(81,70),Vector2i(59,76),Vector2i(60,76)],
-		[Vector2i(43,76),Vector2i(35,68),Vector2i(24,74)],
-		[Vector2i(24,76),Vector2i(17,84),Vector2i(8,90)]
+		[Vector2i(76,29),Vector2i(82,41),Vector2i(76,58),Vector2i(81,70),Vector2i(59,76),Vector2i(60,76)],
+		[Vector2i(43,78),Vector2i(35,68),Vector2i(24,74)],
+		[Vector2i(24,76),Vector2i(17,87),Vector2i(8,90)]
 	]
 	const LEVEL_TARGETS := [16,26,29,40]
 	var fights := []

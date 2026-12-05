@@ -28,36 +28,46 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	_equip("force","sift")
 	_equip("actions","sift")
 	game.set_trigger("sift",0,"ally_hp_cross_below","heal")
-	if not _walk([Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),PATCH]) or not _checkpoint():
+	var patch_route := [Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),PATCH]
+	var campaign := game.data.has("campaign")
+	var patch_branch := [Vector2i(2,6),Vector2i(2,7),Vector2i(2,8),Vector2i(1,8),Vector2i(1,9),Vector2i(1,10),Vector2i(1,11),
+		Vector2i(1,12),Vector2i(1,13),Vector2i(2,13),Vector2i(2,14),Vector2i(2,15),Vector2i(2,16)] if campaign else []
+	var pulse_branch := [Vector2i(21,9),Vector2i(21,10),Vector2i(21,11),Vector2i(20,11),Vector2i(19,11)] if campaign else []
+	var refill_plan := Callable()
+	if campaign:
+		var extra := (patch_branch.size()+pulse_branch.size())*int(game.data.move_cost)
+		var storage_shift := mini(12,game.reserve_free())
+		refill_plan = _allocate_expedition.bind(19+extra-storage_shift,1,storage_shift)
+	if not _walk(patch_route+patch_branch) or not _checkpoint(refill_plan):
 		return false
-	if game.data.has("campaign") and not _walk([Vector2i(2,6),Vector2i(2,7),Vector2i(2,6),PATCH]):
-		return false
-	_allocate_expedition(19,1)
+	var patch_exit := _reverse_branch(PATCH,patch_branch)
+	if not campaign:
+		_allocate_expedition(19,1)
 	game.set_active("patch",true)
 	# 新規加入時は攻撃1行。先頭に回復を追加し、対象がいなければ攻撃する。
 	if not game.set_line("patch",1,"low","skill:mend") or not game.move_line("patch",1,-1):
 		return _fail("PATCHに回復を設定")
-	var cache := _east_from(3,5,5)
+	var cache := patch_exit + _east_from(3,5,5)
 	if take_supplies:
 		cache += [Vector2i(6,5),Vector2i(6,6),Vector2i(7,6),Vector2i(8,6)]
 	if not _walk(cache) or not _return():
 		return false
 	_weapon("scatter","patch",1)
 	_equip("cells","sift")
-	var east := _east_from(3,11,5) + [Vector2i(11,4),Vector2i(12,4),Vector2i(12,5)]
-	if not _walk(east) or not _walk(_east_from(13,21,5) + [Vector2i(21,6),Vector2i(21,7),PULSE]) or not _checkpoint():
+	var east := patch_exit + _east_from(3,11,5) + [Vector2i(11,4),Vector2i(12,4),Vector2i(12,5)]
+	var pulse_route := _east_from(13,21,5) + [Vector2i(21,6),Vector2i(21,7),PULSE]
+	if not _walk(east) or not _walk(pulse_route+pulse_branch) or not _checkpoint():
 		return false
-	if game.data.has("campaign") and not _walk([Vector2i(21,9),Vector2i(21,10),Vector2i(21,11),Vector2i(20,11),Vector2i(19,11),Vector2i(20,11),Vector2i(21,11),Vector2i(21,10),Vector2i(21,9),PULSE]):
-		return false
+	var pulse_exit := _reverse_branch(PULSE,pulse_branch)
 	_allocate_expedition(23,0)
 	game.set_active("pulse",true)
 	game.set_line("pulse",0,"enemy","skill:surge")
 	_equip("force","pulse")
 	_equip("reinforced_mesh","pulse")
 	_weapon("coil","patch",1)
-	var side := [Vector2i(22,8),Vector2i(23,8),Vector2i(23,9),Vector2i(23,10),Vector2i(24,10),Vector2i(25,10),
+	var side := pulse_exit + [Vector2i(22,8),Vector2i(23,8),Vector2i(23,9),Vector2i(23,10),Vector2i(24,10),Vector2i(25,10),
 		Vector2i(26,10),Vector2i(26,9),Vector2i(26,8)]
-	var bottom := _east_from(22,29,8)
+	var bottom := pulse_exit + _east_from(22,29,8)
 	var right := [Vector2i(29,7),Vector2i(29,6),Vector2i(29,5),Vector2i(29,4),Vector2i(29,3),Vector2i(29,2)]
 	var core := [Vector2i(28,2),Vector2i(27,2),Vector2i(27,1),Vector2i(26,1),Vector2i(25,1),Vector2i(24,1),
 		Vector2i(24,2),Vector2i(23,2),Vector2i(22,2),Vector2i(21,2),Vector2i(20,2),Vector2i(19,2)]
@@ -117,6 +127,13 @@ func settle() -> bool:
 		return _fail("%s %s" % [old_pos,reason])
 	return true
 
+func _reverse_branch(junction: Vector2i, branch: Array) -> Array:
+	if branch.is_empty():
+		return []
+	var reverse := [junction] + branch.slice(0,-1)
+	reverse.reverse()
+	return reverse
+
 func _east_from(first: int,last: int,y: int) -> Array:
 	var points := []
 	for x in range(first,last+1):
@@ -137,13 +154,15 @@ func _return() -> bool:
 		return _fail("帰還できない")
 	return true
 
-func _checkpoint() -> bool:
+func _checkpoint(before_refill := Callable()) -> bool:
 	var old := game.registered_base
 	if not game.connect_facility(game.position) or not game.register_base():
 		return _fail("ノード接続")
 	if not game.disconnect_facility(old):
 		return _fail("以前のノードを解除")
 	relays += 1
+	if before_refill.is_valid():
+		before_refill.call()
 	return _return()
 
 func _allocate_expedition(energy: int, network: int, storage := 0) -> void:

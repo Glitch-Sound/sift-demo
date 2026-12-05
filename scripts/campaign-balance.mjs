@@ -281,6 +281,8 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
     };
   });
   const rules = settings.compute;
+  const retiredNodes = new Set(list(config.retired_legacy_nodes ?? [], "campaign.retired_legacy_nodes"));
+  const remainingLegacyNodes = Object.keys(settings.legacyNodes).filter(key => !retiredNodes.has(key)).length;
   return {
     kind: 'configuration_estimate',
     eligibleSteps: steps,
@@ -299,7 +301,7 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
     },
     unlocks: {
       units: Object.keys(settings.characters).length,
-      nodesByBlock: blocks.map((block, index) => block.nodes.length + (index === 0 ? Object.keys(settings.legacyNodes).length : 0)),
+      nodesByBlock: blocks.map((block, index) => block.nodes.length + (index === 0 ? remainingLegacyNodes : 0)),
       damagedArchives: Object.keys(config.damaged_archives ?? {}).length,
       exteriorBosses: (config.exterior ?? []).map(({ boss }) => ({ at: boss.at, name: boss.name, unit: boss.unit, enemyScale: boss.enemy_scale })),
     },

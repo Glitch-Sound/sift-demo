@@ -168,6 +168,19 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			return _error("既存の加入先は空いているノードへ移す")
 		data.facilities[to].recruit = data.facilities[from].recruit
 		data.facilities[from].recruit = ""
+	var retired: Variant = config.get("retired_legacy_nodes",[])
+	if not retired is Array:
+		return _error("廃止する旧ノードを指定する")
+	for key in retired:
+		var point := _parse_key(key)
+		if not _inside(point) or not base.facilities.has(key) or not data.facilities.has(key) \
+				or _tile(world,point) != "F" or not String(data.facilities[key].recruit).is_empty():
+			return _error("廃止できる旧ノードは開始地点と加入先以外: %s" % key)
+		data.facilities.erase(key)
+		_put(world,point,".")
+	var spacing_error := _node_spacing_issue(world,data.facilities,config.get("minimum_node_steps"))
+	if not spacing_error.is_empty():
+		return _error(spacing_error)
 	var progression_error := _build_extensions(config,data,world,gates,release_archives)
 	if not progression_error.is_empty():
 		return _error(progression_error)
@@ -276,6 +289,33 @@ static func _battle_adjustments_valid(site: Dictionary) -> bool:
 			return false
 	return true
 
+static func _node_spacing_issue(world: Array, facilities: Dictionary, minimum: Variant) -> String:
+	if not _int_between(minimum,1,SIDE):
+		return "ノード間隔の最低歩数を指定する"
+	var points := {}
+	for key in facilities:
+		points[_parse_key(key)] = facilities[key].name
+	# 通路が解放された後にも近接しないよう、最短歩数には壁だけを障害として扱う。
+	for origin: Vector2i in points:
+		var open: Array[Vector2i] = [origin]
+		var distance := {origin:0}
+		var cursor := 0
+		while cursor < open.size():
+			var point := open[cursor]
+			cursor += 1
+			var steps := int(distance[point])+1
+			if steps >= int(minimum):
+				break
+			for direction: Vector2i in DIRS:
+				var next := point + direction
+				if not _inside(next) or _tile(world,next) == "#" or distance.has(next):
+					continue
+				if points.has(next):
+					return "ノード間隔が不足: %s → %s は%d歩、最短%d歩が必要" % [points[origin],points[next],steps,int(minimum)]
+				distance[next] = steps
+				open.append(next)
+	return ""
+
 static func _build_extensions(config: Dictionary, data: Dictionary, world: Array, gates: Dictionary, released: Dictionary) -> String:
 	var recruitment := [0,0,0,0]
 	var nodes := [0,0,0,0]
@@ -291,8 +331,8 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 				return "加入レベルが所属ブロックの上限を超える: " + unit
 			recruits[unit] = true
 			recruitment[block] += 1
-	if nodes != [9,9,9,9] or recruitment != [2,3,3,0] or recruits.size() != data.characters.size():
-		return "各ブロックに9ノード、加入は2、3、3、0体にする"
+	if nodes.any(func(amount): return amount < 1 or amount > 9) or recruitment != [2,3,3,0] or recruits.size() != data.characters.size():
+		return "各ブロックに1〜9ノード、加入は2、3、3、0体にする"
 	if not _int_between(config.get("extra_recruit_capacity"),1,int(data.recruit_capacity_bonus)):
 		return "追加加入の容量を指定する"
 	var analysis: Variant = config.get("analysis")

@@ -23,6 +23,7 @@ func _run() -> void:
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
 	_check_labyrinth(original.data,config)
+	_check_node_spacing(original.data,config)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -109,6 +110,18 @@ func _check_invalid_config(base: Dictionary) -> void:
 	broken = layout.duplicate(true)
 	broken.exterior[1].boss.unit = broken.exterior[0].boss.unit
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"最終パッシブを同じユニットへ重複割当しない")
+
+# REQ-055-S04
+func _check_node_spacing(base: Dictionary, config: Dictionary) -> void:
+	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
+	var game := Session.new(config,7419)
+	game.campaign_stage = 5
+	var patch := _recruit_node(game,"patch")
+	_expect(_path(game,patch).size() == int(layout.minimum_node_steps),
+		"開始地点から最初の加入ノードまで設定した最低歩数を確保する")
+	layout.blocks[0].nodes["41,3"] = {"name":"近接ノード","connection_cost":3,"recruit":""}
+	_expect(String(Campaign.compose(base,layout).error).contains("ノード間隔"),
+		"通路上に既存ノードの隣へ置く設定を拒否する")
 
 # REQ-048-S01 / REQ-048-S02
 func _check_route(game: Session, required: Array, gates: Array, optional: Array) -> void:
@@ -391,11 +404,11 @@ func _check_progression_features(config: Dictionary) -> void:
 		counts[index] += 1
 		if not String(config.facilities[key].recruit).is_empty():
 			recruits[index] += 1
-	_expect(counts == [9,9,9,9] and recruits == [2,3,3,0] and config.characters.size() == 9,"36ノードと9ユニットを登録する")
+	_expect(counts == [7,9,8,8] and recruits == [2,3,3,0] and config.characters.size() == 9,"32ノードと9ユニットを登録する")
 	_expect(config.campaign.get("damaged_index",{}).size() >= 4,"旧区画に破損アーカイブがある")
 	_expect(config.campaign.get("exterior_bosses",{}).size() == 9,"本編地図の外側に9区画がある")
 	var game := Session.new(config,int(config.seed))
-	_expect(config.facilities["2,5"].recruit.is_empty() and config.facilities["21,8"].recruit.is_empty(), "主経路の旧加入ノードを補給用にする")
+	_expect(not config.facilities.has("2,5") and not config.facilities.has("21,8") and game.tile_at(Vector2i(2,5)) == "." and game.tile_at(Vector2i(21,8)) == ".", "移設した旧ノードのマスは通路として残す")
 	var home := game.position
 	var other := Vector2i(41,2)
 	game.owned_facilities[other] = true
