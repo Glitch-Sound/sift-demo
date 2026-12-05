@@ -76,8 +76,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		return _error("追加経験値は、初期上限から最高上限の手前までを指定する")
 	for index in range(4):
 		var block: Dictionary = config.blocks[index]
-		var terrain_issue := _expand_maze(world,block.get("maze",[]),ORIGINS[index],
-			Vector2i(String(base.map[0]).length(),base.map.size()))
+		var terrain_issue := _expand_maze(world,block.get("maze",[]),ORIGINS[index])
 		if not terrain_issue.is_empty():
 			return _error("ブロック%dの追加通路: %s" % [index+1,terrain_issue])
 		for field in ["nodes","archives","released_archives"]:
@@ -194,7 +193,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	data["map"] = world
 	return {"data":data,"error":""}
 
-static func _expand_maze(world: Array, rows: Variant, origin: Vector2i, legacy: Vector2i) -> String:
+static func _expand_maze(world: Array, rows: Variant, origin: Vector2i) -> String:
 	var side := BLOCK_SIZE-2
 	if not rows is Array or (not rows.is_empty() and rows.size() != side):
 		return "ブロック境界を除いた行を指定する"
@@ -206,8 +205,8 @@ static func _expand_maze(world: Array, rows: Variant, origin: Vector2i, legacy: 
 			if row[x] == "#":
 				continue
 			var point := origin+Vector2i(x+1,y+1)
-			if row[x] != "." or (point.x < legacy.x and point.y < legacy.y) or _tile(world,point) != "#":
-				return "導入区画と既存の地形を保ち、壁だけを通路に変える: "+_key(point)
+			if row[x] != "." or _tile(world,point) != "#":
+				return "既存の通路とイベントの地形を保ち、壁だけを通路に変える: "+_key(point)
 			_put(world,point,".")
 	return ""
 

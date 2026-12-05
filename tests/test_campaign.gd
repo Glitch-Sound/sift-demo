@@ -673,6 +673,8 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 	var preserved := true
 	var dead_ends := 0
 	var starter := Rect2i(Vector2i.ZERO,Vector2i(String(base.map[0]).length(),base.map.size()))
+	var starter_floors := 0
+	var starter_exits := 0
 	var chamber_windows := [0,0,0,0]
 	var room_windows := [0,0,0,0]
 	for y in 100:
@@ -681,11 +683,15 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 			var block := Campaign.block_number(point)
 			var previous: String = original.data.map[y][x]
 			var current: String = expanded.map[y][x]
-			if starter.has_point(point) or previous != "#":
+			if previous != "#":
 				preserved = preserved and current == previous
 			if current == "#":
 				continue
 			counts[block-1] += 1
+			if starter.has_point(point):
+				starter_floors += 1
+				if point.y == starter.end.y-1 and expanded.map[y+1][x] != "#":
+					starter_exits += 1
 			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
 				var next: Vector2i = point+direction
 				var other := Campaign.block_number(next)
@@ -704,10 +710,14 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 					exits += 1
 			dead_ends += int(exits < 2)
 	var total: int = counts.reduce(func(sum,count): return sum+count,0)
-	_expect(preserved,"導入区画、既存通路とイベントの地形を保持する")
+	_expect(preserved,"開始地点、既存通路とイベントの地形を保持する")
 	_expect(crossings == ["49,2>50,2","76,49>76,50","49,76>50,76"],"隣のブロックへ渡れるのは既存の進行ゲートだけ")
-	_expect(total >= 6000 and total <= 7000,"100×100の6〜7割が歩ける: %d" % total)
-	_expect(counts.all(func(count): return count >= 1375 and count <= 1830),"4ブロックのどれにも歩ける地形が十分ある")
+	_expect(total >= 5600 and total <= 6000,"100×100の歩ける領域を60%%以下にする: %d" % total)
+	_expect(counts.all(func(count): return count >= 1360 and count <= 1590),"4ブロックのどれにも歩ける地形が十分ある")
+	_expect(starter_floors >= 170 and starter_floors <= 260 and starter_exits >= 5,
+		"開始地点周辺を共通の通路と分岐で南側に接続する: %dマス、接続%d" % [starter_floors,starter_exits])
+	_expect(expanded.map[2][2] == "." and expanded.map[1][3] == "C" and expanded.map[1][4] == "X",
+		"開始地点を回れる角にし、最初のアーカイブと障害物の順は維持する")
 	_expect(chamber_windows.all(func(count): return count > 0),"全ブロックに広い空間を少なくとも1つ置く")
 	_expect(room_windows.all(func(count): return count <= 45),"広い床を敷き詰めず通路を主体にする: %s" % str(room_windows))
 	_expect(expanded.campaign.exterior == original.data.campaign.exterior
