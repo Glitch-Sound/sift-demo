@@ -892,11 +892,13 @@ func _check_module_catalog() -> void:
 		if _expect(list != null and list.get_child_count() == 1,"ドロップ時の固定値を一覧の1行にする"):
 			var row := list.get_child(0) as PanelContainer
 			var values := row.get_node_or_null("CollectionParameterText") as Label
-			var chance := clampi(int(game.data.reliability.weapon)+int(base.accuracy_bonus),0,100)
-			var expected := "容量 %d  ·  威力 +%d · 基礎%d%%" % [base.cost,base.value,chance]
+			var expected := "攻撃 +%d · 効果 なし  ·  容量 %d" % [base.value,base.cost]
+			var fixed := screen.find_child("CollectionModuleFixed",true,false) as Label
+			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 %d · 回数 %d" % [base.weapon.reach,base.weapon.hits],
+				"武器固有の属性、範囲、回数をパラメータの行と分ける")
 			_expect(row.is_visible_in_tree() and values != null and values.text == expected,
 				"説明はなく、ドロップ時の初期パラメータの組だけを表示する")
-			_expect(is_equal_approx(cutter.global_position.y,row.global_position.y),"一覧の最上段を3列で揃える")
+			_expect(is_equal_approx(cutter.global_position.y,fixed.global_position.y),"一覧の最上段を3列で揃える")
 			await _capture("module-catalog")
 			drive.pressed.emit()
 			await _frames()

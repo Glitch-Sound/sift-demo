@@ -88,6 +88,7 @@ func _run() -> void:
 	_test_no_growth()
 	_test_action_miss()
 	_test_action_effect()
+	_test_modern_module_combat()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
 	print("ルール検証: %d 件、失敗 %d 件" % [checks, failures])
@@ -384,7 +385,7 @@ func _test_gear_action() -> void:
 	game.start_battle(["ai"],false)
 	a = game.step_battle()
 	b = game.step_battle()
-	var scatter_damage := base_damage + int(game.data.items.scatter.value)
+	var scatter_damage := (base_damage + int(game.data.items.scatter.value)) * int(game.data.items.scatter.weapon.hits)
 	_expect(a.get("line") == 2 and a.get("damage") == scatter_damage and b.get("team") == "enemy"
 		and a.get("skips",[]).size() == 1 and a.skips[0].reason == "攻撃ギア未採用",
 		"外したギアを読み飛ばして後続行を実行する")
@@ -1833,12 +1834,11 @@ func _test_action_miss() -> void:
 		_expect(false,"成功率の調整値が必要")
 		return
 	config.reliability.luck_per_point = 1
-	config.reliability.weapon = 90
+	config.reliability.weapon = 0
 	var ally := _fighter("ally",24,10,4,0)
 	ally.lines = [{"target":"enemy","action":"gear:1"},{"target":"self","action":"guard"}]
 	ally.gear_attacks = {"gear:1":6}
-	ally.gear_accuracy = {"gear:1":-100}
-	ally.luck = 3
+	ally.luck = 0
 	var enemy := _fighter("enemy",24,3,3,2,0,true)
 	var battle = combat_script.new(config,[ally],[enemy],20)
 	var event: Dictionary = battle.step()
@@ -1853,7 +1853,7 @@ func _test_action_miss() -> void:
 			chosen_seed = trial
 			break
 	config.reliability.weapon = 47
-	ally.gear_accuracy["gear:1"] = 0
+	ally.luck = 3
 	enemy.lines = [{"target":"self","action":"guard"}]
 	for attempt in 2:
 		rng.seed = chosen_seed
@@ -1871,21 +1871,21 @@ func _test_action_effect() -> void:
 	if not config.has("reliability"):
 		_expect(false,"成功率の調整値が必要")
 		return
-	config.reliability.weapon = 87
+	config.combat_modules.weapon_rates.blade = 94
 	config.reliability.luck_per_point = 2
 	var ally := _fighter("ally",24,10,4,0)
 	ally.lines = [{"target":"enemy","action":"gear:1"}]
 	ally.gear_attacks = {"gear:1":6}
-	ally.gear_accuracy = {"gear:1":7}
+	ally.weapon_profiles = {"gear:1":{"rate":config.combat_modules.weapon_rates.blade,"attribute":"cut"}}
 	ally.luck = 3
 	var enemy := _fighter("enemy",24,3,3,2,0,true)
 	enemy.luck = 2
-	enemy.armor_procs = [{"chance":96,"reduction":3}]
+	enemy.armor_attribute = "cyber"
 	var battle = combat_script.new(config,[ally],[enemy],20)
 	var event: Dictionary = battle.step()
-	_expect(not event.get("failed",true) and event.success_percent == 100 and event.damage == 5
-		and event.get("armor_reduction",0) == 3 and battle.enemies[0].hp == 19,
-		"モジュールとLUKは成功率を補正し、成功後は威力とATK、DEFから効果を算出する")
+	_expect(not event.get("failed",true) and event.success_percent == 100 and event.damage == 12
+		and event.affinity == "有利" and battle.enemies[0].hp == 12,
+		"武器の分類とLUKで命中を判定し、命中後は武器の攻撃、ATK、DEF、属性から算出する")
 
 # REQ-008-S04
 func _test_relay_without_recruit() -> void:
@@ -2110,9 +2110,8 @@ func _test_module_fusion() -> void:
 	_expect(game.fuse_module(parent,material),"同種の予備品を消費して合成できる")
 	var after: Dictionary = game.stats("sift")
 	var damage_gain: int = int(after.gear_attacks[action])-int(before.gear_attacks[action])
-	var hit_gain: int = int(after.gear_accuracy[action])-int(before.gear_accuracy[action])
-	_expect((damage_gain == int(game.data.fusion.power_step) and hit_gain == 0)
-		or (damage_gain == 0 and hit_gain == int(game.data.fusion.chance_step)),"武器の威力か命中を1項目だけ強化する")
+	_expect(damage_gain == int(game.data.fusion.power_step)
+		and before.weapon_profiles[action] == after.weapon_profiles[action],"合成は攻撃を強化し、固有情報や命中は変えない")
 	_expect(game.maintenance == energy-int(cost[0]) and game.used_capacity() == capacity
 		and not game.inventory.any(func(i): return i.id == material) and game.protocols["sift"] == protocol
 		and game.action_name(action,true) == "攻撃：切断ブレード #01 +1","費用と素材を消費し、容量と武器参照を維持する")
@@ -2174,6 +2173,45 @@ func _test_fusion_module_effects() -> void:
 	_expect(effect.power == baseline+int(game.data.fusion.power_step),"合成による回復の増分を実際の戦闘に渡す")
 	var saturated = _session()
 	saturated.data.reliability.weapon = 100
-	saturated.data.items.cutter.accuracy_bonus = 0
+	saturated.data.combat_modules.weapon_rates.blade = 100
 	_expect(saturated.fuse_module(1,saturated.grant("cutter"))
 		and int(saturated.module_values(saturated.module_instance(1)).value) == int(saturated.data.items.cutter.value)+int(saturated.data.fusion.power_step),"命中100%の武器は効果が出ない強化を抽選しない")
+
+# REQ-059-S01
+# REQ-059-S02
+# REQ-059-S03
+func _test_modern_module_combat() -> void:
+	var config := _data()
+	var ally := _fighter("ally",30,10,4,0)
+	ally.lines = [{"target":"enemy","action":"gear:2"},{"target":"enemy","action":"gear:1"}]
+	ally.gear_attacks = {"gear:1":4,"gear:2":20}
+	ally.weapon_profiles = {
+		"gear:1":{"rate":100,"attribute":"cut","reach":3,"hits":2,"status":"burn"},
+		"gear:2":{"rate":100,"attribute":"impact","reach":1,"hits":1},
+	}
+	var enemy := _fighter("enemy",40,3,3,2,2,true)
+	enemy.armor_attribute = "cyber"
+	enemy.resistances = ["burn"]
+	enemy.lines = [{"target":"self","action":"guard"}]
+	var battle = combat_script.new(config,[ally],[enemy],20)
+	var strike: Dictionary = battle.step()
+	_expect(strike.line == 2 and strike.damage == 18 and strike.get("hits",0) == 2
+		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、延焼は1回だけ付く")
+	var tick: Dictionary = battle.step()
+	_expect(tick.kind == "status" and tick.damage == 2 and battle.enemies[0].get("statuses",{}).is_empty(),
+		"耐性は有利ダメージを変えず延焼を1手番に短縮する")
+	ally.lines = [{"target":"self","action":"support:3"},{"target":"enemy","action":"gear:1"}]
+	ally.support_actions = {"support:3":{"stat":"attack","amount":3,"duration":2}}
+	battle = combat_script.new(config,[ally],[enemy],20)
+	var boost: Dictionary = battle.step()
+	_expect(boost.kind == "support" and boost.get("amount",0) == 3
+		and not battle.allies[0].get("modifiers",{}).is_empty(),"サポートは個体の効果量で能力を一時的に変える")
+	battle.allies[0].weapon_profiles["gear:1"].status = ""
+	battle.step()
+	var boosted: Dictionary = battle.step()
+	_expect(boosted.round == 2 and boosted.line == 2 and boosted.damage == 18,"強化中だけATKを上げ、サポートの連打を避ける")
+	battle.allies[0].lines[0].action = "guard"
+	battle.allies[0].lines[0].target = "enemy"
+	battle.step()
+	var normal: Dictionary = battle.step()
+	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 10,"サポートは所定ラウンドで切れ、元の攻撃に戻る")

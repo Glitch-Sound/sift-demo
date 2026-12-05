@@ -90,6 +90,7 @@ const LOG_COLUMN_GAP := 16
 const LOG_ACTION_INSET := 8
 # 極端に長い名前のために、最小幅で他の列が押し出されるのを防ぐ。
 const LOG_NAME_MAX_WIDTH := 150.0
+const Modules := preload("res://game/combat_modules.gd")
 const KIND := Capacity.LABELS
 const BUDGET_GUIDE_INDENT := 20
 const BUDGET_GUIDE_GROUP_SPACE := 18
@@ -947,17 +948,22 @@ func _collection_panel() -> void:
 			_collection_column_title(detail_box,"パラメータ")
 		var detail := _scroll(detail_box)
 		if classifications != null:
-			detail.name = "CollectionParameterRows"
+			var fixed := _wrap(detail,"",14,MUTED)
+			fixed.name = "CollectionModuleFixed"
+			_fit_orientation_control(fixed,19,29,14,22)
+			fixed.hide()
+			var values_list := _column(detail,5)
+			values_list.name = "CollectionParameterRows"
 			var parameter := PanelContainer.new()
 			parameter.add_theme_stylebox_override("panel",_style(BUTTON_FILL,BUTTON_EDGE,5,1,9))
-			detail.add_child(parameter)
+			values_list.add_child(parameter)
 			var values := _wrap(parameter,"",17,TEXT)
 			values.name = "CollectionParameterText"
 			values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			_fit_orientation_control(parameter,37,66,17,27)
-			_fit_orientation_control(values,20,32,17,27)
+			_fit_orientation_control(values,20,32,17,23)
 			parameter.hide()
-			_module_collection(classifications,list,parameter,values,rows)
+			_module_collection(classifications,list,parameter,values,fixed,rows)
 		else:
 			var detail_title := _wrap(detail,"",21,TEXT)
 			detail_title.name = "CollectionDetailTitle"
@@ -989,15 +995,16 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	_fit_orientation_control(button,37,66,17,27)
 	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
 
-func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, rows: Array[Dictionary]) -> void:
+func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, fixed: Label, rows: Array[Dictionary]) -> void:
 	var entries := ButtonGroup.new()
 	var add := func(group: Control, row: Dictionary):
-		_collection_entry(group,entries,row,_show_module_parameters.bind(parameter,values,row))
+		_collection_entry(group,entries,row,_show_module_parameters.bind(parameter,values,fixed,row))
 	var reset := func():
 		var selected := entries.get_pressed_button()
 		if selected != null:
 			selected.set_pressed_no_signal(false)
 		parameter.hide()
+		fixed.hide()
 	_classified_collection(classifications,list,rows,"ModuleCategory_",add,reset)
 
 func _condition_catalog_entry(list: Control, row: Dictionary) -> void:
@@ -1047,15 +1054,14 @@ func _select_collection_category(family: String, lists: Dictionary, scroll: Scro
 	if reset.is_valid():
 		reset.call()
 
-func _show_module_parameters(parameter: Control, values: Label, row: Dictionary) -> void:
+func _show_module_parameters(parameter: Control, values: Label, fixed: Label, row: Dictionary) -> void:
 	if not row.collected:
 		return
 	# ドロップが固定値の間は、定義の組だけを1行にする。
 	var item: Dictionary = game.data.items[row.key]
-	var effect := _effect_note(item,"",true)
-	if item.has("guard_bonus"):
-		effect += " (−%d)" % item.guard_bonus
-	values.text = "容量 %d  ·  %s" % [item.cost,effect]
+	fixed.text = _module_fixed_note(item)
+	fixed.visible = not fixed.text.is_empty()
+	values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
 	parameter.show()
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
@@ -2032,7 +2038,7 @@ func _reward_rows(list: Control, count: Label) -> void:
 		var description := _column(row,1)
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_wrap(description,item.name,17,TEXT).name = "LootItem_%d" % index
-		_wrap(description,"%s  ·  %s  ·  容量 %d" % [KIND[item.kind],_effect_note(item),item.cost],
+		_wrap(description,"%s  ·  %s  ·  容量 %d" % [_module_kind(item),_effect_note(item),item.cost],
 			14,MUTED).name = "LootEffect_%d" % index
 		var choice := _item_switch(row,"LootChoice_%d" % index,item.name,"取得",_loot_selection[index])
 		choice.toggled.connect(_choose_reward.bind(index,choice,count))
@@ -2164,7 +2170,24 @@ func _discard_confirm() -> void:
 func _effect_value(value: String, field: String, highlighted: String) -> String:
 	return "[color=#%s]%s[/color]" % [LIME.to_html(false),value] if field == highlighted else value
 
+func _module_fixed_note(item: Dictionary) -> String:
+	if item.has("weapon"):
+		var weapon: Dictionary = item.weapon
+		return "属性 %s · 範囲 %d · 回数 %d" % [Modules.ATTRIBUTES[weapon.attribute],weapon.reach,weapon.hits]
+	if item.has("armor_attribute"):
+		return "対属性 %s" % Modules.ATTRIBUTES[item.armor_attribute]
+	return str(item.get("support",{}).get("label",""))
+
+func _module_kind(item: Dictionary) -> String:
+	if item.kind == "gear" and item.stat == "power":
+		return "武器"
+	if item.kind == "gear" and item.stat == "armor":
+		return "防具"
+	return "サポート" if item.has("support") else KIND[item.kind]
+
 func _effect_note(item: Dictionary, highlighted := "", compact := false) -> String:
+	if item.has("support"):
+		return "効果量 %s" % _effect_value("%+d" % int(item.amount),"amount",highlighted)
 	if item.kind == "skill":
 		var skill: Dictionary = game.data.skills[item.value]
 		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
@@ -2172,22 +2195,20 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 		var effect := "回復 %s · エネルギー %d" % [power_label,skill.cost] if skill.effect == "heal" else "威力 %s" % power_label
 		if not compact:
 			effect = "%s  ·  %s" % [skill.name,effect]
-		var bonus := int(item.get("accuracy_bonus",0))
-		return effect if bonus == 0 else "%s  ·  発動 %+d%%" % [effect,bonus]
+		return effect
 	if item.kind == "maintenance":
 		return "最大量 %s" % _effect_value("%+d" % Capacity.energy_cell_bonus(game.data,item),"value",highlighted)
 	var value := _effect_value("+%d" % int(item.value),"value",highlighted)
 	if item.kind == "gear":
 		if item.stat == "power":
-			var rate := clampi(int(game.data.reliability.weapon) + int(item.get("accuracy_bonus",0)),0,100)
-			return "威力 %s · 基礎%s" % [value,_effect_value("%d%%" % rate,"accuracy_bonus",highlighted)]
+			var effect := str(item.get("effect",""))
+			var effect_name := Modules.effect_name(effect)
+			if int(item.get("effect_bonus",0)) > 0:
+				effect_name += _effect_value(" +%d" % item.effect_bonus,"effect_bonus",highlighted)
+			return "攻撃 %s · 効果 %s" % [value,effect_name]
 		if item.stat == "armor":
-			if item.has("guard_bonus"):
-				var chance := _effect_value("%d%%" % item.guard_chance,"guard_chance",highlighted)
-				var reduction := _effect_value("−%d" % item.guard_bonus,"guard_bonus",highlighted)
-				var effect := "DEF %s · 軽減%s" % [value,chance]
-				return "%s %s" % [effect,reduction] if item.get("fusion_count",0) > 0 else effect
-			return "DEF %s" % value
+			var resistance := str(item.get("resistance",""))
+			return "防御 %s · 耐性 %s" % [value,Modules.effect_name(resistance)]
 		return "補助 %s %s" % [STAT[item.stat],value]
 	return "%s %s" % [STAT[item.stat],value]
 
@@ -2810,19 +2831,17 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 	var name_width := 146.0 if fusion_ids.is_empty() else 146.0 - PART_FUSION_WIDTH - PART_COLUMN_GAP
 	var label := _part_cell(row,"Name",instance.id,game.module_name(instance),name_width,TEXT,15)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_part_cell(row,"Kind",instance.id,KIND[item.kind],66.0,MUTED)
+	_part_cell(row,"Kind",instance.id,_module_kind(item),66.0,MUTED)
 	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
 	var effect := _part_effect(row,int(instance.id),item,highlighted,effect_width)
+	effect.tooltip_text = _module_fixed_note(item)
 	var owner_key: String = _member if instance.owner.is_empty() else instance.owner
 	if game.data.characters.has(owner_key):
 		var luck := int(game.stats(owner_key).luck)
 		var reliability: Dictionary = game.data.reliability
 		if item.stat == "power":
-			var rate := Combat.adjusted_percent(int(reliability.weapon),luck,int(item.get("accuracy_bonus",0)),reliability)
-			effect.tooltip_text = "%sの命中率 %d%%" % [game.stats(owner_key).name,rate]
-		elif item.has("guard_bonus"):
-			var rate := Combat.adjusted_percent(int(item.guard_chance),luck,0,reliability)
-			effect.tooltip_text = "%sの追加軽減 %d%%（ダメージ −%d）" % [game.stats(owner_key).name,rate,item.guard_bonus]
+			var rate := Combat.adjusted_percent(game.weapon_rate(item),luck,reliability)
+			effect.tooltip_text += "\n%sの命中率 %d%%" % [game.stats(owner_key).name,rate]
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
 	var owner_name := ""
@@ -3145,6 +3164,9 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 			if value_key != "Divider":
 				value.custom_minimum_size.x = hp_width
 				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var armor_attribute: String = actor.get("armor_attribute","")
+		if Modules.ATTRIBUTES.has(armor_attribute):
+			_label(list,"対属性 " + Modules.ATTRIBUTES[armor_attribute],BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
 		_meter(list,actor.hp,actor.max_hp,color)
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
@@ -3164,6 +3186,11 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 				extra = "効果なし"
 			elif event.get("guarded",false):
 				extra = "防御で軽減"
+		"status":
+			outcome = "ダメージ %d" % event.damage
+			extra = "撃破" if event.get("defeated",false) else ""
+		"support":
+			outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","luck":"LUK"}[event.stat],event.amount]
 		"heal":
 			if event.get("source") == "trigger":
 				action = "トリガー · " + action
@@ -3174,8 +3201,19 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	if event.get("failed",false):
 		outcome = "失敗"
 		extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
-	elif int(event.get("armor_reduction",0)) > 0:
-		extra = ("撃破 · " if event.get("defeated",false) else "") + "追加軽減 −%d" % event.armor_reduction
+	elif event.kind == "attack":
+		var details: Array[String] = []
+		if not extra.is_empty():
+			details.append(extra)
+		if int(event.get("hits",1)) > 1:
+			details.append("%d HIT" % event.hits)
+		if not str(event.get("affinity","")).is_empty():
+			details.append(event.affinity)
+		if event.has("resisted_status"):
+			details.append("%sを防いだ" % event.resisted_status)
+		elif event.has("status_name"):
+			details.append(event.status_name + ("軽減" if event.get("resisted",false) else ""))
+		extra = " · ".join(details)
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else ACCENT) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)

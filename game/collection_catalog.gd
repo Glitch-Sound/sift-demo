@@ -14,6 +14,8 @@ const MODULE_FAMILIES := {
 	"power":"蓄電器",
 	"control_memory":"制御メモリ",
 	"repair_code":"修復コード",
+	"amplifier":"増幅器",
+	"interference":"干渉器",
 	"unclassified":"未分類",
 }
 

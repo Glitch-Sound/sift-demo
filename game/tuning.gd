@@ -1,6 +1,7 @@
 extends RefCounted
 ## 試遊データを読み込み、起動前に設定の整合を検査する。
 
+const Modules := preload("res://game/combat_modules.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const PATH := "res://data/tuning.json"
@@ -177,7 +178,7 @@ static func _validate(data: Dictionary) -> String:
 		return "モジュール合成の調整値を確認する"
 	if data.has("fusion"):
 		var costs: Variant = fusion.get("energy_costs")
-		if not costs is Array or costs.size() != 3 or not _numeric_fields(fusion,{"power_step":1,"chance_step":1}) or fusion.chance_step > 100:
+		if not costs is Array or costs.size() != 3 or not _numeric_fields(fusion,{"power_step":1}):
 			return "合成の費用と強化量を確認する"
 		var previous := 0
 		for cost in costs:
@@ -239,6 +240,21 @@ static func _validate(data: Dictionary) -> String:
 		return "逃走率とLUK補正を確認する"
 	if not _seconds(data.get("patrol_opening_seconds",4.0)):
 		return "強敵戦の開始猶予を確認する"
+	var module_rules: Variant = data.get("combat_modules",{})
+	if not module_rules is Dictionary:
+		return "戦闘モジュールの調整を確認する"
+	if not module_rules.is_empty():
+		var rates: Variant = module_rules.get("weapon_rates")
+		var statuses: Variant = module_rules.get("statuses")
+		if not rates is Dictionary or not statuses is Dictionary or not _percent(module_rules.get("disadvantage"),1.0) \
+					or not _percent(module_rules.get("advantage"),4.0) or module_rules.advantage < 1.0:
+			return "武器分類、属性倍率と追加効果の調整を確認する"
+		for rate in rates.values():
+			if not _integer(rate,0) or rate > 100:
+				return "武器分類の基礎発動率は0から100までにする"
+		for key in Modules.EFFECTS:
+			if not statuses.get(key) is Dictionary or not _numeric_fields(statuses[key],{"turns":1,"amount":1}):
+				return "各追加効果の期間と強さを確認する"
 	var item_stats := {"gear":["power","hp","attack","armor","speed","luck"],"stat":["hp","attack","armor","speed","luck"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
@@ -247,13 +263,24 @@ static func _validate(data: Dictionary) -> String:
 		var kind: Variant = item.get("kind")
 		if not item_stats.has(kind) or item.get("stat") not in item_stats[kind]:
 			return "モジュールの種別と効果先を確認する"
-		if item.has("accuracy_bonus") and (not _integer(item.accuracy_bonus,-100) or item.accuracy_bonus > 100
-				or not (kind == "skill" or (kind == "gear" and item.stat == "power"))):
-			return "行動モジュールの成功率補正を確認する"
-		if item.has("guard_chance") or item.has("guard_bonus"):
-			if kind != "gear" or item.stat != "armor" or not _numeric_fields(item,{"guard_chance":0,"guard_bonus":1}) or item.guard_chance > 100:
-				return "防御モジュールの追加軽減を確認する"
-		if kind == "skill" and not data.skills.has(item.get("value")):
+		if item.has("weapon"):
+			var weapon: Variant = item.weapon
+			if kind != "gear" or item.stat != "power" or not weapon is Dictionary or weapon.get("attribute") not in Modules.ATTRIBUTES \
+					or not _numeric_fields(weapon,{"reach":1,"hits":1}) or weapon.reach > 12 or weapon.hits > 8 \
+					or not module_rules.get("weapon_rates",{}).has(item.get("catalog_family")) \
+					or (item.get("effect","") != "" and item.effect not in Modules.EFFECTS):
+				return "武器の属性、範囲、回数、分類と効果を確認する"
+		if item.has("armor_attribute"):
+			if kind != "gear" or item.stat != "armor" or item.armor_attribute not in Modules.ATTRIBUTES \
+					or (item.get("resistance","") != "" and item.resistance not in Modules.EFFECTS):
+				return "防具の対属性と耐性を確認する"
+		if item.has("support"):
+			var action: Variant = item.support
+			if kind != "skill" or not action is Dictionary or action.get("stat") not in ["attack","armor","speed","luck"] \
+					or not _integer(action.get("duration"),1) or not action.get("label") is String \
+					or not _integer(item.get("amount"),-100) or item.amount == 0 or item.amount > 100:
+				return "サポートの対象能力、期間と効果量を確認する"
+		elif kind == "skill" and not data.skills.has(item.get("value")):
 			return "モジュールスキルの参照先がない"
 		if kind != "skill" and not _integer(item.get("value"), 1):
 			return "モジュールの効果は正の整数にする"

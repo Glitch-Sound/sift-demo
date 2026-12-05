@@ -5,7 +5,15 @@
   "max_party": 3,
   "progression": {"level_cap":10,"xp_per_win":2,"xp_by_level":[4,5,6,7,9,13,18,24,31],"capacity_per_level":2},
   "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"luck_per_point":1,"dry_round_limit":3},
-  "fusion": {"energy_costs":[8,12,16],"power_step":1,"chance_step":3},
+  "combat_modules": {
+    "weapon_rates": {"blade":95,"scattergun":86,"electromagnetic":94,"phase_lance":81},
+    "advantage": 1.5, "disadvantage": 0.75,
+    "statuses": {
+      "burn": {"turns":2,"amount":2}, "shock": {"turns":1,"amount":3},
+      "virus": {"turns":4,"amount":1}, "delay": {"turns":1,"amount":1}
+    }
+  },
+  "fusion": {"energy_costs":[8,12,16],"power_step":1},
   "module_drops": {"one_percent": 10, "two_percent": 1},
   "compute": {
     "max_amount": 999,
@@ -89,19 +97,19 @@
   },
   "field_heal":{"power":6,"cost":2},
   "items": {
-    "cutter": {"name":"切断ブレード","catalog_family":"blade","kind":"gear","cost":4,"stat":"power","value":5,"accuracy_bonus":-1},
-    "scatter": {"name":"散弾投射器","catalog_family":"scattergun","kind":"gear","cost":6,"stat":"power","value":8,"accuracy_bonus":-12},
+    "cutter": {"name":"切断ブレード","catalog_family":"blade","kind":"gear","cost":4,"stat":"power","value":5,"weapon":{"attribute":"cut","reach":3,"hits":1},"effect":""},
+    "scatter": {"name":"散弾投射器","catalog_family":"scattergun","kind":"gear","cost":6,"stat":"power","value":5,"weapon":{"attribute":"bullet","reach":2,"hits":2},"effect":"burn"},
     "force": {"name":"筋力コア","catalog_family":"drive","kind":"stat","cost":3,"stat":"attack","value":2},
     "cells": {"name":"増設セル","catalog_family":"reinforcement","kind":"stat","cost":2,"stat":"hp","value":5},
     "clock": {"name":"加速セル","catalog_family":"drive","kind":"stat","cost":2,"stat":"speed","value":3},
-    "mesh": {"name":"積層メッシュ","catalog_family":"armor","kind":"gear","cost":3,"stat":"armor","value":2,"guard_chance":20,"guard_bonus":1},
+    "mesh": {"name":"積層メッシュ","catalog_family":"armor","kind":"gear","cost":3,"stat":"armor","value":2,"armor_attribute":"cut","resistance":"burn"},
     "maintenance_cell": {"name":"エネルギーセル","catalog_family":"power","kind":"maintenance","cost":4,"stat":"maintenance","value":6},
     "slots": {"name":"行メモリ","catalog_family":"control_memory","kind":"slots","cost":2,"stat":"slots","value":1},
     "actions": {"name":"トリガーメモリ","catalog_family":"control_memory","kind":"triggers","cost":6,"stat":"triggers","value":1},
     "patch_kit": {"name":"修復ルーチン","catalog_family":"repair_code","kind":"skill","cost":2,"stat":"skill","value":"kit"},
-    "coil": {"name":"誘導コイル","catalog_family":"electromagnetic","kind":"gear","cost":7,"stat":"power","value":9,"accuracy_bonus":-4},
-    "phase_lance": {"name":"位相ランス","catalog_family":"phase_lance","kind":"gear","cost":10,"stat":"power","value":13,"accuracy_bonus":-17},
-    "reinforced_mesh": {"name":"多層シールド","catalog_family":"armor","kind":"gear","cost":7,"stat":"armor","value":4,"guard_chance":30,"guard_bonus":2},
+    "coil": {"name":"誘導コイル","catalog_family":"electromagnetic","kind":"gear","cost":7,"stat":"power","value":9,"weapon":{"attribute":"impact","reach":4,"hits":1},"effect":"shock"},
+    "phase_lance": {"name":"位相ランス","catalog_family":"phase_lance","kind":"gear","cost":10,"stat":"power","value":13,"weapon":{"attribute":"cyber","reach":5,"hits":1},"effect":"virus"},
+    "reinforced_mesh": {"name":"多層シールド","catalog_family":"armor","kind":"gear","cost":7,"stat":"armor","value":4,"armor_attribute":"impact","resistance":"shock"},
     "flux_core": {"name":"高負荷コア","catalog_family":"drive","kind":"stat","cost":5,"stat":"attack","value":4},
     "capacitor": {"name":"蓄電バンク","catalog_family":"power","kind":"maintenance","cost":7,"stat":"maintenance","value":11},
     "repair_cache": {"name":"修復キャッシュ","catalog_family":"repair_code","kind":"skill","cost":5,"stat":"skill","value":"restore"}
@@ -119,15 +127,15 @@
     {"name":"中枢区","min_x":23,"chance":0.27,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
   "enemies": {
-    "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
-    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1},
-    "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0},
-    "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":12,"attack_power":2,"armor":6,"speed":10,"luck":0},
-    "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2},
-    "ai": {"footprint":[5,5],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5},
-    "inheritance": {"footprint":[5,5],"name":"継承システム","hp":248,"attack":18,"attack_power":5,"armor":15,"speed":6,"luck":4},
-    "sentinel": {"footprint":[3,4],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2},
-    "warden": {"footprint":[3,5],"name":"中枢警備機","hp":42,"attack":12,"attack_power":4,"armor":5,"speed":8,"luck":3}
+    "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0,"attack_attribute":"bullet","armor_attribute":"cut","machine":false},
+    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1,"attack_attribute":"impact","armor_attribute":"cut","machine":false},
+    "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0,"attack_attribute":"bullet","armor_attribute":"impact"},
+    "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":11,"attack_power":2,"armor":6,"speed":10,"luck":0,"attack_attribute":"cut","armor_attribute":"cut"},
+    "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"attack_attribute":"cut","armor_attribute":"cut"},
+    "ai": {"footprint":[5,5],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5,"attack_attribute":"cyber","armor_attribute":"cut"},
+    "inheritance": {"footprint":[5,5],"name":"継承システム","hp":248,"attack":18,"attack_power":5,"armor":15,"speed":6,"luck":4,"attack_attribute":"cut","armor_attribute":"bullet"},
+    "sentinel": {"footprint":[3,4],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2,"attack_attribute":"bullet","armor_attribute":"bullet"},
+    "warden": {"footprint":[3,5],"name":"中枢警備機","hp":42,"attack":12,"attack_power":4,"armor":5,"speed":8,"luck":3,"attack_attribute":"cyber","armor_attribute":"impact"}
   },
   "boss_min_party": 3,
   "boss_group":["ai","warden"]

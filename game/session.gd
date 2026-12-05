@@ -525,12 +525,14 @@ func stats(character: String) -> Dictionary:
 	var definition: Dictionary = data.characters[character]
 	var level := int(_levels.get(character,1))
 	var values := {"name":definition.name,"level":level,"xp":int(_experience.get(character,0)),
-		"xp_next":_xp_needed(level),"gear_attacks":{},"gear_accuracy":{},"skill_accuracy":{},"skill_power_bonus":{},"armor_procs":[],
+		"xp_next":_xp_needed(level),"gear_attacks":{},"weapon_profiles":{},"support_actions":{},"skill_power_bonus":{},"armor_attribute":"","resistances":[],
 		"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
 	for stat in ["hp","attack","armor","speed","luck"]:
 		values[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
 	if not definition.skill.is_empty():
 		values.skills.append(definition.skill)
+	var best_armor := -1
+	var best_armor_id := 2147483647
 	for instance in inventory:
 		if instance.owner != character:
 			continue
@@ -540,15 +542,31 @@ func stats(character: String) -> Dictionary:
 				if item.stat == "power":
 					var action := Combat.GEAR_PREFIX + str(instance.id)
 					values.gear_attacks[action] = int(item.value)
-					values.gear_accuracy[action] = int(item.get("accuracy_bonus",0))
+					var profile: Dictionary = item.get("weapon",{}).duplicate()
+					profile.status = item.get("effect","")
+					profile.status_bonus = int(item.get("effect_bonus",0))
+					profile.rate = weapon_rate(item)
+					values.weapon_profiles[action] = profile
 				else:
-					values[item.stat] += int(item.value)
-					if item.has("guard_bonus"):
-						values.armor_procs.append({"chance":int(item.guard_chance),"reduction":int(item.guard_bonus)})
+					var amount := int(item.value)
+					values[item.stat] += amount
+					if item.stat == "armor":
+						if item.has("armor_attribute") and (amount > best_armor or (amount == best_armor and int(instance.id) < best_armor_id)):
+							best_armor = amount
+							best_armor_id = int(instance.id)
+							values.armor_attribute = item.armor_attribute
+						var resistance: String = item.get("resistance","")
+						if not resistance.is_empty() and resistance not in values.resistances:
+							values.resistances.append(resistance)
 			"skill":
+				if item.has("support"):
+					var action := Combat.SUPPORT_PREFIX + str(instance.id)
+					var profile: Dictionary = item.support.duplicate()
+					profile.amount = item.amount
+					values.support_actions[action] = profile
+					continue
 				if not values.skills.has(item.value):
 					values.skills.append(item.value)
-					values.skill_accuracy[item.value] = int(item.get("accuracy_bonus",0))
 				var boost := int(item.get("skill_power_bonus",0))
 				values.skill_power_bonus[item.value] = maxi(boost,int(values.skill_power_bonus.get(item.value,0)))
 			_:
@@ -564,7 +582,7 @@ func available_actions(character: String) -> Array:
 
 ## 同じ能力値を参照する処理に、候補となる行動を表示順で返す。
 static func actions_from_stats(values: Dictionary) -> Array:
-	var actions: Array = values.gear_attacks.keys() + Combat.ACTIONS.keys()
+	var actions: Array = values.gear_attacks.keys() + values.get("support_actions",{}).keys() + Combat.ACTIONS.keys()
 	for skill in values.skills:
 		actions.append("skill:" + skill)
 	return actions
@@ -577,8 +595,16 @@ func gear_count(character: String) -> int:
 			count += 1
 	return count
 
-## 行動の表記を返す。攻撃ギアは個体名と番号を表示する。
+## 武器の分類ごとの基礎命中率を返す。旧定義は共通の武器値を使う。
+func weapon_rate(item: Dictionary) -> int:
+	return int(data.get("combat_modules",{}).get("weapon_rates",{}).get(item.get("catalog_family",""),data.reliability.weapon))
+
+## 行動の表記を返す。攻撃とサポートは個体名と番号を表示する。
 func action_name(action: String, tactical := false) -> String:
+	if action.begins_with(Combat.SUPPORT_PREFIX):
+		var id := int(action.trim_prefix(Combat.SUPPORT_PREFIX))
+		var item := module_instance(id)
+		return "サポート #%02d" % id if item.is_empty() else module_name(item)
 	if action.begins_with(Combat.GEAR_PREFIX) and action != Combat.GEAR_PREFIX:
 		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
 		for instance in inventory:
@@ -657,17 +683,15 @@ func fuse_module(parent_id: int, material_id: int) -> bool:
 	if not issue.is_empty():
 		return _reject(issue)
 	var item := module_values(parent)
-	var fields: Array[String] = ["skill_power_bonus" if item.kind == "skill" else "value"]
-	if item.stat == "power" and int(data.reliability.weapon)+int(item.get("accuracy_bonus",0)) < 100:
-		fields.append("accuracy_bonus")
-	if item.has("guard_bonus"):
-		fields.append("guard_bonus")
-		if int(item.guard_chance) < 100:
-			fields.append("guard_chance")
+	var fields: Array[String] = ["value"]
+	var amount := int(data.fusion.power_step)
+	if item.kind == "skill":
+		fields[0] = "amount" if item.has("support") else "skill_power_bonus"
+		if item.has("support") and int(item.amount) < 0:
+			amount = -amount
+	elif item.stat == "power" and item.get("effect","") in ["burn","virus","shock"]:
+		fields.append("effect_bonus")
 	var field := fields[_fusion_rng.randi_range(0,fields.size()-1)]
-	var amount := int(data.fusion.chance_step if field in ["accuracy_bonus","guard_chance"] else data.fusion.power_step)
-	if field == "guard_chance":
-		amount = mini(amount,100-int(item.guard_chance))
 	var gains: Dictionary = parent.get("fusion_gains",{})
 	maintenance -= energy_cost(fusion_cost(parent))
 	underway = true
@@ -1126,12 +1150,15 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		var values := stats(character)
 		for action in values.gear_attacks:
 			gear_names[action] = action_name(action)
+		for action in values.support_actions:
+			gear_names[action] = action_name(action)
 		allies.append({
 			"key":character,"name":values.name,"hp":hp[character],"max_hp":values.hp,"row":index,
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
-			"luck":values.luck,"gear_accuracy":values.gear_accuracy,"skill_accuracy":values.skill_accuracy,"skill_power_bonus":values.skill_power_bonus,"armor_procs":values.armor_procs,
+			"luck":values.luck,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
+			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
 	var opponents: Array = []
 	var scale := float(site.get("enemy_scale",region_at(position).get("enemy_scale",1.0)))
@@ -1150,6 +1177,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
 			"attack":int(primary.get("attack",roundi(float(def.attack)*scale))),"armor":int(primary.get("armor",roundi(float(def.armor)*scale))),"speed":int(def.speed),
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
+			"attack_attribute":def.get("attack_attribute",""),"armor_attribute":def.get("armor_attribute",""),
+			"machine":def.get("machine",true),
 			"luck":int(def.luck),"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
 	_battle_pool = maintenance

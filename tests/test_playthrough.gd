@@ -1714,7 +1714,7 @@ func _capture_hardware_panels() -> void:
 	await _click("Loadout")
 	await _click("Member_sift")
 	await _click("PartsTab")
-	_expect(_has_text("ギア   威力 +5") and _has_text("ギア   DEF +2")
+	_expect(_has_text("武器   攻撃 +5") and _has_text("防具   防御 +2")
 		and game.gear_count("sift") == Capacity.GEAR_SLOTS,"攻撃と防御の品を同じギア枠と効果で表示する")
 	_check_visible_controls(["UnitStats","Remove_1","Remove_2","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
@@ -2318,10 +2318,9 @@ func _check_part_columns() -> void:
 	var tuning: Dictionary = screen.game.data
 	var blade: Dictionary = tuning.items.cutter
 	var armor: Dictionary = tuning.items.mesh
-	var base_hit := clampi(int(tuning.reliability.weapon) + int(blade.accuracy_bonus),0,100)
-	_expect(_label("PartKind_1") == "ギア" and _label("PartKind_3") == "エネルギー"
-		and _label("PartEffect_1") == "威力 +%d · 基礎%d%%" % [blade.value,base_hit]
-		and _label("PartEffect_2") == "DEF +%d · 軽減%d%%" % [armor.value,armor.guard_chance]
+	_expect(_label("PartKind_1") == "武器" and _label("PartKind_3") == "エネルギー"
+		and _label("PartEffect_1") == "攻撃 +%d · 効果 なし" % blade.value
+		and _label("PartEffect_2") == "防御 +%d · 耐性 延焼" % armor.value
 		and _label("PartOwner_1") == "TRACE" and _label("PartOwner_3").is_empty(),
 		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
 
@@ -2480,14 +2479,12 @@ func _check_wipe_details() -> void:
 	var enemy: Dictionary = game.data.enemies.scout
 	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
 	var initial_hp := int(game.data.characters.sift.hp)
-	var max_reduction := int(game.data.items.mesh.guard_bonus)
-	var minimum_passes := ceili(float(initial_hp) / damage)
-	var maximum_passes := ceili(float(initial_hp) / maxi(1,damage-max_reduction))
+	var expected_passes := ceili(float(initial_hp) / damage)
 	var reasons: Dictionary = game.summary.passed.sift
 	var reason := "1行 攻撃は敵のみ / 2行 回復は味方のみ"
 	var passes := int(reasons.get(reason,0))
-	_expect(reasons.size() == 1 and passes >= minimum_passes and passes <= maximum_passes,
-		"見送り理由は1種類で、回数は防具の軽減がある分だけ変わる")
+	_expect(reasons.size() == 1 and passes == expected_passes,
+		"見送り理由は1種類で、防具の防御を反映した被弾回数と一致する")
 	_expect(_label("ReportNoActions_sift") == "実行なし" and not _has_text(reason),
 		"見送りと理由を行動ランキングには入れない")
 	_expect(_crest_shape("LastAttackerCrest") == enemy_marks.get("scout",[]),"全滅結果でも同じ敵種の紋を使う")
@@ -2898,8 +2895,21 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 					expected = "エネルギー −%d" % event.spend
 				if event.get("failed",false):
 					expected = "エネルギー −%d" % event.spend if event.spend > 0 else ""
-				elif int(event.get("armor_reduction",0)) > 0:
-					expected = ("撃破 · " if event.get("defeated",false) else "") + "追加軽減 −%d" % event.armor_reduction
+				elif event.kind == "attack":
+					var extras: Array[String] = []
+					if not expected.is_empty():
+						extras.append(expected)
+					if int(event.get("hits",1)) > 1:
+						extras.append("%d HIT" % event.hits)
+					if not str(event.get("affinity","")).is_empty():
+						extras.append(event.affinity)
+					if event.has("resisted_status"):
+						extras.append("%sを防いだ" % event.resisted_status)
+					elif event.has("status_name"):
+						extras.append(event.status_name + ("軽減" if event.get("resisted",false) else ""))
+					expected = " · ".join(extras)
+				elif event.kind == "status" and event.get("defeated",false):
+					expected = "撃破"
 				_expect(label.text == expected,"補足欄には不成立の理由でなく実際の結果を表示する")
 	if latest_visible:
 		var scroll := rows.get_parent() as ScrollContainer
@@ -3894,9 +3904,9 @@ func _check_fusion_panel() -> void:
 		await _click("ConfirmFusion")
 		var effect := screen.find_child("PartEffect_1",true,false) as RichTextLabel
 		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("切断ブレード #01 +1")
-			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("威力 ")
+			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("攻撃 ")
 			and effect.get_line_count() == 1
-			and not effect.text.begins_with("[color=") and not effect.text.contains("]威力") and not effect.text.contains("]基礎")
+			and not effect.text.begins_with("[color=") and not effect.text.contains("]攻撃") and not effect.text.contains("]効果")
 			and fixture.module_instance(material).is_empty() and not fixture.module_instance(upgraded).is_empty()
 			and not fixture.module_instance(same_rank).is_empty(),"一覧に戻り、変更された数値だけを強調し、最も強化の少ない最小IDの予備品を消費する")
 		await _capture("fusion-loadout")
