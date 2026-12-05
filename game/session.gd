@@ -377,6 +377,18 @@ func module_instance(id: int) -> Dictionary:
 func fusion_materials(parent: Dictionary) -> Array:
 	return inventory.filter(func(item): return item.id != parent.id and item.key == parent.key and item.owner.is_empty())
 
+## 最も強化回数が少ない同種の予備品を返す。同数なら最小IDを使う。
+func preferred_fusion_material(parent: Dictionary) -> Dictionary:
+	if parent.is_empty():
+		return {}
+	var preferred := {}
+	for material in fusion_materials(parent):
+		var count := int(material.get("fusion_count",0))
+		if preferred.is_empty() or count < int(preferred.get("fusion_count",0)) \
+				or (count == int(preferred.get("fusion_count",0)) and int(material.id) < int(preferred.id)):
+			preferred = material
+	return preferred
+
 ## 親の次の合成費用を返す。設定がないか上限なら0を返す。
 func fusion_cost(parent: Dictionary) -> int:
 	var costs: Array = data.get("fusion",{}).get("energy_costs",[])

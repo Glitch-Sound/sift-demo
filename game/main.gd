@@ -132,7 +132,7 @@ var _formation_open := false
 var _fusion_open := false
 var _fusion_parent := -1
 var _fusion_material := -1
-var _fusion_result := ""
+var _fusion_highlight := {}
 var _formation_draft := {}
 var _formation_selected := ""
 var _facilities_open := false
@@ -252,6 +252,7 @@ func _start(check_onboarding := false) -> void:
 	_startup_error = loaded.get("error", "")
 	_editor = false
 	_fusion_open = false
+	_fusion_highlight.clear()
 	_formation_open = false
 	_formation_draft.clear()
 	_formation_selected = ""
@@ -1429,26 +1430,33 @@ func _discard_confirm() -> void:
 	_discard_id = -1
 	_render()
 
-func _effect_note(item: Dictionary) -> String:
+func _effect_value(value: String, field: String, highlighted: String) -> String:
+	return "[color=#%s]%s[/color]" % [LIME.to_html(false),value] if field == highlighted else value
+
+func _effect_note(item: Dictionary, highlighted := "") -> String:
 	if item.kind == "skill":
 		var skill: Dictionary = game.data.skills[item.value]
 		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
-		var effect := "%s  ·  回復 %d  ·  エネルギー %d" % [skill.name,power,skill.cost] if skill.effect == "heal" else "%s  ·  威力 %d" % [skill.name,power]
+		var power_label := _effect_value(str(power),"skill_power_bonus",highlighted)
+		var effect := "%s  ·  回復 %s  ·  エネルギー %d" % [skill.name,power_label,skill.cost] if skill.effect == "heal" else "%s  ·  威力 %s" % [skill.name,power_label]
 		var bonus := int(item.get("accuracy_bonus",0))
 		return effect if bonus == 0 else "%s  ·  発動 %+d%%" % [effect,bonus]
 	if item.kind == "maintenance":
-		return "最大量 %+d" % Capacity.energy_cell_bonus(game.data,item)
+		return "最大量 %s" % _effect_value("%+d" % Capacity.energy_cell_bonus(game.data,item),"value",highlighted)
+	var value := _effect_value("+%d" % int(item.value),"value",highlighted)
 	if item.kind == "gear":
 		if item.stat == "power":
 			var rate := clampi(int(game.data.reliability.weapon) + int(item.get("accuracy_bonus",0)),0,100)
-			return "威力 +%d · 基礎%d%%" % [item.value,rate]
+			return "威力 %s · 基礎%s" % [value,_effect_value("%d%%" % rate,"accuracy_bonus",highlighted)]
 		if item.stat == "armor":
 			if item.has("guard_bonus"):
-				var effect := "DEF +%d · 軽減%d%%" % [item.value,item.guard_chance]
-				return "%s −%d" % [effect,item.guard_bonus] if item.get("fusion_count",0) > 0 else effect
-			return "DEF +%d" % item.value
-		return "補助 %s +%d" % [STAT[item.stat],item.value]
-	return "%s +%d" % [STAT[item.stat],item.value]
+				var chance := _effect_value("%d%%" % item.guard_chance,"guard_chance",highlighted)
+				var reduction := _effect_value("−%d" % item.guard_bonus,"guard_bonus",highlighted)
+				var effect := "DEF %s · 軽減%s" % [value,chance]
+				return "%s %s" % [effect,reduction] if item.get("fusion_count",0) > 0 else effect
+			return "DEF %s" % value
+		return "補助 %s %s" % [STAT[item.stat],value]
+	return "%s %s" % [STAT[item.stat],value]
 
 func _loadout() -> void:
 	var panel := _overlay(1060,645)
@@ -1921,11 +1929,14 @@ func _apply_budget_edit() -> void:
 	_drag_budget.clear()
 	_render()
 
-func _open_fusion() -> void:
+func _open_fusion(id: int) -> void:
+	var parent := game.module_instance(id)
+	var material := game.preferred_fusion_material(parent)
+	if not game.fusion_issue(parent,material).is_empty():
+		return
 	_fusion_open = true
-	_fusion_parent = -1
-	_fusion_material = -1
-	_fusion_result = ""
+	_fusion_parent = id
+	_fusion_material = int(material.id)
 	_render()
 
 func _close_fusion() -> void:
@@ -1933,81 +1944,61 @@ func _close_fusion() -> void:
 	_render()
 
 func _module_fusion() -> void:
-	var panel := _overlay(560,315,true)
+	var panel := _overlay(480,356,true)
 	panel.get_parent().name = "FusionPanel"
-	_label(panel,"モジュール合成",24,TEXT)
-	_wrap(panel,"同種の予備品とエネルギーを消費し、親の性能を1項目強化する",15,MUTED)
-	_label(panel,"エネルギー %d  ·  取込まで残周期 %d" % [game.maintenance,game.compute_cycles_left()],16,LIME)
-	var parents := game.inventory.filter(func(item): return game.fusion_cost(item) > 0 and not game.fusion_materials(item).is_empty())
 	var parent := game.module_instance(_fusion_parent)
-	if not parents.has(parent):
-		parent = {}
-		_fusion_parent = -1
-	if not parents.is_empty():
-		_fusion_choice(panel,"親モジュール","FusionParent",parents,_fusion_parent,_choose_fusion_parent)
-	else:
-		_wrap(panel,"合成できる同種のモジュールがない",15,MUTED)
-	var material := {}
+	var material := game.module_instance(_fusion_material)
+	var issue := game.fusion_issue(parent,material)
+	var cost := game.fusion_cost(parent)
+	_label(panel,"モジュール合成",24,TEXT)
 	if not parent.is_empty():
-		_wrap(panel,_effect_note(game.module_values(parent)),15,MUTED)
-		var materials := game.fusion_materials(parent)
-		material = game.module_instance(_fusion_material)
-		if not materials.has(material):
-			material = {}
-			_fusion_material = -1
-		_fusion_choice(panel,"消費する予備品","FusionMaterial",materials,_fusion_material,_choose_fusion_material)
-		var issue := game.fusion_issue(parent,material)
-		var energy := "エネルギー −%d" % game.fusion_cost(parent)
-		_wrap(panel,energy if issue.is_empty() else "%s  ·  %s" % [energy,issue],15,AMBER)
-	if not _fusion_result.is_empty():
-		_wrap(panel,_fusion_result,15,LIME).name = "FusionResult"
+		_wrap(panel,"%s の性能をランダムで1項目強化する" % game.module_name(parent),15,TEXT)
+	if not material.is_empty():
+		_wrap(panel,"%s とエネルギー %d を消費する" % [game.module_name(material),cost],14,MUTED)
+	_wrap(panel,"探索に使えるエネルギーが減るため、演算資源の不足に注意",14,AMBER)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation",24)
+	grid.add_theme_constant_override("v_separation",3)
+	panel.add_child(grid)
+	_fusion_reading(grid,"現在のエネルギー","FusionEnergyBefore",game.maintenance)
+	_fusion_reading(grid,"合成後のエネルギー","FusionEnergyAfter",maxi(0,game.maintenance-cost),AMBER)
+	_fusion_reading(grid,"演算資源の保有","FusionComputeHeld",game.compute_held)
+	_fusion_reading(grid,"演算資源の目標","FusionComputeGoal",game.compute_goal())
+	_fusion_reading(grid,"取込までの残周期","FusionCyclesLeft",game.compute_cycles_left())
+	if not issue.is_empty():
+		_wrap(panel,issue,14,AMBER)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(spacer)
 	var actions := _row(panel,8)
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	_button(actions,"戻る",_close_fusion,"CloseFusion")
-	var apply := _button(actions,"合成する",_confirm_fusion,"ConfirmFusion",ButtonRole.PRIMARY)
-	apply.disabled = not game.fusion_issue(parent,material).is_empty()
+	var apply := _button(actions,"合成",_confirm_fusion,"ConfirmFusion",ButtonRole.PRIMARY)
+	apply.disabled = not issue.is_empty()
 
-func _fusion_choice(panel: Control, title: String, id: String, items: Array, selected: int, choose: Callable) -> void:
-	var row := _row(panel,8)
-	_label(row,title,15,MUTED).custom_minimum_size.x = 116
-	var options := OptionButton.new()
-	options.name = id
-	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	options.add_item("選択する",-1)
-	row.add_child(options)
-	for item in items:
-		options.add_item(game.module_name(item),int(item.id))
-		if selected == int(item.id):
-			options.select(options.item_count-1)
-	options.item_selected.connect(func(index: int): choose.call(-1 if index == 0 else options.get_item_id(index)))
-
-func _choose_fusion_parent(id: int) -> void:
-	_fusion_parent = id
-	_fusion_material = -1
-	_fusion_result = ""
-	_render()
-
-func _choose_fusion_material(id: int) -> void:
-	_fusion_material = id
-	_render()
+func _fusion_reading(grid: GridContainer, heading: String, id: String, value: int, color := TEXT) -> void:
+	var title := _label(grid,heading,14,MUTED)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var reading := _label(grid,str(value),16,color)
+	reading.name = id
+	reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _confirm_fusion() -> void:
+	var parent := game.module_instance(_fusion_parent)
+	var before: Dictionary = parent.get("fusion_gains",{}).duplicate()
 	if game.fuse_module(_fusion_parent,_fusion_material):
-		var parent := game.module_instance(_fusion_parent)
-		_fusion_result = "%s  ·  %s" % [game.module_name(parent),_effect_note(game.module_values(parent))]
-		_fusion_material = -1
+		for field in parent.fusion_gains:
+			if parent.fusion_gains[field] != before.get(field,0):
+				_fusion_highlight = {"id":_fusion_parent,"field":field}
+				break
+		_fusion_open = false
 	_render()
 
 func _parts(parent: VBoxContainer) -> void:
 	var toolbar := _row(parent,8)
 	var reserve := _label(toolbar,"予備 %d / %d  ·  空き %d 枠" % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],14,MUTED)
 	reserve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var fusion := _button(toolbar,"合成",_open_fusion,"OpenFusion")
-	fusion.disabled = not game.can_edit("fusion")
-	fusion.tooltip_text = "接続済みのノードで同種モジュールを合成する"
 	_button(toolbar,"予備品を整理",_open_storage,"PartsStorage").disabled = game.reserve_count() == 0
 	var list := _scroll(parent,_editor_scroll)
 	list.get_parent().name = "PartsScroll"
@@ -2046,10 +2037,18 @@ func _parts_group(table: Control, title: String, identifier: String, entries: Ar
 func _part_row(parent: Control, instance: Dictionary) -> void:
 	var item := game.module_values(instance)
 	var row := _row(parent,PART_COLUMN_GAP)
-	var name := _part_cell(row,"Name",instance.id,game.module_name(instance),146.0,TEXT,15)
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var identity := _row(row,6)
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var can_fuse := game.can_edit("fusion") and game.fusion_cost(instance) > 0 and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty()
+	var label := _part_cell(identity,"Name",instance.id,game.module_name(instance),96.0 if can_fuse else 146.0,TEXT,15)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if can_fuse:
+		var fusion := _button(identity,"合成",_open_fusion.bind(int(instance.id)),"Fuse_%d" % instance.id)
+		fusion.custom_minimum_size.x = 44.0
+		fusion.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_part_cell(row,"Kind",instance.id,KIND[item.kind],66.0,MUTED)
-	var effect := _part_cell(row,"Effect",instance.id,_effect_note(item),112.0,MUTED)
+	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
+	var effect := _part_effect(row,int(instance.id),item,highlighted)
 	var owner_key: String = _member if instance.owner.is_empty() else instance.owner
 	if game.data.characters.has(owner_key):
 		var luck := int(game.stats(owner_key).luck)
@@ -2086,6 +2085,22 @@ func _part_row(parent: Control, instance: Dictionary) -> void:
 			adopt.tooltip_text = issue
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
 			adopt.tooltip_text = "ギアの共通枠は%d個まで" % Capacity.GEAR_SLOTS
+
+func _part_effect(row: Control, id: int, item: Dictionary, highlighted: String) -> Control:
+	if highlighted.is_empty():
+		return _part_cell(row,"Effect",id,_effect_note(item),112.0,MUTED)
+	var effect := RichTextLabel.new()
+	effect.name = "PartEffect_%d" % id
+	effect.bbcode_enabled = true
+	effect.fit_content = true
+	effect.scroll_active = false
+	effect.custom_minimum_size.x = 112.0
+	effect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	effect.add_theme_color_override("default_color",MUTED)
+	effect.add_theme_font_size_override("normal_font_size",13)
+	effect.text = _effect_note(item,highlighted)
+	row.add_child(effect)
+	return effect
 
 func _part_cell(row: Control, column: String, id: int, value: String, width: float, color: Color, text_size := 13) -> Label:
 	var cell := _wrap(row,value,text_size,color)

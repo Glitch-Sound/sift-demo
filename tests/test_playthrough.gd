@@ -3775,34 +3775,50 @@ func _check_guard_confirmation() -> void:
 	_expect(game.combat != null and game.combat.enemies.size() == 1
 		and game.combat.enemies[0].key == "guard", "交戦するを選んだ時だけ警備機戦を開始する")
 
+# REQ-047-S05
 func _check_fusion_panel() -> void:
 	var original = screen.game
+	var original_highlight: Dictionary = screen._fusion_highlight.duplicate()
 	var original_tab: String = screen._tab
 	var fixture = preload("res://game/session.gd").new(original.data,original.seed)
+	var upgraded: int = fixture.grant("cutter")
+	fixture.fuse_module(upgraded,fixture.grant("cutter"))
 	var material: int = fixture.grant("cutter")
+	var same_rank: int = fixture.grant("cutter")
+	fixture.maintenance = fixture.maintenance_limit()
+	fixture.compute_held = 63
+	fixture.cycles = int(fixture.data.compute.intake_cycles)-3
+	var energy_before: int = fixture.maintenance
+	var expected_energy: int = energy_before-int(fixture.data.fusion.energy_costs[0])
 	screen.game = fixture
 	screen._tab = "parts"
 	screen._open_editor()
 	await _frames()
-	await _click("OpenFusion")
-	var parents := screen.find_child("FusionParent",true,false) as OptionButton
-	if _expect(parents != null and parents.item_count == 2 and parents.get_item_id(1) == 1,"合成の親として同種の予備品がある個体を出す"):
-		parents.item_selected.emit(1)
-		await _frames()
-		var materials := screen.find_child("FusionMaterial",true,false) as OptionButton
-		if _expect(materials != null and materials.item_count == 2 and materials.get_item_id(1) == material,"同種の予備品を素材に出す"):
-			materials.item_selected.emit(1)
-			await _frames()
-			await _capture("fusion-before")
-			await _click("ConfirmFusion")
-			var remaining: int = fixture.maintenance_limit()-int(fixture.data.fusion.energy_costs[0])
-			_expect(_has_text("切断ブレード #01 +1") and _has_text("エネルギー %d" % remaining),"合成後に回数、強化後の性能と残エネルギーを表示する")
-			await _capture("fusion-after")
-	await _click("CloseFusion")
-	_expect(_has_text("切断ブレード #01 +1"),"編成管理の採用中モジュールに合成回数を表示する")
-	await _capture("fusion-loadout")
+	var eligible := screen.find_child("Fuse_1",true,false) as Button
+	if _expect(eligible != null and screen.find_child("Fuse_2",true,false) == null
+		and screen.find_child("OpenFusion",true,false) == null,"合成可能な個体の行だけにボタンを表示する"):
+		await _click("Fuse_1")
+		_expect(_label("FusionEnergyBefore") == str(energy_before) and _label("FusionEnergyAfter") == str(expected_energy)
+			and _label("FusionComputeHeld") == "63" and _label("FusionComputeGoal") == str(fixture.compute_goal())
+			and _label("FusionCyclesLeft") == "3" and _has_text("切断ブレード #07"),"確認に消費前後のエネルギー、演算資源、残周期と素材を表示する")
+		await _capture("fusion-before")
+		await _click("CloseFusion")
+		_expect(fixture.maintenance == energy_before and not fixture.module_instance(material).is_empty(),"戻るだけでは消費しない")
+		await _click("Fuse_1")
+		await _click("ConfirmFusion")
+		var effect := screen.find_child("PartEffect_1",true,false) as RichTextLabel
+		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("切断ブレード #01 +1")
+			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("威力 ")
+			and not effect.text.begins_with("[color=") and not effect.text.contains("]威力") and not effect.text.contains("]基礎")
+			and fixture.module_instance(material).is_empty() and not fixture.module_instance(upgraded).is_empty()
+			and not fixture.module_instance(same_rank).is_empty(),"一覧に戻り、変更された数値だけを強調し、最も強化の少ない最小IDの予備品を消費する")
+		await _capture("fusion-loadout")
+		fixture.maintenance = 0
+		screen._render()
+		_expect(screen.find_child("Fuse_1",true,false) == null,"同種予備品があってもエネルギー不足では合成を出さない")
 	screen._close_editor()
 	screen.game = original
+	screen._fusion_highlight = original_highlight
 	screen._tab = original_tab
 	screen._render()
 	await _frames()
