@@ -470,6 +470,8 @@ func _check_admin_entrances(config: Dictionary) -> void:
 
 # REQ-050-S01 / REQ-050-S02 / REQ-050-S03 / REQ-050-S04
 func _check_progression_features(config: Dictionary) -> void:
+	# 高出力のテスト編成でも、パッシブ解放の前後は上限未満で比較する。
+	config.characters.sift.attack = 90
 	var counts := [0,0,0,0]
 	var recruits := [0,0,0,0]
 	for key in config.facilities:
@@ -509,7 +511,7 @@ func _check_progression_features(config: Dictionary) -> void:
 	game.position = Vector2i(51,25)
 	var before := game.total_capacity()
 	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPRISMが加入する")
-	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 13,"追加加入の容量と加入時レベルを別々に反映する")
+	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 1,"追加加入の容量と加入時レベルを別々に反映する")
 	var entry := Vector2i(32,0)
 	var outside := Vector2i(32,-1)
 	_expect(game.gate_locked(entry) and game.tile_at(outside) == "#","管理者キーなしで本編外へ出られない")
@@ -576,6 +578,11 @@ func _check_roster_routes(config: Dictionary) -> void:
 			if not _walk(game,node):
 				return
 	_expect(game.recruited.size() == 9 and game.active == ["sift"],"実移動で9体を加入させても稼働編成は変えない")
+	for unit in game.recruited:
+		_expect(game.stats(unit).level == 1 and game.stats(unit).xp == 0,"全ユニットがLv1・経験値0で加入する: " + unit)
+	# REQ-039-S04
+	game._levels.bulwark = 50
+	_expect(game.stats("bulwark").hp == 100,"成長で最大HPが100を超えない")
 
 # REQ-051-S01 / REQ-051-S03
 func _check_level_and_rematches(config: Dictionary) -> void:

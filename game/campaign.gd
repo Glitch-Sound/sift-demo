@@ -341,8 +341,6 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		if not unit.is_empty():
 			if recruits.has(unit):
 				return "加入ユニットが重複: " + unit
-			if not _int_between(data.characters[unit].get("starting_level",1),1,int(config.blocks[block].level_cap)):
-				return "加入レベルが所属ブロックの上限を超える: " + unit
 			recruits[unit] = true
 			recruitment[block] += 1
 	if nodes.any(func(amount): return amount < 1 or amount > 9) or recruitment != [2,3,3,0] or recruits.size() != data.characters.size():

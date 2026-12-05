@@ -2411,7 +2411,7 @@ func _check_unit_stat_bars() -> void:
 		if not _expect(expected.has(code),"チャートには5能力だけを出す"):
 			return
 		_expect(value_label.text == str(expected[code]) and bar.value == minf(expected[code],bar.max_value)
-			and not bar.show_percentage,"実数と棒の両方に能力を反映する: " + code)
+			and bar.max_value == 100 and not bar.show_percentage,"実数と棒の両方に能力を反映する: " + code)
 	_expect(titles == ["VIT","ATK","DEF","SPD","LUK"],"左からVIT、ATK、DEF、SPD、LUKの順に並べる")
 
 # REQ-018-S01

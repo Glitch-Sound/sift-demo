@@ -296,10 +296,11 @@ func _commit_campaign_site() -> void:
 func _unlock_capstone(unit: String) -> void:
 	if unlocked_capstones.has(unit):
 		return
+	var previous_max := int(stats(unit).hp) if int(hp.get(unit,0)) > 0 else 0
 	unlocked_capstones[unit] = true
 	var passive := capstone(unit)
-	if passive.stat == "hp" and int(hp.get(unit,0)) > 0:
-		hp[unit] += int(passive.amount)
+	if passive.stat == "hp" and previous_max > 0:
+		hp[unit] += int(stats(unit).hp) - previous_max
 	story_notice = {"title":"最終パッシブ解放","detail":"%s　%s" % [data.characters[unit].name,passive.name]}
 	_log(String(story_notice.title))
 
@@ -349,7 +350,7 @@ func budget_minimum() -> Dictionary:
 func total_capacity() -> int:
 	var gained_levels := 0
 	for unit in _levels:
-		gained_levels += int(_levels[unit]) - _starting_level(unit)
+		gained_levels += int(_levels[unit]) - 1
 	var total := int(data.capacity) + gained_levels*int(data.progression.capacity_per_level)
 	for unit in recruited:
 		if unit != "sift":
@@ -528,7 +529,7 @@ func stats(character: String) -> Dictionary:
 	var values := {"name":definition.name,"level":level,"xp":int(_experience.get(character,0)),
 		"xp_next":_xp_needed(level),"gear_attacks":{},"weapon_profiles":{},"support_actions":{},"skill_power_bonus":{},"armor_attribute":"","resistances":[],
 		"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
-	for stat in ["hp","attack","armor","speed","luck"]:
+	for stat in Combat.UNIT_STAT_KEYS:
 		values[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
 	if not definition.skill.is_empty():
 		values.skills.append(definition.skill)
@@ -575,6 +576,8 @@ func stats(character: String) -> Dictionary:
 	var passive := capstone(character)
 	if not passive.is_empty():
 		values[passive.stat] += int(passive.amount)
+	for stat: String in Combat.UNIT_STAT_KEYS:
+		values[stat] = mini(int(values[stat]),Combat.UNIT_STAT_MAX)
 	return values
 
 ## ユニットの行に設定できる基礎行動、ギア攻撃と採用スキルを返す。
@@ -1214,11 +1217,8 @@ func step_battle() -> Dictionary:
 		_settle_battle()
 	return event
 
-func _starting_level(character: String) -> int:
-	return int(data.characters[character].get("starting_level",1))
-
 func _init_character(character: String) -> void:
-	_levels[character] = _starting_level(character)
+	_levels[character] = 1
 	_experience[character] = 0
 	var values := stats(character)
 	var action := {"target":"self","action":"guard"}

@@ -12,6 +12,8 @@ const TRIGGER_ACTIONS := {LOW_HP_TRIGGER:"heal"}
 const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
+const UNIT_STAT_MAX := 100
+const UNIT_STAT_KEYS := ["hp","attack","armor","speed","luck"]
 
 var data: Dictionary
 var allies: Array
@@ -446,7 +448,7 @@ func _stat(actor: Dictionary, stat: String) -> int:
 	for effect in actor.modifiers.values():
 		if effect.stat == stat and int(effect.expires) > round_number:
 			value += int(effect.amount)
-	return maxi(0,value)
+	return clampi(value,0,UNIT_STAT_MAX) if actor.team == "ally" and stat in UNIT_STAT_KEYS else maxi(0,value)
 
 func _has_pending_damage() -> bool:
 	return _order.any(func(actor: Dictionary) -> bool: return actor.statuses.has("burn") or actor.statuses.has("virus"))

@@ -24,12 +24,12 @@
     "13,82": {"title":"保全対象の追記申請","body":"申請理由：いつか必要になるかもしれない\n不採用：必要となる時期を算定できず"}
   },
   "new_units": {
-    "prism": {"name":"PRISM","call":"照準ユニット","cost":3,"skill_cost":0,"starting_level":13,"starting_weapon":"cutter","hp":21,"attack":3,"armor":1,"speed":8,"luck":4,"growth":{"hp":2,"attack":1.5,"armor":0.5,"speed":0.5,"luck":1},"skill":"","intro":"光学照準で遮蔽物の先の動きを捉える"},
-    "bulwark": {"name":"BULWARK","call":"防護ユニット","cost":3,"skill_cost":0,"starting_level":13,"starting_weapon":"cutter","hp":30,"attack":2,"armor":4,"speed":4,"luck":1,"growth":{"hp":3,"attack":1,"armor":1,"speed":0.4,"luck":0.4},"skill":"","intro":"厚い外装で損傷に耐え、仲間の退路を支える"},
-    "relay": {"name":"RELAY","call":"中継ユニット","cost":3,"skill_cost":0,"starting_level":13,"starting_weapon":"cutter","hp":24,"attack":2,"armor":2,"speed":7,"luck":5,"growth":{"hp":2,"attack":1,"armor":0.6,"speed":0.6,"luck":1},"skill":"","intro":"途切れた通信経路をつなぎ、遠くの味方と同期する"},
-    "echo": {"name":"ECHO","call":"信号ユニット","cost":3,"skill_cost":0,"starting_level":23,"starting_weapon":"cutter","hp":22,"attack":3,"armor":1,"speed":9,"luck":5,"growth":{"hp":2,"attack":1.4,"armor":0.5,"speed":0.7,"luck":0.8},"skill":"","intro":"残響に混じる信号から次の動きを見抜く"},
-    "drift": {"name":"DRIFT","call":"偵察ユニット","cost":3,"skill_cost":0,"starting_level":23,"starting_weapon":"cutter","hp":20,"attack":4,"armor":1,"speed":10,"luck":3,"growth":{"hp":2,"attack":1.5,"armor":0.4,"speed":0.75,"luck":0.8},"skill":"","intro":"素早く廃墟を横切り、進める道を探す"},
-    "null": {"name":"NULL","call":"遮断ユニット","cost":3,"skill_cost":0,"starting_level":23,"starting_weapon":"cutter","hp":26,"attack":3,"armor":3,"speed":6,"luck":2,"growth":{"hp":2.5,"attack":1.25,"armor":0.8,"speed":0.5,"luck":0.5},"skill":"","intro":"外からの干渉を断ち、クラスタの通信を守る"}
+    "prism": {"name":"PRISM","call":"照準ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":21,"attack":3,"armor":1,"speed":8,"luck":4,"growth":{"hp":2,"attack":1.5,"armor":0.5,"speed":0.5,"luck":1},"skill":"","intro":"光学照準で遮蔽物の先の動きを捉える"},
+    "bulwark": {"name":"BULWARK","call":"防護ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":30,"attack":2,"armor":4,"speed":4,"luck":1,"growth":{"hp":3,"attack":1,"armor":1,"speed":0.4,"luck":0.4},"skill":"","intro":"厚い外装で損傷に耐え、仲間の退路を支える"},
+    "relay": {"name":"RELAY","call":"中継ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":24,"attack":2,"armor":2,"speed":7,"luck":5,"growth":{"hp":2,"attack":1,"armor":0.6,"speed":0.6,"luck":1},"skill":"","intro":"途切れた通信経路をつなぎ、遠くの味方と同期する"},
+    "echo": {"name":"ECHO","call":"信号ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":22,"attack":3,"armor":1,"speed":9,"luck":5,"growth":{"hp":2,"attack":1.4,"armor":0.5,"speed":0.7,"luck":0.8},"skill":"","intro":"残響に混じる信号から次の動きを見抜く"},
+    "drift": {"name":"DRIFT","call":"偵察ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":20,"attack":4,"armor":1,"speed":10,"luck":3,"growth":{"hp":2,"attack":1.5,"armor":0.4,"speed":0.75,"luck":0.8},"skill":"","intro":"素早く廃墟を横切り、進める道を探す"},
+    "null": {"name":"NULL","call":"遮断ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":26,"attack":3,"armor":3,"speed":6,"luck":2,"growth":{"hp":2.5,"attack":1.25,"armor":0.8,"speed":0.5,"luck":0.5},"skill":"","intro":"外からの干渉を断ち、クラスタの通信を守る"}
   },
   "new_items": {
     "precision_edge": {"name":"精密切断刃","catalog_family":"blade","kind":"gear","cost":2,"stat":"power","value":3,"weapon":{"attribute":"cut","reach":3,"hits":2},"effect":"delay"},

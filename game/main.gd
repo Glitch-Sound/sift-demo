@@ -77,13 +77,13 @@ const BATTLE_INFO_CREST_EDGE := 22
 const BATTLE_STAGE_WEIGHT := 0.66
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
-# 棒の尺度は表示用の目安。能力値そのものの上限にはしない。
+# 棒は全ユニットで同じ能力上限を使う。
 const UNIT_STAT_AXES := [
-	["VIT","hp",40,Color("#7c8389")],
-	["ATK","attack",12,Color("#a15358")],
-	["DEF","armor",10,Color("#548369")],
-	["SPD","speed",14,Color("#4f77a1")],
-	["LUK","luck",10,Color("#9a8146")],
+	["VIT","hp",Color("#7c8389")],
+	["ATK","attack",Color("#a15358")],
+	["DEF","armor",Color("#548369")],
+	["SPD","speed",Color("#4f77a1")],
+	["LUK","luck",Color("#9a8146")],
 ]
 const PART_COLUMN_GAP := 6
 const PART_ACTION_WIDTH := 68.0
@@ -185,7 +185,6 @@ var _developer_open := false
 var _collection_open := ""
 var _block_intro := {}
 var _roster_scroll := 0
-var _unit_axis_max := {}
 var _resources_open := false
 var _campaign_enabled := true
 var _coach_enabled := true
@@ -1109,7 +1108,6 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	_unit_collection_text(detail,row.intro,false)
 	if ally:
 		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
-		_refresh_unit_axis_max()
 		_unit_stat_bars(detail,row.stats,true)
 		_unit_collection_text(detail,"固有スキル",true)
 		_unit_collection_text(detail,row.skill,false)
@@ -1118,10 +1116,22 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			_unit_collection_text(detail,row.capstone,false)
 	else:
 		_unit_collection_text(detail,"属性",true)
-		_unit_collection_text(detail,"攻撃属性  %s" % row.attack,false)
-		_unit_collection_text(detail,"対属性  %s" % row.defense,false)
+		_unit_collection_attributes(detail,row)
 		_unit_collection_text(detail,"特性",true)
 		_unit_collection_text(detail,row.trait,false)
+
+func _unit_collection_attributes(parent: Control, row: Dictionary) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation",12)
+	grid.add_theme_constant_override("v_separation",2)
+	parent.add_child(grid)
+	for entry: Array in [["攻撃属性",row.attack,"CatalogAttackAttribute"],["耐属性",row.defense,"CatalogDefenseAttribute"]]:
+		var caption := _label(grid,entry[0],16,TEXT)
+		var value := _label(grid,entry[1],16,TEXT)
+		value.name = entry[2]
+		_fit_orientation_control(caption,23,34,16,24)
+		_fit_orientation_control(value,23,34,16,24)
 
 func _unit_collection_text(parent: Control, content: String, heading: bool) -> void:
 	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)
@@ -2276,7 +2286,6 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 	return "%s %s" % [STAT[item.stat],value]
 
 func _loadout() -> void:
-	_refresh_unit_axis_max()
 	var panel := _overlay(1060,645)
 	panel.get_parent().name = "LoadoutPanel"
 	var head := _row(panel,10)
@@ -2563,7 +2572,7 @@ func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> vo
 		var cell := _column(chart,3)
 		cell.name = code
 		cell.custom_minimum_size.x = 0 if catalog else 70
-		cell.tooltip_text = "%s %d  /  表示基準 %d" % [code,amount,int(_unit_axis_max.get(axis[1],axis[2]))]
+		cell.tooltip_text = "%s %d  /  表示基準 %d" % [code,amount,Combat.UNIT_STAT_MAX]
 		var readout := _row(cell,6)
 		readout.name = "Readout"
 		var title := _label(readout,code,12,MUTED)
@@ -2576,30 +2585,19 @@ func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> vo
 		bar.custom_minimum_size.y = 4
 		cell.add_child(bar)
 		if catalog:
+			bar.add_theme_stylebox_override("background",_style(EDGE,EDGE,1,0))
 			_fit_orientation_control(title,17,27,13,21)
 			_fit_orientation_control(value,17,27,15,23)
 			_fit_orientation_control(bar,4,6,14,22)
 
-func _refresh_unit_axis_max() -> void:
-	_unit_axis_max.clear()
-	if not game.data.has("campaign"):
-		return
-	for member in game.recruited:
-		var stats := game.stats(member)
-		for axis: Array in UNIT_STAT_AXES:
-			var stat: String = axis[1]
-			var amount := int(stats[stat])
-			if amount > int(axis[2]):
-				_unit_axis_max[stat] = maxi(int(_unit_axis_max.get(stat,0)),ceili(amount*1.1))
-
 func _unit_stat_meter(axis: Array, amount: int) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
-	bar.max_value = int(_unit_axis_max.get(axis[1],axis[2]))
+	bar.max_value = Combat.UNIT_STAT_MAX
 	bar.value = amount
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_theme_stylebox_override("background",StyleBoxEmpty.new())
-	var fill: Color = axis[3]
+	var fill: Color = axis[2]
 	bar.add_theme_stylebox_override("fill",_style(fill,fill,1,0))
 	return bar
 

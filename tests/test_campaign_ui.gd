@@ -964,6 +964,10 @@ func _check_unit_catalog() -> void:
 		return
 	_expect(get_row.call("unit_sift").get("collected",false) and get_row.call("enemy_scout").get("title","") != "回収兵",
 		"開始ユニットは初期収集し、敵の名称は撃破まで伏せる")
+	var preview_units := game.collection_entries("units",true)
+	for unit: Dictionary in preview_units.filter(func(row: Dictionary) -> bool: return row.family == "unit"):
+		var base: Dictionary = game.data.characters[unit.crest]
+		_expect(unit.level == 1 and Main.UNIT_STAT_AXES.all(func(axis: Array) -> bool: return unit.stats[axis[1]] == base[axis[1]]),"育成前のLv1の定義値を全員分表示する: " + unit.crest)
 	var original_level: int = int(game._levels.sift)
 	game._levels.sift = 9
 	_expect(get_row.call("unit_sift").get("stats",{}).get("hp") == int(game.data.characters.sift.hp),"図鑑の初期能力は現在の育成と装備を含めない")
@@ -983,7 +987,7 @@ func _check_unit_catalog() -> void:
 				var bar := stats.get_node_or_null(String(axis[0])+"/Bar") as ProgressBar
 				var initial := int(game.data.characters.sift[axis[1]])
 				var fill := bar.get_theme_stylebox("fill") as StyleBoxFlat if bar != null else null
-				_expect(bar != null and bar.value == initial and bar.max_value >= initial and fill != null and fill.bg_color == axis[3],
+				_expect(bar != null and bar.value == initial and bar.max_value == 100 and fill != null and fill.bg_color == axis[2],
 					"編成と同じ色の棒に加入時の値を表示する")
 		await _capture("unit-catalog")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
@@ -1023,9 +1027,13 @@ func _check_unit_catalog() -> void:
 	named.button_pressed = true
 	named.pressed.emit()
 	await _frames()
-	_expect(_text_present("生活電力監視AI") and _text_present("攻撃属性  貫通") and _text_present("対属性  貫通")
+	_expect(_text_present("生活電力監視AI") and _text_present("攻撃属性") and _text_present("耐属性")
 		and _text_present("区画内を守る独立戦力") and screen.find_child("UnitCatalogCrest",true,false) != null,
 		"AIの図柄、紹介、属性と特性を表示する")
+	var attack := screen.find_child("CatalogAttackAttribute",true,false) as Label
+	var defense := screen.find_child("CatalogDefenseAttribute",true,false) as Label
+	_expect(attack != null and defense != null and attack.text == "貫通" and defense.text == "貫通"
+		and is_equal_approx(attack.global_position.x,defense.global_position.x),"攻撃属性と耐属性の値を同じ列に表示する")
 	await _capture("unit-catalog-ai")
 	screen.game = game
 	screen._collection_open = ""

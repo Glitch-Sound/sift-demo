@@ -111,13 +111,12 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 		var joined := preview or key in recruited
 		var row := _unit_entry("unit_" + key,"unit",definition.name,joined,missing)
 		if joined:
-			var level := int(definition.get("starting_level",1))
 			row.crest = key
 			row.intro = definition.get("intro",definition.call)
-			row.level = level
+			row.level = 1
 			row.stats = {}
 			for stat: String in BASE_STATS:
-				row.stats[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
+				row.stats[stat] = mini(int(definition[stat]),Combat.UNIT_STAT_MAX)
 			row.skill = data.skills.get(definition.skill,{}).get("name","なし")
 			row.capstone = data.get("campaign",{}).get("capstones",{}).get(key,{}).get("name","") if preview or capstones.has(key) else ""
 		rows.append(row)
