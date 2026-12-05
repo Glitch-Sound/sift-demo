@@ -1961,7 +1961,7 @@ func _module_fusion() -> void:
 	_wrap(panel,"探索に使えるエネルギーが減るため、演算資源の不足に注意",14,AMBER).name = "FusionComputeWarning"
 	var reading_block := MarginContainer.new()
 	reading_block.add_theme_constant_override("margin_top",18)
-	reading_block.add_theme_constant_override("margin_left",16)
+	reading_block.add_theme_constant_override("margin_left",32)
 	panel.add_child(reading_block)
 	var grid := GridContainer.new()
 	grid.columns = 2

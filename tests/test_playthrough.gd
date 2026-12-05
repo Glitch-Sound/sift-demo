@@ -3822,7 +3822,7 @@ func _check_fusion_panel() -> void:
 		var next_heading := screen.find_child("FusionComputeReadingHeading",true,false) as Label
 		_expect(warning != null and heading != null and next_heading != null and energy != null and compute != null
 			and heading.global_position.y-warning.get_global_rect().end.y >= warning.size.y
-			and heading.global_position.x-warning.global_position.x >= 12
+			and heading.global_position.x-warning.global_position.x >= 32
 			and is_equal_approx(next_heading.global_position.x,heading.global_position.x)
 			and is_equal_approx(compute.global_position.x,energy.global_position.x)
 			and absf(energy.global_position.x-heading.get_global_rect().end.x-16.0) <= 2.0,
