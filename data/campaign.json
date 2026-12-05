@@ -37,6 +37,7 @@
   },
   "safe_approaches": ["2,5","2,6","2,7","2,8","1,8","1,9","1,10","1,11","1,12","1,13","2,13","2,14","2,15","21,8","21,9","21,10","21,11","20,11"],
   "minimum_node_steps": 18,
+  "minimum_admin_gate_gap": 20,
   "retired_legacy_nodes": ["2,5","21,8"],
   "relocated_recruits": {"2,5":"2,16","21,8":"19,11"},
   "extra_recruit_capacity": 10,
@@ -60,14 +61,14 @@
   },
   "exterior": [
     {"block":1,"door":[32,0],"route":[[32,-1],[32,-7],[35,-7],[35,-9]],"boss":{"at":[35,-7],"name":"選別実験庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["patrol","sentinel"],"enemy_scale":2.9,"reward":["precision_edge"],"unit":"sift","xp_bonus":54}},
-    {"block":1,"door":[41,0],"route":[[41,-1],[41,-8],[44,-8],[44,-10]],"boss":{"at":[44,-8],"name":"重層試験区の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","warden"],"enemy_scale":3,"reward":["precision_edge"],"unit":"bulwark","xp_bonus":54}},
-    {"block":1,"door":[48,0],"route":[[48,-1],[48,-11],[46,-11],[46,-13]],"boss":{"at":[46,-11],"name":"遮断保管庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["patrol","warden"],"enemy_scale":3,"reward":["precision_edge"],"unit":"null","xp_bonus":54}},
-    {"block":2,"door":[58,0],"route":[[58,-1],[58,-7],[61,-7],[61,-9]],"boss":{"at":[61,-7],"name":"光学校正庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","sentinel"],"enemy_scale":2.75,"reward":["light_lattice"],"unit":"prism","xp_bonus":54}},
+    {"block":1,"door":[0,17],"route":[[-1,17],[-8,17],[-8,14],[-10,14]],"boss":{"at":[-8,14],"name":"重層試験区の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","warden"],"enemy_scale":3,"reward":["precision_edge"],"unit":"bulwark","xp_bonus":54}},
+    {"block":1,"door":[0,44],"route":[[-1,44],[-11,44],[-11,46],[-13,46]],"boss":{"at":[-11,46],"name":"遮断保管庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["patrol","warden"],"enemy_scale":3,"reward":["precision_edge"],"unit":"null","xp_bonus":54}},
+    {"block":2,"door":[52,0],"route":[[52,-1],[52,-7],[55,-7],[55,-9]],"boss":{"at":[55,-7],"name":"光学校正庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","sentinel"],"enemy_scale":2.75,"reward":["light_lattice"],"unit":"prism","xp_bonus":54}},
     {"block":2,"door":[73,0],"route":[[73,-1],[73,-8],[76,-8],[76,-10]],"boss":{"at":[76,-8],"name":"閉域中継庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["patrol","drone"],"enemy_scale":2.75,"reward":["light_lattice"],"unit":"relay","xp_bonus":54}},
     {"block":2,"door":[94,0],"route":[[94,-1],[94,-9],[97,-9],[97,-11]],"boss":{"at":[97,-9],"name":"医療復元庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","warden"],"enemy_scale":2.75,"reward":["light_lattice"],"unit":"patch","xp_bonus":54}},
     {"block":3,"door":[99,55],"route":[[100,55],[108,55],[108,57],[110,57]],"boss":{"at":[108,57],"name":"音響記録庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","sentinel"],"enemy_scale":2.5,"reward":["repair_cache"],"unit":"echo","xp_bonus":54}},
     {"block":3,"door":[99,75],"route":[[100,75],[109,75],[109,78],[111,78]],"boss":{"at":[109,78],"name":"駆動記録庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["patrol","runner"],"enemy_scale":2.5,"reward":["repair_cache"],"unit":"drift","xp_bonus":54}},
-    {"block":3,"door":[99,89],"route":[[100,89],[110,89],[110,92],[112,92]],"boss":{"at":[110,92],"name":"先行観測庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","sentinel"],"enemy_scale":2.5,"reward":["repair_cache"],"unit":"pulse","xp_bonus":54}}
+    {"block":3,"door":[55,99],"route":[[55,100],[55,110],[52,110],[52,112]],"boss":{"at":[52,110],"name":"先行観測庫の守護AI","kind":"capstone","stage":0,"min_stage":4,"min_party":3,"group":["warden","sentinel"],"enemy_scale":2.5,"reward":["repair_cache"],"unit":"pulse","xp_bonus":54}}
   ],
   "blocks": [
     {
@@ -95,7 +96,7 @@
         ".##..#.##........#.##.....#..##.##.#..#..#####.#",
         "####.########.##############.##.####.###########",
         ".#######...#..#.#....#....#..#..##.#..########.#",
-        "...#.#.#.#....#.#.####.#..#.....##.#..########.#",
+        "####.#.#.#....#.#.####.#..#.....##.#..########.#",
         ".#########.##.###########.#####.#####.##########",
         "..##.#.##..#..#.##...###..####..##.#..####..##.#",
         "..##...#...#.....#..##.#.....#..##.#..####...#.#",
@@ -122,7 +123,7 @@
         "..#.##...#.#.....#...#.#..#..#############...#.#",
         ".#################.#############################",
         "..#.#...##.#..#..#..#####################...##.#",
-        "..#.###########......#.#..#######..#..#.##..##.#",
+        "###############......#.#..#######..#..#.##..##.#",
         ".######.#######.#########.########.#######.###.#",
         ".....#........########....#######.......##.....#",
         "..#.....#..#........#..#..#######..#..#.##..#..#",
@@ -147,8 +148,9 @@
         [[10,34],[10,30]],
         [[34,29],[37,29]],
         [[32,2],[32,0]],
-        [[41,2],[41,0]],
-        [[48,2],[48,0]]
+        [[41,2],[41,1]],
+        [[4,17],[0,17]],
+        [[5,44],[0,44]]
       ],
       "nodes": {
         "41,2": {"name":"外周継送ノード","connection_cost":3,"recruit":""},
@@ -178,7 +180,7 @@
       "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache"],"enemy_scale":1.5,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":10,"chest_amount":11},"module_drops":{"one_percent":12,"two_percent":1}},
       "released": {"chance":0.3,"groups":[["patrol"],["warden","drone"],["sentinel","runner"],["sentinel","warden"]],"drops":["phase_lance","reinforced_mesh","repair_cache","capacitor","actions"],"enemy_scale":2.4,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":11,"compute":{"enemy_amount":12,"chest_amount":14},"module_drops":{"one_percent":15,"two_percent":2}},
       "maze": [
-        "..#..#.##..#..#..#..#.##..#..#...#....#....##..#",
+        ".##..#.##..#..#..#..#.##..#..#...#....#....##..#",
         "#########.....#..#....#........#...#.....#.#...#",
         "#.################.########.####################",
         "..#..#.########.##..#.#...#..#.....####..#.#####",
@@ -247,7 +249,8 @@
         [[85,23],[85,27]],
         [[65,5],[65,2]],
         [[93,41],[93,45]],
-        [[58,2],[58,0]],
+        [[58,2],[58,1]],
+        [[52,2],[52,0]],
         [[73,5],[73,0]],
         [[94,7],[94,0]]
       ],
@@ -325,11 +328,11 @@
         "..#############..#..#.......#...#..#.....#..#.##",
         "..##########..#.....###################..#..#..#",
         ".##############.##############################.#",
-        "..##.####..#.#...#########################.##..#",
-        "..##.####..#.##..###################.##..#.##..#",
-        "#.##.####.######################################",
-        "..#..#..#....########.................#..#######",
-        "..#........#..#..#..#..#..####..#..#..##########",
+        "..#######..#.#...#########################.##..#",
+        "..#######..#.##..###################.##..#.##..#",
+        "#.#######.######################################",
+        "..#.##..#....########.................#..#######",
+        "..#.#......#..#..#..#..#..####..#..#..##########",
         "################################################"
       ],
       "routes": [
@@ -351,7 +354,8 @@
         [[69,55],[69,52]],
         [[91,55],[99,55]],
         [[95,75],[99,75]],
-        [[95,89],[99,89]]
+        [[95,89],[97,89]],
+        [[55,92],[55,99]]
       ],
       "nodes": {
         "76,58": {"name":"搬送入口ノード","connection_cost":3,"recruit":""},

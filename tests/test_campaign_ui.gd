@@ -32,6 +32,7 @@ func _run() -> void:
 	await _check_map_pan_and_overview()
 	await _capture("block-1")
 	await _check_field_log_ui()
+	await _check_admin_key_marker()
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
 	game.position = point-Vector2i.RIGHT
@@ -653,6 +654,8 @@ func _check_field_log_ui() -> void:
 	var xy := key.split(",")
 	var point := Vector2i(int(xy[0]),int(xy[1]))
 	var before := game.position
+	var chance: float = game.data.campaign.blocks[0].normal.chance
+	game.data.campaign.blocks[0].normal.chance = 0.0
 	var prior_discovery := game.discovered.duplicate()
 	game.position = point+Vector2i.RIGHT
 	game.discovered.erase(point)
@@ -665,15 +668,18 @@ func _check_field_log_ui() -> void:
 	screen._render()
 	await _frames()
 	cell = screen.find_child(cell_name,true,false) as Button
-	_expect(cell != null and cell.tooltip_text.begins_with("探索ログ") and cell.text == "≡","発見したログを専用の図柄で表示する")
+	var legend := screen.find_child("Legend_field_log",true,false) as Control
+	var map_symbol := cell.get_node_or_null("Symbol") as Control if cell != null else null
+	var legend_symbol := legend.get_child(0).get_node_or_null("Symbol") as Control if legend != null else null
+	_expect(cell != null and cell.tooltip_text.begins_with("探索ログ") and cell.text.is_empty()
+		and map_symbol != null and legend_symbol != null and map_symbol.size.x == 22 and legend_symbol.size.x == 21,
+		"探索ログは地図と凡例に共通の、つぶれない正方形の図柄を表示する")
 	await _capture("field-log-map")
-	game.position = point
-	screen._render()
-	await _frames()
-	var read := screen.find_child("ReadFieldLog",true,false) as Button
-	if _expect(read != null and not read.disabled,"現在地のログを読むボタンが出る"):
-		read.pressed.emit()
+	if cell != null:
+		cell.pressed.emit()
 		await _frames()
+	if _expect(game.position == point and not game.story_notice.is_empty()
+			and screen.find_child("ReadFieldLog",true,false) == null,"最初の移動だけでログが開く"):
 		var gain := "+%d" % int(game.data.campaign.field_log_capacity)
 		_expect(_text_present(logs[key].title) and _text_present(logs[key].body) and _text_present("総容量  "+gain),
 			"探索ログの題名、本文、総容量の増加を表示する")
@@ -689,8 +695,41 @@ func _check_field_log_ui() -> void:
 		screen._render()
 		await _frames()
 		cell = screen.find_child(cell_name,true,false) as Button
-		_expect(cell != null and cell.text != "≡","読了したログの図柄は消える")
+		_expect(cell != null and cell.get_node_or_null("Symbol") == null,"読了したログの図柄は消える")
 	game.position = before
+	game.data.campaign.blocks[0].normal.chance = chance
 	game.discovered = prior_discovery
+	screen._render()
+	await _frames()
+
+# REQ-050-S05
+func _check_admin_key_marker() -> void:
+	var game := screen.game
+	var point := Vector2i(32,0)
+	var before := game.position
+	var discovery := game.discovered.duplicate()
+	game.position = point+Vector2i.DOWN
+	game.discovered.erase(point)
+	screen._render()
+	await _frames()
+	var cell := screen.find_child("Tile_32_0",true,false) as Button
+	_expect(cell != null and cell.get_node_or_null("Symbol") == null,"未踏の入口には鍵を出さない")
+	game.discovered[point] = true
+	screen._render()
+	await _frames()
+	cell = screen.find_child("Tile_32_0",true,false) as Button
+	_expect(cell != null and cell.tooltip_text == "管理者キーが必要" and cell.get_node_or_null("Symbol") is Control
+		and cell.text.is_empty(),"未開通の管理者入口は×ではなく鍵の図柄を表示する")
+	await _capture("admin-key-map")
+	var stage := game.campaign_stage
+	game.campaign_stage = 4
+	screen._render()
+	await _frames()
+	cell = screen.find_child("Tile_32_0",true,false) as Button
+	_expect(cell != null and cell.tooltip_text.begins_with("管理者ゲート / 開通済み") and cell.get_node_or_null("Symbol") == null,
+		"鍵を得たあとの入口に鍵マークを残さない")
+	game.campaign_stage = stage
+	game.position = before
+	game.discovered = discovery
 	screen._render()
 	await _frames()

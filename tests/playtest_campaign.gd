@@ -19,6 +19,7 @@ class Route extends Expedition:
 	var wipes := 0
 	var claimed := 0
 	var archives := 0
+	var logs_by_block := [0,0,0,0]
 	var collected_compute := 0
 	var intake_history := []
 	var sites := []
@@ -208,6 +209,9 @@ class Route extends Expedition:
 
 	func settle() -> bool:
 		var at := game.position
+		if game.story_notice.has("capacity_bonus"):
+			logs_by_block[game.sector_number(at)-1] += 1
+			game.dismiss_story()
 		var current_battle := game.combat
 		var stage_before := game.campaign_stage
 		if current_battle != null:
@@ -302,7 +306,7 @@ class Route extends Expedition:
 
 	func metrics() -> Dictionary:
 		return {"cleared":game.completed,"ending":game.ending,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
-			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,
+			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,"field_logs_by_block":logs_by_block,
 			"modules":claimed,"compute":collected_compute,"intakes":intake_history,
 			"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
 

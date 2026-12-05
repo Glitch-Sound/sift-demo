@@ -370,6 +370,9 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 	var exterior: Variant = config.get("exterior")
 	if not exterior is Array or exterior.size() != 9:
 		return "本編外の9区画を指定する"
+	var gap: Variant = config.get("minimum_admin_gate_gap")
+	if not _int_between(gap,1,SIDE):
+		return "管理者入口の最低間隔を指定する"
 	var outside := {}
 	var bosses := {}
 	var entrances := {}
@@ -385,6 +388,10 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		var key := _key(door)
 		if block_number(door) != block or _tile(world,door) != "." or gates.has(key) or damaged.has(key) or released.has(key):
 			return "境界の未使用通路に管理者ゲートを置く: " + key
+		for previous: Vector2i in entrances:
+			var delta := door-previous
+			if absi(delta.x)+absi(delta.y) < int(gap):
+				return "管理者入口の間隔を確保する: " + key
 		var path: Variant = row.get("route")
 		if not path is Array or path.size() < 2:
 			return "隠し区画の経路が必要"

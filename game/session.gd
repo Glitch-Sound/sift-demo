@@ -222,11 +222,15 @@ func take_block_intro() -> Dictionary:
 	_read_block_intros[index] = true
 	return {"title":block.name,"detail":block.intro}
 
-## ストーリー通知を閉じ、探索に戻る。
+## ストーリー通知を閉じ、探索ログで保留した移動の処理があれば再開する。
 func dismiss_story() -> bool:
 	if story_notice.is_empty():
 		return false
+	var resume_walk := bool(story_notice.get("resume_walk",false))
 	story_notice.clear()
+	if resume_walk:
+		_roll_encounter()
+		_finish_if_empty()
 	return true
 
 ## AI撃破後の発信元で、維持と破壊を選べるか返す。
@@ -883,6 +887,10 @@ func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
 	position = point
 	_furthest_block = maxi(_furthest_block,sector_number(position))
 	_reveal()
+	var record := field_log(point)
+	if not record.is_empty():
+		_collect_field_log(record,walking)
+		return true
 	match tile:
 		"C":
 			if not emptied_chests.has(position):
@@ -967,21 +975,14 @@ func field_log(point: Vector2i) -> Dictionary:
 		return {}
 	return data.get("campaign",{}).get("field_logs",{}).get(_key(point),{})
 
-## 現在地の探索ログを読み、同じ走破で一度だけ共有容量を増やす。
-func read_field_log() -> bool:
-	if not _can_explore():
-		return false
-	var record := field_log(position)
-	if record.is_empty():
-		return _reject("現在地に未読の探索ログがない")
+func _collect_field_log(record: Dictionary, walking: bool) -> void:
 	var gain: int = int(data.campaign.field_log_capacity)
 	_read_field_logs[position] = true
 	_grow_capacity_budget(gain)
-	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain}
+	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain,"resume_walk":walking}
 	_log("探索ログを取得　総容量 +%d" % gain)
-	return true
 
-## 現在地の探索ログを読むか、警備AIまたは固定AIとの交戦を開始する。
+## 現在地で警備AIまたは固定AIとの交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
@@ -992,8 +993,6 @@ func interact() -> bool:
 			return _reject(issue)
 		if start_battle(site.group,site.kind == "final",site):
 			return true
-	if not field_log(position).is_empty():
-		return read_field_log()
 	var post := guard_post(position)
 	if not post.is_empty() and start_battle([post.enemy],false,{},true):
 		return true

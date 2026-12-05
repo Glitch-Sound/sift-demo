@@ -1045,6 +1045,9 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	compact.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(compact)
 	_map_compact = compact
+	compact.draw.connect(func():
+		var bounds := _map_bounds()
+		_draw_locked_admin_keys(compact,bounds.position,compact.size/Vector2(bounds.size)))
 	var cursor := Control.new()
 	cursor.name = "CompactCurrentPosition"
 	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1189,6 +1192,7 @@ func _place_map() -> void:
 			_map_compact.texture = ImageTexture.create_from_image(image)
 		_map_compact.position = _map_local(Vector2(bounds.position),pitch)-Vector2.ONE*pitch*0.5
 		_map_compact.size = Vector2(bounds.size)*pitch
+		_map_compact.queue_redraw()
 		_map_cursor.position = _map_local(Vector2(game.position),pitch)
 		_map_cursor.queue_redraw()
 	if is_instance_valid(_inheritance_marker):
@@ -1330,7 +1334,7 @@ func _map_cell_usable(point: Vector2i, tile: String) -> bool:
 	if game.completed:
 		return false
 	if point == game.position:
-		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty() or not game.field_log(point).is_empty()
+		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty()
 	var distance := absi(point.x-game.position.x)+absi(point.y-game.position.y)
 	return tile != "#" if distance == 1 else game.developer_destination(point)
 
@@ -1365,8 +1369,6 @@ func _exploration_actions(parent: Control) -> void:
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
 	status.tooltip_text = message
-	if not game.field_log(game.position).is_empty() and game.can_edit("line"):
-		_button(actions,"ログを読む",_interact,"ReadFieldLog")
 
 func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保\n接続は現地で行う（容量 %d）" % int(site.connection_cost)
@@ -1679,7 +1681,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			kind = "trail" if emptied else "damaged"
 			description = "復元済みのアーカイブ" if emptied else "破損アーカイブ / 復元"
 		"L":
-			kind = "locked_passage"
+			kind = "admin_key" if game.admin_gate(point) else "locked_passage"
 			description = "管理者キーが必要" if game.admin_gate(point) else "未開通のブロック間ゲート"
 		"A":
 			var encounter := game.encounter_site(point)
@@ -3474,6 +3476,7 @@ func _overview_panel() -> void:
 	var current := func():
 		var pitch := board.size/Vector2(span)
 		var center := (Vector2(game.position-start)+Vector2.ONE*0.5)*pitch
+		_draw_locked_admin_keys(board,start,pitch)
 		if inheritance_point.x >= 0:
 			MapMarkers.draw_inheritance(board,(Vector2(inheritance_point-start)+Vector2.ONE*0.5)*pitch,pitch.x*2.0)
 		board.draw_arc(center,5,0,TAU,16,LIME,1.5,true)
@@ -3522,6 +3525,14 @@ func _overview_coordinate(row: Control, title: String, first: int, last: int, va
 	axis.accessibility_name = title
 	row.add_child(axis)
 	return axis
+
+func _draw_locked_admin_keys(canvas: CanvasItem, start: Vector2i, pitch: Vector2) -> void:
+	if not game.data.has("campaign") or game.feature_unlocked("admin_key"):
+		return
+	for point: Vector2i in game.data.campaign.exterior_gates:
+		if game.map_visible(point):
+			var center := (Vector2(point-start)+Vector2.ONE*0.5)*pitch
+			MapMarkers.draw_admin_key(canvas,center,clampf(pitch.x*2.6,10.0,18.0))
 
 func _overview_color(point: Vector2i) -> Color:
 	if not game.map_visible(point):

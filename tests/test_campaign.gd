@@ -55,6 +55,7 @@ func _run() -> void:
 			"本筋の専用戦闘はリレー、監査、最終AIの順: %d" % (index + 1))
 	for i in gates.size():
 		_expect(int(gates[i].stage) == i + 1,"ゲートの解除順: %d" % (i + 1))
+	_check_admin_entrances(config)
 	_check_progression_features(_deterministic_config(config))
 	_check_roster_routes(_deterministic_config(config))
 	config = _deterministic_config(config)
@@ -128,6 +129,9 @@ func _check_invalid_config(base: Dictionary) -> void:
 	broken = layout.duplicate(true)
 	broken.blocks[0].routes.append([[49,9],[50,9]])
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"進行ゲートでない境界の開口を拒否する")
+	broken = layout.duplicate(true)
+	broken.minimum_admin_gate_gap = int(broken.minimum_admin_gate_gap)+1
+	_expect(String(Campaign.compose(base,broken).error).contains("管理者入口の間隔"),"設定より近い管理者入口を拒否する")
 	broken = layout.duplicate(true)
 	broken.exterior[0].route[0] = [32,1]
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"本編へはみ出す外部区画の設定を拒否する")
@@ -330,6 +334,8 @@ func _step(game: Session, point: Vector2i, keep_first := false) -> bool:
 	if not _expect(game.move(direction) and game.position == point,
 			"地図を隣接移動で進める: %s → %s (%s)" % [game.position-direction,point,game.notice]):
 		return false
+	if game.story_notice.has("capacity_bonus") and not _expect(game.dismiss_story(),"通過した探索ログを閉じる"):
+		return false
 	if not game.recruitment_notice.is_empty() and not _expect(game.dismiss_recruitment(),"加入通知を閉じる"):
 		return false
 	if not game.loot.is_empty() or game.compute_pending > 0:
@@ -424,6 +430,21 @@ func _check_preserve(config: Dictionary, site: Dictionary) -> void:
 func _check_final_enemy(game: Session) -> bool:
 	return _expect(game.combat.enemies[0].key == "inheritance" and game.combat.enemies.all(func(enemy): return enemy.key != "ai"),
 		"後半は旧人類AIの再戦ではなく継承システムと戦う")
+
+# REQ-050-S05
+func _check_admin_entrances(config: Dictionary) -> void:
+	var spacing: int = int(config.campaign.get("minimum_admin_gate_gap",20))
+	var doors: Array = config.campaign.exterior_gates.keys()
+	var shortest := 200
+	var edges := {}
+	for i in doors.size():
+		var point: Vector2i = doors[i]
+		edges["west" if point.x == 0 else "east" if point.x == 99 else "north" if point.y == 0 else "south"] = true
+		for j in range(i+1,doors.size()):
+			var delta: Vector2i = point-doors[j]
+			shortest = mini(shortest,absi(delta.x)+absi(delta.y))
+	_expect(doors.size() == 9 and edges.size() == 4 and shortest >= spacing,
+		"9つの管理者入口が外周4方向に分散する: 最短%d" % shortest)
 
 # REQ-050-S01 / REQ-050-S02 / REQ-050-S03 / REQ-050-S04
 func _check_progression_features(config: Dictionary) -> void:
@@ -875,7 +896,7 @@ func _check_log_locations(config: Dictionary) -> void:
 
 # REQ-057-S02
 func _check_read_log(config: Dictionary) -> void:
-	var game: Variant = Session.new(config,int(config.seed))
+	var game := Session.new(_deterministic_config(config),int(config.seed))
 	var logs: Dictionary = config.campaign.get("field_logs",{})
 	if logs.is_empty():
 		_expect(false,"探索ログ報酬が定義されている")
@@ -883,18 +904,34 @@ func _check_read_log(config: Dictionary) -> void:
 	var key: String = logs.keys()[0]
 	var xy := key.split(",")
 	var at := Vector2i(int(xy[0]),int(xy[1]))
-	var initial: int = game.total_capacity()
-	var budget: Dictionary = game.capacity_budget()
-	var energy: int = game.maintenance
+	var source := at+Vector2i.RIGHT
+	var initial := game.total_capacity()
+	var budget := game.capacity_budget()
 	var gain := int(config.campaign.field_log_capacity)
-	_expect(not game.read_field_log() and game.total_capacity() == initial,"離れた場所から読めない")
-	game.position = at
-	_expect(game.read_field_log() and game.total_capacity() == initial+gain
+	_expect(not game.interact() and game.total_capacity() == initial,"遠くにいる間はログが加算されない")
+	game.position = source
+	var energy := game.maintenance
+	var walk_cost := game.move_cost()
+	_expect(game.move(at-source) and game.total_capacity() == initial+gain
 		and int(game.capacity_budget().hardware)+int(game.capacity_budget().software) == int(budget.hardware)+int(budget.software)+gain
-		and game.maintenance == energy and game.story_notice.detail == logs[key].body
-		and game.story_notice.capacity_bonus == gain,"本文を読み、エネルギーを使わず総容量と予算が増える")
-	game.dismiss_story()
-	game.underway = true
-	_expect(game.return_to_base() and game.total_capacity() == initial+gain,"帰還後も獲得分は残る")
-	game.position = at
-	_expect(not game.read_field_log() and game.total_capacity() == initial+gain,"再訪しても容量は増えない")
+		and game.maintenance == energy-walk_cost and game.story_notice.get("detail") == logs[key].body
+		and game.story_notice.get("capacity_bonus") == gain,"ログを踏むだけで本文と容量を取得し、通常の移動費だけを使う")
+	_expect(not game.move(source-at),"ログ表示中は続けて移動できない")
+	_expect(game.dismiss_story() and game.return_to_base() and game.total_capacity() == initial+gain,
+		"帰還後も獲得分は残る")
+	game.position = source
+	_expect(game.move(at-source) and game.story_notice.is_empty() and game.total_capacity() == initial+gain,
+		"再訪しても表示や容量加算は起きない")
+	var empty := Session.new(_deterministic_config(config),int(config.seed))
+	empty.position = source
+	empty.maintenance = empty.move_cost()
+	_expect(empty.move(at-source) and not empty.story_notice.is_empty() and empty.return_alert.is_empty(),
+		"エネルギーが尽きる移動でもログを先に表示する")
+	_expect(empty.dismiss_story() and not empty.return_alert.is_empty() and empty.position == empty.registered_base,
+		"ログを閉じてから自動帰還する")
+	var ambush := Session.new(_deterministic_config(config),int(config.seed))
+	ambush.position = source
+	ambush.data.campaign.blocks[0].normal.chance = 1.0
+	_expect(ambush.move(at-source) and not ambush.story_notice.is_empty() and ambush.combat == null,
+		"遭遇する移動でもログを先に表示する")
+	_expect(ambush.dismiss_story() and ambush.combat != null,"ログを閉じてから通常の遭遇を表示する")
