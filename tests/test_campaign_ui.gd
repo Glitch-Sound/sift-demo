@@ -1034,12 +1034,10 @@ func _check_unit_catalog() -> void:
 	var defense := screen.find_child("CatalogDefenseAttribute",true,false) as Label
 	_expect(attack != null and defense != null and attack.text == "貫通" and defense.text == "貫通"
 		and is_equal_approx(attack.global_position.x,defense.global_position.x),"攻撃属性と耐属性の値を同じ列に表示する")
-	var enemy_stats := screen.find_child("UnitStats",true,false) as VBoxContainer
-	var base_enemy: Dictionary = game.data.enemies.sentinel
-	if _expect(enemy_stats != null,"撃破した敵も5能力をグラフで確認できる"):
-		var probe := enemy_stats.get_node("VIT/Bar") as ProgressBar
-		_expect(probe.max_value == 100 and probe.value == roundi(float(base_enemy.hp)*float(game.data.campaign.site_index["4,21"].enemy_scale)),
-			"名前付きの敵を実戦時の値と共通の100尺度で出す")
+	var detail := attack.get_parent().get_parent() if attack != null else null
+	_expect(detail != null and detail.find_child("UnitStats",true,false) == null
+		and not detail.find_children("*","Label",true,false).any(func(label): return label.text == "ステータス"),
+		"図鑑で敵の5能力のグラフと見出しは表示しない")
 	await _capture("unit-catalog-ai")
 	screen.game = game
 	screen._collection_open = ""
@@ -1047,7 +1045,7 @@ func _check_unit_catalog() -> void:
 	await _frames()
 
 
-# REQ-054-S06
+# REQ-054-S06 / REQ-054-S07
 func _check_collection_preview() -> void:
 	var game := screen.game
 	var before := {}
@@ -1075,6 +1073,27 @@ func _check_collection_preview() -> void:
 		var key := str(missing[0].key).validate_node_name()
 		var sample := screen.find_child("CollectionItem_"+key,true,false) as Control
 		var count := screen.find_child("CollectionCount",true,false) as Label
+		if category == "units" and sample is Button:
+			(sample as Button).pressed.emit()
+			await _frames()
+			var final_chart := screen.find_child("FinalUnitStats",true,false) as VBoxContainer
+			var cap := int(game.data.campaign.blocks.back().level_cap)
+			if _expect(final_chart != null and _text_present("最終ステータス  Lv.%d" % cap)
+				and screen.find_child("UnitStats",true,false) != null,"未加入でも初期と最終の両方を表示する"):
+				var preview: Array = game.collection_entries("units",true)
+				var unit: Dictionary = preview.filter(func(row: Dictionary): return row.key == missing[0].key)[0]
+				var definition: Dictionary = game.data.characters[unit.crest]
+				for axis: Array in Main.UNIT_STAT_AXES:
+					var key_stat: String = axis[1]
+					var late: Dictionary = definition.get("late_growth",{})
+					var split := int(late.get("after_level",cap))
+					var earned := float(definition.growth[key_stat]) * (split-1)
+					if late.has("rates"):
+						earned += float(late.rates[key_stat]) * (cap-split)
+					var expect_value := mini(100,int(definition[key_stat]) + floori(earned))
+					var bar := final_chart.get_node(String(axis[0])+"/Bar") as ProgressBar
+					_expect(bar.max_value == 100 and bar.value == expect_value,
+						"最終レベルの成長だけを同じ尺度で表示する: " + key_stat)
 		var original := known.size()-missing.size()
 		_expect(sample != null and (not (sample as Button).disabled if sample is Button else sample.get_meta("collected",false))
 			and count != null and count.text == "%d / %d" % [original,known.size()],
@@ -1089,6 +1108,11 @@ func _check_collection_preview() -> void:
 	await _frames()
 	(screen.find_child("CollectionTool_units",true,false) as Button).pressed.emit()
 	await _frames()
+	var trace := screen.find_child("CollectionItem_unit_sift",true,false) as Button
+	trace.pressed.emit()
+	await _frames()
+	_expect(screen.find_child("UnitStats",true,false) != null and screen.find_child("FinalUnitStats",true,false) == null,
+		"全表示がオフなら味方の初期能力だけを表示する")
 	var missing_unit := screen.find_child("CollectionItem_enemy_scout",true,false) as Button
 	_expect(missing_unit != null and missing_unit.disabled and missing_unit.text.begins_with("未撃破"),"オフに戻すと未取得の表示に戻る")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()

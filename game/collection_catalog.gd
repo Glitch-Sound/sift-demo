@@ -88,7 +88,6 @@ static func _entry(key: String, title: String, collected: bool) -> Dictionary:
 	return {"key":key,"title":title,"collected":collected}
 
 const UNIT_FAMILIES := {"unit":"ユニット","faction":"敵対勢力","machine":"機械","ai":"AI"}
-const BASE_STATS := {"hp":"VIT","attack":"ATK","armor":"DEF","speed":"SPD","luck":"LUK"}
 const NAMED_TRAITS := {
 	"relay":"ブロック間の通路を封鎖",
 	"optional":"区画内を守る独立戦力",
@@ -114,9 +113,11 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 			row.crest = key
 			row.intro = definition.get("intro",definition.call)
 			row.level = 1
-			row.stats = {}
-			for stat: String in BASE_STATS:
-				row.stats[stat] = mini(int(definition[stat]),Combat.UNIT_STAT_MAX)
+			row.stats = _base_unit_stats(definition,row.level)
+			if preview:
+				var blocks: Array = data.get("campaign",{}).get("blocks",[])
+				row.final_level = int(blocks.back().level_cap) if not blocks.is_empty() else int(data.progression.level_cap)
+				row.final_stats = _base_unit_stats(definition,row.final_level)
 			row.skill = data.skills.get(definition.skill,{}).get("name","なし")
 			row.capstone = data.get("campaign",{}).get("capstones",{}).get(key,{}).get("name","") if preview or capstones.has(key) else ""
 		rows.append(row)
@@ -136,6 +137,12 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 			rows.append(row)
 	return rows
 
+static func _base_unit_stats(definition: Dictionary, level: int) -> Dictionary:
+	var values := {}
+	for stat: String in Combat.UNIT_STAT_KEYS:
+		values[stat] = mini(Combat.grown_unit_stat(definition,stat,level),Combat.UNIT_STAT_MAX)
+	return values
+
 static func _unit_entry(key: String, family: String, title: String, known: bool, missing: Dictionary) -> Dictionary:
 	if not known:
 		missing[family] = int(missing.get(family,0)) + 1
@@ -152,7 +159,6 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key
 		row.intro = site.get("intro",definition.get("intro","廃墟に残る自律戦力"))
-		row.stats = Combat.enemy_stats(definition,site.get("primary",{}),float(site.get("enemy_scale",1.0)),data.has("campaign"))
 		row.attack = CombatModules.ATTRIBUTES.get(definition.get("attack_attribute",""),"なし")
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),"なし")
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait","標準個体")))

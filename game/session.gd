@@ -530,7 +530,7 @@ func stats(character: String) -> Dictionary:
 		"xp_next":_xp_needed(level),"gear_attacks":{},"weapon_profiles":{},"support_actions":{},"skill_power_bonus":{},"armor_attribute":"","resistances":[],
 		"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
 	for stat in Combat.UNIT_STAT_KEYS:
-		values[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
+		values[stat] = Combat.grown_unit_stat(definition,stat,level)
 	if not definition.skill.is_empty():
 		values.skills.append(definition.skill)
 	var best_armor := -1

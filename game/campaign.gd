@@ -4,6 +4,7 @@ extends RefCounted
 const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
 
+const ENEMY_STAT_INPUT_MAX := 10000
 const SIDE := 100
 const BLOCK_SIZE := 50
 const ORIGINS := [Vector2i(0,0),Vector2i(50,0),Vector2i(50,50),Vector2i(0,50)]
@@ -311,13 +312,16 @@ static func _battle_profiles(data: Dictionary, profiles: Variant) -> String:
 		var rows: Variant = profiles.get(section)
 		if not rows is Dictionary or rows.size() != data[section].size():
 			return "全個体の能力配分が必要: " + section
+		var limit := Combat.UNIT_STAT_MAX if section == "characters" else ENEMY_STAT_INPUT_MAX
 		for key in data[section]:
 			var row: Variant = rows.get(key)
-			if not row is Dictionary or Combat.UNIT_STAT_KEYS.any(func(stat): return not _int_between(row.get(stat),1 if stat == "hp" else 0,Combat.UNIT_STAT_MAX)):
-				return "能力配分は0〜100の整数で指定する: " + key
+			if not row is Dictionary or Combat.UNIT_STAT_KEYS.any(func(stat): return not _int_between(row.get(stat),1 if stat == "hp" else 0,limit)):
+				return "能力配分が範囲外: " + key
 			var expected := Combat.UNIT_STAT_KEYS.duplicate()
 			if section == "characters":
 				expected.append("growth")
+				if row.has("late_growth"):
+					expected.append("late_growth")
 			if row.size() != expected.size() or row.keys().any(func(field): return field not in expected):
 				return "本編用の能力配分に未定義の項目がある: " + key
 			data[section][key].merge(row,true)
@@ -328,7 +332,7 @@ static func _battle_adjustments_valid(site: Dictionary) -> bool:
 	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000):
 		return false
 	for key in stats:
-		if key not in Combat.UNIT_STAT_KEYS or not _int_between(stats[key],1 if key == "hp" else 0,Combat.UNIT_STAT_MAX):
+		if key not in Combat.UNIT_STAT_KEYS or not _int_between(stats[key],1 if key == "hp" else 0,ENEMY_STAT_INPUT_MAX):
 			return false
 	return true
 

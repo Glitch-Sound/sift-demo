@@ -28,6 +28,7 @@ func _run() -> void:
 	_check_labyrinth(original.data,config)
 	_check_node_spacing(original.data,config)
 	_check_battle_profiles(config)
+	_check_enemy_stat_scale(original.data)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -600,6 +601,17 @@ func _check_battle_profiles(config: Dictionary) -> void:
 			and base[ordered[2]] > base[ordered[3]],"得意2つと不得意2つを持つ: " + unit)
 		strong_pairs[signature] = true
 		vit_leads += int(ordered[0] == "hp")
+		game._levels[unit] = int(config.campaign.blocks.back().level_cap)
+		var final := game.stats(unit)
+		ordered.sort_custom(func(a: String,b: String) -> bool: return int(final[a]) > int(final[b]))
+		var final_pair := [ordered[0],ordered[1]]
+		final_pair.sort()
+		_expect(final_pair == strong and int(final[ordered[1]]) >= int(final[ordered[2]])+3
+			and int(final[ordered[2]]) >= int(final[ordered[3]])+3,"最終レベルでも得意と不得意を区別できる: " + unit)
+		if unit == "sift":
+			game._levels[unit] = 1
+		else:
+			game._levels.erase(unit)
 	_expect(strong_pairs.size() == 9 and vit_leads < 5,"味方9体の得意組み合わせが重複せずVIT型に偏らない")
 	game._levels.bulwark = 50
 	game.grant("cells","bulwark")
@@ -623,14 +635,32 @@ func _check_battle_profiles(config: Dictionary) -> void:
 		game.position = Vector2i(int(point[0]),int(point[1]))
 		if not _expect(game.start_battle(site.group,false,site),"本編の名前付き戦闘を開始できる: " + str(site.name)):
 			continue
-		for enemy: Dictionary in game.combat.enemies:
-			_expect(enemy.max_hp <= 100 and ["attack","armor","speed","luck"].all(func(stat): return int(enemy[stat]) <= 100),
-				"実戦で敵の能力が100を超えない: " + str(enemy.name))
 		var primary: Dictionary = site.get("primary",{})
 		var first: Dictionary = game.combat.enemies[0]
 		_expect(primary.keys().all(func(stat): return int(first.max_hp if stat == "hp" else first[stat]) == int(primary[stat])),
 			"名前付き戦闘の個別能力を実戦に適用する: " + str(site.name))
 		game.combat = null
+
+# REQ-051-S04
+func _check_enemy_stat_scale(base: Dictionary) -> void:
+	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
+	layout.battle_profiles.enemies.scout.hp = 125
+	layout.sites[0].primary = {"hp":160,"attack":128,"armor":131,"speed":122,"luck":119}
+	var setup := Campaign.compose(base,layout)
+	if not _expect(setup.get("error","").is_empty(),"本編の通常敵と名前付きの能力に100超を設定できる"):
+		return
+	var game := Session.new(setup.data,7419)
+	var position := Vector2i(49,2)
+	game.position = position
+	var site: Dictionary = setup.data.campaign.site_index["49,2"]
+	_expect(game.start_battle(site.group,false,site) and game.combat.enemies[0].max_hp == 160
+		and game.combat.enemies[0].attack == 128 and game.combat.enemies[0].armor == 131
+		and game.combat.enemies[0].speed == 122 and game.combat.enemies[0].luck == 119,
+		"名前付きの敵の能力を100に丸めない")
+	game.combat = null
+	game.region_at(position).enemy_scale = 1.2
+	_expect(game.start_battle(["scout"],false) and game.combat.enemies[0].max_hp == 150,
+		"通常敵の地域倍率をかけた後も100に丸めない")
 
 # REQ-051-S01 / REQ-051-S03
 func _check_level_and_rematches(config: Dictionary) -> void:

@@ -27,14 +27,14 @@
     "accuracy": {"enemy":78,"luck_per_point":0.35},
     "characters": {
       "sift": {"hp":24,"attack":22,"armor":10,"speed":15,"luck":9,"growth":{"hp":1.35,"attack":1.25,"armor":0.55,"speed":0.55,"luck":0.5}},
-      "patch": {"hp":19,"attack":8,"armor":23,"speed":13,"luck":24,"growth":{"hp":1.38,"attack":0.8,"armor":0.83,"speed":0.55,"luck":0.85}},
-      "pulse": {"hp":14,"attack":23,"armor":8,"speed":25,"luck":16,"growth":{"hp":1.24,"attack":1.4,"armor":0.48,"speed":0.9,"luck":0.7}},
-      "prism": {"hp":13,"attack":24,"armor":8,"speed":16,"luck":22,"growth":{"hp":1.18,"attack":1.43,"armor":0.45,"speed":0.63,"luck":0.86}},
+      "patch": {"hp":19,"attack":8,"armor":23,"speed":13,"luck":24,"growth":{"hp":1.38,"attack":0.8,"armor":0.83,"speed":0.55,"luck":0.85},"late_growth":{"after_level":36,"rates":{"hp":0.1,"attack":0.8,"armor":1.58,"speed":0.55,"luck":1.67}}},
+      "pulse": {"hp":14,"attack":23,"armor":8,"speed":25,"luck":16,"growth":{"hp":1.24,"attack":1.4,"armor":0.48,"speed":0.9,"luck":0.7},"late_growth":{"after_level":36,"rates":{"hp":0.8,"attack":1.4,"armor":0.48,"speed":1.4,"luck":0.7}}},
+      "prism": {"hp":13,"attack":24,"armor":8,"speed":16,"luck":22,"growth":{"hp":0.96,"attack":1.43,"armor":0.45,"speed":0.63,"luck":1.08}},
       "bulwark": {"hp":27,"attack":12,"armor":25,"speed":8,"luck":14,"growth":{"hp":1.42,"attack":0.77,"armor":1.18,"speed":0.43,"luck":0.58}},
-      "relay": {"hp":18,"attack":9,"armor":22,"speed":24,"luck":15,"growth":{"hp":1.25,"attack":0.75,"armor":1.06,"speed":0.88,"luck":0.62}},
-      "echo": {"hp":13,"attack":16,"armor":8,"speed":23,"luck":24,"growth":{"hp":1.18,"attack":1.06,"armor":0.54,"speed":0.88,"luck":1.02}},
-      "drift": {"hp":22,"attack":14,"armor":8,"speed":27,"luck":11,"growth":{"hp":1.4,"attack":1.05,"armor":0.48,"speed":1.04,"luck":0.54}},
-      "null": {"hp":16,"attack":24,"armor":25,"speed":11,"luck":8,"growth":{"hp":1.22,"attack":1.38,"armor":1.16,"speed":0.54,"luck":0.49}}
+      "relay": {"hp":18,"attack":9,"armor":22,"speed":24,"luck":15,"growth":{"hp":0.88,"attack":0.75,"armor":1.12,"speed":1.11,"luck":0.62}},
+      "echo": {"hp":13,"attack":16,"armor":8,"speed":23,"luck":24,"growth":{"hp":0.89,"attack":0.9,"armor":0.54,"speed":1.1,"luck":1.14}},
+      "drift": {"hp":22,"attack":14,"armor":8,"speed":27,"luck":11,"growth":{"hp":1.4,"attack":1.05,"armor":0.48,"speed":1.18,"luck":0.54}},
+      "null": {"hp":16,"attack":24,"armor":25,"speed":11,"luck":8,"growth":{"hp":1.02,"attack":1.38,"armor":1.16,"speed":0.54,"luck":0.49}}
     },
     "enemies": {
       "scout": {"hp":12,"attack":9,"armor":3,"speed":14,"luck":16},

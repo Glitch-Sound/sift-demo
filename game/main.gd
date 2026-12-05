@@ -1109,14 +1109,15 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	if ally:
 		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
 		_unit_stat_bars(detail,row.stats,true)
+		if row.has("final_stats"):
+			_unit_collection_text(detail,"最終ステータス  Lv.%d" % row.final_level,true)
+			_unit_stat_bars(detail,row.final_stats,true).name = "FinalUnitStats"
 		_unit_collection_text(detail,"固有スキル",true)
 		_unit_collection_text(detail,row.skill,false)
 		if not str(row.capstone).is_empty():
 			_unit_collection_text(detail,"最終スキル",true)
 			_unit_collection_text(detail,row.capstone,false)
 	else:
-		_unit_collection_text(detail,"ステータス",true)
-		_unit_stat_bars(detail,row.stats,true)
 		_unit_collection_text(detail,"属性",true)
 		_unit_collection_attributes(detail,row)
 		_unit_collection_text(detail,"特性",true)
@@ -2564,7 +2565,7 @@ func _editor_character(parent: Control) -> void:
 		var unlock := int(game.data.campaign.analysis.level)
 		_label(body,"敵解析" if int(stats.level) >= unlock else "敵解析　Lv.%dで習得" % unlock,14,MUTED)
 
-func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> void:
+func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> BoxContainer:
 	var chart: BoxContainer = _column(parent,5) if catalog else _row(parent,12)
 	chart.name = "UnitStats"
 	chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL if catalog else Control.SIZE_SHRINK_BEGIN
@@ -2591,6 +2592,7 @@ func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> vo
 			_fit_orientation_control(title,17,27,13,21)
 			_fit_orientation_control(value,17,27,15,23)
 			_fit_orientation_control(bar,4,6,14,22)
+	return chart
 
 func _unit_stat_meter(axis: Array, amount: int) -> ProgressBar:
 	var bar := ProgressBar.new()

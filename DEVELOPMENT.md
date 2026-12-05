@@ -45,7 +45,7 @@ OpenSpec を更新した後は、`npx --no-install openspec update` で生成し
 
 ## 4ブロックの調整
 
-- `data/tuning.json` は基本ルールと単独区画の基準データ。`data/campaign.json` の `battle_profiles` を本編の初期能力、成長率と命中基準の正とする。名前付きの敵は `primary` で個別の5能力を指定できる。
+- `data/tuning.json` は基本ルールと単独区画の基準データ。`data/campaign.json` の `battle_profiles` を本編の初期能力、成長率と命中基準の正とする。名前付きの敵は `primary` で個別の5能力を指定できる。敵には味方の能力上限100を適用しない。味方の `late_growth` を指定した場合は、`after_level` の次の昇格から `rates` を使う。
 - `node scripts/campaign-balance.mjs --steps 100` でブロックと段階別の期待値を確認する。\
   `--baseline-tuning` と `--baseline-campaign` に比較元を指定すると、旧設定との差が出る。期待値は走破率ではない。
 - 既存の固定10シードの試遊は、ブロック1の旧基準を測る。4ブロックの進行保証は tests/test_campaign.gd が別に扱う。

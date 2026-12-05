@@ -220,11 +220,18 @@ static func _validate(data: Dictionary) -> String:
 			return "スキルの定義を確認する"
 		if (skill.effect == "heal" and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
 			return "エネルギー消費は回復スキルだけに設定する"
+	var blocks: Array = data.get("campaign",{}).get("blocks",[])
+	var final_level := int(progression.level_cap) if blocks.is_empty() else int(blocks.back().level_cap)
 	for character in data.characters.values():
 		if not _actor(character) or not _numeric_fields(character, {"cost":1,"skill_cost":0}) or not character.get("call") is String or (character.get("skill") != "" and not data.skills.has(character.get("skill"))):
 			return "キャラの能力または固有スキルを確認する"
-		if not _growth(character.get("growth"),character,int(progression.level_cap)):
+		if not _growth(character.get("growth"),character,final_level):
 			return "ユニット別の5能力の成長率を確認する"
+		if character.has("late_growth"):
+			var late: Variant = character.late_growth
+			if not late is Dictionary or not _integer(late.get("after_level"),1) \
+					or int(late.after_level) >= final_level or not _growth(late.get("rates"),character,final_level):
+				return "後半の成長開始レベルと5能力の成長率を確認する"
 		if character.skill.is_empty() and character.skill_cost != 0:
 			return "固有スキルがないユニットのスキル容量は0にする"
 	if not data.characters.has("sift"):

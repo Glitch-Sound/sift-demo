@@ -389,6 +389,15 @@ func _record_pass(actor: String, skips: Array) -> void:
 	var counts: Dictionary = passed[actor]
 	counts[label] = counts.get(label, 0) + 1
 
+## 装備などを加える前の、指定レベルでの味方の能力。
+static func grown_unit_stat(definition: Dictionary, stat: String, level: int) -> int:
+	var late: Dictionary = definition.get("late_growth",{})
+	var early_levels := mini(level,int(late.get("after_level",level)))-1
+	var points := float(definition.growth[stat]) * early_levels
+	if not late.is_empty():
+		points += float(late.rates[stat]) * (level-1-early_levels)
+	return int(definition[stat]) + floori(points)
+
 ## 敵の実戦能力。名前付き個体の指定値は地域倍率より優先する。
 static func enemy_stats(definition: Dictionary, primary: Dictionary, scale: float, campaign: bool) -> Dictionary:
 	var values := {}
@@ -397,7 +406,7 @@ static func enemy_stats(definition: Dictionary, primary: Dictionary, scale: floa
 		if stat in ["speed","luck"]:
 			factor = 1.0 + (scale-1.0)*0.4 if campaign else 1.0
 		var amount := int(primary.get(stat,roundi(float(definition[stat])*factor)))
-		values[stat] = clampi(amount,1 if stat == "hp" else 0,UNIT_STAT_MAX) if campaign else maxi(amount,1 if stat == "hp" else 0)
+		values[stat] = maxi(amount,1 if stat == "hp" else 0)
 	return values
 
 ## 行動の最終成功率。rate はパーセントポイント。
