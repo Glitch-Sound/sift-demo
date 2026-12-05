@@ -152,7 +152,7 @@ func _finish_inheritance(outcome: String) -> void:
 	if outcome == "preserved":
 		story_notice = {"title":"走破完了：継承","detail":"一部のノードには補助電力が残った\n廃墟の奥で、新しいAIが起動した"}
 	else:
-		story_notice = {"title":"走破完了：断絶","detail":"引き継ぎ信号は途絶え、次のAIは起動しなかった\n補助電力を失ったノードは、単独で稼働を続けた"}
+		story_notice = {"title":"走破完了：新しい文明","detail":"引き継ぎ信号は途絶え、次のAIは起動しなかった\n生存者は残ったノードをつなぎ、自分たちの手で新しい文明を築き始めた"}
 	_log(String(story_notice.title))
 
 func _commit_campaign_site() -> void:

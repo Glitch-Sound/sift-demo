@@ -119,7 +119,7 @@ func _check_inheritance_choices() -> void:
 	var fight := screen.find_child("FightSystem",true,false) as Button
 	var back := screen.find_child("BackInheritance",true,false) as Button
 	if not _expect(keep != null and fight != null and back != null and _text_present("引き継ぎ信号")
-			and _text_present("起動準備が始まっている") and _text_present("補助電力は続く") and _text_present("単独で稼働"),
+			and _text_present("起動準備が始まっている") and _text_present("補助電力は続く") and _text_present("新しい文明") and fight.text == "壊す",
 			"信号の正体と両方の代償を確認できる"):
 		return
 	_expect(fight.disabled and not keep.disabled and back.has_focus(),"戦闘条件が足りなくても維持を選べ、戻るに初期フォーカスを置く")
@@ -132,6 +132,11 @@ func _check_inheritance_choices() -> void:
 	fight = screen.find_child("FightSystem",true,false) as Button
 	back = screen.find_child("BackInheritance",true,false) as Button
 	_expect(fight != null and not fight.disabled,"3体稼働中はどちらの結末も選べる")
+	var intro := screen.find_child("InheritanceIntro",true,false) as Label
+	var options := screen.find_child("InheritanceOptions",true,false) as MarginContainer
+	if _expect(intro != null and options != null,"説明と選択肢は別の段落にする"):
+		var first := options.get_child(0).get_child(0) as Label
+		_expect(first.global_position.y >= intro.get_global_rect().end.y + 18 and first.global_position.x == intro.global_position.x + 32,"選択肢は1行空けて字下げする")
 	await _capture("inheritance-choice")
 	back.pressed.emit()
 	await _frames()

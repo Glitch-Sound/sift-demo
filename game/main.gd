@@ -1088,17 +1088,23 @@ func _inheritance_choice() -> void:
 	var panel := _overlay(600,0)
 	panel.get_parent().name = "InheritanceChoice"
 	_label(panel,"継承システム",26,TEXT)
-	_wrap(panel,"旧文明を維持するAIを生み出したシステム\n奇妙な信号は、次の管理者を探す引き継ぎ信号だった\nすでに次のAIの起動準備が始まっている",16,TEXT)
-	var descriptions := _column(panel,6)
+	var intro := _wrap(panel,"旧文明を維持するAIを生み出したシステム\n奇妙な信号は、次の管理者を探す引き継ぎ信号だった\nすでに次のAIの起動準備が始まっている",16,TEXT)
+	intro.name = "InheritanceIntro"
+	var inset := MarginContainer.new()
+	inset.name = "InheritanceOptions"
+	inset.add_theme_constant_override("margin_top",18)
+	inset.add_theme_constant_override("margin_left",32)
+	panel.add_child(inset)
+	var descriptions := _column(inset,6)
 	_wrap(descriptions,"残す　一部ノードの補助電力は続くが、次のAIが起動する",15,MUTED)
-	_wrap(descriptions,"壊す　次のAIの起動を止め、ノードは単独で稼働を続ける",15,MUTED)
+	_wrap(descriptions,"壊す　AIの統制を断ち、残ったノードから新しい文明を始める",15,MUTED)
 	var issue := game.boss_party_issue()
 	if not issue.is_empty():
 		_wrap(panel,"交戦には"+issue,14,AMBER)
 	var actions := _dialog_actions(panel)
 	var back := _button(actions,"戻る",_close_encounter_confirmation,"BackInheritance")
 	_button(actions,"残す",_preserve_inheritance,"PreserveSystem")
-	var fight := _button(actions,"交戦する",_confirm_encounter,"FightSystem",ButtonRole.DANGER)
+	var fight := _button(actions,"壊す",_confirm_encounter,"FightSystem",ButtonRole.DANGER)
 	fight.disabled = not issue.is_empty()
 	back.grab_focus()
 
