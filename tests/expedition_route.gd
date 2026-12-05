@@ -30,6 +30,8 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	game.set_trigger("sift",0,"ally_hp_cross_below","heal")
 	if not _walk([Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),PATCH]) or not _checkpoint():
 		return false
+	if game.data.has("campaign") and not _walk([Vector2i(2,6),Vector2i(2,7),Vector2i(2,6),PATCH]):
+		return false
 	_allocate_expedition(19,1)
 	game.set_active("patch",true)
 	# 新規加入時は攻撃1行。先頭に回復を追加し、対象がいなければ攻撃する。
@@ -44,6 +46,8 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	_equip("cells","sift")
 	var east := _east_from(3,11,5) + [Vector2i(11,4),Vector2i(12,4),Vector2i(12,5)]
 	if not _walk(east) or not _walk(_east_from(13,21,5) + [Vector2i(21,6),Vector2i(21,7),PULSE]) or not _checkpoint():
+		return false
+	if game.data.has("campaign") and not _walk([Vector2i(21,9),Vector2i(21,10),Vector2i(21,11),Vector2i(20,11),Vector2i(19,11),Vector2i(20,11),Vector2i(21,11),Vector2i(21,10),Vector2i(21,9),PULSE]):
 		return false
 	_allocate_expedition(23,0)
 	game.set_active("pulse",true)

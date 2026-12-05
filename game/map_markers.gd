@@ -9,6 +9,7 @@ const STYLE := {
 	"wall": {"name":"壁","icon":"brick-wall","fill":Color("#2d353d"),"ink":Color("#a6b2b9")},
 	"barrier": {"name":"障害物","icon":"construction","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"door": {"name":"扉","icon":"door-closed","fill":Color("#292017"),"ink":Color("#ffc782")},
+	"damaged": {"name":"破損アーカイブ","icon":"package","fill":Color("#30261b"),"ink":Color("#d5ac7f")},
 	"crate": {"name":"アーカイブ","icon":"package","fill":Color("#15292e"),"ink":Color("#8be3de")},
 	"site": {"name":"未確保ノード","icon":"radar","fill":Color("#18252a"),"ink":Color("#8be3de")},
 	"base": {"name":"接続済み","icon":"link-2","fill":Color("#142728"),"ink":Color("#d9ef9e")},

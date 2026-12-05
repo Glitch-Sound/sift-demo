@@ -70,6 +70,8 @@ func _run() -> void:
 		done.pressed.emit()
 		await _frames()
 		_expect(game.story_notice.is_empty(),"確認後は探索へ戻る")
+	await _check_unlock_controls()
+	game.campaign_stage = 4
 	await _check_inheritance_choices()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
@@ -150,3 +152,65 @@ func _check_inheritance_choices() -> void:
 	await _frames()
 	_expect(game.completed and game.ending == "preserved" and _text_present("走破完了：継承"),"維持を選んだ結果を画面に表示する")
 	await _capture("inheritance-preserved")
+
+# REQ-050-S01 / REQ-050-S02 / REQ-050-S04
+func _check_unlock_controls() -> void:
+	var game := screen.game
+	game.position = Vector2i(10,30)
+	game.discovered[game.position] = true
+	game.campaign_stage = 2
+	screen._interact()
+	await _frames()
+	var restore := screen.find_child("RestoreArchive",true,false) as Button
+	_expect(restore != null and restore.disabled and _text_present("第3ブロック"),"未解放の破損アーカイブは理由を表示する")
+	screen._close_archive_restore()
+	game.campaign_stage = 3
+	screen._interact()
+	await _frames()
+	restore = screen.find_child("RestoreArchive",true,false) as Button
+	_expect(restore != null and not restore.disabled and _text_present("エネルギー 8"),"解放済みなら消費を表示する")
+	await _capture("archive-restore")
+	screen._close_archive_restore()
+	var home := game.registered_base
+	var other := Vector2i(41,2)
+	game.position = home
+	game.owned_facilities[other] = true
+	game.connected_facilities[other] = true
+	screen._open_facilities()
+	await _frames()
+	var travel := screen.find_child("FastTravel_41_2",true,false) as Button
+	if _expect(travel != null and not travel.disabled,"接続済みノードの転送ボタンを表示する"):
+		await _capture("fast-travel")
+		travel.pressed.emit()
+		await _frames()
+		_expect(game.position == other and not screen._facilities_open,"転送で行き先の地図へ戻る")
+	game.campaign_stage = 4
+	for unit in game.data.characters:
+		if unit == "sift":
+			continue
+		game.recruited.append(unit)
+		game._init_character(unit)
+	screen._open_editor()
+	await _frames()
+	var last := screen.find_child("Active_null",true,false) as Button
+	var roster := screen.find_child("RosterScroll",true,false) as ScrollContainer
+	if _expect(last != null and roster != null and roster.is_ancestor_of(last),"9体の編成欄をスクロール内に置く"):
+		roster.ensure_control_visible(last)
+		await _frames()
+		_expect(roster.get_global_rect().intersects(last.get_global_rect()) and screen.find_child("OpenUnitFormation",true,false).visible,"最後のユニットにスクロールしても配置ボタンは残る")
+	await _capture("expanded-roster")
+	screen._close_editor()
+	game.position = Vector2i(35,-7)
+	game.discovered[game.position] = true
+	screen._render()
+	await _frames()
+	_check_center(game.position)
+	screen._interact()
+	await _frames()
+	_expect(_text_present("選別実験庫の守護機") and _text_present("TRACE / 選別演算"),"隠し区画の勝利で解放するスキルを事前に示す")
+	await _capture("hidden-capstone")
+	screen._close_encounter_confirmation()
+	for unit in game.recruited:
+		if unit != "sift":
+			game.hp.erase(unit)
+	game.recruited = ["sift"]

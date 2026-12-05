@@ -20,6 +20,7 @@ var underway := false
 var completed := false
 var campaign_stage := 0
 var ending := ""
+var unlocked_capstones := {}
 var story_notice := {}
 var _furthest_block := 1
 var _cleared_sites := {}
@@ -95,12 +96,16 @@ func _init(config: Dictionary, run_seed: int) -> void:
 
 ## 座標に対応する地図記号を返す。範囲外は壁。
 func tile_at(point: Vector2i) -> String:
+	var campaign: Dictionary = data.get("campaign",{})
 	if point.y < 0 or point.y >= data.map.size() or point.x < 0 or point.x >= data.map[point.y].length():
-		return "#"
+		if not feature_unlocked("admin_key") or not campaign.get("exterior_tiles",{}).has(point):
+			return "#"
+		return "A" if campaign.exterior_bosses.has(_key(point)) else "."
 	if gate_locked(point):
 		return "L"
-	var campaign: Dictionary = data.get("campaign",{})
 	var key := _key(point)
+	if campaign.get("damaged_index",{}).has(key):
+		return "P"
 	if campaign_stage >= 4 and campaign.get("release_index",{}).has(key):
 		return "C"
 	var site: Dictionary = campaign.get("site_index",{}).get(key,{})
@@ -110,11 +115,11 @@ func tile_at(point: Vector2i) -> String:
 
 ## 座標の所属ブロックを返す。従来の試験シナリオは1を返す。
 func sector_number(point: Vector2i) -> int:
-	return Campaign.block_number(point) if data.has("campaign") else 1
+	return int(data.campaign.exterior_tiles.get(point,Campaign.block_number(point))) if data.has("campaign") else 1
 
 ## 進行で開くゲートが、現在の段階では閉じているかを返す。
 func gate_locked(point: Vector2i) -> bool:
-	return int(data.get("campaign",{}).get("gate_index",{}).get(_key(point),0)) > campaign_stage
+	return (admin_gate(point) and not feature_unlocked("admin_key")) or int(data.get("campaign",{}).get("gate_index",{}).get(_key(point),0)) > campaign_stage
 
 ## 現在地で残っているボスの定義を返す。
 func encounter_site(point: Vector2i) -> Dictionary:
@@ -122,10 +127,81 @@ func encounter_site(point: Vector2i) -> Dictionary:
 		return {}
 	if not data.has("campaign"):
 		return {"name":"最終AI","kind":"final","group":data.boss_group}
-	var site: Dictionary = data.campaign.site_index.get(_key(point),{})
+	var site: Dictionary = data.campaign.site_index.get(_key(point),data.campaign.exterior_bosses.get(_key(point),{}))
 	if int(site.get("min_stage",0)) > campaign_stage:
 		return {}
 	return site
+
+## 対応する必須ボスの精算を終えた機能を判定する。
+func feature_unlocked(feature: String) -> bool:
+	if not data.has("campaign"):
+		return feature == "fusion"
+	return campaign_stage >= int({"fusion":1,"travel":2,"restore":3,"admin_key":4}.get(feature,99))
+
+## 管理者キーで開く本編外への入口かを返す。
+func admin_gate(point: Vector2i) -> bool:
+	return data.has("campaign") and data.campaign.exterior_gates.has(point)
+
+## 現在地から指定ノードへ転送できない理由を返す。
+func travel_issue(point: Vector2i) -> String:
+	if not feature_unlocked("travel"):
+		return "第2ブロックの必須ボス撃破で解放"
+	if not _can_explore() or point == position or not connected_facilities.has(position) or not connected_facilities.has(point):
+		return "別の接続済みノードを選ぶ"
+	return ""
+
+## 帰還と異なり補給・周期進行なしで、接続済みノード間を転送する。
+func fast_travel(point: Vector2i) -> bool:
+	var issue := travel_issue(point)
+	if not issue.is_empty():
+		return _reject(issue)
+	position = point
+	_reveal()
+	_log("%s に転送" % base_name(point))
+	return true
+
+## 未回収の破損アーカイブの定義を返す。
+func damaged_archive(point: Vector2i) -> Dictionary:
+	if emptied_chests.has(point):
+		return {}
+	return data.get("campaign",{}).get("damaged_index",{}).get(_key(point),{})
+
+## 現地でアーカイブを復元できない理由を返す。
+func restore_issue() -> String:
+	if not feature_unlocked("restore"):
+		return "第3ブロックの必須ボス撃破で復元機能を解放"
+	var archive := damaged_archive(position)
+	if not _can_explore() or archive.is_empty():
+		return "未回収の破損アーカイブで復元する"
+	if maintenance < int(archive.energy):
+		return "エネルギーが%d不足" % (int(archive.energy)-maintenance)
+	return ""
+
+## エネルギーを使い、破損アーカイブの報酬を一度だけ取得候補にする。
+func restore_archive() -> bool:
+	var issue := restore_issue()
+	if not issue.is_empty():
+		return _reject(issue)
+	var archive := damaged_archive(position)
+	maintenance -= int(archive.energy)
+	underway = true
+	emptied_chests[position] = true
+	loot = archive.items.duplicate()
+	compute_pending = _roll_compute("chest")
+	_log("破損アーカイブを復元")
+	return true
+
+## 稼働中かつ生存の解析ユニットが必要レベルに達しているかを返す。
+func analysis_ready() -> bool:
+	var rule: Dictionary = data.get("campaign",{}).get("analysis",{})
+	var unit: String = rule.get("unit","")
+	return active.has(unit) and int(hp.get(unit,0)) > 0 and int(_levels.get(unit,0)) >= int(rule.get("level",99))
+
+## 解放済みの最終パッシブを返す。未解放なら空の辞書。
+func capstone(character: String) -> Dictionary:
+	if not unlocked_capstones.has(character):
+		return {}
+	return data.campaign.capstones[character]
 
 ## ストーリー通知を閉じ、探索に戻る。
 func dismiss_story() -> bool:
@@ -162,6 +238,8 @@ func _commit_campaign_site() -> void:
 	_pending_site = {}
 	var stage := int(site.stage)
 	if stage == 0:
+		if site.get("kind") == "capstone":
+			_unlock_capstone(String(site.unit))
 		return
 	campaign_stage = maxi(campaign_stage,stage)
 	if stage < 4:
@@ -171,12 +249,22 @@ func _commit_campaign_site() -> void:
 			if int(gate.stage) == stage:
 				detail += "　%02d,%02d" % [int(gate.at[0]),int(gate.at[1])]
 				break
-		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n開通済みのブロックには引き続き帰還できる"}
+		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n"+["モジュール合成を解放","ファストトラベルを解放","アーカイブ復元を解放"][stage-1]}
 	elif stage == 4:
-		story_notice = {"title":"リミッター解除","detail":"旧人類AIは停止した\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\nだが、廃墟の奥からの信号はまだ続いている"}
+		story_notice = {"title":"リミッター解除","detail":"旧人類AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\nだが、廃墟の奥からの信号はまだ続いている"}
 	else:
 		_finish_inheritance("destroyed")
 		return
+	_log(String(story_notice.title))
+
+func _unlock_capstone(unit: String) -> void:
+	if unlocked_capstones.has(unit):
+		return
+	unlocked_capstones[unit] = true
+	var passive := capstone(unit)
+	if passive.stat == "hp" and int(hp.get(unit,0)) > 0:
+		hp[unit] += int(passive.amount)
+	story_notice = {"title":"最終パッシブ解放","detail":"%s　%s" % [data.characters[unit].name,passive.name]}
 	_log(String(story_notice.title))
 
 ## 未撃破の警備機の定義を返す。該当するマスでなければ空の辞書を返す。
@@ -224,9 +312,13 @@ func budget_minimum() -> Dictionary:
 ## 初期値、加入分、全ユニットのレベルアップ分を合計した共有容量を返す。
 func total_capacity() -> int:
 	var gained_levels := 0
-	for level in _levels.values():
-		gained_levels += int(level) - 1
-	return int(data.capacity) + (recruited.size()-1)*int(data.recruit_capacity_bonus) + gained_levels*int(data.progression.capacity_per_level)
+	for unit in _levels:
+		gained_levels += int(_levels[unit]) - _starting_level(unit)
+	var total := int(data.capacity) + gained_levels*int(data.progression.capacity_per_level)
+	for unit in recruited:
+		if unit != "sift":
+			total += _recruit_bonus(unit)
+	return total
 
 ## 総容量の配分済みの合計を返す。
 func used_capacity() -> int:
@@ -409,6 +501,9 @@ func stats(character: String) -> Dictionary:
 				values.skill_power_bonus[item.value] = maxi(boost,int(values.skill_power_bonus.get(item.value,0)))
 			_:
 				values[item.stat] += int(item.value)
+	var passive := capstone(character)
+	if not passive.is_empty():
+		values[passive.stat] += int(passive.amount)
 	return values
 
 ## ユニットの行に設定できる基礎行動、ギア攻撃と採用スキルを返す。
@@ -490,6 +585,8 @@ func fusion_cost(parent: Dictionary) -> int:
 
 ## 合成を確定できない理由を返す。可能な場合は空文字を返す。
 func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
+	if not feature_unlocked("fusion"):
+		return "第1ブロックの必須ボス撃破で合成を解放"
 	if not _can_explore() or not connected_facilities.has(position) or compute_pending != 0:
 		return "接続済みのノードで合成する"
 	if parent.is_empty() or fusion_cost(parent) == 0:
@@ -717,7 +814,7 @@ func move(direction: Vector2i) -> bool:
 	if tile == "#":
 		return _reject("壁は通れない")
 	if tile == "L":
-		return _reject("ゲートを開くには、先に認証リレーまたは最終AIの初戦を突破する")
+		return _reject("管理者キーが必要" if admin_gate(next) else "ゲートを開くには、先に認証リレーまたは最終AIの初戦を突破する")
 	if tile in ["X","D"] and not opened.has(next):
 		return _reject("隣の障害物・扉を開通させる")
 	var cost := move_cost()
@@ -773,7 +870,7 @@ func _secure_facility(site: Dictionary) -> void:
 		_log("%s を確保。" % site.name)
 		return
 	recruited.append(character)
-	var bonus := int(data.recruit_capacity_bonus)
+	var bonus := _recruit_bonus(character)
 	_grow_capacity_budget(bonus)
 	var starter: String = data.characters[character].get("starting_weapon","")
 	if not starter.is_empty():
@@ -781,6 +878,10 @@ func _secure_facility(site: Dictionary) -> void:
 	_init_character(character)
 	recruitment_notice = {"name":site.name,"recruit":character,"capacity_bonus":bonus}
 	_log("%s を確保。%s が合流。" % [site.name,data.characters[character].name])
+
+func _recruit_bonus(unit: String) -> int:
+	var campaign: Dictionary = data.get("campaign",{})
+	return int(campaign.extra_recruit_capacity) if campaign.get("new_units",{}).has(unit) else int(data.recruit_capacity_bonus)
 
 func _grow_capacity_budget(bonus: int) -> void:
 	var hardware_bonus := ceili(bonus / 2.0)
@@ -955,8 +1056,11 @@ func step_battle() -> Dictionary:
 		_settle_battle()
 	return event
 
+func _starting_level(character: String) -> int:
+	return int(data.characters[character].get("starting_level",1))
+
 func _init_character(character: String) -> void:
-	_levels[character] = 1
+	_levels[character] = _starting_level(character)
 	_experience[character] = 0
 	var values := stats(character)
 	var action := {"target":"self","action":"guard"}
@@ -985,6 +1089,8 @@ func _reveal() -> void:
 			var point := position + Vector2i(dx,dy)
 			if point.x >= 0 and point.y >= 0 and point.y < data.map.size() and point.x < data.map[point.y].length():
 				discovered[point] = true
+			elif feature_unlocked("admin_key") and data.campaign.exterior_tiles.has(point):
+				discovered[point] = true
 
 func _can_explore() -> bool:
 	return (combat == null and summary.is_empty() and loot.is_empty() and return_alert.is_empty()
@@ -1009,6 +1115,8 @@ func _spend(cost: int, title: String) -> bool:
 	return true
 
 func _roll_encounter() -> void:
+	if data.get("campaign",{}).get("safe_approaches",[]).has(_key(position)):
+		return
 	var region := region_at(position)
 	if _encounter_rng.randf() < float(region.chance):
 		var groups: Array = region.groups

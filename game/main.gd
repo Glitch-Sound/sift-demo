@@ -140,6 +140,8 @@ var _formation_draft := {}
 var _formation_selected := ""
 var _facilities_open := false
 var _encounter_confirm_open := false
+var _archive_restore_open := false
+var _roster_scroll := 0
 var _resources_open := false
 var _web_demo := OS.has_feature("web")
 var _campaign_enabled := true
@@ -211,6 +213,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if is_instance_valid(_coach_overlay):
 		return
+	if _archive_restore_open:
+		if event.keycode == KEY_ESCAPE:
+			_close_archive_restore()
+			get_viewport().set_input_as_handled()
+		return
 	if _encounter_confirm_open:
 		if event.keycode == KEY_ESCAPE:
 			_close_encounter_confirmation()
@@ -262,6 +269,8 @@ func _start(check_onboarding := false) -> void:
 	_formation_selected = ""
 	_facilities_open = false
 	_encounter_confirm_open = false
+	_archive_restore_open = false
+	_roster_scroll = 0
 	_resources_open = false
 	_onboarding_open = false
 	_joined_member_after_return = ""
@@ -312,7 +321,7 @@ func _tile(point: Vector2i) -> void:
 		_render()
 
 func _can_open_editor() -> bool:
-	return not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open) and game.can_edit("line")
+	return not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open) and game.can_edit("line")
 
 func _open_editor(shortcut := "") -> void:
 	if not _can_open_editor():
@@ -378,7 +387,7 @@ func _render() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open):
+			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -404,6 +413,8 @@ func _render() -> void:
 		_forced_return()
 	elif not game.story_notice.is_empty():
 		_campaign_notice()
+	elif _archive_restore_open:
+		_archive_restore()
 	elif _encounter_confirm_open:
 		_encounter_confirmation()
 	elif _resources_open:
@@ -475,7 +486,7 @@ func _show_coach() -> void:
 			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
-	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or game.completed
+	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
 		if _coach_seen.has("map"):
 			key = "compute"
@@ -912,8 +923,8 @@ func _fit_map(resources: Control) -> void:
 func _fill_campaign_map() -> void:
 	var stride := float(_map_edge+TILE_GAP)*MAP_ZOOM_MIN
 	var span := Vector2i((_map_area.size/(stride*2.0)).ceil())+Vector2i(2,2)
-	var origin := (game.position-span).max(Vector2i.ZERO)
-	var last := (game.position+span).min(Vector2i(99,99))
+	var origin: Vector2i = (game.position-span).max(game.data.campaign.map_min if game.feature_unlocked("admin_key") else Vector2i.ZERO)
+	var last: Vector2i = (game.position+span).min(game.data.campaign.map_max if game.feature_unlocked("admin_key") else Vector2i(99,99))
 	var width := last.x-origin.x+1
 	var height := last.y-origin.y+1
 	if origin == _map_origin and width == _map_grid.columns and height == _map_rows and _map_grid.get_child_count() > 0:
@@ -1057,6 +1068,9 @@ func _facility_tip(site: Dictionary) -> String:
 func _interact() -> void:
 	if game.owned_facilities.has(game.position):
 		_open_facilities()
+	elif not game.damaged_archive(game.position).is_empty():
+		_archive_restore_open = true
+		_render()
 	elif _can_confirm_encounter():
 		_encounter_confirm_open = true
 		_render()
@@ -1075,6 +1089,12 @@ func _encounter_confirmation() -> void:
 	_label(panel,str(game.encounter_site(game.position).get("name","最終AI")) if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
 	if not boss:
 		_wrap(panel,post.clue,17,AMBER)
+	else:
+		var site := game.encounter_site(game.position)
+		if site.get("kind") == "capstone":
+			_wrap(panel,"解放　%s / %s" % [game.data.characters[site.unit].name,_passive_text(game.data.campaign.capstones[site.unit])],15,ACCENT)
+		if game.analysis_ready():
+			_wrap(panel,_analysis_hint(site),15,MUTED)
 	var issue := game.boss_party_issue() if boss else ""
 	var detail := _wrap(panel,"交戦を開始するか" if issue.is_empty() else issue,17,TEXT if issue.is_empty() else AMBER)
 	detail.name = kind + "ConfirmationText"
@@ -1083,6 +1103,40 @@ func _encounter_confirmation() -> void:
 	var fight := _button(actions,"交戦する",_confirm_encounter,"Confirm" + kind,ButtonRole.PRIMARY)
 	fight.disabled = not issue.is_empty()
 	decline.grab_focus()
+
+func _passive_text(passive: Dictionary) -> String:
+	for axis: Array in UNIT_STAT_AXES:
+		if axis[1] == passive.stat:
+			return "%s　%s +%d" % [passive.name,axis[0],passive.amount]
+	return String(passive.name)
+
+func _analysis_hint(site: Dictionary) -> String:
+	var strongest := 0
+	for key in site.group:
+		strongest = maxi(strongest,roundi(float(game.data.enemies[key].armor)*float(site.get("enemy_scale",1.0))))
+	return "PULSE解析　敵は先頭を狙う / 最大DEF %d" % strongest
+
+func _close_archive_restore() -> void:
+	_archive_restore_open = false
+	_render()
+
+func _archive_restore() -> void:
+	var panel := _overlay(505,0)
+	panel.get_parent().name = "ArchiveRestore"
+	_label(panel,"破損アーカイブ",26,TEXT)
+	var archive := game.damaged_archive(game.position)
+	var reason := game.restore_issue()
+	if game.feature_unlocked("restore") and not archive.is_empty():
+		_wrap(panel,"エネルギー %d を消費して内部のモジュールを復元する" % int(archive.energy),16,TEXT)
+	if not reason.is_empty():
+		_wrap(panel,reason,15,AMBER)
+	var actions := _dialog_actions(panel)
+	var close := _button(actions,"閉じる",_close_archive_restore,"CloseArchiveRestore")
+	var apply := _button(actions,"復元",func():
+		_archive_restore_open = false
+		_act(game.restore_archive),"RestoreArchive",ButtonRole.PRIMARY)
+	apply.disabled = not reason.is_empty()
+	close.grab_focus()
 
 func _inheritance_choice() -> void:
 	var panel := _overlay(600,0)
@@ -1162,6 +1216,14 @@ func _facility_panel() -> void:
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = not reason.is_empty()
 		button.tooltip_text = reason
+		if game.feature_unlocked("travel") and connected and point != game.position:
+			var travel := _button(row,"転送",func():
+				if game.fast_travel(point):
+					_facilities_open = false
+				_render(),"FastTravel_%d_%d" % [point.x,point.y])
+			travel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			travel.tooltip_text = game.travel_issue(point)
+			travel.disabled = not travel.tooltip_text.is_empty()
 		var destination := _row(row,5)
 		var register := _item_switch(destination,"FacilityRegister_%d_%d" % [point.x,point.y],
 			game.base_name(point),"帰還先",is_return)
@@ -1277,13 +1339,20 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			var post := game.guard_post(point)
 			kind = "trail" if post.is_empty() else "guard"
 			description = "通路" if post.is_empty() else str(game.data.enemies[post.enemy].name)
+		"P":
+			var emptied := game.emptied_chests.has(point)
+			kind = "trail" if emptied else "damaged"
+			description = "復元済みのアーカイブ" if emptied else "破損アーカイブ / 復元"
 		"L":
 			kind = "door"
-			description = "未開通のブロック間ゲート"
+			description = "管理者キーが必要" if game.admin_gate(point) else "未開通のブロック間ゲート"
 		"A":
 			var encounter := game.encounter_site(point)
 			kind = "trail" if encounter.is_empty() else "ai"
 			description = ("戦闘済み" if encounter.is_empty() else encounter.name) if game.data.has("campaign") else "旧人類 AI"
+	if game.admin_gate(point) and known and tile != "L":
+		kind = "door"
+		description = "管理者ゲート / 開通済み"
 	if player:
 		kind = "current"
 		description = "現在地 / " + description
@@ -1309,7 +1378,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	cell.add_theme_color_override("font_hover_color",color)
 	cell.add_theme_color_override("font_pressed_color",color)
 	cell.add_theme_color_override("font_focus_color",color)
-	cell.disabled = game.completed or not ((near and tile != "#") or (player and (_can_confirm_encounter() or game.owned_facilities.has(point))))
+	cell.disabled = game.completed or not ((near and tile != "#") or (player and (_can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty())))
 	cell.pressed.connect(_tile.bind(point))
 	parent.add_child(cell)
 	MapMarkers.add_symbol(cell,kind,TILE_SYMBOL_EDGE)
@@ -1561,6 +1630,12 @@ func _loadout() -> void:
 	party.get_parent().custom_minimum_size.x = 232
 	_button(party,"ユニット配置",_open_unit_formation,"OpenUnitFormation").disabled = not game.can_edit("formation")
 	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,ACCENT)
+	var roster := party
+	if game.recruited.size() > 3:
+		roster = _scroll(party,_roster_scroll)
+		var roster_view := roster.get_parent() as ScrollContainer
+		roster_view.name = "RosterScroll"
+		roster_view.get_v_scroll_bar().value_changed.connect(func(value: float): _roster_scroll = int(value))
 	for index in game.recruited.size():
 		var key: String = game.recruited[index]
 		if index > 0:
@@ -1572,8 +1647,8 @@ func _loadout() -> void:
 			line_style.grow_end = 0.0
 			line_style.thickness = 1
 			divider.add_theme_stylebox_override("separator",line_style)
-			party.add_child(divider)
-		_member_card(party,key)
+			roster.add_child(divider)
+		_member_card(roster,key)
 	var middle := _column(line,9)
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
@@ -1804,6 +1879,12 @@ func _editor_character(parent: Control) -> void:
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading.add_child(gap)
 	_unit_stat_bars(heading,stats)
+	var passive := game.capstone(_member)
+	if not passive.is_empty():
+		_label(body,"最終パッシブ　%s" % _passive_text(passive),14,ACCENT)
+	if _member == game.data.get("campaign",{}).get("analysis",{}).get("unit",""):
+		var unlock := int(game.data.campaign.analysis.level)
+		_label(body,"敵解析" if int(stats.level) >= unlock else "敵解析　Lv.%dで習得" % unlock,14,MUTED)
 
 func _unit_stat_bars(parent: Control, stats: Dictionary) -> void:
 	var chart := _row(parent,12)

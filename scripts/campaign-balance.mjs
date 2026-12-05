@@ -221,8 +221,12 @@ function thresholdsOf(extension, tuning, cap) {
 /** 調整データを検証して、指定歩数あたりの期待値と区画ごとの供給量を返す。 */
 export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
   number(steps, 'steps', 1, 1_000_000, true);
-  const settings = tuningOf(tuning);
   const config = object(campaign, 'campaign');
+  const settings = tuningOf({
+    ...tuning,
+    characters: { ...object(tuning.characters, 'tuning.characters'), ...object(config.new_units ?? {}, 'campaign.new_units') },
+    items: { ...object(tuning.items, 'tuning.items'), ...object(config.new_items ?? {}, 'campaign.new_items') },
+  });
   const entries = list(config.blocks, 'campaign.blocks', 4);
   if (entries.length !== 4) fail('campaign.blocks', '4件が必要');
   let previousCap = settings.cap;
@@ -290,6 +294,12 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
     legacyArea: {
       nodes: Object.keys(object(settings.legacyNodes, 'tuning.facilities')).length,
       archives: archiveStats(settings.legacyArchives, settings.items, 'tuning.chests', rules.chest_amount * rules.chest_drop_percent / 100),
+    },
+    unlocks: {
+      units: Object.keys(settings.characters).length,
+      nodesByBlock: blocks.map((block, index) => block.nodes.length + (index === 0 ? Object.keys(settings.legacyNodes).length : 0)),
+      damagedArchives: Object.keys(config.damaged_archives ?? {}).length,
+      exteriorBosses: (config.exterior ?? []).map(({ boss }) => ({ at: boss.at, name: boss.name, unit: boss.unit, enemyScale: boss.enemy_scale })),
     },
     progression: { xpPerWin: settings.win, thresholds },
     modules: { onePercent: settings.one * 100, twoPercent: settings.two * 100 },
@@ -391,6 +401,11 @@ function formatReport(report) {
   if (current.sites.length) {
     lines.push('', '## 固定戦闘', ...current.sites.map(site =>
       `- [段階 ${site.stage}] ${site.name} (${site.kind}) / ${site.at.join(',')} / 敵倍率 ${display(site.enemyScale)} / ${site.group.join(', ')}${site.reward.length ? ` / 報酬 ${site.reward.join(', ')}` : ''}`));
+  }
+  if (current.unlocks.exteriorBosses.length) {
+    lines.push('', '## 追加の探索先',
+      `ユニット ${current.unlocks.units} 種 / ノード ${current.unlocks.nodesByBlock.join(' / ')} / 破損アーカイブ ${current.unlocks.damagedArchives} 箇所`,
+      ...current.unlocks.exteriorBosses.map(boss => `- ${boss.name} / ${boss.at.join(',')} / 敵倍率 ${display(boss.enemyScale)} / 最終パッシブ ${boss.unit}`));
   }
   if (comparison) lines.push('', '括弧内は比較元との差。区画の並び順で比較する。');
   lines.push('', '前提:', ...current.assumptions.map(value => `- ${value}`), '- 戦闘の勝率や実際のクリア周期はプレイテストで確認する。');

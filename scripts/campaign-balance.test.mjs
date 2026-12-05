@@ -101,6 +101,9 @@ test('実設定とCLIの既定値・比較・異常終了を確認する', () =>
   const actual = name => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
   const report = inspectCampaign(actual('tuning'), actual('campaign'), { steps: 42 });
   assert.equal(report.blocks.length, 4);
+  assert.equal(report.unlocks.units, 9);
+  assert.deepEqual(report.unlocks.nodesByBlock, [9, 9, 9, 9]);
+  assert.equal(report.unlocks.exteriorBosses.length, 9);
   const run = args => spawnSync(process.execPath, ['scripts/campaign-balance.mjs', ...args], { cwd: root, encoding: 'utf8' });
   const diff = run(['--baseline-campaign', 'data/campaign.json', '--steps', '42', '--json']);
   assert.equal(diff.status, 0, diff.stderr);

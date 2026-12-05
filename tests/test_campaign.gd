@@ -45,6 +45,8 @@ func _run() -> void:
 			"本筋の専用戦闘はリレー、監査、最終AIの順: %d" % (index + 1))
 	for i in gates.size():
 		_expect(int(gates[i].stage) == i + 1,"ゲートの解除順: %d" % (i + 1))
+	_check_progression_features(_deterministic_config(config))
+	_check_roster_routes(_deterministic_config(config))
 	config = _deterministic_config(config)
 	var game := Session.new(config,int(config.seed))
 	_expect(game.sector_number(Vector2i(49,49)) == 1 and game.sector_number(Vector2i(50,49)) == 2
@@ -92,6 +94,12 @@ func _check_invalid_config(base: Dictionary) -> void:
 	broken = layout.duplicate(true)
 	broken.gates[0].stage = 2
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"初期段階で次の必須戦闘に到達できないデータを拒否する")
+	broken = layout.duplicate(true)
+	broken.exterior[0].route[0] = [32,1]
+	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"本編へはみ出す外部区画の設定を拒否する")
+	broken = layout.duplicate(true)
+	broken.exterior[1].boss.unit = broken.exterior[0].boss.unit
+	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"最終パッシブを同じユニットへ重複割当しない")
 
 # REQ-048-S01 / REQ-048-S02
 func _check_route(game: Session, required: Array, gates: Array, optional: Array) -> void:
@@ -151,12 +159,15 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 					"逃走を精算してもリレーの認証は進まず再挑戦できる"):
 				return
 		if stage == 1:
+			_expect(not game.feature_unlocked("fusion"),"逃走の精算では合成が解放されない")
 			if not _check_wipe(game,goal,gate) or not _walk(game,goal):
 				return
 		if not _expect(game.interact(),"専用戦闘を開始できる: %d" % stage):
 			return
 		if not _resolve(game,goal,stage):
 			return
+		if stage < 5:
+			_expect(game.feature_unlocked(["fusion","travel","restore","admin_key"][stage-1]),"必須ボスの勝利精算で機能が解放される: %d" % stage)
 		if stage == 4:
 			if not _check_release(game,locked_optional,old_chest,old_node,first_door,released_archive,old_loot):
 				return
@@ -356,3 +367,112 @@ func _check_preserve(config: Dictionary, site: Dictionary) -> void:
 func _check_final_enemy(game: Session) -> bool:
 	return _expect(game.combat.enemies[0].key == "inheritance" and game.combat.enemies.all(func(enemy): return enemy.key != "ai"),
 		"後半は旧人類AIの再戦ではなく継承システムと戦う")
+
+# REQ-050-S01 / REQ-050-S02 / REQ-050-S03 / REQ-050-S04
+func _check_progression_features(config: Dictionary) -> void:
+	var counts := [0,0,0,0]
+	var recruits := [0,0,0,0]
+	for key in config.facilities:
+		var index := Campaign.block_number(_parse(key))-1
+		counts[index] += 1
+		if not String(config.facilities[key].recruit).is_empty():
+			recruits[index] += 1
+	_expect(counts == [9,9,9,9] and recruits == [2,3,3,0] and config.characters.size() == 9,"36ノードと9ユニットを登録する")
+	_expect(config.campaign.get("damaged_index",{}).size() >= 4,"旧区画に破損アーカイブがある")
+	_expect(config.campaign.get("exterior_bosses",{}).size() == 9,"本編地図の外側に9区画がある")
+	var game := Session.new(config,int(config.seed))
+	_expect(config.facilities["2,5"].recruit.is_empty() and config.facilities["21,8"].recruit.is_empty(), "主経路の旧加入ノードを補給用にする")
+	var home := game.position
+	var other := Vector2i(41,2)
+	game.owned_facilities[other] = true
+	_expect(not game.feature_unlocked("fusion") and not game.fast_travel(other),"初期状態の合成と転送は未解放")
+	game.campaign_stage = 2
+	_expect(game.feature_unlocked("fusion") and game.feature_unlocked("travel") and not game.feature_unlocked("restore")
+		and not game.fast_travel(other),"第2リレー後も未接続ノードには転送できない")
+	game.connected_facilities[other] = true
+	game.maintenance -= 10
+	game.compute_held = 45
+	var energy := game.maintenance
+	_expect(not game.analysis_ready(),"PULSEが未加入なら敵解析は使えない")
+	_expect(game.fast_travel(other) and game.position == other and game.maintenance == energy and game.cycles == 0
+		and game.compute_held == 45 and game.registered_base == home,"転送は無料で帰還、資源、周期を変えない")
+	game.position = Vector2i(10,30)
+	_expect(not game.restore_archive() and game.maintenance == energy,"破損アーカイブは解放前に復元できない")
+	game.campaign_stage = 3
+	game.maintenance = 7
+	_expect(not game.restore_archive() and game.maintenance == 7,"エネルギーが足りない場合は復元しない")
+	game.maintenance = 8
+	_expect(game.restore_archive() and game.maintenance == 0 and game.loot == ["precision_edge"],"復元で設定の費用を払い、候補を開く")
+	_expect(_confirm(game) and game.position == home and game.cycles == 1,"復元で使い切った場合は報酬の精算後に帰還する")
+	_expect(game.damaged_archive(Vector2i(10,30)).is_empty(),"復元の精算後に再取得できない")
+	_expect(game.dismiss_return_alert(),"自動帰還の確認を閉じる")
+	game.position = Vector2i(51,25)
+	var before := game.total_capacity()
+	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPRISMが加入する")
+	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 9,"追加加入の容量と加入時レベルを別々に反映する")
+	var entry := Vector2i(32,0)
+	var outside := Vector2i(32,-1)
+	_expect(game.gate_locked(entry) and game.tile_at(outside) == "#","管理者キーなしで本編外へ出られない")
+	game.campaign_stage = 4
+	game.position = Vector2i(32,1)
+	_expect(game.move(Vector2i.UP) and game.move(Vector2i.UP) and game.position == outside
+		and game.sector_number(outside) == 1 and game.discovered.has(outside),"管理者キーで本編外へ通常移動できる")
+	_expect(_walk(game,Vector2i(35,-7)),"管理者ゲートを越えて区画の強敵に到達する")
+	for unit in ["patch","pulse"]:
+		game.recruited.append(unit)
+		game._init_character(unit)
+		game.active.append(unit)
+	_expect(not game.analysis_ready(),"PULSEが習得レベル未満なら敵解析は使えない")
+	game._levels.pulse = 7
+	_expect(game.analysis_ready(),"PULSEが習得後に稼働中なら敵解析を使える")
+	var attack: int = game.stats("sift").attack
+	if not _expect(game.interact() and game.try_retreat() and _confirm(game) and game.capstone("sift").is_empty(),"逃走は最終パッシブを解放しない"):
+		return
+	if not _expect(game.interact(),"外側の強敵に挑める"):
+		return
+	for i in 1000:
+		if game.combat == null:
+			break
+		game.step_battle()
+	_expect(game.summary.get("result") == "win" and game.capstone("sift").is_empty(),"勝利しても精算前は最終パッシブを有効にしない")
+	_expect(_confirm(game) and not game.completed and game.campaign_stage == 4 and game.capstone("sift").get("stat") == "attack"
+		and game.stats("sift").attack >= attack+5 and game.encounter_site(game.position).is_empty(),"勝利の精算で対応する能力が上がり、本編進行を変えない")
+	_expect(game.dismiss_story(),"解放通知を閉じる")
+	for region in config.campaign.exterior:
+		var boss: Dictionary = region.boss
+		if boss.unit == "sift":
+			continue
+		game.position = _point(region.door)
+		if not _walk(game,_point(boss.at)) or not _expect(game.interact(),"隠し区画のボスを起動: %s" % boss.unit):
+			return
+		for i in 1000:
+			if game.combat == null:
+				break
+			game.step_battle()
+		if not _expect(game.summary.get("result") == "win" and _confirm(game) and not game.capstone(boss.unit).is_empty() and game.dismiss_story(),"対応する既存ユニットだけを解放: %s" % boss.unit):
+			return
+	_expect(game.unlocked_capstones.size() == 9 and not game.completed and not game.recruited.has("null"),"全9パッシブを解放し、未加入分の解放も保持する")
+
+# REQ-050-S03
+func _check_roster_routes(config: Dictionary) -> void:
+	var game := Session.new(config,int(config.seed))
+	var stages := _staged(config.campaign.sites)
+	var entries := [Vector2i(1,1),Vector2i(51,2),Vector2i(76,51)]
+	for block in range(1,4):
+		game.campaign_stage = block-1
+		var entrance: Vector2i = entries[block-1]
+		var main := _point(stages[block-1].at)
+		for key in config.facilities:
+			var node := _parse(key)
+			if game.sector_number(node) != block or String(config.facilities[key].recruit).is_empty():
+				continue
+			var saved := game.position
+			game.position = entrance
+			var direct := _path(game,main).size()
+			var detour := _path(game,node).size()
+			game.position = node
+			_expect(detour > 0 and _path(game,main).size()+detour > direct,"加入地点は最短経路から外れる: %s" % key)
+			game.position = saved
+			if not _walk(game,node):
+				return
+	_expect(game.recruited.size() == 9 and game.active == ["sift"],"実移動で9体を加入させても稼働編成は変えない")

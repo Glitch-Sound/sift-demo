@@ -26,6 +26,14 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).rpad(SIDE,"#"))
 	var data := base.duplicate(true)
 	var config: Dictionary = layout.duplicate(true)
+	for pair in [["new_units","characters"],["new_items","items"]]:
+		var section: Variant = config.get(pair[0])
+		if not section is Dictionary:
+			return _error("追加ユニットとモジュールの定義を指定する")
+		for key in section:
+			if data[pair[1]].has(key):
+				return _error("追加定義の名前が重複: " + String(key))
+			data[pair[1]][key] = section[key]
 	var release_archives := {}
 	var counts := [0,0,0,0]
 	var cap := int(base.progression.level_cap)
@@ -72,7 +80,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 				if block_number(point) != index+1 or _tile(world,point) != ".":
 					return _error("ノードまたはアーカイブは所属ブロック内の空いた通路に置く: %s" % key)
 				if field == "nodes":
-					if not item is Dictionary or not item.get("name") is String or not _int_between(item.get("connection_cost"),1,999) or item.get("recruit") != "":
+					if not item is Dictionary or not item.get("name") is String or not _int_between(item.get("connection_cost"),1,999) or not item.get("recruit") is String or (item.recruit != "" and not data.characters.has(item.recruit)):
 						return _error("追加ノードの名称、容量または加入設定が不正: %s" % key)
 					data.facilities[key] = item
 					_put(world,point,"F")
@@ -128,9 +136,32 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			var point := Vector2i(column,row)
 			if _tile(world,point) == "A" and not sites.has(_key(point)):
 				return _error("旧区画の最終AIマスを進行用のボスに割り当てる")
-	var reach_error := _reachability(world,gates,required,sites,release_archives)
+	var relocations: Variant = config.get("relocated_recruits")
+	if not relocations is Dictionary:
+		return _error("旧区画の加入地点を指定する")
+	for from in relocations:
+		var to: Variant = relocations[from]
+		if not base.facilities.has(from) or not data.facilities.has(to) or String(base.facilities[from].recruit).is_empty() or not String(data.facilities[to].recruit).is_empty():
+			return _error("既存の加入先は空いているノードへ移す")
+		data.facilities[to].recruit = data.facilities[from].recruit
+		data.facilities[from].recruit = ""
+	var progression_error := _build_extensions(config,data,world,gates,release_archives)
+	if not progression_error.is_empty():
+		return _error(progression_error)
+	var reach_gates := gates.duplicate()
+	for door in config.exterior_gates:
+		reach_gates[_key(door)] = 4
+	var side_sites := release_archives.duplicate()
+	for key in config.damaged_index:
+		side_sites[key] = true
+	for door in config.exterior_gates:
+		side_sites[_key(door)] = true
+	var reach_error := _reachability(world,reach_gates,required,sites,side_sites)
 	if not reach_error.is_empty():
 		return _error(reach_error)
+	var approaches: Variant = config.get("safe_approaches")
+	if not approaches is Array or approaches.any(func(key): return not _inside(_parse_key(key)) or _tile(world,_parse_key(key)) != "."):
+		return _error("安全な加入支線は通路を指定する")
 	config["legacy_extent"] = Vector2i(String(base.map[0]).length(),base.map.size())
 	config["site_index"] = sites
 	config["gate_index"] = gates
@@ -138,6 +169,119 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	data["campaign"] = config
 	data["map"] = world
 	return {"data":data,"error":""}
+
+static func _build_extensions(config: Dictionary, data: Dictionary, world: Array, gates: Dictionary, released: Dictionary) -> String:
+	var recruitment := [0,0,0,0]
+	var nodes := [0,0,0,0]
+	var recruits := {"sift":true}
+	for key in data.facilities:
+		var block := block_number(_parse_key(key))-1
+		var unit: String = data.facilities[key].recruit
+		nodes[block] += 1
+		if not unit.is_empty():
+			if recruits.has(unit):
+				return "加入ユニットが重複: " + unit
+			if not _int_between(data.characters[unit].get("starting_level",1),1,int(config.blocks[block].level_cap)):
+				return "加入レベルが所属ブロックの上限を超える: " + unit
+			recruits[unit] = true
+			recruitment[block] += 1
+	if nodes != [9,9,9,9] or recruitment != [2,3,3,0] or recruits.size() != data.characters.size():
+		return "各ブロックに9ノード、加入は2、3、3、0体にする"
+	if not _int_between(config.get("extra_recruit_capacity"),1,int(data.recruit_capacity_bonus)):
+		return "追加加入の容量を指定する"
+	var analysis: Variant = config.get("analysis")
+	if not analysis is Dictionary or not recruits.has(analysis.get("unit")) or not _int_between(analysis.get("level"),1,22):
+		return "敵解析のユニットと習得レベルを指定する"
+	var capstones: Variant = config.get("capstones")
+	if not capstones is Dictionary or capstones.size() != recruits.size():
+		return "各ユニットの最終パッシブを指定する"
+	for unit in recruits:
+		var passive: Variant = capstones.get(unit)
+		if not passive is Dictionary or not passive.get("name") is String or passive.get("stat") not in ["hp","attack","armor","speed","luck"] or not _int_between(passive.get("amount"),1,99):
+			return "最終パッシブの能力を指定する: " + String(unit)
+	var damaged: Variant = config.get("damaged_archives")
+	if not damaged is Dictionary or damaged.is_empty():
+		return "破損アーカイブを指定する"
+	for key in damaged:
+		var point := _parse_key(key)
+		var row: Variant = damaged[key]
+		if not _inside(point) or _tile(world,point) != "." or released.has(key) or not row is Dictionary or not _refs(row.get("items"),data.items) or not _int_between(row.get("energy"),1,999):
+			return "破損アーカイブの位置と報酬を確認する: " + String(key)
+	var exterior: Variant = config.get("exterior")
+	if not exterior is Array or exterior.size() != 9:
+		return "本編外の9区画を指定する"
+	var outside := {}
+	var bosses := {}
+	var entrances := {}
+	var assigned := {}
+	var counts := [0,0,0]
+	var origin := Vector2i.ZERO
+	var end := Vector2i(SIDE-1,SIDE-1)
+	for row in exterior:
+		if not row is Dictionary or not _int_between(row.get("block"),1,3):
+			return "隠し区画は第1〜第3ブロックに属する"
+		var block := int(row.block)
+		var door := _point(row.get("door"))
+		var key := _key(door)
+		if block_number(door) != block or _tile(world,door) != "." or gates.has(key) or damaged.has(key) or released.has(key):
+			return "境界の未使用通路に管理者ゲートを置く: " + key
+		var path: Variant = row.get("route")
+		if not path is Array or path.size() < 2:
+			return "隠し区画の経路が必要"
+		var start := _exterior_point(path[0])
+		if absi(start.x-door.x)+absi(start.y-door.y) != 1:
+			return "管理者ゲートの隣から外側の通路を開始する"
+		for i in range(1,path.size()):
+			var a := _exterior_point(path[i-1])
+			var b := _exterior_point(path[i])
+			if a == Vector2i(999,999) or b == Vector2i(999,999) or (a.x != b.x and a.y != b.y):
+				return "本編外の経路を水平・垂直線で指定する"
+			var v := Vector2i(signi(b.x-a.x),signi(b.y-a.y))
+			while true:
+				if _inside(a) or (outside.has(a) and outside[a] != entrances.size()+1):
+					return "隠し区画は本編や別の区画と重ならない"
+				outside[a] = entrances.size()+1
+				origin = origin.min(a)
+				end = end.max(a)
+				if a == b:
+					break
+				a += v
+		var boss: Variant = row.get("boss")
+		if not boss is Dictionary or not boss.get("name") is String or not recruits.has(boss.get("unit")) or assigned.has(boss.unit) \
+				or not _group_fits(boss.get("group"),data.enemies) or not _scale(boss.get("enemy_scale")) or not _refs(boss.get("reward"),data.items) \
+				or boss.get("kind") != "capstone" or boss.get("stage") != 0 or boss.get("min_stage") != 4 or boss.get("min_party") != 3:
+			return "隠し区画のボスと解放先を確認する"
+		var target := _exterior_point(boss.get("at"))
+		if outside.get(target) != entrances.size()+1 or bosses.has(_key(target)):
+			return "強敵は区画内の通路に置く"
+		assigned[boss.unit] = true
+		bosses[_key(target)] = boss
+		counts[block-1] += 1
+		entrances[door] = entrances.size()+1
+	if counts != [3,3,3]:
+		return "第1〜第3ブロックに外側の区画を3つずつ置く"
+	for point: Vector2i in outside:
+		for direction in DIRS:
+			var neighbor: Vector2i = point + direction
+			if (_inside(neighbor) and _tile(world,neighbor) != "#" and entrances.get(neighbor) != outside[point]) or (outside.has(neighbor) and outside[point] != outside[neighbor]):
+				return "隠し区画の入口は管理者ゲートだけにする"
+	var sectors := {}
+	for point: Vector2i in outside:
+		sectors[point] = int(exterior[outside[point]-1].block)
+	config["damaged_index"] = damaged
+	config["exterior_bosses"] = bosses
+	config["exterior_tiles"] = sectors
+	config["exterior_gates"] = entrances
+	config["map_min"] = origin
+	config["map_max"] = end
+	return ""
+
+static func _exterior_point(value: Variant) -> Vector2i:
+	if value is Array and value.size() == 2 and _int_between(value[0],-24,SIDE+23) and _int_between(value[1],-24,SIDE+23):
+		var point := Vector2i(int(value[0]),int(value[1]))
+		if not _inside(point):
+			return point
+	return Vector2i(999,999)
 
 static func _profile_error(profile: Variant, data: Dictionary) -> String:
 	if not profile is Dictionary or not _decimal_between(profile.get("chance"),0.0,1.0) \

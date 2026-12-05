@@ -8,6 +8,12 @@ const UNIT_COLORS := {
 	"sift":Color("#76b9b5"),
 	"patch":Color("#cea774"),
 	"pulse":Color("#b2a0db"),
+	"prism":Color("#d6a671"),
+	"bulwark":Color("#8eae79"),
+	"relay":Color("#b9829f"),
+	"echo":Color("#7a9cc7"),
+	"drift":Color("#bcae85"),
+	"null":Color("#92949d"),
 }
 const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
