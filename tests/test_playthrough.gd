@@ -480,8 +480,8 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(copy.text == "総容量のグラフで配分と使用量を確認できる","最後に総容量グラフの読み方を示す")
 			_check_visible_controls(["BudgetGuide"])
 		elif key == "map":
-			_expect(copy.text == "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標",
-				"探索の案内は移動方法と最終目標を指定の2行で示す")
+			_expect(copy.text == "明るい枠で示された隣のマスに進む\n信号の発信源を見つけることが目標",
+				"探索の案内は移動方法と信号の発信源を探す目標を2行で示す")
 		elif key == "compute":
 			_expect(copy.text == "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる",
 				"演算資源の取得方法、期限、不足時の説明を指定の3行で示す")

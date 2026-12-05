@@ -609,7 +609,7 @@ func _show_coach() -> void:
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
 		if not _coach_seen.has("map"):
 			key = "map"
-			message = "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標"
+			message = "明るい枠で示された隣のマスに進む\n信号の発信源を見つけることが目標"
 			var current := game.position
 			target_names = ["Tile_%d_%d" % [current.x,current.y]]
 			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
