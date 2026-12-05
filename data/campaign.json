@@ -2,7 +2,7 @@
   "narrative": {
     "inheritance": "旧文明を維持するAIを生み出したシステム\n奇妙な信号は、次の管理者を探す引き継ぎ信号だった",
     "preserved": "一部のノードには補助電力が残った\n廃墟の奥で、新しいAIが起動した\n管理者は替わっても、何を残すかの基準は引き継がれた",
-    "destroyed": "引き継ぎ信号は途絶え、次のAIは起動しなかった\n生存者は残ったノードをつなぎ、\n自分たちの手で新しい文明を築き始めた\n何を残すかは、今度は自分たちで決める\nかつて、その選択をAIに委ねたのも人間だった"
+    "destroyed": "引き継ぎ信号は途絶え、次のAIは起動しなかった\n生存者は残ったノードをつなぎ、\n自分たちの手で新しい文明を築き始めた\n何を残すかは、今度は自分たちで決める\n\nかつて、その選択をAIに委ねたのも人間だった"
   },
   "new_units": {
     "prism": {"name":"PRISM","call":"照準ユニット","cost":3,"skill_cost":0,"starting_level":13,"starting_weapon":"cutter","hp":21,"attack":3,"armor":1,"speed":8,"luck":4,"growth":{"hp":2,"attack":1.5,"armor":0.5,"speed":0.5,"luck":1},"skill":""},
@@ -152,8 +152,8 @@
     },
     {
       "name": "生産ブロック",
-      "intro": "AIで一人が十人分の仕事をこなせるようになった\n仕事を失う者が増えた\n職に残れた者には、やがて二十人分が求められた",
-      "question": "仕事は減ったはずなのに\nなぜ、過労と失業が同時に増えたのか",
+      "intro": "一人で十人分の仕事ができるようになった\n残った一人には、翌年から二十人分が求められた",
+      "question": "仕事が減ったのに\n残った人はなぜもっと働かなければならなかったのか",
       "origin": [50,0],
       "level_cap": 20,
       "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache"],"enemy_scale":1.5,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":10,"chest_amount":11},"module_drops":{"one_percent":12,"two_percent":1}},
@@ -357,8 +357,8 @@
     },
     {
       "name": "中枢ブロック",
-      "intro": "人が死んでも、文明は続くように\n旧文明は、何を残すかをAIに委ねた\nAIが残さないと決めたものに、人類も含まれていた",
-      "question": "次の管理者が人間でも\n同じ基準で選び続けるなら、何が変わるのか",
+      "intro": "人が死んでも、文明は続いてほしい\nそう願った人々は、その役目をAIに託した\nAIは、文明を残すために人類を切り捨てた",
+      "question": "何を残し、何を切り捨てるか\n決めるのが人間なら、結末は変わるのか",
       "origin": [0,50],
       "level_cap": 50,
       "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","capacitor","repair_cache","phase_lance"],"enemy_scale":2.25,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":7,"compute":{"enemy_amount":12,"chest_amount":13},"module_drops":{"one_percent":14,"two_percent":1}},
