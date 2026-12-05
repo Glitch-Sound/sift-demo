@@ -22,7 +22,7 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
-	_check_simplified_terrain(original.data,config)
+	_check_connected_rooms(original.data,config)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -661,71 +661,53 @@ func _check_developer_energy(config: Dictionary) -> void:
 
 
 # REQ-055-S03
-func _check_simplified_terrain(base: Dictionary, expanded: Dictionary) -> void:
+func _check_connected_rooms(base: Dictionary, expanded: Dictionary) -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	for block: Dictionary in layout.blocks:
 		block.erase("maze")
 	var original := Campaign.compose(base,layout)
 	if not _expect(String(original.get("error","")).is_empty(),"追加地形なしの地図を基準にできる"):
 		return
-	var additions := [{},{},{},{}]
+	var counts := [0,0,0,0]
 	var crossings: Array[String] = []
 	var preserved := true
 	var dead_ends := 0
+	var starter := Rect2i(Vector2i.ZERO,Vector2i(String(base.map[0]).length(),base.map.size()))
+	var has_room := [false,false,false,false]
 	for y in 100:
 		for x in 100:
 			var point := Vector2i(x,y)
 			var block := Campaign.block_number(point)
 			var previous: String = original.data.map[y][x]
 			var current: String = expanded.map[y][x]
-			if previous != "#":
+			if starter.has_point(point) or previous != "#":
 				preserved = preserved and current == previous
 			if current == "#":
 				continue
+			counts[block-1] += 1
 			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
 				var next: Vector2i = point+direction
 				var other := Campaign.block_number(next)
 				if other > 0 and other != block and expanded.map[next.y][next.x] != "#":
 					crossings.append("%d,%d>%d,%d" % [x,y,next.x,next.y])
+			if not has_room[block-1] and Campaign.block_number(point+Vector2i(7,7)) == block:
+				var room := true
+				for row in range(y,y+8):
+					room = room and not String(expanded.map[row]).substr(x,8).contains("#")
+				has_room[block-1] = room
 			if previous != "#":
 				continue
-			additions[block-1][point] = true
 			var exits := 0
 			for direction: Vector2i in DIRECTIONS:
 				var neighbor: Vector2i = point+direction
 				if Campaign.block_number(neighbor) == block and expanded.map[neighbor.y][neighbor.x] != "#":
 					exits += 1
 			dead_ends += int(exits < 2)
-	_expect(preserved,"既存の通路とイベントの地形を保持する")
+	var total: int = counts.reduce(func(sum,count): return sum+count,0)
+	_expect(preserved,"導入区画、既存通路とイベントの地形を保持する")
 	_expect(crossings == ["49,2>50,2","76,49>76,50","49,76>50,76"],"隣のブロックへ渡れるのは既存の進行ゲートだけ")
-	_expect(dead_ends == 0,"追加の行き止まりは壁に戻す: %d" % dead_ends)
-	for index in 4:
-		var remaining: Dictionary = additions[index].duplicate()
-		var components := 0
-		while not remaining.is_empty():
-			components += 1
-			var queue := [remaining.keys()[0]]
-			remaining.erase(queue[0])
-			var cursor := 0
-			var anchors := {}
-			while cursor < queue.size():
-				var current: Vector2i = queue[cursor]
-				for direction: Vector2i in DIRECTIONS:
-					var next: Vector2i = current+direction
-					if remaining.erase(next):
-						queue.append(next)
-					if Campaign.block_number(next) == index+1 and original.data.map[next.y][next.x] != "#":
-						anchors[next] = true
-				cursor += 1
-			if _expect(anchors.size() == 2,"回遊路は既存経路から分かれて別の地点で同じ経路に戻る"):
-				var start: Vector2i = anchors.keys()[0]
-				var end: Vector2i = anchors.keys()[1]
-				var direction := (end-start).sign()
-				var direct := start.x == end.x or start.y == end.y
-				for step in range(1,absi(end.x-start.x)+absi(end.y-start.y)):
-					var point := start+direction*step
-					direct = direct and original.data.map[point.y][point.x] != "#"
-				_expect(direct,"回遊路の2つの出口の間には従来の最短経路が残る")
-		_expect(components >= 1 and components <= 4,
-			"ブロック%dの寄り道を少数に絞る: %d" % [index+1,components])
-	print("追加の回遊路マス: %s" % str(additions.map(func(cells): return cells.size())))
+	_expect(total >= 6800 and total <= 7200,"100×100の約7割が歩ける: %d" % total)
+	_expect(counts.all(func(count): return count >= 1550 and count <= 1900),"4ブロックのどれにも歩ける地形が十分ある")
+	_expect(has_room.all(func(found): return found),"全ブロックに広い部屋がある")
+	_expect(dead_ends == 0,"追加の行き止まりを作らない: %d" % dead_ends)
+	print("本編の歩けるマス: %s / 合計 %d" % [counts,total])
