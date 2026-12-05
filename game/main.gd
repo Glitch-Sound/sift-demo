@@ -177,6 +177,7 @@ var _web_demo := OS.has_feature("web")
 var _campaign_enabled := true
 var _onboarding_path := "user://onboarding.cfg"
 var _onboarding_open := false
+var _initial_resources_pending := false
 var _coach_enabled := true
 var _coach_seen := {}
 var _coach_overlay: CoachOverlay
@@ -314,6 +315,7 @@ func _start(check_onboarding := false) -> void:
 	_roster_scroll = 0
 	_resources_open = false
 	_onboarding_open = false
+	_initial_resources_pending = false
 	_joined_member_after_return = ""
 	_organize = false
 	_discard_id = -1
@@ -334,12 +336,19 @@ func _start(check_onboarding := false) -> void:
 				chosen_seed = arg.trim_prefix("--seed=").to_int()
 		game = Session.new(config,chosen_seed)
 		if check_onboarding and _needs_initial_resources():
-			_onboarding_open = not _web_demo
-			_open_resources()
-			return
+			_initial_resources_pending = true
+			_block_intro = game.take_block_intro()
+			if _block_intro.is_empty():
+				_open_initial_resources()
+				return
 	else:
 		game = null
 	_render()
+
+func _open_initial_resources() -> void:
+	_initial_resources_pending = false
+	_onboarding_open = not _web_demo
+	_open_resources()
 
 func _needs_initial_resources() -> bool:
 	if _web_demo:
@@ -1662,7 +1671,10 @@ func _show_block_intro() -> void:
 	_story_copy(body,String(_block_intro.detail),20,38,MUTED).name = "BlockIntroText"
 	var done := _story_continue(body,func():
 		_block_intro.clear()
-		_render(),"CloseBlockIntro")
+		if _initial_resources_pending:
+			_open_initial_resources()
+		else:
+			_render(),"CloseBlockIntro")
 	done.grab_focus()
 
 func _campaign_notice() -> void:

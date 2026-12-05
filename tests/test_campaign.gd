@@ -661,13 +661,16 @@ func _check_developer_energy(config: Dictionary) -> void:
 func _check_terrain_expansion(base: Dictionary, expanded: Dictionary) -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	for block: Dictionary in layout.blocks:
-		block.erase("rooms")
+		block.erase("maze")
 	var original := Campaign.compose(base,layout)
-	if not _expect(String(original.get("error","")).is_empty(),"広間なしの地形を基準にできる"):
+	if not _expect(String(original.get("error","")).is_empty(),"追加地形なしの地図を基準にできる"):
 		return
 	var before := [0,0,0,0]
 	var after := [0,0,0,0]
 	var preserved := true
+	var added := [{},{},{},{}]
+	var branch_counts := [0,0,0,0]
+	var no_plaza := true
 	for y in 100:
 		for x in 100:
 			var old_tile: String = original.data.map[y][x]
@@ -679,8 +682,51 @@ func _check_terrain_expansion(base: Dictionary, expanded: Dictionary) -> void:
 				preserved = preserved and old_tile == new_tile
 			elif new_tile != "#":
 				preserved = preserved and new_tile == "."
+				var cell := Vector2i(x,y)
+				added[index][cell] = true
+				var neighbors := 0
+				for direction: Vector2i in DIRECTIONS:
+					var adjacent: Vector2i = cell + direction
+					neighbors += int(expanded.map[adjacent.y][adjacent.x] != "#")
+				branch_counts[index] += int(neighbors >= 3)
 	_expect(preserved,"既存の通路、ゲート付近とイベント位置を変更せず、壁だけを床にする")
+	# 旧広間版より開けつつ、追加マスを含む平坦な3×3の広場は作らない。
+	var room_version := [788,645,677,642]
 	for index in 4:
-		_expect(after[index] >= before[index]+250,
-			"ブロック%dの歩けるマスを広間で増やす (%d → %d)" % [index+1,before[index],after[index]])
-	print("本編の歩けるマス: %s → %s" % [before,after])
+		var seen := {}
+		var edges := 0
+		var components := 0
+		for cell: Vector2i in added[index]:
+			for dy in range(-2,1):
+				for dx in range(-2,1):
+					var top_left := cell + Vector2i(dx,dy)
+					if top_left.x < 0 or top_left.y < 0 or top_left.x+2 >= 100 or top_left.y+2 >= 100:
+						continue
+					var wall := false
+					for yy in range(top_left.y,top_left.y+3):
+						wall = wall or String(expanded.map[yy]).substr(top_left.x,3).contains("#")
+					no_plaza = no_plaza and wall
+			for direction in [Vector2i.RIGHT,Vector2i.DOWN]:
+				edges += int(added[index].has(cell+direction))
+			if seen.has(cell):
+				continue
+			components += 1
+			var queue: Array[Vector2i] = [cell]
+			seen[cell] = true
+			var cursor := 0
+			var anchors := {}
+			while cursor < queue.size():
+				for direction: Vector2i in DIRECTIONS:
+					var next: Vector2i = queue[cursor]+direction
+					if added[index].has(next) and not seen.has(next):
+						seen[next] = true
+						queue.append(next)
+					if Campaign.block_number(next) == index+1 and original.data.map[next.y][next.x] != "#":
+						anchors[next] = true
+				cursor += 1
+			_expect(anchors.size() == 1,"追加通路は同ブロックの既存経路へ1箇所でつながり、本筋を短絡しない")
+		_expect(after[index] > room_version[index] and branch_counts[index] > 30
+			and edges-added[index].size()+components >= 3,
+			"ブロック%d: 旧版より歩けるマスを増やし、分岐と複数の回り道を配置する" % (index+1))
+	_expect(no_plaza,"追加通路を3×3の広場に固めない")
+	print("本編の歩けるマス: %s → %s" % [room_version,after])
