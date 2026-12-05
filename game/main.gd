@@ -948,10 +948,6 @@ func _collection_panel() -> void:
 			_collection_column_title(detail_box,"パラメータ")
 		var detail := _scroll(detail_box)
 		if classifications != null:
-			var fixed := _wrap(detail,"",14,MUTED)
-			fixed.name = "CollectionModuleFixed"
-			_fit_orientation_control(fixed,19,29,14,22)
-			fixed.hide()
 			var values_list := _column(detail,5)
 			values_list.name = "CollectionParameterRows"
 			var parameter := PanelContainer.new()
@@ -963,7 +959,7 @@ func _collection_panel() -> void:
 			_fit_orientation_control(parameter,37,66,17,27)
 			_fit_orientation_control(values,20,32,17,23)
 			parameter.hide()
-			_module_collection(classifications,list,parameter,values,fixed,rows)
+			_module_collection(classifications,list,parameter,values,rows)
 		else:
 			var detail_title := _wrap(detail,"",21,TEXT)
 			detail_title.name = "CollectionDetailTitle"
@@ -983,7 +979,7 @@ func _collection_panel() -> void:
 func _collection_column_title(parent: Control, title: String) -> void:
 	_fit_orientation_control(_label(parent,title,16,MUTED),26,43,16,26)
 
-func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show: Callable) -> void:
+func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show: Callable) -> Button:
 	var button := _button(list,row.title,show,
 		"CollectionItem_" + str(row.key).validate_node_name())
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -994,18 +990,56 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	button.add_theme_color_override("font_disabled_color",Color("#727981"))
 	_fit_orientation_control(button,37,66,17,27)
 	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
+	return button
 
-func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, fixed: Label, rows: Array[Dictionary]) -> void:
+func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, rows: Array[Dictionary]) -> void:
 	var entries := ButtonGroup.new()
+	var notes := ButtonGroup.new()
+	notes.allow_unpress = true
 	var add := func(group: Control, row: Dictionary):
-		_collection_entry(group,entries,row,_show_module_parameters.bind(parameter,values,fixed,row))
+		var card := _column(group,4)
+		var line := _row(card,5)
+		var name_button := _collection_entry(line,entries,row,_show_module_parameters.bind(parameter,values,row))
+		name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var fixed := _module_fixed_note(game.data.items[row.key])
+		if not fixed.is_empty():
+			_add_module_note(card,line,row,fixed,notes)
 	var reset := func():
 		var selected := entries.get_pressed_button()
 		if selected != null:
 			selected.set_pressed_no_signal(false)
+		var open_note := notes.get_pressed_button()
+		if open_note != null:
+			open_note.button_pressed = false
 		parameter.hide()
-		fixed.hide()
 	_classified_collection(classifications,list,rows,"ModuleCategory_",add,reset)
+
+func _add_module_note(card: Control, line: Control, row: Dictionary, fixed: String, notes: ButtonGroup) -> void:
+	var key := str(row.key).validate_node_name()
+	var note := _button(line,"",Callable(),"ModuleNote_" + key)
+	note.icon = Lucide.texture("file-text")
+	note.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.add_theme_constant_override("icon_max_width",18)
+	note.add_theme_color_override("icon_normal_color",MUTED)
+	note.add_theme_color_override("icon_disabled_color",FAINT.darkened(0.38))
+	note.custom_minimum_size.x = 42
+	_fit_orientation_control(note,37,66,17,27)
+	note.tooltip_text = "固有情報" if row.collected else "未取得"
+	note.accessibility_name = str(row.title) + "の固有情報"
+	note.disabled = not row.collected
+	note.toggle_mode = true
+	note.button_group = notes
+	if not row.collected:
+		return
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_left",9)
+	inset.add_theme_constant_override("margin_bottom",5)
+	card.add_child(inset)
+	var label := _wrap(inset,fixed,14,MUTED)
+	label.name = "ModuleNoteText_" + key
+	_fit_orientation_control(label,19,29,14,22)
+	inset.hide()
+	note.toggled.connect(func(open: bool): inset.visible = open)
 
 func _condition_catalog_entry(list: Control, row: Dictionary) -> void:
 	var item := PanelContainer.new()
@@ -1054,13 +1088,11 @@ func _select_collection_category(family: String, lists: Dictionary, scroll: Scro
 	if reset.is_valid():
 		reset.call()
 
-func _show_module_parameters(parameter: Control, values: Label, fixed: Label, row: Dictionary) -> void:
+func _show_module_parameters(parameter: Control, values: Label, row: Dictionary) -> void:
 	if not row.collected:
 		return
 	# ドロップが固定値の間は、定義の組だけを1行にする。
 	var item: Dictionary = game.data.items[row.key]
-	fixed.text = _module_fixed_note(item)
-	fixed.visible = not fixed.text.is_empty()
 	values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
 	parameter.show()
 
@@ -3540,7 +3572,8 @@ func _button(parent: Control, title: String, action: Callable, identifier := "",
 	if role != ButtonRole.STANDARD:
 		button.theme_type_variation = BUTTON_ROLES[role]
 	parent.add_child(button)
-	button.pressed.connect(action)
+	if action.is_valid():
+		button.pressed.connect(action)
 	return button
 
 func _guide_confirm(parent: Control, action: Callable, identifier: String) -> Button:
