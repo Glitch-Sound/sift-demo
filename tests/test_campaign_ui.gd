@@ -885,7 +885,6 @@ func _check_module_catalog() -> void:
 			and not mesh.is_visible_in_tree() and not force.is_visible_in_tree(),"同じギアでも刃と投射器、装甲を別の系統にする")
 		_expect(screen.find_child("ModuleCategory_unclassified",true,false) == null,
 			"配信する全モジュールに系統がある")
-		cutter.button_pressed = true
 		cutter.pressed.emit()
 		await _frames()
 		var list := screen.find_child("CollectionParameterRows",true,false) as VBoxContainer
@@ -894,34 +893,18 @@ func _check_module_catalog() -> void:
 			var row := list.get_child(0) as PanelContainer
 			var values := row.get_node_or_null("CollectionParameterText") as Label
 			var expected := "攻撃 +%d · 効果 なし  ·  容量 %d" % [base.value,base.cost]
-			var note := screen.find_child("ModuleNote_cutter",true,false) as Button
-			var blocked_note := screen.find_child("ModuleNote_precision_edge",true,false) as Button
-			var fixed := screen.find_child("ModuleNoteText_cutter",true,false) as Label
-			_expect(row.is_visible_in_tree() and values != null and values.text == expected
-				and screen.find_child("CollectionModuleFixed",true,false) == null,
-				"右列にはドロップ時の初期パラメータだけを表示する")
-			_expect(is_equal_approx(cutter.global_position.y,row.global_position.y),"一覧の最上段を3列で揃える")
-			if _expect(note != null and blocked_note != null and blocked_note.disabled and fixed != null
-					and not fixed.is_visible_in_tree() and note.icon != null,"取得済みの名前からだけノートを開ける"):
-				_expect(note.get_parent() == cutter.get_parent() and is_equal_approx(note.global_position.y,cutter.global_position.y),
-					"ノートアイコンは名前の右に置く")
-				note.button_pressed = true
-				await _frames()
-				_expect(fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 %d · 回数 %d" % [base.weapon.reach,base.weapon.hits]
-					and values.text == expected and cutter.button_pressed,"ノートの開閉で選択中のパラメータを変えない")
-				await _capture("module-note")
-				note.button_pressed = false
-				await _frames()
-				_expect(not fixed.is_visible_in_tree(),"ノートを再度押すと閉じる")
-				note.button_pressed = true
-
+			var fixed := screen.find_child("CollectionModuleFixed",true,false) as Label
+			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 %d · 回数 %d" % [base.weapon.reach,base.weapon.hits],
+				"武器固有の属性、範囲、回数をパラメータの行と分ける")
+			_expect(row.is_visible_in_tree() and values != null and values.text == expected,
+				"説明はなく、ドロップ時の初期パラメータの組だけを表示する")
+			_expect(is_equal_approx(cutter.global_position.y,fixed.global_position.y),"一覧の最上段を3列で揃える")
 			await _capture("module-catalog")
 			drive.pressed.emit()
 			await _frames()
 			var missing := screen.find_child("CollectionItem_clock",true,false) as Button
 			_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
-				and missing.disabled and not row.is_visible_in_tree() and (note == null or not note.button_pressed),
-				"分類を切り替えると前の値とノートを残さない")
+				and missing.disabled and not row.is_visible_in_tree(),"分類を切り替えると前の値を残さない")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
