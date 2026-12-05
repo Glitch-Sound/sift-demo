@@ -29,7 +29,7 @@ func _run() -> void:
 	await _check_map_coach_rebuild()
 	await _check_recruit_coach_order()
 	await _check_developer_controls()
-	await _check_map_pan_and_overview()
+	await _check_map_pan_and_zoom()
 	await _capture("block-1")
 	await _check_field_log_ui()
 	await _check_admin_key_marker()
@@ -494,17 +494,10 @@ func _check_developer_controls() -> void:
 	await _capture("developer-tools")
 	close.pressed.emit()
 	await _frames()
-	var full := screen.find_child("OpenOverview",true,false) as Button
-	if _expect(full != null,"全体マップを表示できる"):
-		full.pressed.emit()
-		await _frames()
-		var board := screen.find_child("OverviewMap",true,false) as TextureRect
-		_expect(board != null and board.texture.get_size() == Vector2(100,100),"全体図は100×100を1枚で表示する")
-		await _capture("developer-map")
-		var done := screen.find_child("CloseOverview",true,false) as Button
-		if done != null:
-			done.pressed.emit()
-			await _frames()
+	_expect(screen.find_child("OpenOverview",true,false) == null and screen.find_child("OverviewPanel",true,false) == null,
+		"未踏表示を有効にしても専用の全体図は出さない")
+	_expect(screen.game.map_visible(Vector2i(30,20)) and not screen.game.discovered.has(Vector2i(30,20)),
+		"通常の探索地図で未踏を一時表示し、探索済みにはしない")
 	icon = screen.find_child("DeveloperTools",true,false) as Button
 	icon.pressed.emit()
 	await _frames()
@@ -515,18 +508,16 @@ func _check_developer_controls() -> void:
 	warp.button_pressed = true
 	(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
 	await _frames()
-	(screen.find_child("OpenOverview",true,false) as Button).pressed.emit()
-	await _frames()
-	var step := screen.find_child("OverviewWarp",true,false) as Button
-	var x_axis := screen.find_child("OverviewX",true,false) as SpinBox
 	var home := screen.game.position
-	x_axis.value = home.x+1
-	_expect(not step.disabled,"全体図の座標で進入可能なマスを指定できる")
-	await _capture("developer-warp")
-	step.pressed.emit()
-	await _frames()
-	_expect(screen.game.position == home+Vector2i.RIGHT and screen.find_child("OverviewMap",true,false) == null,
-		"移動ボタンで指定したマスへ移動する")
+	var destination := home+Vector2i(0,2)
+	var energy := screen.game.maintenance
+	var target := screen.find_child("Tile_%d_%d" % [destination.x,destination.y],true,false) as Button
+	_expect(screen.find_child("OpenOverview",true,false) == null,"任意移動を有効にしても全体図ボタンは出さない")
+	if _expect(target != null and not target.disabled,"通常の地図で離れたマスを指定できる"):
+		target.pressed.emit()
+		await _frames()
+		_expect(screen.game.position == destination and screen.game.maintenance == energy,
+			"通常の地図から任意移動してもエネルギーは使わない")
 	screen.game.developer.reveal_map = false
 	screen.game.developer.warp = false
 	screen.game.position = home
@@ -552,7 +543,7 @@ func _check_developer_toggle_proportions(toggle: CheckButton) -> void:
 
 
 # REQ-055-S01, REQ-055-S02
-func _check_map_pan_and_overview() -> void:
+func _check_map_pan_and_zoom() -> void:
 	var game := screen.game
 	var area := screen.find_child("MapArea",true,false) as Control
 	var start := area.get_global_rect().get_center()
@@ -724,14 +715,24 @@ func _check_admin_key_marker() -> void:
 	_expect(cell != null and cell.tooltip_text == "管理者キーが必要" and cell.get_node_or_null("Symbol") is Control
 		and cell.text.is_empty(),"未開通の管理者入口は×ではなく鍵の図柄を表示する")
 	await _capture("admin-key-map")
-	screen._overview_open = true
-	screen._render()
+	var zoom := screen._map_zoom
+	screen._map_zoom = 0.25
+	screen._place_map()
 	await _frames()
-	var overview := screen.find_child("OverviewPanel",true,false)
-	var summary := overview.find_child("OverviewSummaryLegend",true,false) as Label if overview != null else null
-	_expect(summary != null and summary.get_line_count() == 1
-		and overview.find_child("Legend_admin_key",true,false) != null,"全体図の凡例は折り返さず鍵の項目を表示する")
-	screen._overview_open = false
+	var compact := screen.find_child("CompactMap",true,false) as TextureRect
+	var grid := screen.find_child("MapGrid",true,false) as GridContainer
+	_expect(compact != null and compact.visible and not grid.visible and compact.draw.get_connections().is_empty(),
+		"縮小時に鍵の別描画を残さない")
+	if compact != null and compact.texture != null:
+		var pixels := compact.texture.get_image()
+		_expect(pixels.get_pixelv(point-screen._map_bounds().position).is_equal_approx(Color("#b09871")),
+			"鍵が必要なマスは縮小時に同じマス内の色だけで区別する")
+	await _capture("admin-key-compact")
+	screen._map_zoom = zoom
+	screen._place_map()
+	await _frames()
+	cell = screen.find_child("Tile_32_0",true,false) as Button
+	_expect(cell != null and cell.get_node_or_null("Symbol") is Control,"拡大し直すと鍵の図柄が戻る")
 	var stage := game.campaign_stage
 	game.campaign_stage = 4
 	screen._render()

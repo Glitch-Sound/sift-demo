@@ -651,7 +651,7 @@ func _check_developer_rules(config: Dictionary) -> void:
 	var first_gate := _point(_staged(config.campaign.gates)[0].at)
 	var options: Dictionary = game.get("developer")
 	options.warp = true
-	_expect(not game.call("developer_warp",support) and game.position == start,"全体マップ表示なしでは未発見の移動先を選べない")
+	_expect(not game.call("developer_warp",support) and game.position == start,"未踏表示なしでは未発見の移動先を選べない")
 	options.reveal_map = true
 	_expect(not game.discovered.has(support) and not game.call("developer_warp",first_gate),"表示は未踏記録を変えず、閉じたゲートは通れない")
 	var energy := game.maintenance

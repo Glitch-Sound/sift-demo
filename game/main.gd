@@ -22,8 +22,8 @@ const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const DEVELOPER_OPTIONS := {
-	"reveal_map":["全体マップ表示","未踏を記録せず地図全体を表示"],
-	"warp":["任意移動","全体図から開通済みの範囲を移動"],
+	"reveal_map":["未踏マスを表示","探索済みにせず未踏の地形を表示"],
+	"warp":["任意移動","探索マップで表示済みのマスへ移動"],
 	"skip_battle":["戦闘スキップ","演出を省略し、報酬と進行は通常どおり確認"],
 	"free_energy":["エネルギー消費なし","移動・回復・合成・復元の消費を免除"],
 	"protect_reserves":["演算資源の不足ペナルティなし","取込と残周期は維持し、予備品の喪失を免除"],
@@ -171,7 +171,6 @@ var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
 var _developer_open := false
-var _overview_open := false
 var _block_intro := {}
 var _roster_scroll := 0
 var _unit_axis_max := {}
@@ -245,9 +244,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _block_intro.is_empty():
 		return
-	if _developer_open or _overview_open:
+	if _developer_open:
 		if event.keycode == KEY_ESCAPE:
-			_close_developer_layer("OpenOverview" if _overview_open else "DeveloperTools")
+			_close_developer_layer()
 			get_viewport().set_input_as_handled()
 		return
 	if _archive_restore_open:
@@ -309,7 +308,6 @@ func _start() -> void:
 	_encounter_confirm_open = false
 	_archive_restore_open = false
 	_developer_open = false
-	_overview_open = false
 	_block_intro.clear()
 	_roster_scroll = 0
 	_resources_open = false
@@ -354,7 +352,7 @@ func _tile(point: Vector2i) -> void:
 		_render()
 
 func _can_open_editor() -> bool:
-	return _block_intro.is_empty() and not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _overview_open) and game.can_edit("line")
+	return _block_intro.is_empty() and not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open) and game.can_edit("line")
 
 func _open_editor(shortcut := "") -> void:
 	if not _can_open_editor():
@@ -427,7 +425,7 @@ func _render() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _overview_open or not _block_intro.is_empty()):
+			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or not _block_intro.is_empty()):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -457,8 +455,6 @@ func _render() -> void:
 		_show_block_intro()
 	elif _developer_open:
 		_developer_panel()
-	elif _overview_open:
-		_overview_panel()
 	elif _archive_restore_open:
 		_archive_restore()
 	elif _encounter_confirm_open:
@@ -611,7 +607,7 @@ func _show_coach() -> void:
 			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる"
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
-	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _overview_open or game.completed
+	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
 		if not _coach_seen.has("map"):
 			key = "map"
@@ -1005,11 +1001,6 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	var point := _label(top,"%s   %02d,%02d" % [caption,game.position.x,game.position.y],15,ACCENT)
 	point.name = "MapBlockName"
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if game.developer.reveal_map or game.developer.warp:
-		var overview := _button(top,"全体図",func():
-			_overview_open = true
-			_render(),"OpenOverview")
-		overview.disabled = game.completed
 	var status := "走破完了" if game.completed else ("探索中" if game.underway else "待機中")
 	if game.campaign_stage == 4:
 		status += "  ·  解除後"
@@ -1045,9 +1036,6 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	compact.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	area.add_child(compact)
 	_map_compact = compact
-	compact.draw.connect(func():
-		var bounds := _map_bounds()
-		_draw_locked_admin_keys(compact,bounds.position,compact.size/Vector2(bounds.size)))
 	var cursor := Control.new()
 	cursor.name = "CompactCurrentPosition"
 	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1189,11 +1177,10 @@ func _place_map() -> void:
 				for x in bounds.size.x:
 					var pixel := Vector2i(x,y)
 					var point := bounds.position+pixel
-					image.set_pixelv(pixel,LIME if point == game.position else _overview_color(point))
+					image.set_pixelv(pixel,LIME if point == game.position else _compact_cell_color(point))
 			_map_compact.texture = ImageTexture.create_from_image(image)
 		_map_compact.position = _map_local(Vector2(bounds.position),pitch)-Vector2.ONE*pitch*0.5
 		_map_compact.size = Vector2(bounds.size)*pitch
-		_map_compact.queue_redraw()
 		_map_cursor.position = _map_local(Vector2(game.position),pitch)
 		_map_cursor.queue_redraw()
 	if is_instance_valid(_inheritance_marker):
@@ -3387,11 +3374,10 @@ func _game_theme() -> Theme:
 	palette.set_stylebox("grabber_pressed","VScrollBar",_style(FAINT,FAINT,2))
 	return palette
 
-func _close_developer_layer(focus: String) -> void:
+func _close_developer_layer() -> void:
 	_developer_open = false
-	_overview_open = false
 	_render()
-	var button := _screen.find_child(focus,true,false) as Button
+	var button := _screen.find_child("DeveloperTools",true,false) as Button
 	if button != null and not button.disabled:
 		button.grab_focus()
 
@@ -3419,7 +3405,7 @@ func _developer_panel() -> void:
 		_story_copy(section,option[1],13,32,MUTED)
 		toggle.toggled.connect(func(on: bool): game.developer[key] = on)
 	var actions := _dialog_actions(panel)
-	var close := _button(actions,"閉じる",_close_developer_layer.bind("DeveloperTools"),"CloseDeveloperTools",ButtonRole.PRIMARY)
+	var close := _button(actions,"閉じる",_close_developer_layer,"CloseDeveloperTools",ButtonRole.PRIMARY)
 	_fit_developer_control(close,38,96,15,40)
 	close.grab_focus()
 
@@ -3442,128 +3428,10 @@ func _fit_developer_control(control: Control, height: float, tall_height: float,
 
 func _warp_to(point: Vector2i) -> void:
 	if game.developer_warp(point):
-		_overview_open = false
 		_encounter_confirm_open = _can_confirm_encounter()
 	_render()
 
-func _overview_panel() -> void:
-	var panel := _overlay(430,0)
-	panel.get_parent().name = "OverviewPanel"
-	_fit_developer_panel(panel,430)
-	_story_copy(panel,"全体マップ",24,48,TEXT)
-	var campaign: Dictionary = game.data.get("campaign",{})
-	var outside := game.feature_unlocked("admin_key")
-	var start: Vector2i = campaign.map_min if outside else Vector2i.ZERO
-	var last: Vector2i = campaign.map_max if outside else Vector2i(game.data.map[0].length()-1,game.data.map.size()-1)
-	var span := last-start+Vector2i.ONE
-	var image := Image.create_empty(span.x,span.y,false,Image.FORMAT_RGB8)
-	for y in span.y:
-		for x in span.x:
-			var offset := Vector2i(x,y)
-			image.set_pixelv(offset,_overview_color(start+offset))
-	var board := TextureRect.new()
-	board.name = "OverviewMap"
-	board.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	board.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	board.texture = ImageTexture.create_from_image(image)
-	board.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	panel.add_child(board)
-	var resize := func():
-		var extent := minf(465.0 if _screen.size.x >= _screen.size.y else 940.0,minf(_screen.size.x-110,_screen.size.y-240))
-		board.custom_minimum_size = Vector2(span)*maxf(60.0,extent)/maxi(span.x,span.y)
-	_screen.resized.connect(resize)
-	resize.call()
-	var legends := _row(panel,12)
-	legends.alignment = BoxContainer.ALIGNMENT_CENTER
-	var legend := _story_copy(legends,"現在地　黄緑　　ノード　水色　　AI　赤",14,34,MUTED)
-	legend.name = "OverviewSummaryLegend"
-	legend.autowrap_mode = TextServer.AUTOWRAP_OFF
-	legend.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if game.data.has("campaign"):
-		var key_item := _map_legend_item(legends,"admin_key")
-		var swatch := key_item.get_child(0) as Control
-		var symbol := swatch.get_node("Symbol") as Control
-		var caption := key_item.get_child(1) as Label
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var fit_key := func():
-			var portrait := _screen.size.x < _screen.size.y
-			var edge := 44.0 if portrait else 24.0
-			swatch.custom_minimum_size = Vector2.ONE*edge
-			var radius := edge*0.44
-			symbol.offset_left = -radius
-			symbol.offset_top = -radius
-			symbol.offset_right = radius
-			symbol.offset_bottom = radius
-			caption.add_theme_font_size_override("font_size",34 if portrait else 14)
-		_screen.resized.connect(fit_key)
-		fit_key.call()
-	var actions := _dialog_actions(panel)
-	var close := _button(actions,"閉じる",_close_developer_layer.bind("OpenOverview"),"CloseOverview")
-	_fit_developer_control(close,38,96,15,40)
-	close.grab_focus()
-	var inheritance_point := _visible_inheritance_site()
-	var current := func():
-		var pitch := board.size/Vector2(span)
-		var center := (Vector2(game.position-start)+Vector2.ONE*0.5)*pitch
-		_draw_locked_admin_keys(board,start,pitch)
-		if inheritance_point.x >= 0:
-			MapMarkers.draw_inheritance(board,(Vector2(inheritance_point-start)+Vector2.ONE*0.5)*pitch,pitch.x*2.0)
-		board.draw_arc(center,5,0,TAU,16,LIME,1.5,true)
-	board.draw.connect(current)
-	if not game.developer.warp:
-		return
-	var coordinates := _row(panel,8)
-	panel.move_child(coordinates,actions.get_index())
-	coordinates.alignment = BoxContainer.ALIGNMENT_CENTER
-	var x_axis := _overview_coordinate(coordinates,"X",start.x,last.x,game.position.x)
-	var y_axis := _overview_coordinate(coordinates,"Y",start.y,last.y,game.position.y)
-	var hint := _story_copy(panel,"地図か座標で進入可能なマスを選ぶ",14,34,MUTED)
-	panel.move_child(hint,coordinates.get_index())
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var destination := func() -> Vector2i: return Vector2i(int(x_axis.value),int(y_axis.value))
-	var step := _button(actions,"移動",func(): _warp_to(destination.call()),"OverviewWarp",ButtonRole.PRIMARY)
-	_fit_developer_control(step,38,96,15,40)
-	step.disabled = not game.developer_destination(destination.call())
-	var update := func(_value: float):
-		step.disabled = not game.developer_destination(destination.call())
-		board.queue_redraw()
-	x_axis.value_changed.connect(update)
-	y_axis.value_changed.connect(update)
-	board.draw.connect(func():
-		var target: Vector2i = destination.call()
-		if target != game.position:
-			var location := (Vector2(target-start)+Vector2.ONE*0.5)*(board.size/Vector2(span))
-			board.draw_arc(location,5,0,TAU,16,AMBER if step.disabled else TEXT,1.5,true))
-	board.mouse_default_cursor_shape = Control.CURSOR_CROSS
-	board.gui_input.connect(func(event: InputEvent):
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-			var offset := Vector2i((event.position*Vector2(span)/board.size).floor()).clamp(Vector2i.ZERO,span-Vector2i.ONE)
-			x_axis.value = start.x+offset.x
-			y_axis.value = start.y+offset.y)
-
-func _overview_coordinate(row: Control, title: String, first: int, last: int, value: int) -> SpinBox:
-	_story_copy(row,title,14,34,MUTED)
-	var axis := SpinBox.new()
-	axis.name = "Overview"+title
-	axis.min_value = first
-	axis.max_value = last
-	axis.value = value
-	axis.custom_minimum_size.x = 92
-	_fit_developer_control(axis,38,84,15,40)
-	_fit_developer_control(axis.get_line_edit(),28,80,15,40)
-	axis.accessibility_name = title
-	row.add_child(axis)
-	return axis
-
-func _draw_locked_admin_keys(canvas: CanvasItem, start: Vector2i, pitch: Vector2) -> void:
-	if not game.data.has("campaign") or game.feature_unlocked("admin_key"):
-		return
-	for point: Vector2i in game.data.campaign.exterior_gates:
-		if game.map_visible(point):
-			var center := (Vector2(point-start)+Vector2.ONE*0.5)*pitch
-			MapMarkers.draw_admin_key(canvas,center,clampf(pitch.x*2.6,10.0,18.0))
-
-func _overview_color(point: Vector2i) -> Color:
+func _compact_cell_color(point: Vector2i) -> Color:
 	if not game.map_visible(point):
 		return INK
 	var tint := Color("#556270") if game.field_log(point).is_empty() else Color("#a78abf")
