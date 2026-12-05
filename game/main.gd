@@ -26,6 +26,7 @@ const COLLECTION_TOOLS := {
 	"protocols":["プロトコル","list-ordered","編成管理で設定した対象条件を記録"],
 	"triggers":["トリガー","zap","編成管理で設定した発動条件を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
+	"units":["ユニット","radar","加入した味方と撃破した敵の情報を確認"],
 }
 const COLLECTION_DIVIDER_MARGIN := 8
 const COLLECTION_DIVIDER := Color("#353535")
@@ -921,8 +922,9 @@ func _collection_panel() -> void:
 	panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var classifications: VBoxContainer
 	var is_module := _collection_open == "modules"
+	var is_unit := _collection_open == "units"
 	var is_condition := _collection_open in ["protocols","triggers"]
-	if is_module or is_condition:
+	if is_module or is_condition or is_unit:
 		var class_box := _card(panes,PANEL,EDGE,10)
 		class_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		class_box.get_parent().name = "CollectionClassification"
@@ -935,7 +937,7 @@ func _collection_panel() -> void:
 	if is_condition:
 		list_box.get_parent().size_flags_stretch_ratio = 1.35
 	if classifications != null:
-		_collection_column_title(list_box,"モジュール名" if is_module else "条件")
+		_collection_column_title(list_box,"モジュール名" if is_module else ("名称" if is_unit else "条件"))
 	var list := _scroll(list_box)
 	if is_condition:
 		_classified_collection(classifications,list,rows,"ConditionCategory_",_condition_catalog_entry)
@@ -944,10 +946,14 @@ func _collection_panel() -> void:
 		detail_box.get_parent().name = "CollectionDetail"
 		detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		detail_box.get_parent().size_flags_stretch_ratio = 1.25
-		if classifications != null:
+		if is_unit:
+			_collection_column_title(detail_box,"情報")
+		elif is_module:
 			_collection_column_title(detail_box,"パラメータ")
 		var detail := _scroll(detail_box)
-		if classifications != null:
+		if is_unit:
+			_unit_collection(classifications,list,detail,rows)
+		elif is_module:
 			var fixed := _wrap(detail,"",14,MUTED)
 			fixed.name = "CollectionModuleFixed"
 			fixed.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1065,6 +1071,56 @@ func _show_module_parameters(parameter: Control, values: Label, fixed: Label, ro
 	fixed.text = _module_fixed_note(item)
 	values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
 	parameter.show()
+
+func _unit_collection(classifications: Control, list: Control, detail: Control, rows: Array[Dictionary]) -> void:
+	var entries := ButtonGroup.new()
+	var reset := func():
+		var selected := entries.get_pressed_button()
+		if selected != null:
+			selected.set_pressed_no_signal(false)
+		_clear_unit_collection(detail)
+	var add := func(group: Control, row: Dictionary):
+		_collection_entry(group,entries,row,_show_unit_collection.bind(detail,row))
+	_classified_collection(classifications,list,rows,"UnitCategory_",add,reset)
+
+func _clear_unit_collection(detail: Control) -> void:
+	for child in detail.get_children():
+		detail.remove_child(child)
+		child.queue_free()
+	detail.get_parent().set_deferred("scroll_vertical",0)
+
+func _show_unit_collection(detail: Control, row: Dictionary) -> void:
+	if not row.collected:
+		return
+	_clear_unit_collection(detail)
+	var ally: bool = row.family == "unit"
+	var heading := _row(detail,7)
+	_crest(heading,row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,"UnitCatalogCrest",34)
+	var title := _wrap(heading,row.title,19,TEXT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fit_orientation_control(title,38,56,19,28)
+	_unit_collection_text(detail,row.intro,false)
+	if ally:
+		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
+		for stat: String in ["hp","attack","armor","speed","luck"]:
+			var names := {"hp":"VIT","attack":"ATK","armor":"DEF","speed":"SPD","luck":"LUK"}
+			_unit_collection_text(detail,"%s  %d" % [names[stat],row.stats[stat]],false)
+		_unit_collection_text(detail,"固有スキル",true)
+		_unit_collection_text(detail,row.skill,false)
+		if not str(row.capstone).is_empty():
+			_unit_collection_text(detail,"最終スキル",true)
+			_unit_collection_text(detail,row.capstone,false)
+	else:
+		_unit_collection_text(detail,"属性",true)
+		_unit_collection_text(detail,"攻撃属性  %s" % row.attack,false)
+		_unit_collection_text(detail,"対属性  %s" % row.defense,false)
+		_unit_collection_text(detail,"特性",true)
+		_unit_collection_text(detail,row.trait,false)
+
+func _unit_collection_text(parent: Control, content: String, heading: bool) -> void:
+	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)
+	_fit_orientation_control(text,23,34,16,24)
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:

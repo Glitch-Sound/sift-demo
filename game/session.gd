@@ -26,6 +26,7 @@ var unlocked_capstones := {}
 var story_notice := {}
 var _read_field_logs := {}
 var _collected_modules := {}
+var _collected_enemies := {}
 var _collected_protocols := {}
 var _collected_triggers := {}
 var _read_block_intros := {}
@@ -1021,6 +1022,8 @@ func collection_entries(category: String) -> Array[Dictionary]:
 	match category:
 		"modules":
 			return Collections.modules(data,_collected_modules)
+		"units":
+			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones)
 		"protocols":
 			return Collections.protocols(data,_collected_protocols)
 		"triggers":
@@ -1410,6 +1413,13 @@ func _settle_battle() -> void:
 	var site := _battle_site
 	_battle_site = {}
 	var defeated: Array = []
+	if not developer.skip_battle:
+		for enemy in battle.enemies:
+			if int(enemy.hp) <= 0:
+				var key := "enemy_" + str(enemy.key)
+				if int(enemy.row) == 0 and not site.is_empty():
+					key = Collections.site_unit_key(_key(position),str(site.kind))
+				_collected_enemies[key] = true
 	var after_spend := 0
 	var growth := {"xp_awards":{},"level_ups":[],"capacity_gained":0}
 	combat = null

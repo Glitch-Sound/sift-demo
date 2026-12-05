@@ -33,6 +33,7 @@ func _run() -> void:
 	await _capture("block-1")
 	await _check_field_log_ui()
 	await _check_collection_menu()
+	await _check_unit_catalog()
 	await _check_collection_history()
 	await _check_module_catalog()
 	await _check_admin_key_marker()
@@ -785,7 +786,7 @@ func _check_collection_menu() -> void:
 		and line.get_global_rect().end.y <= menu.global_position.y
 		and menu.get_global_rect().end.y <= admin.global_position.y
 		and admin.get_index() == admin.get_parent().get_child_count()-1,"区切りは70%で収集と管理者を上下に並べる")
-	for category in ["modules","protocols","triggers","logs"]:
+	for category in ["modules","protocols","triggers","logs","units"]:
 		var entry := screen.find_child("CollectionTool_" + category,true,false) as Button
 		if not _expect(entry != null and not entry.disabled and entry.icon != null,"対応する収集アイコンに到達できる"):
 			continue
@@ -949,3 +950,75 @@ func _check_condition_catalog() -> void:
 	_expect(not nearest.is_visible_in_tree() and mode.is_visible_in_tree() and mode.get_meta("collected"),
 		"分類を切り替え、設定を外した条件も履歴に残す")
 	await _capture("protocol-conditions")
+
+
+# REQ-058-S05
+# REQ-058-S06
+func _check_unit_catalog() -> void:
+	var game := screen.game
+	var rows := game.collection_entries("units")
+	var get_row := func(key: String) -> Dictionary:
+		return game.collection_entries("units").reduce(func(found: Dictionary,row: Dictionary) -> Dictionary: return row if row.key == key else found,{})
+	if not _expect(not rows.is_empty(),"探索でユニット図鑑を閲覧できる"):
+		return
+	_expect(get_row.call("unit_sift").get("collected",false) and get_row.call("enemy_scout").get("title","") != "回収兵",
+		"開始ユニットは初期収集し、敵の名称は撃破まで伏せる")
+	var original_level: int = int(game._levels.sift)
+	game._levels.sift = 9
+	_expect(get_row.call("unit_sift").get("stats",{}).get("hp") == int(game.data.characters.sift.hp),"図鑑の初期能力は現在の育成と装備を含めない")
+	game._levels.sift = original_level
+	var ui_entry := screen.find_child("CollectionTool_units",true,false) as Button
+	ui_entry.pressed.emit()
+	await _frames()
+	var trace := screen.find_child("CollectionItem_unit_sift",true,false) as Button
+	if _expect(trace != null and not trace.disabled,"開始ユニットの情報を開ける"):
+		trace.pressed.emit()
+		await _frames()
+		_expect(screen.find_child("UnitCatalogCrest",true,false) != null
+			and _text_present("初期ステータス") and _text_present("固有スキル"),"味方の図柄、初期能力、スキルを表示する")
+		await _capture("unit-catalog")
+	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
+	await _frames()
+	var fixture = preload("res://game/session.gd").new(game.data,int(game.seed))
+	fixture.developer.skip_battle = true
+	fixture.start_battle(["scout"],false)
+	var seen := func(session, key: String) -> bool:
+		return session.collection_entries("units").any(func(row: Dictionary) -> bool: return row.key == key and row.collected)
+	_expect(not seen.call(fixture,"enemy_scout"),"戦闘スキップでは実際の撃破に数えない")
+	fixture = preload("res://game/session.gd").new(game.data,int(game.seed))
+	_expect(fixture.start_battle(["scout","drone"],false),"敵の挙動を確認できる戦闘を開始する")
+	fixture.combat.enemies[0].hp = 0
+	fixture.combat.result = "retreat"
+	fixture._settle_battle()
+	_expect(seen.call(fixture,"enemy_scout") and not seen.call(fixture,"enemy_drone"),"撃破した敵だけを登録し、逃走した敵は未登録")
+	var site: Dictionary = game.data.campaign.site_index["4,21"]
+	fixture = preload("res://game/session.gd").new(game.data,int(game.seed))
+	fixture.position = Vector2i(4,21)
+	_expect(fixture.start_battle(site.group,false,site),"名前付きAIとの戦闘を開始する")
+	fixture.combat.enemies[0].hp = 0
+	fixture.combat.result = "win"
+	fixture._settle_battle()
+	_expect(seen.call(fixture,"site_4_21") and not seen.call(fixture,"enemy_sentinel") and not seen.call(fixture,"site_17_17"),
+		"名前付きAIの撃破で同じ基本データの別個体を開放しない")
+	fixture.summary.clear()
+	fixture.loot.clear()
+	screen.game = fixture
+	screen._collection_open = "units"
+	screen._render()
+	await _frames()
+	var category := screen.find_child("UnitCategory_ai",true,false) as Button
+	category.button_pressed = true
+	category.pressed.emit()
+	await _frames()
+	var named := screen.find_child("CollectionItem_site_4_21",true,false) as Button
+	named.button_pressed = true
+	named.pressed.emit()
+	await _frames()
+	_expect(_text_present("生活電力監視AI") and _text_present("攻撃属性  貫通") and _text_present("対属性  貫通")
+		and _text_present("区画内を守る独立戦力") and screen.find_child("UnitCatalogCrest",true,false) != null,
+		"AIの図柄、紹介、属性と特性を表示する")
+	await _capture("unit-catalog-ai")
+	screen.game = game
+	screen._collection_open = ""
+	screen._render()
+	await _frames()

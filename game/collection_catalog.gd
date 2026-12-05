@@ -1,6 +1,7 @@
 extends RefCounted
 ## ゲームの定義と収集履歴を、閲覧用の項目に変換する。
 
+const CombatModules := preload("res://game/combat_modules.gd")
 const Combat := preload("res://game/combat.gd")
 
 const MODULE_FAMILIES := {
@@ -85,3 +86,74 @@ static func logs(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
 
 static func _entry(key: String, title: String, collected: bool) -> Dictionary:
 	return {"key":key,"title":title,"collected":collected}
+
+const UNIT_FAMILIES := {"unit":"ユニット","faction":"敵対勢力","machine":"機械","ai":"AI"}
+const BASE_STATS := {"hp":"VIT","attack":"ATK","armor":"DEF","speed":"SPD","luck":"LUK"}
+const NAMED_TRAITS := {
+	"relay":"ブロック間の通路を封鎖",
+	"optional":"区画内を守る独立戦力",
+	"probe":"制限解除に関わる中枢のAI",
+	"final":"文明維持の判断を継承するシステム",
+	"capstone":"特定ユニットの最終スキルを解放",
+	"rematch":"リミッター解除後の強化個体",
+}
+
+## 座標付きの交戦名が付いた敵を、通常個体と再戦から区別する。
+static func site_unit_key(coordinate: String, kind: String) -> String:
+	return ("rematch_" if kind == "rematch" else "site_") + coordinate.replace(",","_")
+
+## 味方の加入と敵の撃破を、分類ごとの図鑑にまとめる。
+static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var missing := {}
+	for key: String in data.characters:
+		var definition: Dictionary = data.characters[key]
+		var joined := key in recruited
+		var row := _unit_entry("unit_" + key,"unit",definition.name,joined,missing)
+		if joined:
+			var level := int(definition.get("starting_level",1))
+			row.crest = key
+			row.intro = definition.get("intro",definition.call)
+			row.level = level
+			row.stats = {}
+			for stat: String in BASE_STATS:
+				row.stats[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
+			row.skill = data.skills.get(definition.skill,{}).get("name","なし")
+			row.capstone = data.get("campaign",{}).get("capstones",{}).get(key,{}).get("name","") if capstones.has(key) else ""
+		rows.append(row)
+	var campaign: Dictionary = data.get("campaign",{})
+	for key: String in data.enemies:
+		if not campaign.is_empty() and key in ["ai","inheritance"]:
+			continue
+		var definition: Dictionary = data.enemies[key]
+		var family: String = definition.get("catalog_family","machine" if definition.get("machine",true) else "faction")
+		var row := _enemy_unit(data,"enemy_" + key,key,family,definition.name,{},defeated,missing)
+		rows.append(row)
+	for area in ["site_index","exterior_bosses","rematch_index"]:
+		var sites: Dictionary = campaign.get(area,{})
+		for point: String in sites:
+			var site: Dictionary = sites[point]
+			var row := _enemy_unit(data,site_unit_key(point,str(site.kind)),site.group[0],"ai",site.name,site,defeated,missing)
+			rows.append(row)
+	return rows
+
+static func _unit_entry(key: String, family: String, title: String, known: bool, missing: Dictionary) -> Dictionary:
+	if not known:
+		missing[family] = int(missing.get(family,0)) + 1
+		title = "%s %02d" % ["未加入" if family == "unit" else "未撃破",missing[family]]
+	var row := _entry(key,title,known)
+	row.family = family
+	row.family_label = UNIT_FAMILIES[family]
+	return row
+
+static func _enemy_unit(data: Dictionary, id: String, key: String, family: String, title: String,
+		site: Dictionary, defeated: Dictionary, missing: Dictionary) -> Dictionary:
+	var row := _unit_entry(id,family,title,defeated.has(id),missing)
+	if row.collected:
+		var definition: Dictionary = data.enemies[key]
+		row.crest = key
+		row.intro = site.get("intro",definition.get("intro","廃墟に残る自律戦力"))
+		row.attack = CombatModules.ATTRIBUTES.get(definition.get("attack_attribute",""),"なし")
+		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),"なし")
+		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait","標準個体")))
+	return row
