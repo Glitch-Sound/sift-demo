@@ -705,6 +705,9 @@ func _check_field_log_ui() -> void:
 # REQ-050-S05
 func _check_admin_key_marker() -> void:
 	var game := screen.game
+	var legend := screen.find_child("Legend_admin_key",true,false) as Control
+	_expect(legend != null and legend.get_child(0).get_node_or_null("Symbol") is Control
+		and legend.get_child(1).text == "管理者キー","地図の凡例に鍵の図柄と管理者キーを表示する")
 	var point := Vector2i(32,0)
 	var before := game.position
 	var discovery := game.discovered.duplicate()
@@ -721,6 +724,14 @@ func _check_admin_key_marker() -> void:
 	_expect(cell != null and cell.tooltip_text == "管理者キーが必要" and cell.get_node_or_null("Symbol") is Control
 		and cell.text.is_empty(),"未開通の管理者入口は×ではなく鍵の図柄を表示する")
 	await _capture("admin-key-map")
+	screen._overview_open = true
+	screen._render()
+	await _frames()
+	var overview := screen.find_child("OverviewPanel",true,false)
+	var summary := overview.find_child("OverviewSummaryLegend",true,false) as Label if overview != null else null
+	_expect(summary != null and summary.get_line_count() == 1
+		and overview.find_child("Legend_admin_key",true,false) != null,"全体図の凡例は折り返さず鍵の項目を表示する")
+	screen._overview_open = false
 	var stage := game.campaign_stage
 	game.campaign_stage = 4
 	screen._render()
@@ -728,6 +739,25 @@ func _check_admin_key_marker() -> void:
 	cell = screen.find_child("Tile_32_0",true,false) as Button
 	_expect(cell != null and cell.tooltip_text.begins_with("管理者ゲート / 開通済み") and cell.get_node_or_null("Symbol") == null,
 		"鍵を得たあとの入口に鍵マークを残さない")
+	var portal: Dictionary = game.data.campaign.exterior.filter(func(row): return bool(row.get("transfer",false)))[0]
+	var entry := Vector2i(int(portal.door[0]),int(portal.door[1]))
+	var arrival := Vector2i(int(portal.route[0][0]),int(portal.route[0][1]))
+	for direction: Vector2i in [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]:
+		if game.tile_at(entry+direction) != "#":
+			game.position = entry+direction
+			break
+	game.discovered[entry] = true
+	screen._render()
+	await _frames()
+	var entrance_cell := screen.find_child("Tile_%d_%d" % [entry.x,entry.y],true,false) as Button
+	if _expect(entrance_cell != null and not entrance_cell.disabled,"開通済みの内部入口を選べる"):
+		entrance_cell.pressed.emit()
+		await _frames()
+		var back := screen.find_child("AdminTransfer",true,false) as Button
+		if _expect(game.position == arrival and back != null and back.text == "本編へ戻る","隠し区画の着地点で帰りの操作を表示する"):
+			back.pressed.emit()
+			await _frames()
+			_expect(game.position == entry,"帰りの操作で元の入口へ戻る")
 	game.campaign_stage = stage
 	game.position = before
 	game.discovered = discovery

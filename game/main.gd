@@ -129,7 +129,7 @@ const PROLOGUE_PARAGRAPHS := [
 	"ある日、廃墟の深部から発せられた|奇妙な信号を受信する",
 	"生存者たちは限られた資源を取捨選択しながら、|その信号の発信源を目指す",
 ]
-const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","crate","field_log","ai"]
+const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","crate","field_log","ai","admin_key"]
 const LEGACY_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
 
 var game: Session
@@ -1103,7 +1103,7 @@ func _map_legend(parent: Control) -> void:
 	_map_legend_item(network,"offline","未接続")
 	_map_legend_item(network,"base","接続済")
 
-func _map_legend_item(parent: Control, kind: String, caption_first := "") -> void:
+func _map_legend_item(parent: Control, kind: String, caption_first := "") -> HBoxContainer:
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
 	var item := _row(parent,5)
 	item.name = "Legend_" + kind
@@ -1121,6 +1121,7 @@ func _map_legend_item(parent: Control, kind: String, caption_first := "") -> voi
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if not caption_first.is_empty():
 		item.move_child(caption,0)
+	return item
 
 func _fit_map(resources: Control) -> void:
 	var rows: int = mini(game.data.map.size(),12) if game.data.has("campaign") else game.data.map.size()
@@ -1334,7 +1335,7 @@ func _map_cell_usable(point: Vector2i, tile: String) -> bool:
 	if game.completed:
 		return false
 	if point == game.position:
-		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty()
+		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty() or game.admin_link(point) != null
 	var distance := absi(point.x-game.position.x)+absi(point.y-game.position.y)
 	return tile != "#" if distance == 1 else game.developer_destination(point)
 
@@ -1369,6 +1370,9 @@ func _exploration_actions(parent: Control) -> void:
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
 	status.tooltip_text = message
+	if game.admin_link(game.position) != null and game.can_edit("line"):
+		_button(actions,"隠し区画へ" if game.admin_gate(game.position) else "本編へ戻る",
+			_interact,"AdminTransfer")
 
 func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保\n接続は現地で行う（容量 %d）" % int(site.connection_cost)
@@ -1695,6 +1699,9 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	if game.admin_gate(point) and known and tile != "L":
 		kind = "admin_entrance"
 		description = "管理者ゲート / 開通済み"
+	elif known and game.admin_link(point) != null:
+		kind = "admin_entrance"
+		description = "本編への転送点"
 	if player:
 		kind = "current"
 		description = "現在地 / " + description
@@ -3466,8 +3473,30 @@ func _overview_panel() -> void:
 		board.custom_minimum_size = Vector2(span)*maxf(60.0,extent)/maxi(span.x,span.y)
 	_screen.resized.connect(resize)
 	resize.call()
-	var legend := _story_copy(panel,"現在地　黄緑　　ノード　水色　　AI　赤",14,34,MUTED)
-	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var legends := _row(panel,12)
+	legends.alignment = BoxContainer.ALIGNMENT_CENTER
+	var legend := _story_copy(legends,"現在地　黄緑　　ノード　水色　　AI　赤",14,34,MUTED)
+	legend.name = "OverviewSummaryLegend"
+	legend.autowrap_mode = TextServer.AUTOWRAP_OFF
+	legend.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if game.data.has("campaign"):
+		var key_item := _map_legend_item(legends,"admin_key")
+		var swatch := key_item.get_child(0) as Control
+		var symbol := swatch.get_node("Symbol") as Control
+		var caption := key_item.get_child(1) as Label
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var fit_key := func():
+			var portrait := _screen.size.x < _screen.size.y
+			var edge := 44.0 if portrait else 24.0
+			swatch.custom_minimum_size = Vector2.ONE*edge
+			var radius := edge*0.44
+			symbol.offset_left = -radius
+			symbol.offset_top = -radius
+			symbol.offset_right = radius
+			symbol.offset_bottom = radius
+			caption.add_theme_font_size_override("font_size",34 if portrait else 14)
+		_screen.resized.connect(fit_key)
+		fit_key.call()
 	var actions := _dialog_actions(panel)
 	var close := _button(actions,"閉じる",_close_developer_layer.bind("OpenOverview"),"CloseOverview")
 	_fit_developer_control(close,38,96,15,40)

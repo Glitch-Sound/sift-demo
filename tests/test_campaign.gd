@@ -436,15 +436,37 @@ func _check_admin_entrances(config: Dictionary) -> void:
 	var spacing: int = int(config.campaign.get("minimum_admin_gate_gap",20))
 	var doors: Array = config.campaign.exterior_gates.keys()
 	var shortest := 200
-	var edges := {}
+	var interior := 0
 	for i in doors.size():
 		var point: Vector2i = doors[i]
-		edges["west" if point.x == 0 else "east" if point.x == 99 else "north" if point.y == 0 else "south"] = true
+		if point.x not in [0,99] and point.y not in [0,99]:
+			interior += 1
 		for j in range(i+1,doors.size()):
 			var delta: Vector2i = point-doors[j]
 			shortest = mini(shortest,absi(delta.x)+absi(delta.y))
-	_expect(doors.size() == 9 and edges.size() == 4 and shortest >= spacing,
-		"9つの管理者入口が外周4方向に分散する: 最短%d" % shortest)
+	_expect(doors.size() == 9 and interior == 4 and spacing > 20 and shortest >= spacing,
+		"9つの管理者入口が外周と内側に分散する: 内側%d、最短%d" % [interior,shortest])
+	for region: Dictionary in config.campaign.exterior:
+		if not bool(region.get("transfer",false)):
+			continue
+		var game := Session.new(_deterministic_config(config),7419)
+		var door := _point(region.door)
+		var exit := _point(region.route[0])
+		var choices := DIRECTIONS.filter(func(direction): return game.tile_at(door+direction) != "#")
+		if not _expect(choices.size() == 1,"内側の入口はメイン通路を塞がない"):
+			continue
+		var approach: Vector2i = choices[0]
+		game.position = door+approach
+		var energy := game.maintenance
+		_expect(not game.move(-approach) and game.maintenance == energy and game.tile_at(exit) == "#",
+			"管理者キー取得前は内部から入れない")
+		game.campaign_stage = 4
+		var cost := game.move_cost()
+		_expect(game.move(-approach) and game.position == exit and game.maintenance == energy-cost,
+			"内部入口を一歩踏むと対応する外側の区画に転送される")
+		_expect(game.interact() and game.position == door and game.sector_number(door) == int(region.block),
+			"外部の転送点から同じ内部入口へ戻れる")
+
 
 # REQ-050-S01 / REQ-050-S02 / REQ-050-S03 / REQ-050-S04
 func _check_progression_features(config: Dictionary) -> void:
@@ -520,7 +542,7 @@ func _check_progression_features(config: Dictionary) -> void:
 		var boss: Dictionary = region.boss
 		if boss.unit == "sift":
 			continue
-		game.position = _point(region.door)
+		game.position = _point(region.route[0]) if bool(region.get("transfer",false)) else _point(region.door)
 		if not _walk(game,_point(boss.at)) or not _expect(game.interact(),"隠し区画のボスを起動: %s" % boss.unit):
 			return
 		for i in 1000:

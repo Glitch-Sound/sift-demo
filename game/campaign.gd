@@ -376,6 +376,7 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 	var outside := {}
 	var bosses := {}
 	var entrances := {}
+	var transfers := {}
 	var assigned := {}
 	var counts := [0,0,0]
 	var origin := Vector2i.ZERO
@@ -387,7 +388,7 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		var door := _point(row.get("door"))
 		var key := _key(door)
 		if block_number(door) != block or _tile(world,door) != "." or gates.has(key) or damaged.has(key) or released.has(key):
-			return "境界の未使用通路に管理者ゲートを置く: " + key
+			return "未使用通路に管理者ゲートを置く: " + key
 		for previous: Vector2i in entrances:
 			var delta := door-previous
 			if absi(delta.x)+absi(delta.y) < int(gap):
@@ -396,7 +397,15 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		if not path is Array or path.size() < 2:
 			return "隠し区画の経路が必要"
 		var start := _exterior_point(path[0])
-		if absi(start.x-door.x)+absi(start.y-door.y) != 1:
+		if bool(row.get("transfer",false)):
+			var exits: int = DIRS.filter(func(direction):
+				var neighbor: Vector2i = door+direction
+				return _inside(neighbor) and _tile(world,neighbor) != "#").size()
+			if start == Vector2i(999,999) or exits != 1 or door.x in [0,SIDE-1] or door.y in [0,SIDE-1]:
+				return "内部入口は通路を塞がない支線に置き、外部区画へつなぐ: " + key
+			transfers[door] = start
+			transfers[start] = door
+		elif absi(start.x-door.x)+absi(start.y-door.y) != 1:
 			return "管理者ゲートの隣から外側の通路を開始する"
 		for i in range(1,path.size()):
 			var a := _exterior_point(path[i-1])
@@ -439,6 +448,7 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 	config["exterior_bosses"] = bosses
 	config["exterior_tiles"] = sectors
 	config["exterior_gates"] = entrances
+	config["admin_transfers"] = transfers
 	config["map_min"] = origin
 	config["map_max"] = end
 	return ""

@@ -150,6 +150,12 @@ func feature_unlocked(feature: String) -> bool:
 func admin_gate(point: Vector2i) -> bool:
 	return data.has("campaign") and data.campaign.exterior_gates.has(point)
 
+## 解放済みの内部入口または外部区画の転送先を返す。接続がなければ null。
+func admin_link(point: Vector2i) -> Variant:
+	if not feature_unlocked("admin_key"):
+		return null
+	return data.campaign.admin_transfers.get(point)
+
 ## 現在地から指定ノードへ転送できない理由を返す。
 func travel_issue(point: Vector2i) -> String:
 	if not feature_unlocked("travel"):
@@ -861,7 +867,16 @@ func move(direction: Vector2i) -> bool:
 	var cost := move_cost()
 	if not _spend(cost, "移動"):
 		return false
+	var linked: Variant = admin_link(next)
+	if linked != null:
+		discovered[next] = true
+		return _cross_admin_link(linked)
 	return _arrive(next,tile,true)
+
+func _cross_admin_link(destination: Vector2i) -> bool:
+	_arrive(destination,tile_at(destination),false)
+	_finish_if_empty()
+	return true
 
 ## 全体表示または探索で、地図上に表示してよい座標かを返す。
 func map_visible(point: Vector2i) -> bool:
@@ -982,10 +997,13 @@ func _collect_field_log(record: Dictionary, walking: bool) -> void:
 	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain,"resume_walk":walking}
 	_log("探索ログを取得　総容量 +%d" % gain)
 
-## 現在地で警備AIまたは固定AIとの交戦を開始する。
+## 現在地の管理者転送を使うか、警備AIまたは固定AIとの交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
+	var linked: Variant = admin_link(position)
+	if linked != null:
+		return _spend(move_cost(),"移動") and _cross_admin_link(linked)
 	var site := encounter_site(position)
 	if not site.is_empty():
 		var issue := boss_party_issue()
