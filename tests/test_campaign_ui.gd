@@ -296,10 +296,11 @@ func _read_startup_story() -> void:
 		await _read_block_intro("居住ブロック")
 		var panel := screen.find_child("ResourceManager",true,false)
 		var coach := screen.find_child("CoachDone",true,false) as Button
-		if _expect(panel != null and coach != null and screen._coach_seen.has("resources"),
-				"導入を閉じたらリソース管理とそのガイドが開く"):
+		if _expect(panel != null and coach == null and not screen._coach_seen.has("resources"),
+				"導入を閉じたらリソース管理だけが開き、案内は手動で開くまで出さない"):
 			await _capture("startup-resources")
-			screen._coach_enabled = false
+		screen._coach_enabled = false
+		if coach != null:
 			coach.pressed.emit()
 			await _frames()
 	else:

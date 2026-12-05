@@ -173,6 +173,7 @@ var _block_intro := {}
 var _roster_scroll := 0
 var _unit_axis_max := {}
 var _resources_open := false
+var _resources_manual := false
 var _web_demo := OS.has_feature("web")
 var _campaign_enabled := true
 var _onboarding_path := "user://onboarding.cfg"
@@ -348,7 +349,7 @@ func _start(check_onboarding := false) -> void:
 func _open_initial_resources() -> void:
 	_initial_resources_pending = false
 	_onboarding_open = not _web_demo
-	_open_resources()
+	_open_resources(false)
 
 func _needs_initial_resources() -> bool:
 	if _web_demo:
@@ -389,7 +390,7 @@ func _open_editor(shortcut := "") -> void:
 	_editor = true
 	_editor_scroll = 0
 	_render()
-	if not shortcut.is_empty():
+	if not shortcut.is_empty() and not is_instance_valid(_coach_overlay):
 		_screen.find_child("LinesTab",true,false).grab_focus()
 
 func _close_editor() -> void:
@@ -594,10 +595,31 @@ func _show_coach() -> void:
 	var restore := ""
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
+		if not _resources_manual:
+			return
 		key = "resources"
 		message = "総容量を各リソースに配分する\n自分のスタイルに合わせて上限を調整すること\nユニットの加入、またはレベルアップにより総容量が増える"
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
+	elif _facilities_open:
+		key = "nodes"
+		message = "ノードへの接続にはネットワーク容量を使う\n接続した現地ノードを帰還先に設定できる"
+		target_names = ["FacilityStatus_%d_%d" % [game.position.x,game.position.y]]
+		restore = "CloseFacilities"
+	elif _editor and not (_organize or _formation_open or _fusion_open):
+		if _tab == "parts":
+			key = "loadout"
+			message = "左でユニットを選び、稼働する仲間を切り替える\n接続済みノードでは予備品を採用して装備を変えられる"
+			target_names = ["RosterEntry_" + _member]
+			restore = "PartsTab"
+		else:
+			key = "tactical"
+			message = "対象と行動を組み合わせる\nプロトコルは上から順に判定する\nトリガーは条件を満たすと手番を待たずに発動"
+			if game.protocols[_member].is_empty():
+				target_names = ["AddLine"]
+			else:
+				target_names = ["Target_0","Action_0"]
+			restore = "LinesTab"
 	elif game.combat != null:
 		if _coach_seen.has("battle"):
 			key = "retreat"
@@ -638,7 +660,7 @@ func _show_coach() -> void:
 	for child in _screen.get_children():
 		_coach_modes[child] = child.process_mode
 		child.process_mode = Node.PROCESS_MODE_DISABLED
-	var card_width := 560.0 if key in ["resources","compute","battle"] else CoachOverlay.CARD_WIDTH
+	var card_width := CoachOverlay.CARD_WIDTH if key in ["map","retreat"] else 560.0
 	# 地図はレイアウト確定や画面サイズの変更で同じ座標のノードを再生成する。
 	var resolve_targets := _current_map_coach_targets.bind(target_names) if key == "map" else Callable()
 	var overlay := CoachOverlay.new(targets,DIALOG_EDGE,card_width,resolve_targets)
@@ -2240,10 +2262,11 @@ func _unit_stat_meter(axis: Array, amount: int) -> ProgressBar:
 	bar.add_theme_stylebox_override("fill",_style(fill,fill,1,0))
 	return bar
 
-func _open_resources() -> void:
+func _open_resources(manual := true) -> void:
 	if not _can_open_editor():
 		return
 	_resources_open = true
+	_resources_manual = manual
 	_draft_budget = game.capacity_budget()
 	_render()
 	if not is_instance_valid(_coach_overlay):

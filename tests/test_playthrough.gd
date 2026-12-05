@@ -347,7 +347,7 @@ func _check_startup_prologue() -> void:
 	_expect(screen.game != null and screen.find_child("Prologue",true,false) == null
 		and screen.find_child("ResourceManager",true,false) != null,"プロローグの後に既存の初回リソース管理を開く")
 
-# REQ-033-S01, REQ-033-S02, REQ-034-S01
+# REQ-033-S01, REQ-033-S02, REQ-033-S03, REQ-034-S01
 func _check_coach_marks() -> void:
 	if window_probe:
 		await _resize_for_probe(Vector2i(1200,800))
@@ -355,13 +355,9 @@ func _check_coach_marks() -> void:
 	screen.set("_coach_enabled",true)
 	screen.call("_start",true)
 	await _frames()
-	if not _expect(screen.find_child("CoachOverlay",true,false) != null,"リソース管理の初回に案内を表示する"):
+	if not _expect(screen.find_child("ResourceManager",true,false) != null
+			and screen.find_child("CoachOverlay",true,false) == null,"起動時の自動表示は初期配分だけを開く"):
 		return
-	await _verify_coach("resources","coach-01-resources")
-	await _send_key(KEY_ESCAPE)
-	if not _expect(screen.find_child("CoachOverlay",true,false) != null,"Escで初回案内をスキップできない"):
-		return
-	await _click("CoachDone")
 	await _click("CloseResources")
 	await _verify_coach("map","coach-02-map")
 	_expect(root.gui_get_focus_owner() == screen.find_child("CoachDone",true,false),"探索案内にキーボードフォーカスを移す")
@@ -374,8 +370,15 @@ func _check_coach_marks() -> void:
 	_expect(screen.game.position == initial,"演算資源の案内も閉じるまで探索を始めない")
 	await _click("CoachDone")
 	await _click("Resources")
-	_expect(screen.find_child("CoachOverlay",true,false) == null,"リソース管理の再表示では案内しない")
+	await _verify_coach("resources","coach-01-resources")
+	await _send_key(KEY_ESCAPE)
+	_expect(screen.find_child("CoachOverlay",true,false) != null,"Escで初回案内をスキップできない")
+	await _click("CoachDone")
 	await _click("CloseResources")
+	await _click("Resources")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"手動での再表示では案内しない")
+	await _click("CloseResources")
+	await _check_editor_coaches()
 	await _tile(2,1)
 	await _verify_coach("battle","coach-04-battle")
 	await create_timer(float(screen.game.data.normal_battle_seconds)+0.1).timeout
@@ -412,6 +415,30 @@ func _check_coach_marks() -> void:
 	await _frames()
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"同じ起動内の再開始で確認済み案内を出さない")
 	_expect(screen.find_child("Prologue",true,false) == null,"同じ起動内の再開始ではプロローグを表示しない")
+
+# REQ-033-S03
+func _check_editor_coaches() -> void:
+	await _click("Facilities")
+	await _verify_coach("nodes","coach-06-nodes")
+	await _click("CoachDone")
+	await _click("CloseFacilities")
+	await _click("Facilities")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"ノード管理の再表示では案内しない")
+	await _click("CloseFacilities")
+
+	await _click("FieldUnit_sift")
+	await _verify_coach("tactical","coach-07-tactical")
+	_expect(root.gui_get_focus_owner() == screen.find_child("CoachDone",true,false),"直行した場合もフォーカスを案内に置く")
+	await _click("CoachDone")
+	await _click("CloseLoadout")
+	await _click("Loadout")
+	await _verify_coach("loadout","coach-08-loadout")
+	await _click("CoachDone")
+	await _click("LinesTab")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"タブから開き直しても案内を繰り返さない")
+	await _click("PartsTab")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"編成の案内も再表示しない")
+	await _click("CloseLoadout")
 
 # REQ-033-S01
 func _verify_coach(key: String, capture_name: String) -> void:
@@ -454,7 +481,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(copy.text == "不利なときは「逃走」を試せる","交戦の2枚目は逃走だけを案内する")
 		else:
 			for line in lines:
-				_expect(line.ends_with("。") and line.count("。") == 1,"案内は文の終わりで改行する: " + key)
+				_expect(not line.contains("。") and not line.strip_edges().is_empty(),"追加の案内は句点を使わず短文を1行に収める: " + key)
 		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
 	var buttons := overlay.find_children("*","Button",true,false)
 	_expect(buttons.size() == 1 and (buttons.front() as Button).text == "OK","案内のボタンはOKだけにする")
