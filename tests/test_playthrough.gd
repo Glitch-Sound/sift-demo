@@ -1275,6 +1275,7 @@ func _check_field_recruitment() -> void:
 		await _click("CloseLoadout")
 		return
 	_check_roster_comparison()
+	await _check_roster_levels()
 	# REQ-042-S02
 	_check_roster_selection("sift","pulse","TRACE")
 	await _click("Member_pulse")
@@ -2363,6 +2364,27 @@ func _check_roster_comparison() -> void:
 				and bar.max_value == reference.max_value and bar.value == minf(expected[keys[index]],reference.max_value)
 				and bar.get_theme_stylebox("fill").bg_color == reference.get_theme_stylebox("fill").bg_color,
 				"一覧と詳細は能力ごとに同じ色と尺度を使い、一覧では数値を出さない")
+
+# REQ-042-S03
+func _check_roster_levels() -> void:
+	var previous: int = screen.game._levels["pulse"]
+	screen.game._levels["pulse"] = 12
+	await _click("CloseLoadout")
+	await _click("Loadout")
+	var active_level := screen.find_child("RosterLevel_sift",true,false) as Label
+	var waiting_level := screen.find_child("RosterLevel_pulse",true,false) as Label
+	var waiting_name := screen.find_child("Member_pulse",true,false) as Button
+	if _expect(active_level != null and waiting_level != null and waiting_name != null,"稼働と待機の両方のレベルを表示する"):
+		_expect(active_level.text == "Lv.%d" % screen.game._levels["sift"] and waiting_level.text == "Lv.12",
+			"レベルは選択や稼働によらず各ユニットの現在値を示す")
+		_expect(waiting_level.get_parent() == waiting_name.get_parent()
+			and waiting_level.position.x >= waiting_name.get_rect().end.x
+			and is_equal_approx(waiting_level.get_global_rect().end.x,active_level.get_global_rect().end.x),
+			"レベルを名前と同じ段の右端に揃える")
+	await _capture("roster-levels")
+	screen.game._levels["pulse"] = previous
+	await _click("CloseLoadout")
+	await _click("Loadout")
 
 # REQ-041-S01
 func _check_unit_stat_bars() -> void:

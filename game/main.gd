@@ -2169,6 +2169,11 @@ func _member_card(parent: Control, key: String) -> void:
 	if not def.skill.is_empty():
 		tip += "\n固有  " + String(game.data.skills[def.skill].name)
 	select_button.tooltip_text = tip
+	var stats := game.stats(key)
+	var level := _label(selection,"Lv.%d" % stats.level,15,MUTED)
+	level.name = "RosterLevel_" + key
+	level.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	level.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	# 見た目のトグル左端を、上段の名前の字面に合わせる。
 	var lower := MarginContainer.new()
@@ -2200,13 +2205,12 @@ func _member_card(parent: Control, key: String) -> void:
 	change.disabled = not issue.is_empty()
 	change.tooltip_text = issue if change.disabled else ("待機にする" if in_party else "稼働させる")
 	change.toggled.connect(func(enabled: bool): _act(game.set_active.bind(key,enabled)))
-	_roster_stat_bars(comparison,key)
+	_roster_stat_bars(comparison,key,stats)
 
-func _roster_stat_bars(parent: Control, key: String) -> void:
+func _roster_stat_bars(parent: Control, key: String, stats: Dictionary) -> void:
 	var chart := _row(parent,4)
 	chart.name = "RosterStats_" + key
 	chart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var stats := game.stats(key)
 	for axis: Array in UNIT_STAT_AXES:
 		var bar := _unit_stat_meter(axis,int(stats[axis[1]]))
 		bar.name = axis[0]
