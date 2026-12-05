@@ -582,11 +582,13 @@ func _show_coach() -> void:
 		target_names = ["FacilityStatus_%d_%d" % [game.position.x,game.position.y]]
 		restore = "CloseFacilities"
 	elif _editor and not (_organize or _formation_open or _fusion_open):
-		if _tab == "parts":
+		var joined: bool = _editor_return.get("entry","") == "recruit"
+		if _tab == "parts" or (joined and not _coach_seen.has("loadout")):
 			key = "loadout"
-			message = "左でユニットを選ぶ\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる"
-			target_names = ["RosterEntry_" + _member]
-			restore = "PartsTab"
+			var entry_hint := "左のスイッチをオンにすると新ユニットが稼働する" if joined else "左でユニットを選ぶ"
+			message = entry_hint + "\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる"
+			target_names.append(("Active_" if joined else "RosterEntry_") + _member)
+			restore = target_names[0] if joined else "PartsTab"
 		else:
 			key = "tactical"
 			message = "対象と行動を設定し、プロトコルは上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ"
@@ -691,6 +693,10 @@ func _finish_coach() -> void:
 	if key in ["map","compute","battle"]:
 		_show_coach()
 		return
+	if key == "loadout" and _tab == "lines" and _editor_return.get("entry","") == "recruit":
+		_show_coach()
+		if is_instance_valid(_coach_overlay):
+			return
 	if not restore.is_empty():
 		var button := _screen.find_child(restore,true,false) as Button
 		if button != null and not button.disabled:
@@ -1575,12 +1581,14 @@ func _open_joined_tactical(key: String) -> void:
 	_show_joined_tactical(key)
 
 func _show_joined_tactical(key: String) -> void:
-	_editor_return = {"tab":_tab,"source":key}
+	_editor_return = {"tab":_tab,"source":key,"entry":"recruit"}
 	_editor = true
 	_member = key
 	_tab = "lines"
 	_editor_scroll = 0
 	_render()
+	if is_instance_valid(_coach_overlay):
+		return
 	var active_button := _screen.find_child("Active_" + key,true,false) as Button
 	if active_button != null and not active_button.disabled:
 		active_button.grab_focus()

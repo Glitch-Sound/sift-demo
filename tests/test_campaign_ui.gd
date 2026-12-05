@@ -27,6 +27,7 @@ func _run() -> void:
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
+	await _check_recruit_coach_order()
 	await _check_developer_controls()
 	await _check_map_pan_and_overview()
 	await _capture("block-1")
@@ -319,6 +320,61 @@ func _expect_story_layer(name: String) -> void:
 		and edge_top.a > 0.0 and edge_top.a < middle.a and edge_top.is_equal_approx(edge_bottom)
 		and band.colors.size() == 4 and band.offsets[0] < band.offsets[1] and band.offsets[2] < band.offsets[3],
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
+
+# REQ-033-S04
+func _check_recruit_coach_order() -> void:
+	var game := screen.game
+	var previous := game.position
+	var patch := Vector2i(-1,-1)
+	for key: String in game.data.facilities:
+		if game.data.facilities[key].recruit == "patch":
+			patch = Vector2i(int(key.get_slice(",",0)),int(key.get_slice(",",1)))
+			break
+	game.developer.warp = true
+	game.developer.reveal_map = true
+	var moved := game.developer_warp(patch)
+	game.developer.warp = false
+	game.developer.reveal_map = false
+	if not _expect(moved,"実マップのPATCH加入ノードに移動する"):
+		return
+	screen._coach_enabled = true
+	screen._render()
+	await _frames()
+	var open := screen.find_child("OpenJoinedLoadout",true,false) as Button
+	if not _expect(open != null,"PATCH加入通知から編成管理へ進める"):
+		return
+	open.pressed.emit()
+	await _frames()
+	var overlay := screen.find_child("CoachOverlay",true,false) as Control
+	var toggle := screen.find_child("Active_patch",true,false) as CheckButton
+	var done := screen.find_child("CoachDone",true,false) as Button
+	if _expect(overlay != null and overlay.get_meta("screen") == "loadout" and toggle != null
+			and overlay.call("highlight_rect").is_equal_approx(toggle.get_global_rect().grow(7.0))
+			and _text_present("左のスイッチをオンにすると新ユニットが稼働する"),
+			"加入直後はタクティカルより先にPATCHの稼働トグルを案内する"):
+		_expect(not toggle.button_pressed and root.gui_get_focus_owner() == done,"稼働を変えずOKにフォーカスする")
+		await _capture("recruit-activation-guide")
+	if done != null:
+		done.pressed.emit()
+		await _frames()
+	overlay = screen.find_child("CoachOverlay",true,false) as Control
+	done = screen.find_child("CoachDone",true,false) as Button
+	_expect(overlay != null and overlay.get_meta("screen") == "tactical","稼働の案内を確認した後にタクティカルを案内する")
+	if done != null:
+		done.pressed.emit()
+		await _frames()
+	_expect(not game.active.has("patch") and screen._member == "patch","案内を終えてもPATCHは待機中で選択を保つ")
+	screen._close_editor()
+	screen._open_editor()
+	await _frames()
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"再表示では確認済みの編成案内を出さない")
+	(screen.find_child("LinesTab",true,false) as Button).pressed.emit()
+	await _frames()
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"再表示では確認済みのタクティカル案内を出さない")
+	screen._close_editor()
+	game.position = previous
+	screen._render()
+	await _frames()
 
 # REQ-053-S02
 func _check_map_coach_rebuild() -> void:
