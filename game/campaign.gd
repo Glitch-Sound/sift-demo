@@ -76,6 +76,10 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		return _error("追加経験値は、初期上限から最高上限の手前までを指定する")
 	for index in range(4):
 		var block: Dictionary = config.blocks[index]
+		var terrain_issue := _expand_rooms(world,block.get("rooms",[]),ORIGINS[index],
+			Vector2i(String(base.map[0]).length(),base.map.size()))
+		if not terrain_issue.is_empty():
+			return _error("ブロック%dの広間: %s" % [index+1,terrain_issue])
 		for field in ["nodes","archives","released_archives"]:
 			if not block.get(field,{}) is Dictionary:
 				return _error("ノードとアーカイブは座標つきで指定する")
@@ -187,6 +191,38 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	data["campaign"] = config
 	data["map"] = world
 	return {"data":data,"error":""}
+
+static func _expand_rooms(world: Array, rooms: Variant, origin: Vector2i, legacy: Vector2i) -> String:
+	if not rooms is Array:
+		return "座標と縦横を配列にする"
+	for row in rooms:
+		if not row is Array or row.size() != 4 or row.any(func(value): return not _int_between(value,0,SIDE-1)):
+			return "広間は左上のX・Y、幅、高さの順に指定する"
+		var room := Rect2i(int(row[0]),int(row[1]),int(row[2]),int(row[3]))
+		var interior := Rect2i(origin,Vector2i.ONE*BLOCK_SIZE).grow(-1)
+		if room.size.x < 2 or room.size.y < 2 or not interior.encloses(room) or room.intersects(Rect2i(Vector2i.ZERO,legacy)):
+			return "既存区画とブロック境界を避けて広間を置く"
+		var side := Vector2i.ZERO
+		var frontage: Array[int] = []
+		for y in range(room.position.y,room.end.y):
+			for x in range(room.position.x,room.end.x):
+				var point := Vector2i(x,y)
+				if _tile(world,point) != "#":
+					return "壁だけを広間に変える: "+_key(point)
+				for direction in DIRS:
+					var neighbor: Vector2i = point+direction
+					if room.has_point(neighbor) or _tile(world,neighbor) == "#":
+						continue
+					if side != Vector2i.ZERO and side != direction:
+						return "別の通路を短絡しないよう一辺だけを開ける"
+					side = direction
+					frontage.append(x if direction.y != 0 else y)
+		if frontage.is_empty() or int(frontage.max())-int(frontage.min())+1 != frontage.size():
+			return "既存の直線通路に広間の一辺をつなぐ"
+		for y in range(room.position.y,room.end.y):
+			for x in range(room.position.x,room.end.x):
+				_put(world,Vector2i(x,y),".")
+	return ""
 
 static func _story_text(value: Variant) -> bool:
 	return value is String and not value.strip_edges().is_empty()

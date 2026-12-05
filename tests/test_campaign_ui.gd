@@ -31,6 +31,7 @@ func _run() -> void:
 	await _read_block_intro("居住ブロック")
 	await _check_map_coach_rebuild()
 	await _check_developer_controls()
+	await _check_map_pan_and_overview()
 	await _capture("block-1")
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -407,3 +408,70 @@ func _check_developer_toggle_proportions(toggle: CheckButton) -> void:
 	screen._screen.size = Vector2(1200,800)
 	_expect(toggle.get_theme_icon("unchecked").get_size() == landscape,"横画面に戻しても元のトグル寸法を維持する")
 	screen._screen.size = previous
+
+
+# REQ-055-S01, REQ-055-S02
+func _check_map_pan_and_overview() -> void:
+	var game := screen.game
+	var area := screen.find_child("MapArea",true,false) as Control
+	var start := area.get_global_rect().get_center()
+	var center_before := (screen.find_child("Tile_1_1",true,false) as Button).get_global_rect().get_center()
+	var unchanged := [game.position,game.maintenance,game.cycles,game.discovered.duplicate()]
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = start
+	root.push_input(down,true)
+	var delta := Vector2(-112,-80)
+	var motion := InputEventMouseMotion.new()
+	motion.position = start+delta
+	motion.relative = delta
+	root.push_input(motion,true)
+	var up := down.duplicate() as InputEventMouseButton
+	up.pressed = false
+	up.position = motion.position
+	root.push_input(up,true)
+	await _frames()
+	var current := screen.find_child("Tile_1_1",true,false) as Button
+	if not _expect(current != null and current.get_global_rect().get_center().distance_to(center_before+delta) < 1.6,
+		"マウスドラッグで地図だけを連続に動かす"):
+		return
+	_expect(unchanged == [game.position,game.maintenance,game.cycles,game.discovered],"ドラッグで移動や調査をしない")
+	var recenter := screen.find_child("MapRecenter",true,false) as Button
+	if not _expect(recenter != null and recenter.visible,"地図をずらしたときに現在地へ戻せる"):
+		return
+	recenter.pressed.emit()
+	_check_center(game.position)
+	var finger := InputEventScreenTouch.new()
+	finger.index = 0
+	finger.position = start
+	finger.pressed = true
+	root.push_input(finger,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = start+delta
+	drag.relative = delta
+	root.push_input(drag,true)
+	finger = finger.duplicate() as InputEventScreenTouch
+	finger.position = drag.position
+	finger.pressed = false
+	root.push_input(finger,true)
+	await _frames()
+	current = screen.find_child("Tile_1_1",true,false) as Button
+	_expect(recenter.visible and current.get_global_rect().get_center().distance_to(center_before+delta) < 1.6
+		and unchanged == [game.position,game.maintenance,game.cycles,game.discovered],"1本指ドラッグも地図だけを動かす")
+	for i in 18:
+		screen._zoom_map(0.8)
+	var compact := screen.find_child("CompactMap",true,false) as TextureRect
+	var grid := screen.find_child("MapGrid",true,false) as GridContainer
+	_expect(grid.scale.x <= 0.3 and compact != null and compact.visible and compact.texture != null and not grid.visible,
+		"低倍率でも地図全体を軽量に描画する")
+	var zoom := grid.scale.x
+	recenter.pressed.emit()
+	_expect(is_equal_approx(grid.scale.x,zoom),"現在地へ戻しても倍率を変えない")
+	for i in 18:
+		screen._zoom_map(1.25)
+	screen._map_zoom = 1.0
+	screen._place_map()
+	await _frames()
+	_check_center(game.position)

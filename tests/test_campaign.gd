@@ -22,6 +22,7 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
+	_check_terrain_expansion(original.data,config)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -654,3 +655,32 @@ func _check_developer_energy(config: Dictionary) -> void:
 	game.hp.sift -= 9
 	_expect(game._recover() == 0 and game.hp.sift == game.stats("sift").hp and game.maintenance == 0,
 		"戦闘後の回復にもエネルギーを使わない")
+
+
+# REQ-055-S03
+func _check_terrain_expansion(base: Dictionary, expanded: Dictionary) -> void:
+	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
+	for block: Dictionary in layout.blocks:
+		block.erase("rooms")
+	var original := Campaign.compose(base,layout)
+	if not _expect(String(original.get("error","")).is_empty(),"広間なしの地形を基準にできる"):
+		return
+	var before := [0,0,0,0]
+	var after := [0,0,0,0]
+	var preserved := true
+	for y in 100:
+		for x in 100:
+			var old_tile: String = original.data.map[y][x]
+			var new_tile: String = expanded.map[y][x]
+			var index := Campaign.block_number(Vector2i(x,y))-1
+			before[index] += int(old_tile != "#")
+			after[index] += int(new_tile != "#")
+			if old_tile != "#":
+				preserved = preserved and old_tile == new_tile
+			elif new_tile != "#":
+				preserved = preserved and new_tile == "."
+	_expect(preserved,"既存の通路、ゲート付近とイベント位置を変更せず、壁だけを床にする")
+	for index in 4:
+		_expect(after[index] >= before[index]+250,
+			"ブロック%dの歩けるマスを広間で増やす (%d → %d)" % [index+1,before[index],after[index]])
+	print("本編の歩けるマス: %s → %s" % [before,after])

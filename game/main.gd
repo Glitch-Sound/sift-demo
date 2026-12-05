@@ -105,7 +105,9 @@ const OVERLAY_VERTICAL_INSET := 56.0
 const MIN_WINDOW_SIZE := Vector2i(800,540)
 const TILE_GAP := 2
 const MAP_ZOOM_STEP := 1.15
-const MAP_ZOOM_MIN := 0.65
+const MAP_ZOOM_MIN := 0.25
+const MAP_COMPACT_BELOW := 0.60
+const MAP_CACHE_PADDING := Vector2i(4,4)
 const MAP_ZOOM_MAX := 2.5
 const MAP_TAP_SLOP := 12.0
 const MAP_DENSITY_COLUMNS := 17
@@ -133,6 +135,16 @@ var game: Session
 var _screen: Control
 var _map_area: Control
 var _map_grid: GridContainer
+var _map_compact: TextureRect
+var _map_cursor: Control
+var _map_recenter: Button
+var _map_camera := Vector2.ZERO
+var _map_camera_owner := Vector2i(-999,-999)
+var _map_camera_cycle := -1
+var _map_mouse_down := false
+var _map_mouse_start := Vector2.ZERO
+var _map_mouse_previous := Vector2.ZERO
+var _map_mouse_dragging := false
 var _map_origin := Vector2i.ZERO
 var _map_rows := 0
 var _map_edge := MIN_TILE_EDGE
@@ -142,6 +154,8 @@ var _map_touches: Dictionary[int,Vector2] = {}
 var _map_emulated_press := false
 var _map_touch_start := Vector2.ZERO
 var _map_touch_is_tap := false
+var _map_touch_dragging := false
+var _map_touch_multi := false
 var _editor := false
 var _formation_open := false
 var _fusion_open := false
@@ -281,6 +295,7 @@ func _input(event: InputEvent) -> void:
 
 func _start(check_onboarding := false) -> void:
 	_map_zoom = 1.0
+	_map_camera_owner = Vector2i(-999,-999)
 	_prologue_open = false
 	var loaded := Tuning.read_campaign() if _campaign_enabled else Tuning.read()
 	_startup_error = loaded.get("error", "")
@@ -392,6 +407,10 @@ func _render() -> void:
 	_save_battle_log_position()
 	_map_area = null
 	_map_grid = null
+	_map_compact = null
+	_map_cursor = null
+	_map_recenter = null
+	_map_mouse_down = false
 	_map_origin = Vector2i.ZERO
 	_map_rows = 0
 	_map_touches.clear()
@@ -980,6 +999,32 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	area.add_child(grid)
 	_map_area = area
 	_map_grid = grid
+	if _map_camera_owner != game.position or _map_camera_cycle != game.cycles:
+		_map_camera = Vector2(game.position)
+		_map_camera_owner = game.position
+		_map_camera_cycle = game.cycles
+	var compact := TextureRect.new()
+	compact.name = "CompactMap"
+	compact.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	compact.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	compact.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	area.add_child(compact)
+	_map_compact = compact
+	var cursor := Control.new()
+	cursor.name = "CompactCurrentPosition"
+	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	area.add_child(cursor)
+	cursor.draw.connect(func():
+		cursor.draw_arc(Vector2.ZERO,12.0 if _screen.size.x < _screen.size.y else 8.0,0,TAU,28,LIME,1.5,true))
+	_map_cursor = cursor
+	var recenter := _button(area,"現在地",_recenter_map,"MapRecenter")
+	recenter.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	recenter.offset_left = -87.0
+	recenter.offset_right = -7.0
+	recenter.offset_top = 7.0
+	recenter.offset_bottom = 45.0
+	recenter.tooltip_text = "現在地を地図の中央に戻す"
+	_map_recenter = recenter
 	if not game.data.has("campaign"):
 		_map_rows = game.data.map.size()
 		for y in _map_rows:
@@ -1037,31 +1082,40 @@ func _fit_map(resources: Control) -> void:
 	var preferred_width := _map_area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
 	var space := (Vector2(minf(_map_area.size.x,preferred_width),_map_area.size.y)-gaps)/Vector2(columns,rows)
 	_map_edge = clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
-	if game.data.has("campaign"):
-		_fill_campaign_map()
 	for cell in _map_grid.get_children():
 		cell.custom_minimum_size = Vector2.ONE*_map_edge
 	_map_grid.reset_size()
 	_place_map()
 
+func _map_bounds() -> Rect2i:
+	if game.data.has("campaign"):
+		var campaign: Dictionary = game.data.campaign
+		if game.feature_unlocked("admin_key"):
+			return Rect2i(campaign.map_min,campaign.map_max-campaign.map_min+Vector2i.ONE)
+	return Rect2i(Vector2i.ZERO,Vector2i(game.data.map[0].length(),game.data.map.size()))
+
 func _fill_campaign_map() -> void:
-	var stride := float(_map_edge+TILE_GAP)*MAP_ZOOM_MIN
-	var span := Vector2i((_map_area.size/(stride*2.0)).ceil())+Vector2i(2,2)
-	var origin: Vector2i = (game.position-span).max(game.data.campaign.map_min if game.feature_unlocked("admin_key") else Vector2i.ZERO)
-	var last: Vector2i = (game.position+span).min(game.data.campaign.map_max if game.feature_unlocked("admin_key") else Vector2i(99,99))
-	var width := last.x-origin.x+1
-	var height := last.y-origin.y+1
-	if origin == _map_origin and width == _map_grid.columns and height == _map_rows and _map_grid.get_child_count() > 0:
+	var bounds := _map_bounds()
+	var stride := float(_map_edge+TILE_GAP)*_map_grid.scale.x
+	var reach := _map_area.size/(stride*2.0)
+	var origin := Vector2i((_map_camera-reach).floor()).max(bounds.position)
+	var last := Vector2i((_map_camera+reach).ceil()).min(bounds.end-Vector2i.ONE)
+	var needed := Rect2i(origin,last-origin+Vector2i.ONE)
+	var cached := Rect2i(_map_origin,Vector2i(_map_grid.columns,_map_rows))
+	if cached.encloses(needed) and _map_grid.get_child_count() > 0:
 		return
+	origin = (origin-MAP_CACHE_PADDING).max(bounds.position)
+	last = (last+MAP_CACHE_PADDING).min(bounds.end-Vector2i.ONE)
 	for cell in _map_grid.get_children():
 		_map_grid.remove_child(cell)
 		cell.queue_free()
 	_map_origin = origin
-	_map_rows = height
-	_map_grid.columns = width
+	_map_rows = last.y-origin.y+1
+	_map_grid.columns = last.x-origin.x+1
 	for y in range(origin.y,last.y+1):
 		for x in range(origin.x,last.x+1):
 			_draw_cell(_map_grid,Vector2i(x,y))
+	_map_grid.reset_size()
 
 func _map_zoom_limit() -> float:
 	var size := _map_area.size
@@ -1069,10 +1123,44 @@ func _map_zoom_limit() -> float:
 
 func _place_map() -> void:
 	var zoom := minf(_map_zoom,_map_zoom_limit())
-	var cell_center := Vector2(game.position-_map_origin)*(_map_edge+TILE_GAP)+Vector2.ONE*_map_edge*0.5
+	var pitch := float(_map_edge+TILE_GAP)*zoom
 	_map_grid.scale = Vector2.ONE*zoom
-	_map_grid.position = _map_area.size*0.5-cell_center*zoom
+	_map_grid.visible = zoom >= MAP_COMPACT_BELOW
+	_map_compact.visible = not _map_grid.visible
+	_map_cursor.visible = _map_compact.visible
+	if _map_grid.visible:
+		if game.data.has("campaign"):
+			_fill_campaign_map()
+		_map_grid.position = _map_local(Vector2(_map_origin),pitch)-Vector2.ONE*_map_edge*zoom*0.5
+	else:
+		var bounds := _map_bounds()
+		if _map_compact.texture == null:
+			var image := Image.create_empty(bounds.size.x,bounds.size.y,false,Image.FORMAT_RGB8)
+			for y in bounds.size.y:
+				for x in bounds.size.x:
+					var pixel := Vector2i(x,y)
+					var point := bounds.position+pixel
+					image.set_pixelv(pixel,LIME if point == game.position else _overview_color(point))
+			_map_compact.texture = ImageTexture.create_from_image(image)
+		_map_compact.position = _map_local(Vector2(bounds.position),pitch)-Vector2.ONE*pitch*0.5
+		_map_compact.size = Vector2(bounds.size)*pitch
+		_map_cursor.position = _map_local(Vector2(game.position),pitch)
+		_map_cursor.queue_redraw()
+	_map_recenter.visible = _map_camera.distance_to(Vector2(game.position)) > 0.01
 	_map_area.queue_redraw()
+
+func _map_local(point: Vector2, pitch: float) -> Vector2:
+	return _map_area.size*0.5+(point-_map_camera)*pitch
+
+func _pan_map(delta: Vector2) -> void:
+	var pitch := float(_map_edge+TILE_GAP)*_map_grid.scale.x
+	var bounds := _map_bounds()
+	_map_camera = (_map_camera-delta/pitch).clamp(Vector2(bounds.position),Vector2(bounds.end-Vector2i.ONE))
+	_place_map()
+
+func _recenter_map() -> void:
+	_map_camera = Vector2(game.position)
+	_place_map()
 
 func _zoom_map(factor: float) -> void:
 	# 操作時は現在の実表示倍率を起点にし、上限に達しても逆向きですぐ戻せる。
@@ -1080,7 +1168,7 @@ func _zoom_map(factor: float) -> void:
 	_place_map()
 
 func _handle_map_input(event: InputEvent) -> bool:
-	# 地図外で先に押された指も、単独タップの判定に含める。
+	# 地図外で押された指も数え、複数指の操作中に選択やドラッグを起こさない。
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
 			_active_touches[event.index] = true
@@ -1088,9 +1176,8 @@ func _handle_map_input(event: InputEvent) -> bool:
 			_active_touches.erase(event.index)
 	var enabled := is_instance_valid(_map_area) and _map_area.can_process() and not is_instance_valid(_coach_overlay)
 	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
-		# 地図が受け取った疑似マウスの押下と解放だけを対で消費する。
 		if event.pressed:
-			_map_emulated_press = enabled and _map_area.get_global_rect().has_point(event.position)
+			_map_emulated_press = enabled and _map_accepts_pointer(event.position)
 			return _map_emulated_press
 		var handled := _map_emulated_press
 		_map_emulated_press = false
@@ -1099,10 +1186,27 @@ func _handle_map_input(event: InputEvent) -> bool:
 		return false
 	var area := _map_area.get_global_rect()
 	if event is InputEventMouseButton:
-		var over_map := area.has_point(event.position)
-		if over_map and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if area.has_point(event.position) and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			_zoom_map(MAP_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/MAP_ZOOM_STEP)
 			return true
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and _map_accepts_pointer(event.position):
+				_map_mouse_down = true
+				_map_mouse_start = event.position
+				_map_mouse_previous = event.position
+				_map_mouse_dragging = false
+				return true
+			if not event.pressed and _map_mouse_down:
+				_map_mouse_down = false
+				if not _map_mouse_dragging and event.position.distance_to(_map_mouse_start) <= MAP_TAP_SLOP:
+					_tap_map_cell(_map_mouse_start,event.position,area)
+				return true
+	elif event is InputEventMouseMotion and _map_mouse_down and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if _map_mouse_dragging or event.position.distance_to(_map_mouse_start) > MAP_TAP_SLOP:
+			_pan_map(event.position-_map_mouse_previous)
+			_map_mouse_previous = event.position
+			_map_mouse_dragging = true
+		return true
 	elif event is InputEventMagnifyGesture and area.has_point(event.position):
 		if _map_touches.is_empty() and event.factor > 0.0:
 			_zoom_map(event.factor)
@@ -1110,11 +1214,14 @@ func _handle_map_input(event: InputEvent) -> bool:
 	elif event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
 			if _map_touches.is_empty():
-				if not area.has_point(event.position):
+				if not _map_accepts_pointer(event.position):
 					return false
 				_map_touch_start = event.position
-				_map_touch_is_tap = _active_touches.size() == 1
+				_map_touch_dragging = false
+				_map_touch_multi = _active_touches.size() > 1
+				_map_touch_is_tap = not _map_touch_multi
 			else:
+				_map_touch_multi = true
 				_map_touch_is_tap = false
 			_map_touches[event.index] = event.position
 			return true
@@ -1124,15 +1231,21 @@ func _handle_map_input(event: InputEvent) -> bool:
 				_tap_map_cell(_map_touch_start,event.position,area)
 			return true
 	elif event is InputEventScreenDrag and _map_touches.has(event.index):
-		var previous := _map_pinch_span()
+		var previous_point: Vector2 = _map_touches[event.index]
+		var previous_span := _map_pinch_span()
 		_map_touches[event.index] = event.position
-		if event.position.distance_to(_map_touch_start) > MAP_TAP_SLOP:
-			_map_touch_is_tap = false
 		var span := _map_pinch_span()
-		if previous > 1.0 and span > 1.0:
-			_zoom_map(span/previous)
+		if previous_span > 1.0 and span > 1.0:
+			_zoom_map(span/previous_span)
+		elif not _map_touch_multi and (_map_touch_dragging or event.position.distance_to(_map_touch_start) > MAP_TAP_SLOP):
+			_pan_map(event.position-(previous_point if _map_touch_dragging else _map_touch_start))
+			_map_touch_dragging = true
+			_map_touch_is_tap = false
 		return true
 	return false
+
+func _map_accepts_pointer(point: Vector2) -> bool:
+	return _map_area.get_global_rect().has_point(point) and not (_map_recenter.visible and _map_recenter.get_global_rect().has_point(point))
 
 func _map_pinch_span() -> float:
 	if _map_touches.size() != 2:
@@ -1143,15 +1256,28 @@ func _map_pinch_span() -> float:
 func _tap_map_cell(start: Vector2, finish: Vector2, area: Rect2) -> void:
 	if not area.has_point(finish):
 		return
-	var local := _map_grid.get_global_transform().affine_inverse() * finish
-	var point := Vector2i((local/(_map_edge+TILE_GAP)).floor())
-	if point.x < 0 or point.y < 0 or point.x >= _map_grid.columns or point.y >= _map_rows:
+	var pitch := float(_map_edge+TILE_GAP)*_map_grid.scale.x
+	var at := Vector2i((_map_camera+(finish-area.get_center())/pitch).round())
+	if not _map_bounds().has_point(at):
 		return
-	var cell := _map_grid.get_child(point.y*_map_grid.columns+point.x) as Button
-	if not cell.disabled and cell.get_global_rect().has_point(start) and cell.get_global_rect().has_point(finish):
-		_tile(point+_map_origin)
+	var edge := Vector2.ONE*_map_edge*_map_grid.scale.x
+	var hit := Rect2(area.position+_map_local(Vector2(at),pitch)-edge*0.5,edge)
+	if hit.has_point(start) and hit.has_point(finish):
+		var tile := game.tile_at(at) if game.map_visible(at) else "?"
+		if _map_cell_usable(at,tile):
+			_tile(at)
+
+func _map_cell_usable(point: Vector2i, tile: String) -> bool:
+	if game.completed:
+		return false
+	if point == game.position:
+		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty()
+	var distance := absi(point.x-game.position.x)+absi(point.y-game.position.y)
+	return tile != "#" if distance == 1 else game.developer_destination(point)
 
 func _draw_map_outside(area: Control, grid: GridContainer, style: StyleBoxFlat) -> void:
+	if is_instance_valid(_map_compact) and _map_compact.visible:
+		return
 	for cell in _map_outside_cells(area,grid):
 		area.draw_style_box(style,cell)
 
@@ -1509,7 +1635,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	cell.name = "Tile_%d_%d" % [point.x,point.y]
 	cell.text = appearance.get("glyph","")
 	cell.tooltip_text = description
-	cell.custom_minimum_size = Vector2(MIN_TILE_EDGE,MIN_TILE_EDGE)
+	cell.custom_minimum_size = Vector2.ONE*_map_edge
 	cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if near or player or warp else Control.CURSOR_ARROW
 	cell.add_theme_font_size_override("font_size",22)
 	var border := (LIME if player else ACCENT) if near and tile != "#" or player else Color("#212931")
@@ -1522,7 +1648,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	cell.add_theme_color_override("font_hover_color",color)
 	cell.add_theme_color_override("font_pressed_color",color)
 	cell.add_theme_color_override("font_focus_color",color)
-	cell.disabled = game.completed or not ((near and tile != "#") or (player and (_can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty())) or warp)
+	cell.disabled = not _map_cell_usable(point,tile)
 	cell.pressed.connect(_tile.bind(point))
 	parent.add_child(cell)
 	MapMarkers.add_symbol(cell,kind,TILE_SYMBOL_EDGE)
