@@ -712,8 +712,8 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 	var total: int = counts.reduce(func(sum,count): return sum+count,0)
 	_expect(preserved,"開始地点、既存通路とイベントの地形を保持する")
 	_expect(crossings == ["49,2>50,2","76,49>76,50","49,76>50,76"],"隣のブロックへ渡れるのは既存の進行ゲートだけ")
-	_expect(total >= 5600 and total <= 6000,"100×100の歩ける領域を60%%以下にする: %d" % total)
-	_expect(counts.all(func(count): return count >= 1360 and count <= 1590),"4ブロックのどれにも歩ける地形が十分ある")
+	_expect(total == 5000,"100×100の歩ける領域を5,000マスにする: %d" % total)
+	_expect(counts.all(func(count): return count >= 1190 and count <= 1310),"4ブロックのどれにも歩ける地形が十分ある")
 	_expect(starter_floors >= 170 and starter_floors <= 260 and starter_exits >= 5,
 		"開始地点周辺を共通の通路と分岐で南側に接続する: %dマス、接続%d" % [starter_floors,starter_exits])
 	_expect(expanded.map[2][2] == "." and expanded.map[1][3] == "C" and expanded.map[1][4] == "X",
