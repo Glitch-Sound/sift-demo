@@ -3815,6 +3815,18 @@ func _check_fusion_panel() -> void:
 		_expect(_label("FusionEnergyReading") == "%d → %d" % [energy_before,expected_energy]
 			and _label("FusionComputeReading") == "63 / %d (残周期3)" % fixture.compute_goal()
 			and _has_text("切断ブレード #07"),"確認にエネルギーと演算資源を2行で表示する")
+		var warning := screen.find_child("FusionComputeWarning",true,false) as Label
+		var energy := screen.find_child("FusionEnergyReading",true,false) as Label
+		var compute := screen.find_child("FusionComputeReading",true,false) as Label
+		var heading := screen.find_child("FusionEnergyReadingHeading",true,false) as Label
+		var next_heading := screen.find_child("FusionComputeReadingHeading",true,false) as Label
+		_expect(warning != null and heading != null and next_heading != null and energy != null and compute != null
+			and heading.global_position.y-warning.get_global_rect().end.y >= warning.size.y
+			and heading.global_position.x-warning.global_position.x >= 12
+			and is_equal_approx(next_heading.global_position.x,heading.global_position.x)
+			and is_equal_approx(compute.global_position.x,energy.global_position.x)
+			and absf(energy.global_position.x-heading.get_global_rect().end.x-16.0) <= 2.0,
+			"説明の下に1行分の余白を取り、字下げした項目名の近くに数値を揃える")
 		await _capture("fusion-before")
 		await _click("CloseFusion")
 		_expect(fixture.maintenance == energy_before and not fixture.module_instance(material).is_empty(),"戻るだけでは消費しない")

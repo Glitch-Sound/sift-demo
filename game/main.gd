@@ -1947,7 +1947,7 @@ func _close_fusion() -> void:
 	_render()
 
 func _module_fusion() -> void:
-	var panel := _overlay(480,276,true)
+	var panel := _overlay(480,292,true)
 	panel.get_parent().name = "FusionPanel"
 	var parent := game.module_instance(_fusion_parent)
 	var material := game.module_instance(_fusion_material)
@@ -1958,12 +1958,16 @@ func _module_fusion() -> void:
 		_wrap(panel,"%s の性能をランダムで1項目強化する" % game.module_name(parent),15,TEXT)
 	if not material.is_empty():
 		_wrap(panel,"%s とエネルギー %d を消費する" % [game.module_name(material),cost],14,MUTED)
-	_wrap(panel,"探索に使えるエネルギーが減るため、演算資源の不足に注意",14,AMBER)
+	_wrap(panel,"探索に使えるエネルギーが減るため、演算資源の不足に注意",14,AMBER).name = "FusionComputeWarning"
+	var reading_block := MarginContainer.new()
+	reading_block.add_theme_constant_override("margin_top",18)
+	reading_block.add_theme_constant_override("margin_left",16)
+	panel.add_child(reading_block)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation",24)
+	grid.add_theme_constant_override("h_separation",16)
 	grid.add_theme_constant_override("v_separation",3)
-	panel.add_child(grid)
+	reading_block.add_child(grid)
 	_fusion_reading(grid,"エネルギー","FusionEnergyReading","%d → %d" % [game.maintenance,maxi(0,game.maintenance-cost)],AMBER)
 	_fusion_reading(grid,"演算資源","FusionComputeReading","%d / %d (残周期%d)" % [game.compute_held,game.compute_goal(),game.compute_cycles_left()])
 	if not issue.is_empty():
@@ -1978,11 +1982,8 @@ func _module_fusion() -> void:
 	apply.disabled = not issue.is_empty()
 
 func _fusion_reading(grid: GridContainer, heading: String, id: String, value: String, color := TEXT) -> void:
-	var title := _label(grid,heading,14,MUTED)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var reading := _label(grid,value,16,color)
-	reading.name = id
-	reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_label(grid,heading,14,MUTED).name = id + "Heading"
+	_label(grid,value,16,color).name = id
 
 func _confirm_fusion() -> void:
 	var parent := game.module_instance(_fusion_parent)
