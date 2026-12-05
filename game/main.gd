@@ -20,6 +20,8 @@ const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
 const SIFT_LOGO := preload("res://assets/branding/sift-sunburst.svg")
 const FIELD_LOGO_HEIGHT := 28.0
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
+const STORY_EDGE_ALPHA := 0.68
+const PROLOGUE_BACKDROP := Color("#2d343b")
 const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
 const INK := Color("#030405")
@@ -383,7 +385,7 @@ func _render() -> void:
 	move_child(_screen,0)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = INK
+	bg.color = PROLOGUE_BACKDROP if _prologue_open else INK
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -441,9 +443,20 @@ func _render() -> void:
 	_show_coach()
 
 func _story_layer(identifier: String, width: float) -> VBoxContainer:
-	var shade := ColorRect.new()
+	var shade := TextureRect.new()
 	shade.name = identifier
-	shade.color = STORY_SHADE
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var edge := Color(STORY_SHADE,STORY_EDGE_ALPHA)
+	var band := Gradient.new()
+	band.colors = PackedColorArray([edge,STORY_SHADE,STORY_SHADE,edge])
+	band.offsets = PackedFloat32Array([0.0,0.25,0.75,1.0])
+	var curtain := GradientTexture2D.new()
+	curtain.width = 1
+	curtain.height = 256
+	curtain.fill_to = Vector2(0,1)
+	curtain.gradient = band
+	shade.texture = curtain
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_screen.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -456,6 +469,24 @@ func _story_layer(identifier: String, width: float) -> VBoxContainer:
 		body.custom_minimum_size.x = minf(1080.0 if portrait else width,maxf(0.0,shade.size.x-80.0))
 	shade.resized.connect(resize)
 	resize.call()
+	# 実際の行数と余白に合わせ、ウィンドウ変更後も文章を濃い帯の中に収める。
+	var fit_band := func():
+		var height := shade.size.y
+		if height <= 0.0:
+			return
+		var scale := 1.8 if shade.size.x < height else 1.0
+		var top := clampf(body.position.y,0.0,height)
+		var bottom := clampf(body.get_rect().end.y,top,height)
+		var before := minf(46.0*scale,top*0.45)
+		var after := minf(46.0*scale,(height-bottom)*0.45)
+		var fade_top := minf(84.0*scale,(top-before)*0.75)
+		var fade_bottom := minf(84.0*scale,(height-bottom-after)*0.75)
+		band.offsets = PackedFloat32Array([
+			(top-before-fade_top)/height,(top-before)/height,
+			(bottom+after)/height,(bottom+after+fade_bottom)/height])
+	body.item_rect_changed.connect(fit_band)
+	shade.resized.connect(fit_band)
+	fit_band.call()
 	return body
 
 func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color) -> Label:

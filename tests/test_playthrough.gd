@@ -324,8 +324,9 @@ func _check_startup_prologue() -> void:
 		"ある日、廃墟の深部から発せられた奇妙な信号を受信する",
 		"生存者たちは限られた資源を取捨選択しながら、その信号の発信源を目指す"
 	]
-	var shade := screen.find_child("Prologue",true,false) as ColorRect
-	_expect(shade != null and shade.color.a >= 0.9 and shade.color.a < 1.0 and shade.find_children("*","PanelContainer",true,false).is_empty(),"プロローグは黒に近い半透明背景の上に枠なしで表示する")
+	var shade := screen.find_child("Prologue",true,false) as TextureRect
+	_expect(shade != null and shade.texture is GradientTexture2D
+		and shade.find_children("*","PanelContainer",true,false).is_empty(),"プロローグも枠なしの物語画面で表示する")
 	var title := screen.find_child("PrologueTitle",true,false) as TextureRect
 	_expect(_is_sift_logo(title),"プロローグにSIFTのロゴを表示する")
 	var visible_names := ["PrologueContinue","PrologueTitle"]

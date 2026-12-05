@@ -284,9 +284,24 @@ func _read_block_intro(title: String) -> void:
 
 # REQ-053-S01
 func _expect_story_layer(name: String) -> void:
-	var shade := screen.find_child(name,true,false) as ColorRect
-	_expect(shade != null and shade.color.a >= 0.9 and shade.color.a < 1.0 and shade.color.r < 0.03
-		and shade.find_children("*","PanelContainer",true,false).is_empty(),"物語は黒に近い半透明背景に枠を付けず表示する: " + name)
+	var shade := screen.find_child(name,true,false) as TextureRect
+	if not _expect(shade != null and shade.texture is GradientTexture2D
+		and shade.find_children("*","PanelContainer",true,false).is_empty(),"物語は枠なしのグラデーションで表示する: " + name):
+		return
+	var band := (shade.texture as GradientTexture2D).gradient
+	var body := shade.get_child(0).get_child(0) as Control
+	var top := body.position.y / shade.size.y
+	var bottom := body.get_rect().end.y / shade.size.y
+	var middle := band.sample((top + bottom) / 2.0)
+
+	var edge_top := band.sample(0.0)
+	var edge_bottom := band.sample(1.0)
+	_expect(middle.r < 0.03 and middle.a >= 0.9 and middle.a < 1.0
+		and middle.is_equal_approx(band.sample(top - minf(top*0.1,20.0/shade.size.y)))
+		and middle.is_equal_approx(band.sample(bottom + minf((1.0-bottom)*0.1,20.0/shade.size.y)))
+		and edge_top.a > 0.0 and edge_top.a < middle.a and edge_top.is_equal_approx(edge_bottom)
+		and band.colors.size() == 4 and band.offsets[0] < band.offsets[1] and band.offsets[2] < band.offsets[3],
+		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-053-S02
 func _check_map_coach_rebuild() -> void:
