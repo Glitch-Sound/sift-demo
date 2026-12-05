@@ -154,6 +154,18 @@ static func _validate(data: Dictionary) -> String:
 			return section + " の定義がない"
 	if not data.get("guard_posts",{}) is Dictionary:
 		return "警備機の配置を確認する"
+	var fusion: Variant = data.get("fusion",{})
+	if not fusion is Dictionary:
+		return "モジュール合成の調整値を確認する"
+	if data.has("fusion"):
+		var costs: Variant = fusion.get("energy_costs")
+		if not costs is Array or costs.size() != 3 or not _numeric_fields(fusion,{"power_step":1,"chance_step":1}) or fusion.chance_step > 100:
+			return "合成の費用と強化量を確認する"
+		var previous := 0
+		for cost in costs:
+			if not _integer(cost,previous+1):
+				return "合成の費用は回数ごとに増やす"
+			previous = int(cost)
 	var progression: Variant = data.get("progression")
 	var reliability: Variant = data.get("reliability")
 	if not progression is Dictionary or not _numeric_fields(progression,{"level_cap":1,"xp_per_win":1,"capacity_per_level":0}) or progression.level_cap > 1000:

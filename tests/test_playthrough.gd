@@ -62,6 +62,10 @@ func _play() -> void:
 	await _check_first_start(onboarding_path)
 	await _check_web_launch(onboarding_path)
 	game = screen.game
+	await _check_fusion_panel()
+	if OS.get_cmdline_user_args().has("--probe-fusion"):
+		quit(int(failed))
+		return
 	# 報酬UIと既定ルートの検証では候補が出る分岐を固定する。
 	game.data.module_drops = {"one_percent":0,"two_percent":100}
 	if window_probe:
@@ -3770,3 +3774,36 @@ func _check_guard_confirmation() -> void:
 	await _click("ConfirmGuard")
 	_expect(game.combat != null and game.combat.enemies.size() == 1
 		and game.combat.enemies[0].key == "guard", "交戦するを選んだ時だけ警備機戦を開始する")
+
+func _check_fusion_panel() -> void:
+	var original = screen.game
+	var original_tab: String = screen._tab
+	var fixture = preload("res://game/session.gd").new(original.data,original.seed)
+	var material: int = fixture.grant("cutter")
+	screen.game = fixture
+	screen._tab = "parts"
+	screen._open_editor()
+	await _frames()
+	await _click("OpenFusion")
+	var parents := screen.find_child("FusionParent",true,false) as OptionButton
+	if _expect(parents != null and parents.item_count == 2 and parents.get_item_id(1) == 1,"合成の親として同種の予備品がある個体を出す"):
+		parents.item_selected.emit(1)
+		await _frames()
+		var materials := screen.find_child("FusionMaterial",true,false) as OptionButton
+		if _expect(materials != null and materials.item_count == 2 and materials.get_item_id(1) == material,"同種の予備品を素材に出す"):
+			materials.item_selected.emit(1)
+			await _frames()
+			await _capture("fusion-before")
+			await _click("ConfirmFusion")
+			var remaining: int = fixture.maintenance_limit()-int(fixture.data.fusion.energy_costs[0])
+			_expect(_has_text("切断ブレード #01 +1") and _has_text("エネルギー %d" % remaining),"合成後に回数、強化後の性能と残エネルギーを表示する")
+			await _capture("fusion-after")
+	await _click("CloseFusion")
+	_expect(_has_text("切断ブレード #01 +1"),"編成管理の採用中モジュールに合成回数を表示する")
+	await _capture("fusion-loadout")
+	screen._close_editor()
+	screen.game = original
+	screen._tab = original_tab
+	screen._render()
+	await _frames()
+	print("合成画面: " + ("失敗" if failed else "成功"))

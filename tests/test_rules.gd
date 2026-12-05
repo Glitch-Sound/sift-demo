@@ -27,6 +27,8 @@ func _run() -> void:
 	_test_capacity()
 	_test_shared_gear()
 	_test_gear_action()
+	_test_module_fusion()
+	_test_fusion_intake()
 	_test_allocations()
 	_test_capacity_budget_transfer()
 	_test_budget_boundaries()
@@ -2074,3 +2076,89 @@ func _test_guard_builds() -> void:
 		_expect(wins >= entry[2] and wins <= entry[3],"警備機への3体編成の勝数: %s Lv.%d (%d/%d)" % [entry[0],entry[1],wins,DRAWS])
 		if entry[0] == "trigger":
 			_expect(trigger_wins > 0,"回復トリガーを実際に発動して勝てる")
+
+# REQ-047-S01
+# REQ-047-S02
+# REQ-047-S03
+func _test_module_fusion() -> void:
+	var game = _session()
+	if not game.has_method("fuse_module"):
+		_expect(false,"接続済みノードの合成操作がある")
+		return
+	var parent := 1
+	var action: String = combat_script.GEAR_PREFIX + "1"
+	var protocol: Array = game.protocols["sift"].duplicate(true)
+	var cost: Array = game.data.fusion.energy_costs
+	var energy: int = game.maintenance
+	var before: Dictionary = game.stats("sift")
+	var other: int = game.grant("force")
+	var adopted: int = game.grant("cutter","patch")
+	var material: int = game.grant("cutter")
+	var capacity: int = game.used_capacity()
+	var home: Vector2i = game.position
+	game.position = Vector2i(3,1)
+	_expect(not game.fuse_module(parent,material),"未接続の場所では合成できない")
+	game.position = home
+	_expect(not game.fuse_module(parent,other) and not game.fuse_module(parent,adopted)
+		and not game.fuse_module(parent,parent),"別種、採用中、親自身を素材にできない")
+	game.maintenance = int(cost[0])-1
+	_expect(not game.fuse_module(parent,material) and game.maintenance == int(cost[0])-1
+		and game.cycles == 0 and game.position == home and game.inventory.any(func(i): return i.id == material),
+		"エネルギー不足時は素材を失わず自動帰還しない")
+	game.maintenance = energy
+	_expect(game.fuse_module(parent,material),"同種の予備品を消費して合成できる")
+	var after: Dictionary = game.stats("sift")
+	var damage_gain: int = int(after.gear_attacks[action])-int(before.gear_attacks[action])
+	var hit_gain: int = int(after.gear_accuracy[action])-int(before.gear_accuracy[action])
+	_expect((damage_gain == int(game.data.fusion.power_step) and hit_gain == 0)
+		or (damage_gain == 0 and hit_gain == int(game.data.fusion.chance_step)),"武器の威力か命中を1項目だけ強化する")
+	_expect(game.maintenance == energy-int(cost[0]) and game.used_capacity() == capacity
+		and not game.inventory.any(func(i): return i.id == material) and game.protocols["sift"] == protocol
+		and game.action_name(action,true) == "攻撃：切断ブレード #01 +1","費用と素材を消費し、容量と武器参照を維持する")
+	for count in [2,3]:
+		_expect(game.fuse_module(parent,game.grant("cutter"))
+			and game.action_name(action,true).ends_with("+" + str(count)),"合成の回数を個体名の末尾に出す")
+	var extra: int = game.grant("cutter")
+	var remaining: int = game.maintenance
+	_expect(not game.fuse_module(parent,extra) and remaining == energy-int(cost[0])-int(cost[1])-int(cost[2])
+		and game.maintenance == remaining and game.inventory.any(func(i): return i.id == extra),"4回目は費用も素材も消費しない")
+
+# REQ-047-S04
+func _test_fusion_intake() -> void:
+	var node := Vector2i(2,5)
+	var archive := Vector2i(8,10)
+	var route := [Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,
+		Vector2i.DOWN,Vector2i.DOWN,Vector2i.DOWN,Vector2i.RIGHT,Vector2i.RIGHT,
+		Vector2i.DOWN,Vector2i.DOWN]
+	var results := []
+	for fusions in [0,1,3]:
+		var game = _session()
+		game.position = node
+		game.registered_base = node
+		game.owned_facilities[node] = true
+		game.connected_facilities = {node:true}
+		game.emptied_chests[Vector2i(5,5)] = true
+		game.cycles = int(game.data.compute.intake_cycles)-1
+		game.compute_held = int(game.data.compute.initial_goal)-int(game.data.compute.chest_amount)
+		game.data.compute.chest_drop_percent = 100
+		for region in game.data.regions:
+			region.patrol_chance = 0.0
+		for i in fusions:
+			_expect(game.fuse_module(1,game.grant("cutter")),"合成は出発前に最大3回実行できる")
+		var energy: int = game.maintenance
+		_expect(game.compute_cycles_left() == 1,"合成自体は取込までの残周期を変えない")
+		for direction in route:
+			if not game.move(direction):
+				break
+		var reached: bool = game.position == archive
+		if reached:
+			_expect(game.confirm_all_loot() and game.return_to_base(),"アーカイブを確定して帰還する")
+		var invested: int = int(game.compute_intake.get("invested",-1))
+		results.append([fusions,energy,reached,invested,game.compute_intake.get("lost",[]).size()])
+		if fusions == 3:
+			_expect(not reached and game.position == node and not game.return_alert.is_empty()
+				and invested < game.compute_goal() and not game.compute_intake.lost.is_empty()
+				and game.module_name(game.module_instance(1)).ends_with("+3"),"不足で通常帰還し予備品だけを失う")
+		else:
+			_expect(reached and invested == game.compute_goal() and game.compute_intake.lost.is_empty(),"合成が少なければ演算資源を回収して取込を達成する")
+	print("合成と取込の比較: ",results)

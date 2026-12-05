@@ -5,6 +5,7 @@
   "max_party": 3,
   "progression": {"level_cap":10,"xp_per_win":2,"xp_by_level":[4,5,6,7,9,13,18,24,31],"capacity_per_level":2},
   "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"luck_per_point":1,"dry_round_limit":3},
+  "fusion": {"energy_costs":[8,12,16],"power_step":1,"chance_step":3},
   "module_drops": {"one_percent": 10, "two_percent": 1},
   "compute": {
     "max_amount": 999,

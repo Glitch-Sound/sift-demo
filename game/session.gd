@@ -53,6 +53,7 @@ var _loot_rng := RandomNumberGenerator.new()
 var _combat_rng := RandomNumberGenerator.new()
 var _compute_drop_rng := RandomNumberGenerator.new()
 var _compute_loss_rng := RandomNumberGenerator.new()
+var _fusion_rng := RandomNumberGenerator.new()
 
 ## 検証済みの調整値と再現用シードから走破を初期化する。
 func _init(config: Dictionary, run_seed: int) -> void:
@@ -66,6 +67,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	_combat_rng.seed = seed ^ 0xB477
 	_compute_drop_rng.seed = seed ^ 0xC034
 	_compute_loss_rng.seed = seed ^ 0x1095
+	_fusion_rng.seed = seed ^ 0xF056
 	for y in data.map.size():
 		var start: int = data.map[y].find("B")
 		if start >= 0:
@@ -173,7 +175,7 @@ func maintenance_limit(budget := {}) -> int:
 	var maximum := int(data.base_maintenance) + int(plan.maintenance) * int(data.maintenance_per_capacity)
 	for instance in inventory:
 		if instance.owner == HOME_OWNER:
-			maximum += Capacity.energy_cell_bonus(data,data.items[instance.key])
+			maximum += Capacity.energy_cell_bonus(data,module_values(instance))
 	return maximum
 
 ## 接続済みのノードの定期取込に必要な演算資源の量を返す。
@@ -295,7 +297,7 @@ func stats(character: String) -> Dictionary:
 	for instance in inventory:
 		if instance.owner != character:
 			continue
-		var item: Dictionary = data.items[instance.key]
+		var item := module_values(instance)
 		match item.kind:
 			"gear":
 				if item.stat == "power":
@@ -339,10 +341,88 @@ func action_name(action: String, tactical := false) -> String:
 		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
 		for instance in inventory:
 			if instance.id == id:
-				var name := "%s #%02d" % [data.items[instance.key].name,id]
+				var name := module_name(instance)
 				return "攻撃：%s" % name if tactical else "%sで攻撃" % name
 		return "攻撃：ギア #%02d" % id if tactical else "ギア #%02dで攻撃" % id
 	return Combat.action_name(action,data)
+
+## モジュール個体の番号と合成回数を含む表示名を返す。
+func module_name(instance: Dictionary) -> String:
+	var name := "%s #%02d" % [data.items[instance.key].name,instance.id]
+	var count := int(instance.get("fusion_count",0))
+	return name if count == 0 else "%s +%d" % [name,count]
+
+## 調整データに個体の強化分を加えた性能を返す。
+func module_values(instance: Dictionary) -> Dictionary:
+	var base: Dictionary = data.items[instance.key]
+	var gains: Dictionary = instance.get("fusion_gains",{})
+	if gains.is_empty():
+		return base
+	var result := base.duplicate()
+	for field in gains:
+		result[field] = int(result.get(field,0)) + int(gains[field])
+	result["fusion_count"] = int(instance.fusion_count)
+	return result
+
+## 個体IDを引き、現存しない個体は空の辞書を返す。
+func module_instance(id: int) -> Dictionary:
+	for item in inventory:
+		if item.id == id:
+			return item
+	return {}
+
+## 親と別個体の同種予備品を取得順で返す。
+func fusion_materials(parent: Dictionary) -> Array:
+	return inventory.filter(func(item): return item.id != parent.id and item.key == parent.key and item.owner.is_empty())
+
+## 親の次の合成費用を返す。設定がないか上限なら0を返す。
+func fusion_cost(parent: Dictionary) -> int:
+	var costs: Array = data.get("fusion",{}).get("energy_costs",[])
+	var count := int(parent.get("fusion_count",0))
+	return int(costs[count]) if count < costs.size() else 0
+
+## 合成を確定できない理由を返す。可能な場合は空文字を返す。
+func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
+	if not _can_explore() or not connected_facilities.has(position) or compute_pending != 0:
+		return "接続済みのノードで合成する"
+	if parent.is_empty() or fusion_cost(parent) == 0:
+		return "合成できる親を選ぶ"
+	if material.is_empty() or material.id == parent.id or material.key != parent.key or not material.owner.is_empty():
+		return "同種の予備品を素材に選ぶ"
+	if maintenance < fusion_cost(parent):
+		return "エネルギーが%d不足" % (fusion_cost(parent)-maintenance)
+	return ""
+
+## 調整済みの同種2個体を合成し、消費と親の強化を同時に確定する。
+func fuse_module(parent_id: int, material_id: int) -> bool:
+	var parent := module_instance(parent_id)
+	var material := module_instance(material_id)
+	var issue := fusion_issue(parent,material)
+	if not issue.is_empty():
+		return _reject(issue)
+	var item := module_values(parent)
+	var fields: Array[String] = []
+	if item.kind != "skill":
+		fields.append("value")
+	if item.kind == "skill" or item.stat == "power":
+		fields.append("accuracy_bonus")
+	if item.has("guard_bonus"):
+		fields.append("guard_bonus")
+		if int(item.guard_chance) < 100:
+			fields.append("guard_chance")
+	var field := fields[_fusion_rng.randi_range(0,fields.size()-1)]
+	var amount := int(data.fusion.chance_step if field in ["accuracy_bonus","guard_chance"] else data.fusion.power_step)
+	if field == "guard_chance":
+		amount = mini(amount,100-int(item.guard_chance))
+	var gains: Dictionary = parent.get("fusion_gains",{})
+	maintenance -= fusion_cost(parent)
+	underway = true
+	inventory.erase(material)
+	gains[field] = int(gains.get(field,0)) + amount
+	parent["fusion_gains"] = gains
+	parent["fusion_count"] = int(parent.get("fusion_count",0)) + 1
+	_log("%s に合成" % module_name(parent))
+	return true
 
 ## 現在の場所と状態でカテゴリを編集できるか返す。
 func can_edit(kind: String) -> bool:
@@ -381,7 +461,7 @@ func equip(id: int, owner: String) -> bool:
 		instance.owner = owner
 		if owner == HOME_OWNER:
 			maintenance = mini(maintenance,maintenance_limit())
-		_log("%s #%d を採用。" % [item.name, id])
+		_log("%s を採用。" % module_name(instance) if instance.has("fusion_count") else "%s #%d を採用。" % [item.name,id])
 		return true
 	return _reject("個体が見つからない")
 
@@ -402,7 +482,7 @@ func unequip(id: int) -> bool:
 			maintenance = mini(maintenance,maintenance_limit())
 		else:
 			_normalize(owner)
-		_log("%s #%d を予備へ戻した。" % [item.name,id])
+		_log("%s を予備へ戻した。" % module_name(instance) if instance.has("fusion_count") else "%s #%d を予備へ戻した。" % [item.name,id])
 		return true
 	return _reject("採用品が見つからない")
 
