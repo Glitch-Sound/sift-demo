@@ -3785,6 +3785,7 @@ func _check_fusion_panel() -> void:
 	fixture.fuse_module(upgraded,fixture.grant("cutter"))
 	var material: int = fixture.grant("cutter")
 	var same_rank: int = fixture.grant("cutter")
+	var healing: int = fixture.grant("repair_cache")
 	fixture.maintenance = fixture.maintenance_limit()
 	fixture.compute_held = 63
 	fixture.cycles = int(fixture.data.compute.intake_cycles)-3
@@ -3797,10 +3798,23 @@ func _check_fusion_panel() -> void:
 	var eligible := screen.find_child("Fuse_1",true,false) as Button
 	if _expect(eligible != null and screen.find_child("Fuse_2",true,false) == null
 		and screen.find_child("OpenFusion",true,false) == null,"合成可能な個体の行だけにボタンを表示する"):
+		var remove := screen.find_child("Remove_1",true,false) as Button
+		var reserve_fuse := screen.find_child("Fuse_%d" % material,true,false) as Button
+		var adopt := screen.find_child("Equip_%d" % material,true,false) as Button
+		var effect_a := screen.find_child("PartEffect_1",true,false) as Control
+		var effect_b := screen.find_child("PartEffect_2",true,false) as Control
+		_expect(eligible.get_index()+1 == remove.get_index() and eligible.get_parent() == remove.get_parent()
+			and reserve_fuse.get_index()+1 == adopt.get_index() and reserve_fuse.get_parent() == adopt.get_parent()
+			and is_equal_approx(eligible.global_position.x,reserve_fuse.global_position.x)
+			and is_equal_approx(effect_a.global_position.x,effect_b.global_position.x),"合成は外すと採用の左隣に揃える")
+		var long_effect := screen.find_child("PartEffect_%d" % healing,true,false) as Label
+		_expect(long_effect != null and long_effect.get_line_count() == 1 and is_equal_approx(long_effect.size.x,effect_a.size.x),
+			"長いモジュール効果も他の行と同じ幅内で1行に収める")
+		await _capture("fusion-actions")
 		await _click("Fuse_1")
-		_expect(_label("FusionEnergyBefore") == str(energy_before) and _label("FusionEnergyAfter") == str(expected_energy)
-			and _label("FusionComputeHeld") == "63" and _label("FusionComputeGoal") == str(fixture.compute_goal())
-			and _label("FusionCyclesLeft") == "3" and _has_text("切断ブレード #07"),"確認に消費前後のエネルギー、演算資源、残周期と素材を表示する")
+		_expect(_label("FusionEnergyReading") == "%d → %d" % [energy_before,expected_energy]
+			and _label("FusionComputeReading") == "63 / %d (残周期3)" % fixture.compute_goal()
+			and _has_text("切断ブレード #07"),"確認にエネルギーと演算資源を2行で表示する")
 		await _capture("fusion-before")
 		await _click("CloseFusion")
 		_expect(fixture.maintenance == energy_before and not fixture.module_instance(material).is_empty(),"戻るだけでは消費しない")
@@ -3809,6 +3823,7 @@ func _check_fusion_panel() -> void:
 		var effect := screen.find_child("PartEffect_1",true,false) as RichTextLabel
 		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("切断ブレード #01 +1")
 			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("威力 ")
+			and effect.get_line_count() == 1
 			and not effect.text.begins_with("[color=") and not effect.text.contains("]威力") and not effect.text.contains("]基礎")
 			and fixture.module_instance(material).is_empty() and not fixture.module_instance(upgraded).is_empty()
 			and not fixture.module_instance(same_rank).is_empty(),"一覧に戻り、変更された数値だけを強調し、最も強化の少ない最小IDの予備品を消費する")
