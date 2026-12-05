@@ -601,21 +601,32 @@ func _check_battle_profiles(config: Dictionary) -> void:
 			and base[ordered[2]] > base[ordered[3]],"得意2つと不得意2つを持つ: " + unit)
 		strong_pairs[signature] = true
 		vit_leads += int(ordered[0] == "hp")
-		game._levels[unit] = int(config.campaign.blocks.back().level_cap)
+		var cap := int(config.campaign.blocks.back().level_cap)
+		var role_stays_distinct := true
+		for level in range(1,cap+1):
+			game._levels[unit] = level
+			var current := game.stats(unit)
+			role_stays_distinct = role_stays_distinct and mini(int(current[strong[0]]),int(current[strong[1]])) > int(stat_keys.filter(func(stat): return not strong.has(stat)).map(func(stat): return current[stat]).max())
+		_expect(role_stays_distinct,"全レベルで得意2項目を維持する: " + unit)
+		game._levels[unit] = cap
 		var final := game.stats(unit)
 		ordered.sort_custom(func(a: String,b: String) -> bool: return int(final[a]) > int(final[b]))
 		var final_pair := [ordered[0],ordered[1]]
 		final_pair.sort()
 		_expect(final_pair == strong and int(final[ordered[1]]) >= int(final[ordered[2]])+3
 			and int(final[ordered[2]]) >= int(final[ordered[3]])+3,"最終レベルでも得意と不得意を区別できる: " + unit)
+		_expect(strong.all(func(stat): return int(final[stat]) >= 78 and int(final[stat]) <= 83),
+			"最終レベルの得意2項目は80付近: " + unit)
 		if unit == "sift":
 			game._levels[unit] = 1
 		else:
 			game._levels.erase(unit)
 	_expect(strong_pairs.size() == 9 and vit_leads < 5,"味方9体の得意組み合わせが重複せずVIT型に偏らない")
-	game._levels.bulwark = 50
-	game.grant("cells","bulwark")
-	_expect(game.stats("bulwark").hp == 100,"成長と装備で最大HPが100を超えない")
+	var cap_fixture := config.duplicate(true)
+	cap_fixture.characters.bulwark.hp = 98
+	var cap_game := Session.new(cap_fixture,int(config.seed))
+	cap_game.grant("cells","bulwark")
+	_expect(cap_game.stats("bulwark").hp == 100,"装備で上限を超える最大HPは100に制限する")
 	var bases := {}
 	var vit_enemies := 0
 	for key: String in config.enemies:
