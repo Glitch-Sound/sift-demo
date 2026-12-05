@@ -153,6 +153,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 				or not _int_between(gate.get("stage"),1,4):
 			return _error("ゲートは空いた通路に置き、開通する段階を指定する: %s" % key)
 		gates[key] = int(gate.stage)
+	if not _block_crossings_valid(world,gates):
+		return _error("ブロックの境界は進行ゲート1〜3だけで順に接続する")
 	for row in range(SIDE):
 		for column in range(SIDE):
 			var point := Vector2i(column,row)
@@ -362,6 +364,26 @@ static func _profile_error(profile: Variant, data: Dictionary) -> String:
 				return "演算資源の取得条件が不正"
 	return ""
 
+static func _block_crossings_valid(world: Array, gates: Dictionary) -> bool:
+	var crossings := {}
+	for offset in SIDE:
+		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+			var seam := Vector2i(BLOCK_SIZE-1,offset) if direction == Vector2i.RIGHT else Vector2i(offset,BLOCK_SIZE-1)
+			var next := seam+direction
+			if _tile(world,seam) == "#" or _tile(world,next) == "#":
+				continue
+			var left := block_number(seam)
+			var right := block_number(next)
+			var stage := mini(left,right)
+			if absi(left-right) != 1 or crossings.has(stage):
+				return false
+			var first := int(gates.get(_key(seam),0))
+			var second := int(gates.get(_key(next),0))
+			if not ((first == stage and second == 0) or (second == stage and first == 0)):
+				return false
+			crossings[stage] = true
+	return crossings.size() == 3
+
 static func _reachability(world: Array, gates: Dictionary, required: Dictionary, sites: Dictionary, archives: Dictionary) -> String:
 	var home := Vector2i(-1,-1)
 	for y in SIDE:
@@ -390,6 +412,11 @@ static func _reachability(world: Array, gates: Dictionary, required: Dictionary,
 			if reached.has(required[later]):
 				return "進行段階%dで、後の必須ボス%dを迂回して到達できる" % [stage+1,later]
 		if stage == 4:
+			for y in SIDE:
+				for x in SIDE:
+					var point := Vector2i(x,y)
+					if not reached.has(point) and _tile(world,point) != "#":
+						return "開通後も通れないマスは壁にする: " + _key(point)
 			for key in sites.keys()+archives.keys():
 				if not reached.has(_parse_key(key)):
 					return "最終区画の開通後も到達できない: %s" % key

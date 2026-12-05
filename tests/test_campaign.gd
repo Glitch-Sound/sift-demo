@@ -22,7 +22,7 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
-	_check_terrain_expansion(original.data,config)
+	_check_simplified_terrain(original.data,config)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -99,6 +99,9 @@ func _check_invalid_config(base: Dictionary) -> void:
 	broken = layout.duplicate(true)
 	broken.gates[0].stage = 2
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"初期段階で次の必須戦闘に到達できないデータを拒否する")
+	broken = layout.duplicate(true)
+	broken.blocks[0].routes.append([[49,9],[50,9]])
+	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"進行ゲートでない境界の開口を拒否する")
 	broken = layout.duplicate(true)
 	broken.exterior[0].route[0] = [32,1]
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"本編へはみ出す外部区画の設定を拒否する")
@@ -658,75 +661,71 @@ func _check_developer_energy(config: Dictionary) -> void:
 
 
 # REQ-055-S03
-func _check_terrain_expansion(base: Dictionary, expanded: Dictionary) -> void:
+func _check_simplified_terrain(base: Dictionary, expanded: Dictionary) -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	for block: Dictionary in layout.blocks:
 		block.erase("maze")
 	var original := Campaign.compose(base,layout)
 	if not _expect(String(original.get("error","")).is_empty(),"追加地形なしの地図を基準にできる"):
 		return
-	var before := [0,0,0,0]
-	var after := [0,0,0,0]
+	var additions := [{},{},{},{}]
+	var crossings: Array[String] = []
 	var preserved := true
-	var added := [{},{},{},{}]
-	var branch_counts := [0,0,0,0]
-	var no_plaza := true
+	var dead_ends := 0
 	for y in 100:
 		for x in 100:
-			var old_tile: String = original.data.map[y][x]
-			var new_tile: String = expanded.map[y][x]
-			var index := Campaign.block_number(Vector2i(x,y))-1
-			before[index] += int(old_tile != "#")
-			after[index] += int(new_tile != "#")
-			if old_tile != "#":
-				preserved = preserved and old_tile == new_tile
-			elif new_tile != "#":
-				preserved = preserved and new_tile == "."
-				var cell := Vector2i(x,y)
-				added[index][cell] = true
-				var neighbors := 0
-				for direction: Vector2i in DIRECTIONS:
-					var adjacent: Vector2i = cell + direction
-					neighbors += int(expanded.map[adjacent.y][adjacent.x] != "#")
-				branch_counts[index] += int(neighbors >= 3)
-	_expect(preserved,"既存の通路、ゲート付近とイベント位置を変更せず、壁だけを床にする")
-	# 旧広間版より開けつつ、追加マスを含む平坦な3×3の広場は作らない。
-	var room_version := [788,645,677,642]
-	for index in 4:
-		var seen := {}
-		var edges := 0
-		var components := 0
-		for cell: Vector2i in added[index]:
-			for dy in range(-2,1):
-				for dx in range(-2,1):
-					var top_left := cell + Vector2i(dx,dy)
-					if top_left.x < 0 or top_left.y < 0 or top_left.x+2 >= 100 or top_left.y+2 >= 100:
-						continue
-					var wall := false
-					for yy in range(top_left.y,top_left.y+3):
-						wall = wall or String(expanded.map[yy]).substr(top_left.x,3).contains("#")
-					no_plaza = no_plaza and wall
-			for direction in [Vector2i.RIGHT,Vector2i.DOWN]:
-				edges += int(added[index].has(cell+direction))
-			if seen.has(cell):
+			var point := Vector2i(x,y)
+			var block := Campaign.block_number(point)
+			var previous: String = original.data.map[y][x]
+			var current: String = expanded.map[y][x]
+			if previous != "#":
+				preserved = preserved and current == previous
+			if current == "#":
 				continue
+			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
+				var next: Vector2i = point+direction
+				var other := Campaign.block_number(next)
+				if other > 0 and other != block and expanded.map[next.y][next.x] != "#":
+					crossings.append("%d,%d>%d,%d" % [x,y,next.x,next.y])
+			if previous != "#":
+				continue
+			additions[block-1][point] = true
+			var exits := 0
+			for direction: Vector2i in DIRECTIONS:
+				var neighbor: Vector2i = point+direction
+				if Campaign.block_number(neighbor) == block and expanded.map[neighbor.y][neighbor.x] != "#":
+					exits += 1
+			dead_ends += int(exits < 2)
+	_expect(preserved,"既存の通路とイベントの地形を保持する")
+	_expect(crossings == ["49,2>50,2","76,49>76,50","49,76>50,76"],"隣のブロックへ渡れるのは既存の進行ゲートだけ")
+	_expect(dead_ends == 0,"追加の行き止まりは壁に戻す: %d" % dead_ends)
+	for index in 4:
+		var remaining: Dictionary = additions[index].duplicate()
+		var components := 0
+		while not remaining.is_empty():
 			components += 1
-			var queue: Array[Vector2i] = [cell]
-			seen[cell] = true
+			var queue := [remaining.keys()[0]]
+			remaining.erase(queue[0])
 			var cursor := 0
 			var anchors := {}
 			while cursor < queue.size():
+				var current: Vector2i = queue[cursor]
 				for direction: Vector2i in DIRECTIONS:
-					var next: Vector2i = queue[cursor]+direction
-					if added[index].has(next) and not seen.has(next):
-						seen[next] = true
+					var next: Vector2i = current+direction
+					if remaining.erase(next):
 						queue.append(next)
 					if Campaign.block_number(next) == index+1 and original.data.map[next.y][next.x] != "#":
 						anchors[next] = true
 				cursor += 1
-			_expect(anchors.size() == 1,"追加通路は同ブロックの既存経路へ1箇所でつながり、本筋を短絡しない")
-		_expect(after[index] > room_version[index] and branch_counts[index] > 30
-			and edges-added[index].size()+components >= 3,
-			"ブロック%d: 旧版より歩けるマスを増やし、分岐と複数の回り道を配置する" % (index+1))
-	_expect(no_plaza,"追加通路を3×3の広場に固めない")
-	print("本編の歩けるマス: %s → %s" % [room_version,after])
+			if _expect(anchors.size() == 2,"回遊路は既存経路から分かれて別の地点で同じ経路に戻る"):
+				var start: Vector2i = anchors.keys()[0]
+				var end: Vector2i = anchors.keys()[1]
+				var direction := (end-start).sign()
+				var direct := start.x == end.x or start.y == end.y
+				for step in range(1,absi(end.x-start.x)+absi(end.y-start.y)):
+					var point := start+direction*step
+					direct = direct and original.data.map[point.y][point.x] != "#"
+				_expect(direct,"回遊路の2つの出口の間には従来の最短経路が残る")
+		_expect(components >= 1 and components <= 4,
+			"ブロック%dの寄り道を少数に絞る: %d" % [index+1,components])
+	print("追加の回遊路マス: %s" % str(additions.map(func(cells): return cells.size())))
