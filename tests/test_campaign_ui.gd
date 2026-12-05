@@ -675,6 +675,10 @@ func _check_field_log_ui() -> void:
 		var gain := "+%d" % int(game.data.campaign.field_log_capacity)
 		_expect(_text_present(logs[key].title) and _text_present(logs[key].body) and _text_present("総容量  "+gain),
 			"探索ログの題名、本文、総容量の増加を表示する")
+		var layer := screen.find_child("CampaignNotice",true,false) as TextureRect
+		var close := screen.find_child("CloseCampaignNotice",true,false) as Button
+		_expect(layer != null and layer.texture is GradientTexture2D and close != null and close.flat,
+			"探索ログは通常ダイアログではなく物語の暗幕と枠なしのOKを使う")
 		await _capture("field-log-message")
 		(screen.find_child("CloseCampaignNotice",true,false) as Button).pressed.emit()
 		await _frames()

@@ -1738,6 +1738,14 @@ func _show_block_intro() -> void:
 	done.grab_focus()
 
 func _campaign_notice() -> void:
+	if game.story_notice.has("capacity_bonus"):
+		var log_body := _story_layer("CampaignNotice",640.0)
+		_story_copy(log_body,String(game.story_notice.title),28,46,TEXT)
+		_story_copy(log_body,String(game.story_notice.detail),20,38,MUTED)
+		var bonus := int(game.story_notice.capacity_bonus)
+		_story_copy(log_body,"総容量  +%d" % bonus,16,32,ACCENT).name = "FieldLogCapacity"
+		_story_continue(log_body,func(): _act(game.dismiss_story),"CloseCampaignNotice").grab_focus()
+		return
 	var question: String = game.story_notice.get("question","")
 	if not question.is_empty():
 		var body := _story_layer("CampaignNotice",680.0)
@@ -1751,8 +1759,6 @@ func _campaign_notice() -> void:
 	panel.get_parent().name = "CampaignNotice"
 	_label(panel,game.story_notice.title,25,TEXT)
 	_wrap(panel,game.story_notice.detail,16,MUTED)
-	if game.story_notice.has("capacity_bonus"):
-		_label(panel,"総容量  +%d" % int(game.story_notice.capacity_bonus),19,ACCENT).name = "FieldLogCapacity"
 	var actions := _dialog_actions(panel)
 	_button(actions,"OK",func(): _act(game.dismiss_story),"CloseCampaignNotice",ButtonRole.PRIMARY).grab_focus()
 
