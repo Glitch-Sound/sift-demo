@@ -71,6 +71,7 @@ func _run() -> void:
 		await _frames()
 		_expect(game.story_notice.is_empty(),"確認後は探索へ戻る")
 	await _check_unlock_controls()
+	await _check_rematch_screen()
 	game.campaign_stage = 4
 	await _check_inheritance_choices()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
@@ -231,3 +232,18 @@ func _check_unlock_controls() -> void:
 		if unit != "sift":
 			game.hp.erase(unit)
 	game.recruited = ["sift"]
+
+# REQ-051-S03
+func _check_rematch_screen() -> void:
+	var game := screen.game
+	game.campaign_stage = 4
+	var point := Vector2i(4,3)
+	game.position = point
+	game._reveal()
+	screen._render()
+	await _frames()
+	screen._interact()
+	await _frames()
+	_expect(_text_present("高出力警備機・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
+	await _capture("guard-rematch")
+	screen._close_encounter_confirmation()

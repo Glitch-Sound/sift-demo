@@ -142,6 +142,7 @@ var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
 var _roster_scroll := 0
+var _unit_axis_max := {}
 var _resources_open := false
 var _web_demo := OS.has_feature("web")
 var _campaign_enabled := true
@@ -1112,9 +1113,12 @@ func _passive_text(passive: Dictionary) -> String:
 
 func _analysis_hint(site: Dictionary) -> String:
 	var strongest := 0
-	for key in site.group:
-		strongest = maxi(strongest,roundi(float(game.data.enemies[key].armor)*float(site.get("enemy_scale",1.0))))
-	return "PULSE解析　敵は先頭を狙う / 最大DEF %d" % strongest
+	for index in site.group.size():
+		var enemy: Dictionary = game.data.enemies[site.group[index]]
+		var armor := roundi(float(enemy.armor)*float(site.get("enemy_scale",1.0)))
+		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
+		strongest = maxi(strongest,int(primary.get("armor",armor)))
+	return "PULSE解析　敵の最大DEF %d" % strongest
 
 func _close_archive_restore() -> void:
 	_archive_restore_open = false
@@ -1347,9 +1351,10 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			kind = "trail" if emptied else "crate"
 			description = "回収済みのアーカイブ" if emptied else MapMarkers.STYLE.crate.name
 		"G":
+			var rematch := game.encounter_site(point)
 			var post := game.guard_post(point)
-			kind = "trail" if post.is_empty() else "guard"
-			description = "通路" if post.is_empty() else str(game.data.enemies[post.enemy].name)
+			kind = "trail" if post.is_empty() and rematch.is_empty() else "guard"
+			description = String(rematch.name) if not rematch.is_empty() else ("通路" if post.is_empty() else str(game.data.enemies[post.enemy].name))
 		"P":
 			var emptied := game.emptied_chests.has(point)
 			kind = "trail" if emptied else "damaged"
@@ -1625,6 +1630,7 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 	return "%s %s" % [STAT[item.stat],value]
 
 func _loadout() -> void:
+	_refresh_unit_axis_max()
 	var panel := _overlay(1060,645)
 	panel.get_parent().name = "LoadoutPanel"
 	var head := _row(panel,10)
@@ -1920,10 +1926,22 @@ func _unit_stat_bars(parent: Control, stats: Dictionary) -> void:
 		bar.custom_minimum_size.y = 4
 		cell.add_child(bar)
 
+func _refresh_unit_axis_max() -> void:
+	_unit_axis_max.clear()
+	if not game.data.has("campaign"):
+		return
+	for member in game.recruited:
+		var stats := game.stats(member)
+		for axis: Array in UNIT_STAT_AXES:
+			var stat: String = axis[1]
+			var amount := int(stats[stat])
+			if amount > int(axis[2]):
+				_unit_axis_max[stat] = maxi(int(_unit_axis_max.get(stat,0)),ceili(amount*1.1))
+
 func _unit_stat_meter(axis: Array, amount: int) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
-	bar.max_value = int(axis[2])
+	bar.max_value = int(_unit_axis_max.get(axis[1],axis[2]))
 	bar.value = amount
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_theme_stylebox_override("background",StyleBoxEmpty.new())

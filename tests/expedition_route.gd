@@ -75,7 +75,7 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 		if game.available_actions("patch").has("skill:restore"):
 			game.set_line("patch",0,"low","skill:restore")
 		# 装備を揃えたうえで不足する経験値は、中枢付近の再探索で補う。
-		for _prep in 3:
+		for _prep in (0 if game.data.has("campaign") else 3):
 			if game.stats("pulse").level >= 6:
 				break
 			if not _walk(bottom + right) or not _return():

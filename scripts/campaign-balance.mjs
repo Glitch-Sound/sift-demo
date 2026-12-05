@@ -276,6 +276,7 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
       minParty: site.min_party === undefined ? null : number(site.min_party, `${path}.min_party`, 1, 3, true),
       reward: refs(site.reward ?? [], settings.items, `${path}.reward`),
       enemyScale: number(site.enemy_scale ?? 1, `${path}.enemy_scale`, Number.MIN_VALUE),
+      xpBonus: number(site.xp_bonus ?? 0, `${path}.xp_bonus`, 0, 1000, true),
       group: refs(site.group, settings.enemies, `${path}.group`, 1),
     };
   });
@@ -291,6 +292,7 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
       '演算資源の上限、未達損失、道順、撤退、戦闘と育成の結果は推計しない',
     ],
     blocks, gates, sites,
+    rematches: list(config.rematches ?? [], "campaign.rematches").map(site => ({ name: site.name, enemyScale: site.enemy_scale, xpBonus: site.xp_bonus, primary: site.primary })),
     legacyArea: {
       nodes: Object.keys(object(settings.legacyNodes, 'tuning.facilities')).length,
       archives: archiveStats(settings.legacyArchives, settings.items, 'tuning.chests', rules.chest_amount * rules.chest_drop_percent / 100),
@@ -401,6 +403,9 @@ function formatReport(report) {
   if (current.sites.length) {
     lines.push('', '## 固定戦闘', ...current.sites.map(site =>
       `- [段階 ${site.stage}] ${site.name} (${site.kind}) / ${site.at.join(',')} / 敵倍率 ${display(site.enemyScale)} / ${site.group.join(', ')}${site.reward.length ? ` / 報酬 ${site.reward.join(', ')}` : ''}`));
+  }
+  if (current.rematches.length) {
+    lines.push("", "## 解除後の再戦", ...current.rematches.map(site => `- ${site.name} / 倍率 ${site.enemyScale} / 勝利XP加算 ${site.xpBonus}`));
   }
   if (current.unlocks.exteriorBosses.length) {
     lines.push('', '## 追加の探索先',

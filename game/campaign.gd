@@ -105,7 +105,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 				or not site.get("name") is String or not _int_between(stage,0,5) or not _scale(site.get("enemy_scale",1.0)) \
 				or not _group_fits(site.get("group"),data.enemies) or not _int_between(site.get("min_stage",0),0,4) \
 				or not _int_between(site.get("min_party",1),1,int(data.max_party)) \
-				or (site.has("reward") and not _refs(site.reward,data.items)):
+				or (site.has("reward") and not _refs(site.reward,data.items)) or not _battle_adjustments_valid(site):
 			return _error("ボスの座標、戦力、条件を確認する: %s" % key)
 		if kind == "optional":
 			if int(stage) != 0:
@@ -121,6 +121,19 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		_put(world,point,"A")
 	if counts != [6,6,6,6] or required.size() != 5:
 		return _error("各ブロックに6体ずつ、必須の戦闘を計5つ置く")
+	var rematches: Variant = config.get("rematches")
+	if not rematches is Array or rematches.size() != 4 or data.get("guard_posts",{}).size() != 1:
+		return _error("認証ボス3体と警備機の再戦を設定する")
+	var rematch_index := {}
+	for i in rematches.size():
+		var row: Variant = rematches[i]
+		var key: String = _key(required[i+1]) if i < 3 else data.guard_posts.keys()[0]
+		if not row is Dictionary or not row.get("name") is String or not _group_fits(row.get("group"),data.enemies) \
+				or not _scale(row.get("enemy_scale")) or not _refs(row.get("reward"),data.items) or not _battle_adjustments_valid(row):
+			return _error("再戦の戦力、経験値または報酬を確認する")
+		row.merge({"kind":"rematch","stage":0,"min_stage":4,"min_party":3},true)
+		rematch_index[key] = row
+	config["rematch_index"] = rematch_index
 	var gates := {}
 	for gate in config.gates:
 		if not gate is Dictionary:
@@ -169,6 +182,15 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	data["campaign"] = config
 	data["map"] = world
 	return {"data":data,"error":""}
+
+static func _battle_adjustments_valid(site: Dictionary) -> bool:
+	var stats: Variant = site.get("primary",{})
+	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000):
+		return false
+	for key in stats:
+		if key not in ["hp","attack","armor"] or not _int_between(stats[key],1 if key == "hp" else 0,10000):
+			return false
+	return true
 
 static func _build_extensions(config: Dictionary, data: Dictionary, world: Array, gates: Dictionary, released: Dictionary) -> String:
 	var recruitment := [0,0,0,0]
@@ -249,7 +271,7 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		var boss: Variant = row.get("boss")
 		if not boss is Dictionary or not boss.get("name") is String or not recruits.has(boss.get("unit")) or assigned.has(boss.unit) \
 				or not _group_fits(boss.get("group"),data.enemies) or not _scale(boss.get("enemy_scale")) or not _refs(boss.get("reward"),data.items) \
-				or boss.get("kind") != "capstone" or boss.get("stage") != 0 or boss.get("min_stage") != 4 or boss.get("min_party") != 3:
+				or not _battle_adjustments_valid(boss) or boss.get("kind") != "capstone" or boss.get("stage") != 0 or boss.get("min_stage") != 4 or boss.get("min_party") != 3:
 			return "隠し区画のボスと解放先を確認する"
 		var target := _exterior_point(boss.get("at"))
 		if outside.get(target) != entrances.size()+1 or bosses.has(_key(target)):

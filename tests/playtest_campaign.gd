@@ -13,7 +13,7 @@ class Route extends Expedition:
 		[Vector2i(43,76),Vector2i(35,68),Vector2i(24,74)],
 		[Vector2i(24,76),Vector2i(17,84),Vector2i(8,90)]
 	]
-	const LEVEL_TARGETS := [11,14,17,18]
+	const LEVEL_TARGETS := [16,26,29,40]
 	var fights := []
 	var deaths := 0
 	var wipes := 0
@@ -29,7 +29,12 @@ class Route extends Expedition:
 		game = Session.new(config,seed)
 
 	func run() -> bool:
-		if not reach_ai(true) or not _fight_site():
+		if not reach_ai(true,true):
+			return false
+		if game.underway and not _return():
+			return false
+		_fit_first_relay()
+		if not _prepare(Vector2i(17,1),7) or not _take_boss_route(Vector2i(17,1)) or not _fight_site():
 			return false
 		# 最初の認証後、次の中継地点まで余力がなければ手動で補充する。
 		if game.position != game.registered_base and game.maintenance < _path(MAIN_PATH[0][0]).size()*game.move_cost() + 30:
@@ -45,13 +50,40 @@ class Route extends Expedition:
 					_allocate_expedition(144 - game.maintenance_limit(),0)
 					if not _navigate(_adjacent_floor()) or not _return():
 						return false
-			if not _prepare(route.back(),LEVEL_TARGETS[index]) or not _navigate(route.back()):
+			if not (index == MAIN_PATH.size()-1 and preserve) and not _prepare(route.back(),LEVEL_TARGETS[index]):
+				return false
+			if not _take_boss_route(route.back()):
 				return false
 			if index == MAIN_PATH.size()-1 and preserve:
 				return game.preserve_system() and game.completed
 			if not _fight_site():
 				return false
+			if index < MAIN_PATH.size()-1 and game.underway and game.maintenance < 90 and not _return():
+				return false
 		return game.completed
+
+	func _fit_first_relay() -> void:
+		# 認証戦は前のユニットが集中攻撃を受けるため、防具と貫通用の武器を攻撃役へ回す。
+		var budget := game.capacity_budget()
+		var add := mini(14,maxi(0,int(budget.skill)-int(game.budget_minimum().skill)))
+		if add > 0:
+			budget.software -= add
+			budget.skill -= add
+			budget.hardware += add
+			budget.components += add
+			game.apply_capacity_plan(budget)
+		_remove_redundant_weapon("patch")
+		var armor := game.inventory.filter(func(item): return item.owner == "pulse" and item.key == "reinforced_mesh")
+		if not armor.is_empty() and game.unequip(int(armor[0].id)):
+			_upgrade("sift","armor",-1)
+			_equip("mesh","patch")
+		for item in game.inventory.duplicate():
+			if item.owner == "patch" and item.key == "coil" and game.unequip(item.id):
+				break
+		_upgrade("sift","power",0)
+		_upgrade("patch","power",1)
+		if game.available_actions("patch").has("skill:restore"):
+			game.set_line("patch",0,"low","skill:restore")
 
 	func _adjacent_floor() -> Vector2i:
 		for direction: Vector2i in DIRS:
@@ -61,19 +93,33 @@ class Route extends Expedition:
 		return game.position
 
 	func _prepare(target: Vector2i, level: int) -> bool:
-		var nearby := _path(target)
-		if nearby.is_empty():
-			return _fail("準備の経路なし %s" % target)
-		for _trip in 12:
-			var low := false
-			for member: String in game.active:
-				low = low or int(game.stats(member).level) < level
-			if not low:
+		for _trip in 6:
+			if game.active.all(func(member): return int(game.stats(member).level) >= level):
 				return true
-			if not _navigate(nearby[mini(nearby.size()-1,9)]) or not _return():
+			var options := []
+			for site in game.data.campaign.sites:
+				var goal := Vector2i(int(site.at[0]),int(site.at[1]))
+				if site.kind == "optional" and game.sector_number(goal) == game.sector_number(target) and not game.encounter_site(goal).is_empty():
+					var steps := _path(goal).size()
+					if steps > 0:
+						options.append({"goal":goal,"distance":steps})
+			options.sort_custom(func(a,b): return a.distance < b.distance)
+			if options.is_empty():
+				break
+			# 既知の固定戦だけを一度ずつ訪ね、同じ通路での経験値稼ぎはしない。
+			var goal: Vector2i = options[0].goal
+			if game.maintenance < int(options[0].distance)*game.move_cost()+28 and game.underway and not _return():
+				return false
+			if not _navigate(goal) or not _fight_site():
 				return false
 			_improve_equipment()
-		return _fail("Lv%dまで準備できない" % level)
+		return true
+
+	func _take_boss_route(target: Vector2i) -> bool:
+		if game.maintenance < _path(target).size()*game.move_cost()+38 and game.underway:
+			if not _return():
+				return false
+		return _navigate(target)
 
 	func _navigate(target: Vector2i) -> bool:
 		var path := _path(target)
@@ -106,6 +152,7 @@ class Route extends Expedition:
 
 	func _fight_site() -> bool:
 		var at := game.position
+		var previous_stage := game.campaign_stage
 		var site := game.encounter_site(at)
 		var profile := _party_state()
 		if not game.interact():
@@ -114,7 +161,7 @@ class Route extends Expedition:
 		var resolved := settle()
 		sites.append({"kit":game.inventory.filter(func(item): return not item.owner.is_empty()).map(func(item): return [item.owner,item.key]),"name":site.name,"expected_stage":site.stage,"actual_stage":game.campaign_stage,
 			"cycle":game.cycles,"before":profile,"after":_party_state(),"battle":fights.back()})
-		if not resolved or wipes > old_wipes or game.campaign_stage != int(site.stage):
+		if not resolved or wipes > old_wipes or game.campaign_stage != maxi(previous_stage,int(site.stage)):
 			return _fail("認証未達 %s" % site.name)
 		return true
 

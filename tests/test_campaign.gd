@@ -22,6 +22,7 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
+	_check_level_and_rematches(_deterministic_config(config))
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
 	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
@@ -409,7 +410,7 @@ func _check_progression_features(config: Dictionary) -> void:
 	game.position = Vector2i(51,25)
 	var before := game.total_capacity()
 	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPRISMが加入する")
-	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 9,"追加加入の容量と加入時レベルを別々に反映する")
+	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 13,"追加加入の容量と加入時レベルを別々に反映する")
 	var entry := Vector2i(32,0)
 	var outside := Vector2i(32,-1)
 	_expect(game.gate_locked(entry) and game.tile_at(outside) == "#","管理者キーなしで本編外へ出られない")
@@ -476,3 +477,65 @@ func _check_roster_routes(config: Dictionary) -> void:
 			if not _walk(game,node):
 				return
 	_expect(game.recruited.size() == 9 and game.active == ["sift"],"実移動で9体を加入させても稼働編成は変えない")
+
+# REQ-051-S01 / REQ-051-S03
+func _check_level_and_rematches(config: Dictionary) -> void:
+	_expect(config.campaign.blocks.map(func(block): return int(block.level_cap)) == [10,20,30,50], "区画レベル上限は10、20、30、50")
+	var game := Session.new(config,int(config.seed))
+	var first := Vector2i(17,1)
+	game._cleared_sites[first] = true
+	_expect(game.encounter_site(first).is_empty(),"解除前は撃破した認証ボスが復活しない")
+	game.campaign_stage = 4
+	_expect(game.encounter_site(first).get("kind") == "rematch","解除後は認証ボスが再起動する")
+	_expect(game.encounter_site(Vector2i(4,3)).get("kind") == "rematch","解除後は高出力警備機が再起動する")
+	for unit in ["patch","pulse"]:
+		game.recruited.append(unit)
+		game._init_character(unit)
+		game.active.append(unit)
+	for point in [first,Vector2i(76,24),Vector2i(60,76),Vector2i(4,3)]:
+		game.position = point
+		_expect(game.interact() and game.try_retreat() and _confirm(game) and not game.encounter_site(point).is_empty(),
+			"逃走後も復活した強敵には挑戦できる")
+		if not _expect(game.interact(),"復活後の固定戦を開始する"):
+			return
+		for i in 1000:
+			if game.combat == null:
+				break
+			game.step_battle()
+		_expect(game.summary.get("result") == "win" and _confirm(game) and game.campaign_stage == 4 and game.story_notice.is_empty()
+			and game.encounter_site(point).is_empty() and not game.gate_locked(Vector2i(50,2)),
+			"再戦の精算は一度だけで、物語とゲートの進行を変更しない")
+	var final: Dictionary = game.data.campaign.site_index["8,90"]
+	var guard: Dictionary = game.data.campaign.rematch_index["4,3"]
+	_expect(guard.primary.hp == final.primary.hp and guard.primary.armor == final.primary.armor
+		and int(guard.primary.attack)+roundi(float(config.enemies.guard.attack_power)*float(guard.enemy_scale))
+		== int(final.primary.attack)+roundi(float(config.enemies.inheritance.attack_power)*float(final.enemy_scale)), "復活した警備機の耐久と基本火力は最終戦の主敵と同等")
+	game._furthest_block = 4
+	game._levels.sift = 49
+	_expect(game.stats("sift").xp_next > 0,"旧ブロックに戻ってもLv50まで育成できる")
+	game._levels.sift = 50
+	_expect(game.stats("sift").xp_next == 0,"Lv50で上限に達する")
+	for block in range(1,4):
+		_check_block_sweep(config,block)
+
+func _check_block_sweep(config: Dictionary, block: int) -> void:
+	var game := Session.new(config,int(config.seed))
+	game.campaign_stage = block-1
+	game._furthest_block = block
+	var cap := int(config.campaign.blocks[block-1].level_cap)
+	game._levels.sift = cap-5
+	var optional := []
+	for site in config.campaign.sites:
+		if game.sector_number(_point(site.at)) == block:
+			optional.append(site)
+	for site in optional.slice(0,-1):
+		game._cleared_sites[_point(site.at)] = true
+	game.position = _point(optional.back().at)
+	if not _expect(game.interact(),"区画内で最後に残った専用戦を開始する"):
+		return
+	for i in 1000:
+		if game.combat == null:
+			break
+		game.step_battle()
+	_expect(game.summary.get("result") == "win" and game.stats("sift").level == cap and game.stats("sift").xp_next == 0,
+		"専用戦を一通り攻略すれば区画上限まで届く: %d" % block)

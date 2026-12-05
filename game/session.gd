@@ -24,6 +24,7 @@ var unlocked_capstones := {}
 var story_notice := {}
 var _furthest_block := 1
 var _cleared_sites := {}
+var _cleared_rematches := {}
 var _battle_site := {}
 var _pending_site := {}
 var owned_facilities := {}
@@ -123,6 +124,10 @@ func gate_locked(point: Vector2i) -> bool:
 
 ## 現在地で残っているボスの定義を返す。
 func encounter_site(point: Vector2i) -> Dictionary:
+	if not completed and feature_unlocked("admin_key"):
+		var rematch: Dictionary = data.campaign.rematch_index.get(_key(point),{})
+		if not rematch.is_empty():
+			return {} if _cleared_rematches.has(point) else rematch
 	if tile_at(point) != "A" or _cleared_sites.has(point) or completed:
 		return {}
 	if not data.has("campaign"):
@@ -251,7 +256,7 @@ func _commit_campaign_site() -> void:
 				break
 		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n"+["モジュール合成を解放","ファストトラベルを解放","アーカイブ復元を解放"][stage-1]}
 	elif stage == 4:
-		story_notice = {"title":"リミッター解除","detail":"旧人類AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\nだが、廃墟の奥からの信号はまだ続いている"}
+		story_notice = {"title":"リミッター解除","detail":"旧人類AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n認証リレーと高出力警備機が再起動\nだが、廃墟の奥からの信号はまだ続いている"}
 	else:
 		_finish_inheritance("destroyed")
 		return
@@ -269,7 +274,7 @@ func _unlock_capstone(unit: String) -> void:
 
 ## 未撃破の警備機の定義を返す。該当するマスでなければ空の辞書を返す。
 func guard_post(point: Vector2i) -> Dictionary:
-	if tile_at(point) != "G" or _defeated_guard_posts.has(point):
+	if tile_at(point) != "G" or _defeated_guard_posts.has(point) or feature_unlocked("admin_key"):
 		return {}
 	return data.get("guard_posts",{}).get(_key(point),{})
 
@@ -838,7 +843,7 @@ func move(direction: Vector2i) -> bool:
 			if not site.is_empty():
 				_secure_facility(site)
 		"G":
-			if guard_post(position).is_empty():
+			if guard_post(position).is_empty() and encounter_site(position).is_empty():
 				_roll_encounter()
 		".","R","X","D":
 			_roll_encounter()
@@ -1023,11 +1028,12 @@ func start_battle(group: Array, is_boss: bool, site := {}) -> bool:
 			title = site.get("name",title)
 		elif group.count(key) > 1:
 			title = "%s %02d" % [title,index+1]
-		var maximum := maxi(1,roundi(float(def.hp)*scale))
+		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
+		var maximum := maxi(1,int(primary.get("hp",roundi(float(def.hp)*scale))))
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":roundi(float(def.attack)*scale),"armor":roundi(float(def.armor)*scale),"speed":int(def.speed),
+			"attack":int(primary.get("attack",roundi(float(def.attack)*scale))),"armor":int(primary.get("armor",roundi(float(def.armor)*scale))),"speed":int(def.speed),
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"luck":int(def.luck),"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
@@ -1186,15 +1192,35 @@ func _xp_needed(level: int) -> int:
 		return int(data.campaign.xp_after_10[level-base_cap])
 	return int(data.progression.xp_by_level[level-1])
 
-func _award_victory(battle: Combat) -> Dictionary:
+func _sweep_target(site: Dictionary) -> int:
+	if not data.has("campaign") or site.get("kind") not in ["relay","optional"]:
+		return 0
+	var block := sector_number(position)
+	if block < 1 or block > 3:
+		return 0
+	for candidate in data.campaign.sites:
+		var point := Vector2i(int(candidate.at[0]),int(candidate.at[1]))
+		if sector_number(point) == block and point != position and not _cleared_sites.has(point):
+			return 0
+	return int(data.campaign.blocks[block-1].level_cap)
+
+func _xp_to_level(unit: String, target: int) -> int:
+	var need := -int(_experience[unit])
+	for level in range(int(_levels[unit]),target):
+		need += _xp_needed(level)
+	return maxi(0,need)
+
+func _award_victory(battle: Combat, site: Dictionary) -> Dictionary:
 	var awards := {}
 	var levels: Array = []
 	var capacity_gained := 0
+	var target := _sweep_target(site)
 	for actor in battle.allies:
 		var key: String = actor.key
 		if _xp_needed(_levels[key]) == 0:
 			continue
-		var amount := int(region_at(position).get("xp_per_win",data.progression.xp_per_win))
+		var normal := int(region_at(position).get("xp_per_win",data.progression.xp_per_win))
+		var amount := maxi(normal+int(site.get("xp_bonus",0)),_xp_to_level(key,target))
 		awards[key] = {"name":actor.name,"xp":amount}
 		var before := stats(key)
 		_experience[key] += amount
@@ -1240,7 +1266,7 @@ func _settle_battle() -> void:
 	if battle.result == "win":
 		if _guard_battle:
 			_defeated_guard_posts[position] = true
-		growth = _award_victory(battle)
+		growth = _award_victory(battle,site)
 	_guard_battle = false
 	if battle.result == "wipe":
 		_return(true)
@@ -1254,7 +1280,10 @@ func _settle_battle() -> void:
 			after_spend = _recover()
 	if battle.result == "win":
 		if not site.is_empty():
-			_cleared_sites[position] = true
+			if site.get("kind") == "rematch":
+				_cleared_rematches[position] = true
+			else:
+				_cleared_sites[position] = true
 			_pending_site = site
 			loot.append_array(site.get("reward",[]))
 		elif _boss_battle:
