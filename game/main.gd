@@ -36,6 +36,7 @@ const DEVELOPER_OPTIONS := {
 	"skip_battle":["戦闘スキップ","演出を省略し、報酬と進行は通常どおり確認"],
 	"free_energy":["エネルギー消費なし","移動・回復・合成・復元の消費を免除"],
 	"protect_reserves":["演算資源の不足ペナルティなし","取込と残周期は維持し、予備品の喪失を免除"],
+	"show_collections":["収集図鑑をすべて表示","取得の記録を変えずに未取得の情報も確認"],
 }
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const STORY_EDGE_ALPHA := 0.68
@@ -904,7 +905,9 @@ func _close_collection() -> void:
 		entry.grab_focus()
 
 func _collection_panel() -> void:
-	var rows := game.collection_entries(_collection_open)
+	var preview: bool = game.developer.show_collections
+	var actual := game.collection_entries(_collection_open)
+	var rows := game.collection_entries(_collection_open,true) if preview else actual
 	var panel := _overlay(890,600)
 	panel.get_parent().name = "CollectionPanel"
 	var heading := _row(panel,12)
@@ -913,8 +916,11 @@ func _collection_panel() -> void:
 	title.name = "CollectionTitle"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fit_orientation_control(title,36,68,26,46)
-	var obtained := rows.filter(func(row): return row.collected).size()
+	var obtained := actual.filter(func(row): return row.collected).size()
+	if preview:
+		_fit_orientation_control(_label(heading,"全件表示",14,AMBER),36,68,14,24)
 	var count := _label(heading,"%d / %d" % [obtained,rows.size()],18,LIME)
+	count.name = "CollectionCount"
 	_fit_orientation_control(count,36,68,18,34)
 	var guidance := _wrap(panel,info[2],16,MUTED)
 	_fit_orientation_control(guidance,25,50,16,28)
@@ -1103,9 +1109,8 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	_unit_collection_text(detail,row.intro,false)
 	if ally:
 		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
-		for stat: String in ["hp","attack","armor","speed","luck"]:
-			var names := {"hp":"VIT","attack":"ATK","armor":"DEF","speed":"SPD","luck":"LUK"}
-			_unit_collection_text(detail,"%s  %d" % [names[stat],row.stats[stat]],false)
+		_refresh_unit_axis_max()
+		_unit_stat_bars(detail,row.stats,true)
 		_unit_collection_text(detail,"固有スキル",true)
 		_unit_collection_text(detail,row.skill,false)
 		if not str(row.capstone).is_empty():
@@ -2548,17 +2553,17 @@ func _editor_character(parent: Control) -> void:
 		var unlock := int(game.data.campaign.analysis.level)
 		_label(body,"敵解析" if int(stats.level) >= unlock else "敵解析　Lv.%dで習得" % unlock,14,MUTED)
 
-func _unit_stat_bars(parent: Control, stats: Dictionary) -> void:
-	var chart := _row(parent,12)
+func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> void:
+	var chart: BoxContainer = _column(parent,5) if catalog else _row(parent,12)
 	chart.name = "UnitStats"
-	chart.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL if catalog else Control.SIZE_SHRINK_BEGIN
 	for axis: Array in UNIT_STAT_AXES:
 		var code: String = axis[0]
 		var amount := int(stats[axis[1]])
 		var cell := _column(chart,3)
 		cell.name = code
-		cell.custom_minimum_size.x = 70
-		cell.tooltip_text = "%s %d  /  表示基準 %d" % [code,amount,axis[2]]
+		cell.custom_minimum_size.x = 0 if catalog else 70
+		cell.tooltip_text = "%s %d  /  表示基準 %d" % [code,amount,int(_unit_axis_max.get(axis[1],axis[2]))]
 		var readout := _row(cell,6)
 		readout.name = "Readout"
 		var title := _label(readout,code,12,MUTED)
@@ -2570,6 +2575,10 @@ func _unit_stat_bars(parent: Control, stats: Dictionary) -> void:
 		bar.name = "Bar"
 		bar.custom_minimum_size.y = 4
 		cell.add_child(bar)
+		if catalog:
+			_fit_orientation_control(title,17,27,13,21)
+			_fit_orientation_control(value,17,27,15,23)
+			_fit_orientation_control(bar,4,6,14,22)
 
 func _refresh_unit_axis_max() -> void:
 	_unit_axis_max.clear()

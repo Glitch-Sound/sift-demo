@@ -16,7 +16,7 @@ var maintenance: int
 var compute_held := 0
 var compute_pending := 0
 var compute_intake := {}
-var developer := {"reveal_map":false,"warp":false,"skip_battle":false,"free_energy":false,"protect_reserves":false}
+var developer := {"reveal_map":false,"warp":false,"skip_battle":false,"free_energy":false,"protect_reserves":false,"show_collections":false}
 var cycles := 0
 var underway := false
 var completed := false
@@ -1018,18 +1018,18 @@ func boss_party_issue() -> String:
 	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
 
 ## 種別ごとの閲覧用項目と取得状況を返す。装備や設定を外しても履歴は維持する。
-func collection_entries(category: String) -> Array[Dictionary]:
+func collection_entries(category: String, preview := false) -> Array[Dictionary]:
 	match category:
 		"modules":
-			return Collections.modules(data,_collected_modules)
+			return Collections.modules(data,_collected_modules,preview)
 		"units":
-			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones)
+			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones,preview)
 		"protocols":
-			return Collections.protocols(data,_collected_protocols)
+			return Collections.protocols(data,_collected_protocols,preview)
 		"triggers":
-			return Collections.triggers(data,_collected_triggers)
+			return Collections.triggers(data,_collected_triggers,preview)
 		"logs":
-			return Collections.logs(data,_read_field_logs)
+			return Collections.logs(data,_read_field_logs,preview)
 	return []
 
 ## 地点に未読の探索ログがあれば返す。

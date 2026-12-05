@@ -33,6 +33,7 @@ func _run() -> void:
 	await _capture("block-1")
 	await _check_field_log_ui()
 	await _check_collection_menu()
+	await _check_collection_preview()
 	await _check_unit_catalog()
 	await _check_collection_history()
 	await _check_module_catalog()
@@ -485,7 +486,7 @@ func _check_developer_controls() -> void:
 		return
 	icon.pressed.emit()
 	await _frames()
-	var keys := ["reveal_map","warp","skip_battle","free_energy","protect_reserves"]
+	var keys := ["reveal_map","warp","skip_battle","free_energy","protect_reserves","show_collections"]
 	for key in keys:
 		var toggle := screen.find_child("DeveloperToggle_" + key,true,false) as CheckButton
 		_expect(toggle != null and not toggle.button_pressed,"個別トグルはすべて初期オフ: " + key)
@@ -976,6 +977,14 @@ func _check_unit_catalog() -> void:
 		await _frames()
 		_expect(screen.find_child("UnitCatalogCrest",true,false) != null
 			and _text_present("初期ステータス") and _text_present("固有スキル"),"味方の図柄、初期能力、スキルを表示する")
+		var stats := screen.find_child("UnitStats",true,false) as VBoxContainer
+		if _expect(stats != null and stats.get_child_count() == 5,"図鑑には5能力の棒グラフを縦に並べる"):
+			for axis: Array in Main.UNIT_STAT_AXES:
+				var bar := stats.get_node_or_null(String(axis[0])+"/Bar") as ProgressBar
+				var initial := int(game.data.characters.sift[axis[1]])
+				var fill := bar.get_theme_stylebox("fill") as StyleBoxFlat if bar != null else null
+				_expect(bar != null and bar.value == initial and bar.max_value >= initial and fill != null and fill.bg_color == axis[3],
+					"編成と同じ色の棒に加入時の値を表示する")
 		await _capture("unit-catalog")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
@@ -1021,4 +1030,52 @@ func _check_unit_catalog() -> void:
 	screen.game = game
 	screen._collection_open = ""
 	screen._render()
+	await _frames()
+
+
+# REQ-054-S06
+func _check_collection_preview() -> void:
+	var game := screen.game
+	var before := {}
+	var categories := ["units","modules","protocols","triggers","logs"]
+	for category in categories:
+		before[category] = game.collection_entries(category)
+	(screen.find_child("DeveloperTools",true,false) as Button).pressed.emit()
+	await _frames()
+	var toggle := screen.find_child("DeveloperToggle_show_collections",true,false) as CheckButton
+	if not _expect(toggle != null and not toggle.button_pressed,"図鑑の全表示は初期オフで個別に変更できる"):
+		(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
+		await _frames()
+		return
+	toggle.button_pressed = true
+	await _capture("collection-preview-setting")
+	(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
+	await _frames()
+	for category in categories:
+		var known: Array = before[category]
+		var missing: Array = known.filter(func(row: Dictionary) -> bool: return not row.collected)
+		if not _expect(not missing.is_empty(),"未取得の確認対象がある: "+category):
+			continue
+		(screen.find_child("CollectionTool_"+category,true,false) as Button).pressed.emit()
+		await _frames()
+		var key := str(missing[0].key).validate_node_name()
+		var sample := screen.find_child("CollectionItem_"+key,true,false) as Control
+		var count := screen.find_child("CollectionCount",true,false) as Label
+		var original := known.size()-missing.size()
+		_expect(sample != null and (not (sample as Button).disabled if sample is Button else sample.get_meta("collected",false))
+			and count != null and count.text == "%d / %d" % [original,known.size()],
+			"未取得を一時表示しても実収集数を変えない: "+category)
+		(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
+		await _frames()
+		_expect(game.collection_entries(category) == known,"図鑑の取得状況を変えない: "+category)
+	(screen.find_child("DeveloperTools",true,false) as Button).pressed.emit()
+	await _frames()
+	(screen.find_child("DeveloperToggle_show_collections",true,false) as CheckButton).button_pressed = false
+	(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
+	await _frames()
+	(screen.find_child("CollectionTool_units",true,false) as Button).pressed.emit()
+	await _frames()
+	var missing_unit := screen.find_child("CollectionItem_enemy_scout",true,false) as Button
+	_expect(missing_unit != null and missing_unit.disabled and missing_unit.text.begins_with("未撃破"),"オフに戻すと未取得の表示に戻る")
+	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()

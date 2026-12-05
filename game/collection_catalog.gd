@@ -21,7 +21,7 @@ const MODULE_FAMILIES := {
 }
 
 ## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
-static func modules(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
+static func modules(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var groups := {}
 	for family: String in MODULE_FAMILIES:
 		groups[family] = []
@@ -30,7 +30,7 @@ static func modules(data: Dictionary, collected: Dictionary) -> Array[Dictionary
 		var family: String = str(item.get("catalog_family",""))
 		if not MODULE_FAMILIES.has(family):
 			family = "unclassified"
-		var row := _entry(key,item.name,collected.has(key))
+		var row := _entry(key,item.name,preview or collected.has(key))
 		row["family"] = family
 		row["family_label"] = MODULE_FAMILIES[family]
 		groups[family].append(row)
@@ -40,43 +40,43 @@ static func modules(data: Dictionary, collected: Dictionary) -> Array[Dictionary
 	return rows
 
 ## プロトコルの対象を、何を基準に選ぶかで分類する。
-static func protocols(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
+static func protocols(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	for key: String in Combat.TARGETS:
 		match key:
 			"enemy":
-				rows.append(_condition_entry(key,"enemy_distance","敵：距離","1番近い",collected))
+				rows.append(_condition_entry(key,"enemy_distance","敵：距離","1番近い",collected,preview))
 			"low":
-				rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 以下" % int(data.low_hp_percent),collected))
+				rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 以下" % int(data.low_hp_percent),collected,preview))
 			"self":
-				rows.append(_condition_entry(key,"self","対象","自身",collected))
+				rows.append(_condition_entry(key,"self","対象","自身",collected,preview))
 			_:
-				rows.append(_condition_entry(key,"other","その他",Combat.target_name(key,data),collected))
+				rows.append(_condition_entry(key,"other","その他",Combat.target_name(key,data),collected,preview))
 	return rows
 
 ## トリガーは発動条件を並べ、行動は収集対象に含めない。
-static func triggers(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
+static func triggers(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	for key: String in Combat.TRIGGER_ACTIONS:
 		if key == Combat.LOW_HP_TRIGGER:
-			rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 未満になった瞬間" % int(data.trigger_hp_percent),collected))
+			rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 未満になった瞬間" % int(data.trigger_hp_percent),collected,preview))
 		else:
-			rows.append(_condition_entry(key,"other","その他",Combat.trigger_condition_name(data,key),collected))
+			rows.append(_condition_entry(key,"other","その他",Combat.trigger_condition_name(data,key),collected,preview))
 	return rows
 
-static func _condition_entry(key: String, family: String, label: String, title: String, collected: Dictionary) -> Dictionary:
-	var row := _entry(key,title,collected.has(key))
+static func _condition_entry(key: String, family: String, label: String, title: String, collected: Dictionary, preview: bool) -> Dictionary:
+	var row := _entry(key,title,preview or collected.has(key))
 	row["family"] = family
 	row["family_label"] = label
 	return row
 
 ## 未読のログは題名と本文を伏せ、設定順の番号だけを出す。
-static func logs(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
+static func logs(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var records: Dictionary = data.get("campaign",{}).get("field_logs",{})
 	for point_key: String in records:
 		var xy := point_key.split(",")
-		var read := collected.has(Vector2i(int(xy[0]),int(xy[1])))
+		var read := preview or collected.has(Vector2i(int(xy[0]),int(xy[1])))
 		var record: Dictionary = records[point_key]
 		var title: String = record.title if read else "未取得ログ %02d" % (rows.size()+1)
 		var row := _entry(str(rows.size()),title,read)
@@ -103,12 +103,12 @@ static func site_unit_key(coordinate: String, kind: String) -> String:
 	return ("rematch_" if kind == "rematch" else "site_") + coordinate.replace(",","_")
 
 ## 味方の加入と敵の撃破を、分類ごとの図鑑にまとめる。
-static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary) -> Array[Dictionary]:
+static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary, preview := false) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var missing := {}
 	for key: String in data.characters:
 		var definition: Dictionary = data.characters[key]
-		var joined := key in recruited
+		var joined := preview or key in recruited
 		var row := _unit_entry("unit_" + key,"unit",definition.name,joined,missing)
 		if joined:
 			var level := int(definition.get("starting_level",1))
@@ -119,7 +119,7 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 			for stat: String in BASE_STATS:
 				row.stats[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
 			row.skill = data.skills.get(definition.skill,{}).get("name","なし")
-			row.capstone = data.get("campaign",{}).get("capstones",{}).get(key,{}).get("name","") if capstones.has(key) else ""
+			row.capstone = data.get("campaign",{}).get("capstones",{}).get(key,{}).get("name","") if preview or capstones.has(key) else ""
 		rows.append(row)
 	var campaign: Dictionary = data.get("campaign",{})
 	for key: String in data.enemies:
@@ -127,13 +127,13 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 			continue
 		var definition: Dictionary = data.enemies[key]
 		var family: String = definition.get("catalog_family","machine" if definition.get("machine",true) else "faction")
-		var row := _enemy_unit(data,"enemy_" + key,key,family,definition.name,{},defeated,missing)
+		var row := _enemy_unit(data,"enemy_" + key,key,family,definition.name,{},defeated,missing,preview)
 		rows.append(row)
 	for area in ["site_index","exterior_bosses","rematch_index"]:
 		var sites: Dictionary = campaign.get(area,{})
 		for point: String in sites:
 			var site: Dictionary = sites[point]
-			var row := _enemy_unit(data,site_unit_key(point,str(site.kind)),site.group[0],"ai",site.name,site,defeated,missing)
+			var row := _enemy_unit(data,site_unit_key(point,str(site.kind)),site.group[0],"ai",site.name,site,defeated,missing,preview)
 			rows.append(row)
 	return rows
 
@@ -147,8 +147,8 @@ static func _unit_entry(key: String, family: String, title: String, known: bool,
 	return row
 
 static func _enemy_unit(data: Dictionary, id: String, key: String, family: String, title: String,
-		site: Dictionary, defeated: Dictionary, missing: Dictionary) -> Dictionary:
-	var row := _unit_entry(id,family,title,defeated.has(id),missing)
+		site: Dictionary, defeated: Dictionary, missing: Dictionary, preview: bool) -> Dictionary:
+	var row := _unit_entry(id,family,title,preview or defeated.has(id),missing)
 	if row.collected:
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key
