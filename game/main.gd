@@ -1199,8 +1199,8 @@ func _facility_panel() -> void:
 	var list := _scroll(panel)
 	(list.get_parent() as ScrollContainer).custom_minimum_size.y = minf(200,game.owned_facilities.size()*68)
 	var table := GridContainer.new()
-	table.columns = 4
-	table.add_theme_constant_override("h_separation",12)
+	table.columns = 5
+	table.add_theme_constant_override("h_separation",8)
 	table.add_theme_constant_override("v_separation",7)
 	list.add_child(table)
 	for point: Vector2i in game.owned_facilities:
@@ -1208,15 +1208,16 @@ func _facility_panel() -> void:
 		var is_return := point == game.registered_base
 		var color := LIME if connected else TEXT
 		var item := _column(table,3)
-		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var title := _label(item,game.base_name(point),16,color)
-		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		title.tooltip_text = title.text
+		_label(item,game.base_name(point),16,color).name = "FacilityName_%d_%d" % [point.x,point.y]
 		_label(item,"容量 %d" % game.facility_cost(point),14,MUTED).name = "FacilityCost_%d_%d" % [point.x,point.y]
 		var status_column := _column(table,3)
 		_label(status_column,"接続済み" if connected else "未接続",16,color).name = "FacilityStatus_%d_%d" % [point.x,point.y]
 		if point == game.position:
 			_label(status_column,"現在地",14,MUTED)
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		table.add_child(spacer)
 		var row := _row(table,8)
 		var reason := game.disconnection_issue(point) if connected else game.connection_issue(point)
 		var verb := "Disconnect" if connected else "Connect"

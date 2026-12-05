@@ -186,6 +186,15 @@ func _check_unlock_controls() -> void:
 		_expect(status_home.text == "接続済み" and status_other.text == "接続済み" and status_offline.text == "未接続"
 			and is_equal_approx(status_home.global_position.x,status_other.global_position.x)
 			and is_equal_approx(status_home.global_position.x,status_offline.global_position.x),"名称、現在地と転送ボタンの差にかかわらず接続状態の左端を揃える")
+		var title := screen.find_child("FacilityName_1_1",true,false) as Label
+		var labels := screen.find_children("FacilityName_*","Label",true,false)
+		if _expect(title != null and labels.size() == 3,"ノード名を独立した列に並べる"):
+			var widest := 0.0
+			for item: Label in labels:
+				var font := item.get_theme_font("font")
+				widest = maxf(widest,font.get_string_size(item.text,HORIZONTAL_ALIGNMENT_LEFT,-1,item.get_theme_font_size("font_size")).x)
+			var gap := status_home.global_position.x-title.global_position.x-widest
+			_expect(gap >= 6 and gap <= 10,"最長のノード名のすぐ隣に接続状態を揃える")
 	var travel := screen.find_child("FastTravel_41_2",true,false) as Button
 	if _expect(travel != null and not travel.disabled,"接続済みノードの転送ボタンを表示する"):
 		await _capture("fast-travel")
