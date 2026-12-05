@@ -193,9 +193,12 @@ static func _validate(data: Dictionary) -> String:
 	if not thresholds is Array or thresholds.size() != int(progression.level_cap)-1 \
 			or thresholds.any(func(amount): return not _integer(amount,1)):
 		return "必要経験値はLv1から上限の手前まで正の整数で指定する"
-	if not reliability is Dictionary or not _numeric_fields(reliability,{"weapon":0,"enemy":0,"attack_skill":0,"heal":0,"guard":0,"luck_per_point":0,"dry_round_limit":2}):
+	if not reliability is Dictionary or not _numeric_fields(reliability,{"weapon":0,"enemy":0,"attack_skill":0,"heal":0,"guard":0,"dry_round_limit":2}):
 		return "基礎成功率とLUK補正の設定を確認する"
-	for key in ["weapon","enemy","attack_skill","heal","guard","luck_per_point"]:
+	var luck_rate: Variant = reliability.get("luck_per_point")
+	if not (luck_rate is int or luck_rate is float) or not is_finite(float(luck_rate)) or float(luck_rate) < 0 or float(luck_rate) > 100:
+		return "LUK補正は0〜100の数で指定する"
+	for key in ["weapon","enemy","attack_skill","heal","guard"]:
 		if reliability[key] > 100:
 			return "基礎成功率とLUK補正は100以下にする"
 	if int(data.capacity) + maxi(0,data.characters.size()-1)*int(data.recruit_capacity_bonus) + data.characters.size()*(int(progression.level_cap)-1)*int(progression.capacity_per_level) > 2147483647:

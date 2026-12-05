@@ -152,6 +152,7 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key
 		row.intro = site.get("intro",definition.get("intro","廃墟に残る自律戦力"))
+		row.stats = Combat.enemy_stats(definition,site.get("primary",{}),float(site.get("enemy_scale",1.0)),data.has("campaign"))
 		row.attack = CombatModules.ATTRIBUTES.get(definition.get("attack_attribute",""),"なし")
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),"なし")
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait","標準個体")))

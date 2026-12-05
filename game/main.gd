@@ -1115,6 +1115,8 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			_unit_collection_text(detail,"最終スキル",true)
 			_unit_collection_text(detail,row.capstone,false)
 	else:
+		_unit_collection_text(detail,"ステータス",true)
+		_unit_stat_bars(detail,row.stats,true)
 		_unit_collection_text(detail,"属性",true)
 		_unit_collection_attributes(detail,row)
 		_unit_collection_text(detail,"特性",true)

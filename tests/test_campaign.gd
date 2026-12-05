@@ -27,6 +27,7 @@ func _run() -> void:
 	_check_invalid_config(original.data)
 	_check_labyrinth(original.data,config)
 	_check_node_spacing(original.data,config)
+	_check_battle_profiles(config)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -580,9 +581,56 @@ func _check_roster_routes(config: Dictionary) -> void:
 	_expect(game.recruited.size() == 9 and game.active == ["sift"],"実移動で9体を加入させても稼働編成は変えない")
 	for unit in game.recruited:
 		_expect(game.stats(unit).level == 1 and game.stats(unit).xp == 0,"全ユニットがLv1・経験値0で加入する: " + unit)
-	# REQ-039-S04
+
+
+# REQ-039-S04 / REQ-039-S05 / REQ-051-S04
+func _check_battle_profiles(config: Dictionary) -> void:
+	var game := Session.new(config,int(config.seed))
+	var stat_keys := ["hp","attack","armor","speed","luck"]
+	var strong_pairs := {}
+	var vit_leads := 0
+	for unit: String in config.characters:
+		var base := game.stats(unit)
+		var ordered := stat_keys.duplicate()
+		ordered.sort_custom(func(a: String,b: String) -> bool: return int(base[a]) > int(base[b]))
+		var strong := [ordered[0],ordered[1]]
+		strong.sort()
+		var signature := ",".join(strong)
+		_expect(not strong_pairs.has(signature) and base[ordered[1]] > base[ordered[2]]
+			and base[ordered[2]] > base[ordered[3]],"得意2つと不得意2つを持つ: " + unit)
+		strong_pairs[signature] = true
+		vit_leads += int(ordered[0] == "hp")
+	_expect(strong_pairs.size() == 9 and vit_leads < 5,"味方9体の得意組み合わせが重複せずVIT型に偏らない")
 	game._levels.bulwark = 50
-	_expect(game.stats("bulwark").hp == 100,"成長で最大HPが100を超えない")
+	game.grant("cells","bulwark")
+	_expect(game.stats("bulwark").hp == 100,"成長と装備で最大HPが100を超えない")
+	var bases := {}
+	var vit_enemies := 0
+	for key: String in config.enemies:
+		var row: Dictionary = config.enemies[key]
+		var signature := str(stat_keys.map(func(stat): return int(row[stat])))
+		_expect(not bases.has(signature),"通常敵の能力配分が重複しない: " + key)
+		bases[signature] = true
+		vit_enemies += int(stat_keys.all(func(stat): return int(row.hp) >= int(row[stat])))
+	_expect(vit_enemies < config.enemies.size(),"敵にもVIT以外が最高の個体がいる")
+	game.campaign_stage = 4
+	for unit in ["patch","pulse"]:
+		game.recruited.append(unit)
+		game._init_character(unit)
+		game.active.append(unit)
+	for site: Dictionary in config.campaign.sites + config.campaign.rematches + config.campaign.exterior_bosses.values():
+		var point: Array = site.get("at",[4,3])
+		game.position = Vector2i(int(point[0]),int(point[1]))
+		if not _expect(game.start_battle(site.group,false,site),"本編の名前付き戦闘を開始できる: " + str(site.name)):
+			continue
+		for enemy: Dictionary in game.combat.enemies:
+			_expect(enemy.max_hp <= 100 and ["attack","armor","speed","luck"].all(func(stat): return int(enemy[stat]) <= 100),
+				"実戦で敵の能力が100を超えない: " + str(enemy.name))
+		var primary: Dictionary = site.get("primary",{})
+		var first: Dictionary = game.combat.enemies[0]
+		_expect(primary.keys().all(func(stat): return int(first.max_hp if stat == "hp" else first[stat]) == int(primary[stat])),
+			"名前付き戦闘の個別能力を実戦に適用する: " + str(site.name))
+		game.combat = null
 
 # REQ-051-S01 / REQ-051-S03
 func _check_level_and_rematches(config: Dictionary) -> void:

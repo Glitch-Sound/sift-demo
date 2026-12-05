@@ -2,6 +2,7 @@ extends RefCounted
 ## 調整データに4ブロックの地形、経路と進行条件を重ねる。
 
 const Formation := preload("res://game/battle_formation.gd")
+const Combat := preload("res://game/combat.gd")
 
 const SIDE := 100
 const BLOCK_SIZE := 50
@@ -38,6 +39,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			if data[pair[1]].has(key):
 				return _error("追加定義の名前が重複: " + String(key))
 			data[pair[1]][key] = section[key]
+	var profile_issue := _battle_profiles(data,config.get("battle_profiles"))
+	if not profile_issue.is_empty():
+		return _error(profile_issue)
 	var release_archives := {}
 	var counts := [0,0,0,0]
 	var cap := int(base.progression.level_cap)
@@ -294,12 +298,37 @@ static func _field_log_issue(config: Dictionary, world: Array, gates: Dictionary
 static func _story_text(value: Variant) -> bool:
 	return value is String and not value.strip_edges().is_empty()
 
+# 単独区画の基準データは保持し、本編にだけ全能力の新配分を適用する。
+static func _battle_profiles(data: Dictionary, profiles: Variant) -> String:
+	if not profiles is Dictionary:
+		return "本編用の能力配分を指定する"
+	var accuracy: Variant = profiles.get("accuracy")
+	if not accuracy is Dictionary or not _int_between(accuracy.get("enemy"),0,100):
+		return "本編用の敵基礎命中率を指定する"
+	data.reliability.enemy = accuracy.enemy
+	data.reliability.luck_per_point = accuracy.get("luck_per_point")
+	for section in ["characters","enemies"]:
+		var rows: Variant = profiles.get(section)
+		if not rows is Dictionary or rows.size() != data[section].size():
+			return "全個体の能力配分が必要: " + section
+		for key in data[section]:
+			var row: Variant = rows.get(key)
+			if not row is Dictionary or Combat.UNIT_STAT_KEYS.any(func(stat): return not _int_between(row.get(stat),1 if stat == "hp" else 0,Combat.UNIT_STAT_MAX)):
+				return "能力配分は0〜100の整数で指定する: " + key
+			var expected := Combat.UNIT_STAT_KEYS.duplicate()
+			if section == "characters":
+				expected.append("growth")
+			if row.size() != expected.size() or row.keys().any(func(field): return field not in expected):
+				return "本編用の能力配分に未定義の項目がある: " + key
+			data[section][key].merge(row,true)
+	return ""
+
 static func _battle_adjustments_valid(site: Dictionary) -> bool:
 	var stats: Variant = site.get("primary",{})
 	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000):
 		return false
 	for key in stats:
-		if key not in ["hp","attack","armor"] or not _int_between(stats[key],1 if key == "hp" else 0,10000):
+		if key not in Combat.UNIT_STAT_KEYS or not _int_between(stats[key],1 if key == "hp" else 0,Combat.UNIT_STAT_MAX):
 			return false
 	return true
 

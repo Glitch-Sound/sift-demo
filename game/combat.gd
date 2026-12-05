@@ -389,9 +389,20 @@ func _record_pass(actor: String, skips: Array) -> void:
 	var counts: Dictionary = passed[actor]
 	counts[label] = counts.get(label, 0) + 1
 
+## 敵の実戦能力。名前付き個体の指定値は地域倍率より優先する。
+static func enemy_stats(definition: Dictionary, primary: Dictionary, scale: float, campaign: bool) -> Dictionary:
+	var values := {}
+	for stat: String in UNIT_STAT_KEYS:
+		var factor := scale
+		if stat in ["speed","luck"]:
+			factor = 1.0 + (scale-1.0)*0.4 if campaign else 1.0
+		var amount := int(primary.get(stat,roundi(float(definition[stat])*factor)))
+		values[stat] = clampi(amount,1 if stat == "hp" else 0,UNIT_STAT_MAX) if campaign else maxi(amount,1 if stat == "hp" else 0)
+	return values
+
 ## 行動の最終成功率。rate はパーセントポイント。
 static func adjusted_percent(rate: int, luck: int, reliability: Dictionary) -> int:
-	return clampi(rate + luck * int(reliability.luck_per_point),0,100)
+	return clampi(rate + roundi(luck * float(reliability.luck_per_point)),0,100)
 
 func _roll(rate: int) -> bool:
 	return rate >= 100 or (rate > 0 and _rng.randi_range(1,100) <= rate)

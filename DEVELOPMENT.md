@@ -45,12 +45,15 @@ OpenSpec を更新した後は、`npx --no-install openspec update` で生成し
 
 ## 4ブロックの調整
 
-- data/tuning.json はユニット、効果、基本ルールと既存区画。data/campaign.json は各ブロックの経路、専用ボス、報酬、レベル上限と通常時・解除後の上書き。
+- `data/tuning.json` は基本ルールと単独区画の基準データ。`data/campaign.json` の `battle_profiles` を本編の初期能力、成長率と命中基準の正とする。名前付きの敵は `primary` で個別の5能力を指定できる。
 - `node scripts/campaign-balance.mjs --steps 100` でブロックと段階別の期待値を確認する。\
   `--baseline-tuning` と `--baseline-campaign` に比較元を指定すると、旧設定との差が出る。期待値は走破率ではない。
 - 既存の固定10シードの試遊は、ブロック1の旧基準を測る。4ブロックの進行保証は tests/test_campaign.gd が別に扱う。
 - 4ブロックの通常進行は `godot --headless --path . --script res://tests/playtest_campaign.gd` で再試行できる。\
-  `-- 7419 1 2 3 4 5 6 7 8 9` を付けるとシードを比較し、未走破も含む結果を1行ずつJSONで出す。
+  `-- 7419 7420 7421 7422 7423 7424 7425 7426 7427 7428` を付けるとシードを比較し、未走破も含む結果を1行ずつJSONで出す。
+
+必須戦と初戦の警備AIは `godot --headless --path . --script res://tests/test_boss_balance.gd -- --scan` でレベルごとに120戦を比較できる。
+固定シードと指定装備での勝数であり、プレイヤー全体の勝率ではない。
 
 4ブロックの実ルール試走は既定で交戦を選ぶ。\
 維持の結末を再現するには、末尾へ `-- --preserve` を付ける。

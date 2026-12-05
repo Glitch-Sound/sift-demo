@@ -1,5 +1,5 @@
 extends SceneTree
-## 同じHPと育成段階でモジュール構成だけを変え、実戦の勝利を比較する。
+## 各レベルで満HP・同シードの対策編成と初期武器寄りの編成を比較する。
 
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
@@ -19,10 +19,10 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var sites: Array = config.campaign.sites.filter(func(site): return int(site.stage) > 0)
 	var failures := 0
+	var scan := OS.get_cmdline_user_args().has("--scan")
 	for index in sites.size():
 		var site: Dictionary = sites[index]
-		var scan := OS.get_cmdline_user_args().has("--scan")
-		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,32,34,36,38],[35,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[7,10],[17,20],[27,30],[],[39,40,43,44,45,46]])[index]
+		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,31,32,33,34,35,36,37,38],[35,36,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[6,7,10],[16,17,20],[26,27,30],[30,32,35,36],[36,37,39,40,44,45,46]])[index]
 		var matches := {}
 		var mismatches := {}
 		for level in levels:
@@ -30,14 +30,23 @@ func _run() -> void:
 			mismatches[level] = _wins(config,site,level,false)
 		if index < 3:
 			var cap := (index+1)*10
-			if int(matches[cap-3]) < 30 or int(mismatches[cap]) > 24:
+			if int(matches[cap-4]) >= TRIALS / 2 or int(matches[cap-3]) < TRIALS / 2 or int(mismatches[cap]) > TRIALS / 5:
 				push_error("第%dブロックの相性による難易度差で想定を外れた" % (index+1))
 				failures += 1
+		elif index == 3:
+			if int(matches[30]) >= TRIALS / 2 or int(matches[32]) < TRIALS / 2 or int(mismatches[36]) < TRIALS / 2:
+				push_error("文明維持AIは対策ありLv32付近、なしLv36付近が目安")
+				failures += 1
 		elif index == 4:
-			if int(matches[40]) < 30 or int(mismatches[43]) > 24 or maxi(int(mismatches[45]),int(mismatches[46])) < 30:
+			if int(matches[40]) < TRIALS / 2 or int(mismatches[44]) > TRIALS / 5 or maxi(int(mismatches[45]),int(mismatches[46])) < TRIALS / 2:
 				push_error("最終戦のLv40とLv45付近の難易度差で想定を外れた")
 				failures += 1
 		print(JSON.stringify({"boss":site.name,"fit":matches,"poor":mismatches}))
+	var guard := [_guard_wins(config,1,false),_guard_wins(config,3,false),_guard_wins(config,4,false),_guard_wins(config,1,true)]
+	if guard[0] > TRIALS / 5 or guard[1] >= TRIALS / 2 or guard[2] < TRIALS / 4 or guard[3] < TRIALS / 2:
+		push_error("本編の高出力警備AIは初期武器寄りLv4、攻撃調整ありLv1が目安")
+		failures += 1
+	print(JSON.stringify({"boss":"高出力警備AI","initial_lv1":guard[0],"initial_lv3":guard[1],"initial_lv4":guard[2],"fit_lv1":guard[3]}))
 	print("編成別ボス検証: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
 
@@ -75,11 +84,34 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool) -> i
 		game.maintenance = START_ENERGY
 		if not game.start_battle(site.group,int(site.stage) == 5,site):
 			continue
-		var battle := game.combat
-		for _step in 2400:
-			if not battle.result.is_empty():
-				break
-			battle.step()
-		if battle.result == "win":
-			wins += 1
+		wins += int(_victory(game.combat))
 	return wins
+
+# REQ-045-S03 : 本編設定でも初期メンバーと取得可能な初期モジュールを使う。
+func _guard_wins(config: Dictionary, level: int, fitted: bool) -> int:
+	var wins := 0
+	for trial in TRIALS:
+		var game := Session.new(config,7419+trial)
+		for member in ["pulse","patch"]:
+			game.recruited.append(member)
+			if member == "patch":
+				game.grant("cutter",member)
+			game._init_character(member)
+			game.active.append(member)
+		for member in game.active:
+			game._levels[member] = level
+			game.hp[member] = int(game.stats(member).hp)
+		if fitted:
+			game.grant("force","sift")
+			game.protocols.pulse = [{"target":"enemy","action":"skill:surge"}]
+		game.position = Vector2i(4,3)
+		if game.interact():
+			wins += int(_victory(game.combat))
+	return wins
+
+func _victory(battle: Variant) -> bool:
+	for _step in 2400:
+		if not battle.result.is_empty():
+			break
+		battle.step()
+	return battle.result == "win"

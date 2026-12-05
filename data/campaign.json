@@ -23,13 +23,38 @@
     "34,87": {"title":"継承試験の記録","body":"管理者を変更\n選別基準は前任の設定を引き継いだ"},
     "13,82": {"title":"保全対象の追記申請","body":"申請理由：いつか必要になるかもしれない\n不採用：必要となる時期を算定できず"}
   },
+  "battle_profiles": {
+    "accuracy": {"enemy":78,"luck_per_point":0.35},
+    "characters": {
+      "sift": {"hp":24,"attack":22,"armor":10,"speed":15,"luck":9,"growth":{"hp":1.35,"attack":1.25,"armor":0.55,"speed":0.55,"luck":0.5}},
+      "patch": {"hp":19,"attack":8,"armor":23,"speed":13,"luck":24,"growth":{"hp":1.38,"attack":0.8,"armor":0.83,"speed":0.55,"luck":0.85}},
+      "pulse": {"hp":14,"attack":23,"armor":8,"speed":25,"luck":16,"growth":{"hp":1.24,"attack":1.4,"armor":0.48,"speed":0.9,"luck":0.7}},
+      "prism": {"hp":13,"attack":24,"armor":8,"speed":16,"luck":22,"growth":{"hp":1.18,"attack":1.43,"armor":0.45,"speed":0.63,"luck":0.86}},
+      "bulwark": {"hp":27,"attack":12,"armor":25,"speed":8,"luck":14,"growth":{"hp":1.42,"attack":0.77,"armor":1.18,"speed":0.43,"luck":0.58}},
+      "relay": {"hp":18,"attack":9,"armor":22,"speed":24,"luck":15,"growth":{"hp":1.25,"attack":0.75,"armor":1.06,"speed":0.88,"luck":0.62}},
+      "echo": {"hp":13,"attack":16,"armor":8,"speed":23,"luck":24,"growth":{"hp":1.18,"attack":1.06,"armor":0.54,"speed":0.88,"luck":1.02}},
+      "drift": {"hp":22,"attack":14,"armor":8,"speed":27,"luck":11,"growth":{"hp":1.4,"attack":1.05,"armor":0.48,"speed":1.04,"luck":0.54}},
+      "null": {"hp":16,"attack":24,"armor":25,"speed":11,"luck":8,"growth":{"hp":1.22,"attack":1.38,"armor":1.16,"speed":0.54,"luck":0.49}}
+    },
+    "enemies": {
+      "scout": {"hp":12,"attack":9,"armor":3,"speed":14,"luck":16},
+      "runner": {"hp":14,"attack":12,"armor":4,"speed":21,"luck":10},
+      "drone": {"hp":14,"attack":16,"armor":6,"speed":10,"luck":17},
+      "guard": {"hp":24,"attack":24,"armor":22,"speed":19,"luck":7},
+      "patrol": {"hp":28,"attack":18,"armor":19,"speed":9,"luck":8},
+      "ai": {"hp":25,"attack":20,"armor":18,"speed":29,"luck":25},
+      "inheritance": {"hp":29,"attack":25,"armor":30,"speed":22,"luck":20},
+      "sentinel": {"hp":20,"attack":9,"armor":20,"speed":6,"luck":15},
+      "warden": {"hp":22,"attack":15,"armor":12,"speed":17,"luck":22}
+    }
+  },
   "new_units": {
-    "prism": {"name":"PRISM","call":"照準ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":21,"attack":3,"armor":1,"speed":8,"luck":4,"growth":{"hp":2,"attack":1.5,"armor":0.5,"speed":0.5,"luck":1},"skill":"","intro":"光学照準で遮蔽物の先の動きを捉える"},
-    "bulwark": {"name":"BULWARK","call":"防護ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":30,"attack":2,"armor":4,"speed":4,"luck":1,"growth":{"hp":3,"attack":1,"armor":1,"speed":0.4,"luck":0.4},"skill":"","intro":"厚い外装で損傷に耐え、仲間の退路を支える"},
-    "relay": {"name":"RELAY","call":"中継ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":24,"attack":2,"armor":2,"speed":7,"luck":5,"growth":{"hp":2,"attack":1,"armor":0.6,"speed":0.6,"luck":1},"skill":"","intro":"途切れた通信経路をつなぎ、遠くの味方と同期する"},
-    "echo": {"name":"ECHO","call":"信号ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":22,"attack":3,"armor":1,"speed":9,"luck":5,"growth":{"hp":2,"attack":1.4,"armor":0.5,"speed":0.7,"luck":0.8},"skill":"","intro":"残響に混じる信号から次の動きを見抜く"},
-    "drift": {"name":"DRIFT","call":"偵察ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":20,"attack":4,"armor":1,"speed":10,"luck":3,"growth":{"hp":2,"attack":1.5,"armor":0.4,"speed":0.75,"luck":0.8},"skill":"","intro":"素早く廃墟を横切り、進める道を探す"},
-    "null": {"name":"NULL","call":"遮断ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","hp":26,"attack":3,"armor":3,"speed":6,"luck":2,"growth":{"hp":2.5,"attack":1.25,"armor":0.8,"speed":0.5,"luck":0.5},"skill":"","intro":"外からの干渉を断ち、クラスタの通信を守る"}
+    "prism": {"name":"PRISM","call":"照準ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"光学照準で遮蔽物の先の動きを捉える"},
+    "bulwark": {"name":"BULWARK","call":"防護ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"厚い外装で損傷に耐え、仲間の退路を支える"},
+    "relay": {"name":"RELAY","call":"中継ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"途切れた通信経路をつなぎ、遠くの味方と同期する"},
+    "echo": {"name":"ECHO","call":"信号ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"残響に混じる信号から次の動きを見抜く"},
+    "drift": {"name":"DRIFT","call":"偵察ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"素早く廃墟を横切り、進める道を探す"},
+    "null": {"name":"NULL","call":"遮断ユニット","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"外からの干渉を断ち、クラスタの通信を守る"}
   },
   "new_items": {
     "precision_edge": {"name":"精密切断刃","catalog_family":"blade","kind":"gear","cost":2,"stat":"power","value":3,"weapon":{"attribute":"cut","reach":3,"hits":2},"effect":"delay"},
@@ -488,11 +513,11 @@
     {"at":[15,90],"stage":4}
   ],
   "sites": [
-    {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":240,"attack":19,"armor":18},"xp_bonus":16},
-    {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":420,"attack":29,"armor":35},"xp_bonus":42},
-    {"at":[50,76],"name":"配給統制AI","kind":"relay","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":585,"attack":38,"armor":47},"xp_bonus":50},
-    {"at":[24,74],"name":"文明維持AI","kind":"probe","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":520,"attack":41,"armor":37},"xp_bonus":42},
-    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":850,"attack":48,"armor":53},"xp_bonus":0},
+    {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":82,"attack":30,"armor":45,"speed":49,"luck":23},"xp_bonus":16},
+    {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":84,"attack":46,"armor":61,"speed":21,"luck":67},"xp_bonus":42},
+    {"at":[50,76],"name":"配給統制AI","kind":"relay","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":87,"attack":56,"armor":70,"speed":57,"luck":26},"xp_bonus":50},
+    {"at":[24,74],"name":"文明維持AI","kind":"probe","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":80,"attack":60,"armor":75,"speed":65,"luck":77},"xp_bonus":42},
+    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":95,"attack":54,"armor":88,"speed":46,"luck":86},"xp_bonus":0},
     {"at":[4,21],"name":"生活電力監視AI","kind":"optional","intro":"居住区に残る電力の利用を監視する","stage":0,"group":["sentinel"],"enemy_scale":1.05,"reward":["mesh"],"xp_bonus":7},
     {"at":[17,17],"name":"生活路封鎖AI","kind":"optional","intro":"旧居住区の生活路を封鎖する","stage":0,"group":["warden"],"enemy_scale":1.08,"reward":["coil"],"xp_bonus":7},
     {"at":[46,40],"name":"居住外縁巡回AI","kind":"optional","intro":"居住圏の境目を無人で巡回する","stage":0,"group":["patrol"],"enemy_scale":1.04,"reward":["repair_cache"],"xp_bonus":7},
@@ -515,9 +540,9 @@
   ],
   "xp_after_10": [8,8,8,8,9,9,9,9,10,10,10,10,11,11,11,11,12,12,12,12,13,13,13,13,14,14,14,14,15,15,15,15,16,16,16,16,17,17,17,17],
   "rematches": [
-    {"name":"居住認証AI・再起動","group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":735,"attack":47,"armor":45},"xp_bonus":85,"reward":["phase_lance"]},
-    {"name":"生産配分AI・再起動","group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":660,"attack":44,"armor":42},"xp_bonus":80,"reward":["flux_core"]},
-    {"name":"配給統制AI・再起動","group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":580,"attack":41,"armor":39},"xp_bonus":75,"reward":["reinforced_mesh"]},
-    {"name":"高出力警備AI・リミッター解除","group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":850,"attack":56,"armor":53},"xp_bonus":100,"reward":["phase_lance","flux_core"]}
+    {"name":"居住認証AI・再起動","group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":93,"attack":51,"armor":79,"speed":88,"luck":38},"xp_bonus":85,"reward":["phase_lance"]},
+    {"name":"生産配分AI・再起動","group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":87,"attack":47,"armor":74,"speed":51,"luck":73},"xp_bonus":80,"reward":["flux_core"]},
+    {"name":"配給統制AI・再起動","group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":90,"attack":44,"armor":69,"speed":72,"luck":38},"xp_bonus":75,"reward":["reinforced_mesh"]},
+    {"name":"高出力警備AI・リミッター解除","group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":95,"attack":62,"armor":88,"speed":84,"luck":44},"xp_bonus":100,"reward":["phase_lance","flux_core"]}
   ]
 }

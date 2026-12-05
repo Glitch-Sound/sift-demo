@@ -1034,6 +1034,12 @@ func _check_unit_catalog() -> void:
 	var defense := screen.find_child("CatalogDefenseAttribute",true,false) as Label
 	_expect(attack != null and defense != null and attack.text == "貫通" and defense.text == "貫通"
 		and is_equal_approx(attack.global_position.x,defense.global_position.x),"攻撃属性と耐属性の値を同じ列に表示する")
+	var enemy_stats := screen.find_child("UnitStats",true,false) as VBoxContainer
+	var base_enemy: Dictionary = game.data.enemies.sentinel
+	if _expect(enemy_stats != null,"撃破した敵も5能力をグラフで確認できる"):
+		var probe := enemy_stats.get_node("VIT/Bar") as ProgressBar
+		_expect(probe.max_value == 100 and probe.value == roundi(float(base_enemy.hp)*float(game.data.campaign.site_index["4,21"].enemy_scale)),
+			"名前付きの敵を実戦時の値と共通の100尺度で出す")
 	await _capture("unit-catalog-ai")
 	screen.game = game
 	screen._collection_open = ""

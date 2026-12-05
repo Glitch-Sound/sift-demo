@@ -1865,8 +1865,12 @@ func _test_action_miss() -> void:
 			and second.damage > 0 and battle.result.is_empty(),
 			"単一ラウンドの偶発的な外れで逃走せず、同じシードは同じ結果になる")
 
-# REQ-040-S02
+# REQ-040-S02 / REQ-040-S03
 func _test_action_effect() -> void:
+	_expect(combat_script.adjusted_percent(78,14,{"luck_per_point":0.35}) == 83
+		and combat_script.adjusted_percent(78,4,{"luck_per_point":0.35}) == 79
+		and combat_script.adjusted_percent(95,30,{"luck_per_point":0.35}) == 100,
+		"小数のLUK補正を丸めて加算し、成功率を100以下に制限する")
 	var config := _data()
 	if not config.has("reliability"):
 		_expect(false,"成功率の調整値が必要")

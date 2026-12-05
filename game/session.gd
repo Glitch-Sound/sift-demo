@@ -1177,15 +1177,16 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		elif group.count(key) > 1:
 			title = "%s %02d" % [title,index+1]
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
-		var maximum := maxi(1,int(primary.get("hp",roundi(float(def.hp)*scale))))
+		var values := Combat.enemy_stats(def,primary,scale,data.has("campaign"))
+		var maximum := int(values.hp)
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":int(primary.get("attack",roundi(float(def.attack)*scale))),"armor":int(primary.get("armor",roundi(float(def.armor)*scale))),"speed":int(def.speed),
+			"attack":values.attack,"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":def.get("attack_attribute",""),"armor_attribute":def.get("armor_attribute",""),
 			"machine":def.get("machine",true),
-			"luck":int(def.luck),"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
+			"luck":values.luck,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
 	_battle_pool = maintenance
 	_boss_battle = is_boss
