@@ -39,6 +39,13 @@ func _run() -> void:
 	game.discovered[point] = true
 	screen._render()
 	await _frames()
+	screen._interact()
+	await _frames()
+	var decline := screen.find_child("DeclineBoss",true,false) as Button
+	if _expect(decline != null and _text_present("居住認証AI") and _text_present("このAIを倒すと次のブロックへ進める"),"境界にいる必須AIの交戦確認を開く"):
+		await _capture("block-guard")
+		decline.pressed.emit()
+		await _frames()
 	var before := game.maintenance
 	var locked := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
 	if _expect(locked != null and locked.tooltip_text.contains("未開通"),"ゲートは地図で未開通と判別できる"):

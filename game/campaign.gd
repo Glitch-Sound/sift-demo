@@ -22,8 +22,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			or not layout.get("sites") is Array or not layout.get("gates") is Array or not layout.get("xp_after_10") is Array:
 		return _error("4ブロック、ボス、ゲート、追加経験値を指定する")
 	var world: Array = []
+	# 単独区画のAIは残し、4ブロック版のAIだけを指定地点へ置く。
 	for y in SIDE:
-		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).rpad(SIDE,"#"))
+		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).replace("A",".").rpad(SIDE,"#"))
 	var data := base.duplicate(true)
 	var config: Dictionary = layout.duplicate(true)
 	var narrative: Variant = config.get("narrative")
@@ -152,13 +153,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 				or not _int_between(gate.get("stage"),1,4):
 			return _error("ゲートは空いた通路に置き、開通する段階を指定する: %s" % key)
 		gates[key] = int(gate.stage)
-	if not _block_crossings_valid(world,gates):
-		return _error("ブロックの境界は進行ゲート1〜3だけで順に接続する")
-	for row in range(SIDE):
-		for column in range(SIDE):
-			var point := Vector2i(column,row)
-			if _tile(world,point) == "A" and not sites.has(_key(point)):
-				return _error("旧区画の最終AIマスを進行用のボスに割り当てる")
+	if not _block_crossings_valid(world,gates,required):
+		return _error("ブロックの境界は手前の必須AIと先の進行ゲート1〜3だけで順に接続する")
 	var relocations: Variant = config.get("relocated_recruits")
 	if not relocations is Dictionary:
 		return _error("旧区画の加入地点を指定する")
@@ -475,7 +471,7 @@ static func _profile_error(profile: Variant, data: Dictionary) -> String:
 				return "演算資源の取得条件が不正"
 	return ""
 
-static func _block_crossings_valid(world: Array, gates: Dictionary) -> bool:
+static func _block_crossings_valid(world: Array, gates: Dictionary, required: Dictionary) -> bool:
 	var crossings := {}
 	for offset in SIDE:
 		for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
@@ -488,9 +484,9 @@ static func _block_crossings_valid(world: Array, gates: Dictionary) -> bool:
 			var stage := mini(left,right)
 			if absi(left-right) != 1 or crossings.has(stage):
 				return false
-			var first := int(gates.get(_key(seam),0))
-			var second := int(gates.get(_key(next),0))
-			if not ((first == stage and second == 0) or (second == stage and first == 0)):
+			var source := seam if left == stage else next
+			var destination := next if source == seam else seam
+			if source != required.get(stage) or gates.has(_key(source)) or int(gates.get(_key(destination),0)) != stage:
 				return false
 			crossings[stage] = true
 	return crossings.size() == 3

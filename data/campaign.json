@@ -257,10 +257,10 @@
         "76,29": {"name":"配線制御ノード","connection_cost":3,"recruit":""},
         "82,41": {"name":"下層連絡ノード","connection_cost":4,"recruit":""},
         "51,26": {"name":"照準校正ノード","connection_cost":3,"recruit":"prism"},
-        "63,36": {"name":"防護試験ノード","connection_cost":3,"recruit":"bulwark"},
+        "63,36": {"name":"迂回配線ノード","connection_cost":3,"recruit":""},
         "96,46": {"name":"断線監視ノード","connection_cost":3,"recruit":"relay"},
         "67,44": {"name":"制御南端ノード","connection_cost":3,"recruit":""},
-        "87,26": {"name":"迂回配線ノード","connection_cost":3,"recruit":""}
+        "87,26": {"name":"防護試験ノード","connection_cost":3,"recruit":"bulwark"}
       },
       "archives": {
         "54,22": ["repair_cache"],
@@ -475,13 +475,13 @@
   "gates": [
     {"at":[50,2],"stage":1},
     {"at":[76,50],"stage":2},
-    {"at":[50,76],"stage":3},
+    {"at":[49,76],"stage":3},
     {"at":[15,90],"stage":4}
   ],
   "sites": [
-    {"at":[17,1],"name":"居住認証AI","kind":"relay","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":240,"attack":19,"armor":18},"xp_bonus":16},
-    {"at":[76,24],"name":"生産配分AI","kind":"relay","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":420,"attack":29,"armor":35},"xp_bonus":42},
-    {"at":[60,76],"name":"配給統制AI","kind":"relay","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":585,"attack":38,"armor":47},"xp_bonus":50},
+    {"at":[49,2],"name":"居住認証AI","kind":"relay","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":240,"attack":19,"armor":18},"xp_bonus":16},
+    {"at":[76,49],"name":"生産配分AI","kind":"relay","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":420,"attack":29,"armor":35},"xp_bonus":42},
+    {"at":[50,76],"name":"配給統制AI","kind":"relay","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":585,"attack":38,"armor":47},"xp_bonus":50},
     {"at":[24,74],"name":"文明維持AI","kind":"probe","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":520,"attack":41,"armor":37},"xp_bonus":42},
     {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":780,"attack":48,"armor":50},"xp_bonus":0},
     {"at":[4,21],"name":"生活電力監視AI","kind":"optional","stage":0,"group":["sentinel"],"enemy_scale":1.05,"reward":["mesh"],"xp_bonus":7},

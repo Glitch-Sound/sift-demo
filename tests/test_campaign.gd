@@ -98,6 +98,9 @@ func _check_invalid_config(base: Dictionary) -> void:
 	broken.sites.pop_back()
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"各ブロックの専用戦闘数が不足すると拒否する")
 	broken = layout.duplicate(true)
+	broken.sites[0].at = [17,1]
+	_expect(String(Campaign.compose(base,broken).error).contains("手前の必須AI"),"境界から離れた必須AIを拒否する")
+	broken = layout.duplicate(true)
 	broken.sites[0].group = ["unknown_enemy"]
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"不明なボス編成を拒否する")
 	broken = layout.duplicate(true)
@@ -163,6 +166,10 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 		if stage == 4:
 			_expect(game.region_at(goal).compute.chest_amount == 1,"監査戦前は通常の調整値を読む")
 		var gate := _point(gates[index].at) if index < gates.size() else Vector2i(-1,-1)
+		if stage < 4:
+			_expect(game.sector_number(goal) == stage and game.sector_number(gate) == stage+1
+				and (goal-gate).length_squared() == 1,
+				"ブロックの唯一の境界通路を手前側の必須AIが塞ぐ: %d" % stage)
 		var near := Vector2i(-1,-1)
 		if index < gates.size():
 			near = _walk_to_side(game,gate)
@@ -512,7 +519,8 @@ func _check_roster_routes(config: Dictionary) -> void:
 func _check_level_and_rematches(config: Dictionary) -> void:
 	_expect(config.campaign.blocks.map(func(block): return int(block.level_cap)) == [10,20,30,50], "区画レベル上限は10、20、30、50")
 	var game := Session.new(config,int(config.seed))
-	var first := Vector2i(17,1)
+	var major := _staged(config.campaign.sites)
+	var first := _point(major[0].at)
 	game._cleared_sites[first] = true
 	_expect(game.encounter_site(first).is_empty(),"解除前は撃破した認証ボスが復活しない")
 	game.campaign_stage = 4
@@ -522,7 +530,7 @@ func _check_level_and_rematches(config: Dictionary) -> void:
 		game.recruited.append(unit)
 		game._init_character(unit)
 		game.active.append(unit)
-	for point in [first,Vector2i(76,24),Vector2i(60,76),Vector2i(4,3)]:
+	for point in [first,_point(major[1].at),_point(major[2].at),Vector2i(4,3)]:
 		game.position = point
 		_expect(game.interact() and game.try_retreat() and _confirm(game) and not game.encounter_site(point).is_empty(),
 			"逃走後も復活した強敵には挑戦できる")

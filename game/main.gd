@@ -1401,6 +1401,8 @@ func _encounter_confirmation() -> void:
 		_wrap(panel,post.clue,17,AMBER)
 	else:
 		var site := game.encounter_site(game.position)
+		if site.get("kind") == "relay":
+			_wrap(panel,"このAIを倒すと次のブロックへ進める",16,MUTED).name = "BlockGuardHint"
 		if site.get("kind") == "capstone":
 			_wrap(panel,"解放　%s / %s" % [game.data.characters[site.unit].name,_passive_text(game.data.campaign.capstones[site.unit])],15,ACCENT)
 		if game.analysis_ready():

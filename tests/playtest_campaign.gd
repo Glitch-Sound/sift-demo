@@ -8,10 +8,10 @@ const Expedition := preload("res://tests/expedition_route.gd")
 class Route extends Expedition:
 	const DIRS := [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]
 	const MAIN_PATH := [
-		[Vector2i(41,2),Vector2i(58,8),Vector2i(68,16),Vector2i(76,24)],
-		[Vector2i(76,29),Vector2i(82,41),Vector2i(76,58),Vector2i(81,70),Vector2i(59,76),Vector2i(60,76)],
-		[Vector2i(43,78),Vector2i(35,68),Vector2i(24,74)],
-		[Vector2i(24,76),Vector2i(17,87),Vector2i(8,90)]
+		[Vector2i(41,2),Vector2i(58,8),Vector2i(68,16),Vector2i(76,29),Vector2i(82,41)],
+		[Vector2i(76,58),Vector2i(81,70),Vector2i(59,76)],
+		[Vector2i(43,78),Vector2i(35,68)],
+		[Vector2i(24,76),Vector2i(17,87)]
 	]
 	const LEVEL_TARGETS := [16,26,29,40]
 	var fights := []
@@ -34,7 +34,8 @@ class Route extends Expedition:
 		if game.underway and not _return():
 			return false
 		_fit_first_relay()
-		if not _prepare(Vector2i(17,1),7) or not _take_boss_route(Vector2i(17,1)) or not _fight_site():
+		var first := _site_position(1)
+		if not _prepare(first,7) or not _take_boss_route(first) or not _fight_site():
 			return false
 		# 最初の認証後、次の中継地点まで余力がなければ手動で補充する。
 		if game.position != game.registered_base and game.maintenance < _path(MAIN_PATH[0][0]).size()*game.move_cost() + 30:
@@ -42,7 +43,7 @@ class Route extends Expedition:
 				return false
 		for index in MAIN_PATH.size():
 			var route: Array = MAIN_PATH[index]
-			for node: Vector2i in route.slice(0,-1):
+			for node: Vector2i in route:
 				if not _navigate(node) or not _checkpoint():
 					return false
 				_improve_equipment()
@@ -52,9 +53,10 @@ class Route extends Expedition:
 				if game.maintenance_limit() < energy_target:
 					if not _fit_energy(energy_target) or not _navigate(_adjacent_floor()) or not _return():
 						return false
-			if not (index == MAIN_PATH.size()-1 and preserve) and not _prepare(route.back(),LEVEL_TARGETS[index]):
+			var target := _site_position(index+2)
+			if not (index == MAIN_PATH.size()-1 and preserve) and not _prepare(target,LEVEL_TARGETS[index]):
 				return false
-			if not _take_boss_route(route.back()):
+			if not _take_boss_route(target):
 				return false
 			if index == MAIN_PATH.size()-1 and preserve:
 				return game.preserve_system() and game.completed
@@ -63,6 +65,12 @@ class Route extends Expedition:
 			if index < MAIN_PATH.size()-1 and game.underway and game.maintenance < 90 and not _return():
 				return false
 		return game.completed
+
+	func _site_position(stage: int) -> Vector2i:
+		for site in game.data.campaign.sites:
+			if int(site.stage) == stage:
+				return Vector2i(int(site.at[0]),int(site.at[1]))
+		return Vector2i(-1,-1)
 
 	func _fit_energy(target: int) -> bool:
 		var budget := game.capacity_budget()
