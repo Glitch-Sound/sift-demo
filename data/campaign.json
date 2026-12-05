@@ -154,7 +154,7 @@
     {"at":[76,24],"name":"制御認証リレー","kind":"relay","stage":2,"group":["ai","warden"],"enemy_scale":1.15,"min_party":3},
     {"at":[60,76],"name":"搬送認証リレー","kind":"relay","stage":3,"group":["ai","warden"],"enemy_scale":1.28,"min_party":3},
     {"at":[24,74],"name":"旧人類 AI：初戦","kind":"probe","stage":4,"group":["ai","warden"],"enemy_scale":1.42,"min_party":3},
-    {"at":[8,90],"name":"旧人類 AI","kind":"final","stage":5,"group":["ai","warden"],"enemy_scale":1.60,"min_party":3},
+    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":1.60,"min_party":3},
     {"at":[4,21],"name":"旧配電監視機","kind":"optional","stage":0,"group":["sentinel"],"enemy_scale":1.05,"reward":["mesh"]},
     {"at":[17,17],"name":"導管制圧機","kind":"optional","stage":0,"group":["warden"],"enemy_scale":1.08,"reward":["coil"]},
     {"at":[46,40],"name":"外周巡回機","kind":"optional","stage":0,"group":["patrol"],"enemy_scale":1.04,"reward":["repair_cache"]},

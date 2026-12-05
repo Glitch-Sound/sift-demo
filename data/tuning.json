@@ -125,6 +125,7 @@
     "guard": {"footprint":[4,3],"name":"高出力警備機","hp":21,"attack":12,"attack_power":2,"armor":6,"speed":10,"luck":0},
     "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2},
     "ai": {"footprint":[5,5],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5},
+    "inheritance": {"footprint":[5,5],"name":"継承システム","hp":248,"attack":18,"attack_power":5,"armor":15,"speed":6,"luck":4},
     "sentinel": {"footprint":[3,4],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2},
     "warden": {"footprint":[3,5],"name":"中枢警備機","hp":42,"attack":12,"attack_power":4,"armor":5,"speed":8,"luck":3}
   },

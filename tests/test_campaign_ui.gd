@@ -70,6 +70,7 @@ func _run() -> void:
 		done.pressed.emit()
 		await _frames()
 		_expect(game.story_notice.is_empty(),"確認後は探索へ戻る")
+	await _check_inheritance_choices()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
 
@@ -104,3 +105,41 @@ func _capture(name: String) -> void:
 func _frames() -> void:
 	for _frame in range(3):
 		await process_frame
+
+# REQ-049-S01
+func _check_inheritance_choices() -> void:
+	var game := screen.game
+	var site: Dictionary = game.data.campaign.sites.filter(func(row): return row.kind == "final")[0]
+	game.position = Vector2i(int(site.at[0]),int(site.at[1]))
+	screen._render()
+	await _frames()
+	screen._interact()
+	await _frames()
+	var keep := screen.find_child("PreserveSystem",true,false) as Button
+	var fight := screen.find_child("FightSystem",true,false) as Button
+	var back := screen.find_child("BackInheritance",true,false) as Button
+	if not _expect(keep != null and fight != null and back != null and _text_present("引き継ぎ信号")
+			and _text_present("起動準備が始まっている") and _text_present("補助電力は続く") and _text_present("単独で稼働"),
+			"信号の正体と両方の代償を確認できる"):
+		return
+	_expect(fight.disabled and not keep.disabled and back.has_focus(),"戦闘条件が足りなくても維持を選べ、戻るに初期フォーカスを置く")
+	for member in ["patch","pulse"]:
+		game.recruited.append(member)
+		game._init_character(member)
+		game.active.append(member)
+	screen._render()
+	await _frames()
+	fight = screen.find_child("FightSystem",true,false) as Button
+	back = screen.find_child("BackInheritance",true,false) as Button
+	_expect(fight != null and not fight.disabled,"3体稼働中はどちらの結末も選べる")
+	await _capture("inheritance-choice")
+	back.pressed.emit()
+	await _frames()
+	_expect(not game.completed and game.combat == null,"戻るだけでは結末を決めない")
+	screen._interact()
+	await _frames()
+	keep = screen.find_child("PreserveSystem",true,false) as Button
+	keep.pressed.emit()
+	await _frames()
+	_expect(game.completed and game.ending == "preserved" and _text_present("走破完了：継承"),"維持を選んだ結果を画面に表示する")
+	await _capture("inheritance-preserved")

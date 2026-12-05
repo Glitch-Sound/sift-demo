@@ -22,6 +22,7 @@ class Route extends Expedition:
 	var collected_compute := 0
 	var intake_history := []
 	var sites := []
+	var preserve := false
 
 	func _init(config: Dictionary, seed: int) -> void:
 		super(seed)
@@ -44,7 +45,11 @@ class Route extends Expedition:
 					_allocate_expedition(144 - game.maintenance_limit(),0)
 					if not _navigate(_adjacent_floor()) or not _return():
 						return false
-			if not _prepare(route.back(),LEVEL_TARGETS[index]) or not _navigate(route.back()) or not _fight_site():
+			if not _prepare(route.back(),LEVEL_TARGETS[index]) or not _navigate(route.back()):
+				return false
+			if index == MAIN_PATH.size()-1 and preserve:
+				return game.preserve_system() and game.completed
+			if not _fight_site():
 				return false
 		return game.completed
 
@@ -216,7 +221,7 @@ class Route extends Expedition:
 			game.equip(current.id,member)
 
 	func metrics() -> Dictionary:
-		return {"cleared":game.completed,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
+		return {"cleared":game.completed,"ending":game.ending,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
 			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,
 			"modules":claimed,"compute":collected_compute,"intakes":intake_history,
 			"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
@@ -230,7 +235,9 @@ func _run() -> void:
 		push_error(loaded.get("error","4ブロックを読み込めない"))
 		quit(1)
 		return
-	var seeds := OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	var preserve := args.has("--preserve")
+	var seeds := Array(args).filter(func(arg): return arg != "--preserve")
 	if seeds.is_empty():
 		seeds.append(str(int(loaded.data.seed)))
 	var failed := false
@@ -241,6 +248,7 @@ func _run() -> void:
 			return
 		var seed := int(configured_seed)
 		var route := Route.new(loaded.data.duplicate(true),seed)
+		route.preserve = preserve
 		failed = not route.run() or failed
 		print(JSON.stringify({"seed":seed,"result":route.metrics()}))
 	quit(int(failed))

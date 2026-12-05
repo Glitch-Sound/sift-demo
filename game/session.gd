@@ -19,6 +19,7 @@ var cycles := 0
 var underway := false
 var completed := false
 var campaign_stage := 0
+var ending := ""
 var story_notice := {}
 var _furthest_block := 1
 var _cleared_sites := {}
@@ -133,6 +134,27 @@ func dismiss_story() -> bool:
 	story_notice.clear()
 	return true
 
+## AI撃破後の発信元で、維持と破壊を選べるか返す。
+func can_decide_inheritance() -> bool:
+	return data.has("campaign") and campaign_stage == 4 and _can_explore() and encounter_site(position).get("kind") == "final"
+
+## 発信元の継承システムを残し、戦わずに走破する。
+func preserve_system() -> bool:
+	if not can_decide_inheritance():
+		return _reject("信号の発信元で選択する")
+	_finish_inheritance("preserved")
+	return true
+
+func _finish_inheritance(outcome: String) -> void:
+	ending = outcome
+	campaign_stage = 5
+	completed = true
+	if outcome == "preserved":
+		story_notice = {"title":"走破完了：継承","detail":"一部のノードには補助電力が残った\n廃墟の奥で、新しいAIが起動した"}
+	else:
+		story_notice = {"title":"走破完了：断絶","detail":"引き継ぎ信号は途絶え、次のAIは起動しなかった\n補助電力を失ったノードは、単独で稼働を続けた"}
+	_log(String(story_notice.title))
+
 func _commit_campaign_site() -> void:
 	if _pending_site.is_empty():
 		return
@@ -151,10 +173,10 @@ func _commit_campaign_site() -> void:
 				break
 		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n開通済みのブロックには引き続き帰還できる"}
 	elif stage == 4:
-		story_notice = {"title":"リミッター解除","detail":"最終AIが配下のリミッターを解除した\n旧ブロックに強化個体と新たなアーカイブが出現\n装備を整えるか、そのまま最終AIへ向かうことができる"}
+		story_notice = {"title":"リミッター解除","detail":"旧人類AIは停止した\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\nだが、廃墟の奥からの信号はまだ続いている"}
 	else:
-		completed = true
-		story_notice = {"title":"走破完了","detail":"旧人類AIは停止し、廃域を覆っていた信号が途絶えた"}
+		_finish_inheritance("destroyed")
+		return
 	_log(String(story_notice.title))
 
 ## 未撃破の警備機の定義を返す。該当するマスでなければ空の辞書を返す。
@@ -1130,7 +1152,7 @@ func _settle_battle() -> void:
 		elif _boss_battle:
 			_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance
-	summary = {"result":battle.result,"boss":_boss_battle,"round":battle.round_number,"defeated":defeated,
+	summary = {"result":battle.result,"boss":_boss_battle,"campaign_kind":site.get("kind",""),"round":battle.round_number,"defeated":defeated,
 		"battle_spend":battle_spend,"after_spend":after_spend,
 		"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
 		"capacity_gained":growth.capacity_gained,

@@ -51,3 +51,6 @@ OpenSpec を更新した後は、`npx --no-install openspec update` で生成し
 - 既存の固定10シードの試遊は、ブロック1の旧基準を測る。4ブロックの進行保証は tests/test_campaign.gd が別に扱う。
 - 4ブロックの通常進行は `godot --headless --path . --script res://tests/playtest_campaign.gd` で再試行できる。\
   `-- 7419 1 2 3 4 5 6 7 8 9` を付けるとシードを比較し、未走破も含む結果を1行ずつJSONで出す。
+
+4ブロックの実ルール試走は既定で交戦を選ぶ。\
+維持の結末を再現するには、末尾へ `-- --preserve` を付ける。

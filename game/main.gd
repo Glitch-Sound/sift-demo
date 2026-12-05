@@ -1064,6 +1064,9 @@ func _interact() -> void:
 		_act(game.interact)
 
 func _encounter_confirmation() -> void:
+	if game.can_decide_inheritance():
+		_inheritance_choice()
+		return
 	var panel := _overlay(480,0)
 	var post := game.guard_post(game.position)
 	var boss := post.is_empty()
@@ -1080,6 +1083,28 @@ func _encounter_confirmation() -> void:
 	var fight := _button(actions,"交戦する",_confirm_encounter,"Confirm" + kind,ButtonRole.PRIMARY)
 	fight.disabled = not issue.is_empty()
 	decline.grab_focus()
+
+func _inheritance_choice() -> void:
+	var panel := _overlay(600,0)
+	panel.get_parent().name = "InheritanceChoice"
+	_label(panel,"継承システム",26,TEXT)
+	_wrap(panel,"旧文明を維持するAIを生み出したシステム\n奇妙な信号は、次の管理者を探す引き継ぎ信号だった\nすでに次のAIの起動準備が始まっている",16,TEXT)
+	var descriptions := _column(panel,6)
+	_wrap(descriptions,"残す　一部ノードの補助電力は続くが、次のAIが起動する",15,MUTED)
+	_wrap(descriptions,"壊す　次のAIの起動を止め、ノードは単独で稼働を続ける",15,MUTED)
+	var issue := game.boss_party_issue()
+	if not issue.is_empty():
+		_wrap(panel,"交戦には"+issue,14,AMBER)
+	var actions := _dialog_actions(panel)
+	var back := _button(actions,"戻る",_close_encounter_confirmation,"BackInheritance")
+	_button(actions,"残す",_preserve_inheritance,"PreserveSystem")
+	var fight := _button(actions,"交戦する",_confirm_encounter,"FightSystem",ButtonRole.DANGER)
+	fight.disabled = not issue.is_empty()
+	back.grab_focus()
+
+func _preserve_inheritance() -> void:
+	_encounter_confirm_open = false
+	_act(game.preserve_system)
 
 func _close_encounter_confirmation() -> void:
 	_encounter_confirm_open = false
@@ -2520,8 +2545,11 @@ func _summary() -> void:
 	var panel := _overlay(930,540)
 	panel.get_parent().name = "ReportPanel"
 	var title: String = Combat.RESULTS[report.result]
-	if report.boss and report.result == "win":
-		title = "旧人類 AI 停止"
+	if report.result == "win":
+		if report.get("campaign_kind") == "final":
+			title = "継承システム停止"
+		elif report.boss or report.get("campaign_kind") == "probe":
+			title = "旧人類 AI 停止"
 	var banner := _row(panel,10)
 	_label(banner,title,32,LIME if report.result == "win" else AMBER).name = "BattleResult"
 	var summary := _column(banner,2)

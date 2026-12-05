@@ -51,6 +51,7 @@ func _run() -> void:
 		and game.sector_number(Vector2i(50,50)) == 3 and game.sector_number(Vector2i(49,50)) == 4,
 		"継ぎ目の前後で4ブロックを区別する")
 	_check_route(game,required,gates,optional)
+	_check_preserve(config,required.back())
 	print("4ブロック検証: %s (%d件、失敗%d件)" % ["成功" if failures == 0 else "失敗",checks,failures])
 	quit(0 if failures == 0 else 1)
 
@@ -169,7 +170,7 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 			if stage == 1:
 				_expect(game.stats("sift").xp_next == int(game.data.campaign.xp_after_10[0]),
 					"第2ブロックに入るとLv10の上限が解放され、戻っても維持する")
-	_expect(game.completed and game.campaign_stage == 5,"最終AI戦の精算だけで走破を確定する")
+	_expect(game.completed and game.campaign_stage == 5 and game.get("ending") == "destroyed","継承システムの破壊を精算して走破を確定する")
 
 func _check_wipe(game: Session, site: Vector2i, gate: Vector2i) -> bool:
 	if not _expect(game.interact(),"再挑戦で専用戦闘を開ける"):
@@ -191,6 +192,8 @@ func _cross_both_ways(game: Session, near: Vector2i, gate: Vector2i) -> bool:
 
 func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards := []) -> bool:
 	var before := game.campaign_stage
+	if next_stage == 5 and not _check_final_enemy(game):
+		return false
 	for i in 1000:
 		if game.combat == null:
 			break
@@ -205,7 +208,9 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 	if not _expect(_confirm(game,not guaranteed_rewards.is_empty()) and game.campaign_stage == next_stage,"結果を確定して進行を更新する: %d" % next_stage):
 		return false
 	_expect(game.encounter_site(site).is_empty(),"撃破確定後の専用戦闘は再出現しない")
-	_expect(game.completed == (next_stage == 5),"最終AI以外の勝利では走破しない")
+	_expect(game.completed == (next_stage == 5),"継承システム以外の勝利では走破しない")
+	if next_stage == 5:
+		_expect(game.ending == "destroyed" and String(game.story_notice.detail).contains("単独で稼働"),"破壊の結末を表示する")
 	if not guaranteed_rewards.is_empty():
 		_expect(game.reserve_count() == reserve_before + 1,"任意の強敵の報酬を確定すると予備に入る")
 	_expect(game.story_notice.is_empty() == (before == next_stage),"進行が変わる勝利でだけ物語を通知する")
@@ -331,3 +336,22 @@ func _expect(condition: bool, message: String) -> bool:
 		failures += 1
 		push_error(message)
 	return condition
+
+# REQ-049-S01
+func _check_preserve(config: Dictionary, site: Dictionary) -> void:
+	var game := Session.new(config,int(config.seed))
+	if not _expect(game.has_method("preserve_system"),"継承システムを戦わずに残す選択がある"):
+		return
+	var before := game.maintenance
+	_expect(not game.call("preserve_system") and not game.completed,"無関係なマスでは結末を選べない")
+	game.position = _point(site.at)
+	_expect(not game.call("preserve_system") and game.campaign_stage == 0,"AI撃破前は結末を選べない")
+	game.campaign_stage = 4
+	_expect(game.call("preserve_system") and game.completed and game.campaign_stage == 5 and game.get("ending") == "preserved"
+		and game.combat == null and game.maintenance == before and String(game.story_notice.get("detail","")).contains("新しいAIが起動"),"残す選択で戦闘もエネルギー消費もなく補助電力と次のAIが残る")
+	_expect(not game.call("preserve_system"),"確定した結末を重複して処理しない")
+
+# REQ-049-S02
+func _check_final_enemy(game: Session) -> bool:
+	return _expect(game.combat.enemies[0].key == "inheritance" and game.combat.enemies.all(func(enemy): return enemy.key != "ai"),
+		"後半は旧人類AIの再戦ではなく継承システムと戦う")
