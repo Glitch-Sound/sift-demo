@@ -467,7 +467,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(not copy.text.contains(paren),"案内にカッコ書きを含めない: " + key)
 		var lines := copy.text.split("\n",false)
 		if key == "resources":
-			_expect(copy.text == "総容量を各リソースに配分する\n自分のスタイルに合わせて上限を調整すること\nユニットの加入、またはレベルアップにより総容量が増える",
+			_expect(copy.text == "総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える",
 				"リソース管理の案内は指定の3行で句点を付けない")
 		elif key == "map":
 			_expect(copy.text == "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標",
@@ -476,12 +476,16 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(copy.text == "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる",
 				"演算資源の取得方法、期限、不足時の説明を指定の3行で示す")
 		elif key == "battle":
-			_expect(copy.text == "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること","交戦の1枚目は自動進行と調整を示す")
+			_expect(copy.text == "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる","交戦の1枚目は自動進行と調整を示す")
 		elif key == "retreat":
 			_expect(copy.text == "不利なときは「逃走」を試せる","交戦の2枚目は逃走だけを案内する")
-		else:
-			for line in lines:
-				_expect(not line.contains("。") and not line.strip_edges().is_empty(),"追加の案内は句点を使わず短文を1行に収める: " + key)
+		elif key == "loadout":
+			_expect(copy.text == "左でユニットを選ぶ\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる","稼働開始・待機・装備・例外のスキルと配置の操作条件を区別する")
+		elif key == "tactical":
+			_expect(copy.text == "対象と行動を設定し、プロトコルは上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ","設定内容の編集と枠の変更を区別する")
+		elif key == "nodes":
+			_expect(copy.text == "確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる","未接続で行う現地接続と接続済みで行う操作を区別する")
+		_expect(not copy.text.contains("。"),"コーチマークに句点を付けない: " + key)
 		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
 	var buttons := overlay.find_children("*","Button",true,false)
 	_expect(buttons.size() == 1 and (buttons.front() as Button).text == "OK","案内のボタンはOKだけにする")

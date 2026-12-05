@@ -598,23 +598,23 @@ func _show_coach() -> void:
 		if not _resources_manual:
 			return
 		key = "resources"
-		message = "総容量を各リソースに配分する\n自分のスタイルに合わせて上限を調整すること\nユニットの加入、またはレベルアップにより総容量が増える"
+		message = "総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える"
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif _facilities_open:
 		key = "nodes"
-		message = "ノードへの接続にはネットワーク容量を使う\n接続した現地ノードを帰還先に設定できる"
+		message = "確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる"
 		target_names = ["FacilityStatus_%d_%d" % [game.position.x,game.position.y]]
 		restore = "CloseFacilities"
 	elif _editor and not (_organize or _formation_open or _fusion_open):
 		if _tab == "parts":
 			key = "loadout"
-			message = "左でユニットを選び、稼働する仲間を切り替える\n接続済みノードでは予備品を採用して装備を変えられる"
+			message = "左でユニットを選ぶ\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる"
 			target_names = ["RosterEntry_" + _member]
 			restore = "PartsTab"
 		else:
 			key = "tactical"
-			message = "対象と行動を組み合わせる\nプロトコルは上から順に判定する\nトリガーは条件を満たすと手番を待たずに発動"
+			message = "対象と行動を設定し、プロトコルは上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ"
 			if game.protocols[_member].is_empty():
 				target_names = ["AddLine"]
 			else:
@@ -627,7 +627,7 @@ func _show_coach() -> void:
 			target_names = ["RetreatBattle"]
 		else:
 			key = "battle"
-			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n各ユニットの編成管理で調整すること"
+			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる"
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _overview_open or game.completed
