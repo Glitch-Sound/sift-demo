@@ -1,7 +1,7 @@
 extends RefCounted
 ## 戦闘モジュールの属性、追加効果と表示名を定義する。
 
-const ATTRIBUTES := {"cut":"切断","cyber":"電脳","bullet":"弾丸","impact":"衝突"}
+const ATTRIBUTES := {"cut":"切断","cyber":"電脳","bullet":"貫通","impact":"衝突"}
 const STRONG_AGAINST := {"cut":"cyber","cyber":"bullet","bullet":"impact","impact":"cut"}
 const EFFECTS := {"burn":"延焼","shock":"感電","virus":"ウイルス","delay":"遅延"}
 const DEFAULT_STATUSES := {

@@ -912,6 +912,21 @@ func _check_module_catalog() -> void:
 				"固有情報がないモジュールも1段目を空けて、パラメータは2段目に揃える")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
+	# 本番の収集表示で、武器の属性名を確認する。
+	var known: bool = game._collected_modules.has("scatter")
+	game._collected_modules["scatter"] = true
+	screen._render()
+	await _frames()
+	(screen.find_child("ModuleCategory_scattergun",true,false) as Button).pressed.emit()
+	(screen.find_child("CollectionItem_scatter",true,false) as Button).pressed.emit()
+	await _frames()
+	var piercing := screen.find_child("CollectionModuleFixed",true,false) as Label
+	var setup: Dictionary = game.data.items.scatter.weapon
+	_expect(piercing != null and piercing.text == "属性 貫通 · 範囲 %d · 回数 %d" % [setup.reach,setup.hits],
+		"散弾投射器の属性は貫通と表示する")
+	await _capture("piercing-attribute")
+	if not known:
+		game._collected_modules.erase("scatter")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
 
