@@ -176,8 +176,16 @@ func _check_unlock_controls() -> void:
 	game.position = home
 	game.owned_facilities[other] = true
 	game.connected_facilities[other] = true
+	game.owned_facilities[Vector2i(2,5)] = true
 	screen._open_facilities()
 	await _frames()
+	var status_home := screen.find_child("FacilityStatus_1_1",true,false) as Label
+	var status_other := screen.find_child("FacilityStatus_41_2",true,false) as Label
+	var status_offline := screen.find_child("FacilityStatus_2_5",true,false) as Label
+	if _expect(status_home != null and status_other != null and status_offline != null,"ノード名とは別に接続状態を表示する"):
+		_expect(status_home.text == "接続済み" and status_other.text == "接続済み" and status_offline.text == "未接続"
+			and is_equal_approx(status_home.global_position.x,status_other.global_position.x)
+			and is_equal_approx(status_home.global_position.x,status_offline.global_position.x),"名称、現在地と転送ボタンの差にかかわらず接続状態の左端を揃える")
 	var travel := screen.find_child("FastTravel_41_2",true,false) as Button
 	if _expect(travel != null and not travel.disabled,"接続済みノードの転送ボタンを表示する"):
 		await _capture("fast-travel")

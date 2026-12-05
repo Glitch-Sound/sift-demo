@@ -1198,17 +1198,27 @@ func _facility_panel() -> void:
 	panel.add_child(gap)
 	var list := _scroll(panel)
 	(list.get_parent() as ScrollContainer).custom_minimum_size.y = minf(200,game.owned_facilities.size()*68)
+	var table := GridContainer.new()
+	table.columns = 4
+	table.add_theme_constant_override("h_separation",12)
+	table.add_theme_constant_override("v_separation",7)
+	list.add_child(table)
 	for point: Vector2i in game.owned_facilities:
-		var row := _row(list,10)
 		var connected := game.connected_facilities.has(point)
 		var is_return := point == game.registered_base
-		var status := "接続済み" if connected else "未接続"
-		var item := _column(row,3)
+		var color := LIME if connected else TEXT
+		var item := _column(table,3)
 		item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var here := "　現在地" if point == game.position else ""
-		_label(item,"%s　%s%s" % [game.base_name(point),status,here],16,LIME if connected else TEXT)
-		var reason := game.disconnection_issue(point) if connected else game.connection_issue(point)
+		var title := _label(item,game.base_name(point),16,color)
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		title.tooltip_text = title.text
 		_label(item,"容量 %d" % game.facility_cost(point),14,MUTED).name = "FacilityCost_%d_%d" % [point.x,point.y]
+		var status_column := _column(table,3)
+		_label(status_column,"接続済み" if connected else "未接続",16,color).name = "FacilityStatus_%d_%d" % [point.x,point.y]
+		if point == game.position:
+			_label(status_column,"現在地",14,MUTED)
+		var row := _row(table,8)
+		var reason := game.disconnection_issue(point) if connected else game.connection_issue(point)
 		var verb := "Disconnect" if connected else "Connect"
 		var action := game.disconnect_facility if connected else game.connect_facility
 		var button := _button(row,"解除" if connected else "接続",_act.bind(action.bind(point)),
@@ -1224,7 +1234,7 @@ func _facility_panel() -> void:
 			travel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			travel.tooltip_text = game.travel_issue(point)
 			travel.disabled = not travel.tooltip_text.is_empty()
-		var destination := _row(row,5)
+		var destination := _row(table,5)
 		var register := _item_switch(destination,"FacilityRegister_%d_%d" % [point.x,point.y],
 			game.base_name(point),"帰還先",is_return)
 		register.text = ""
