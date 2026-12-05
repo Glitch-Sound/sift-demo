@@ -885,16 +885,22 @@ func _check_module_catalog() -> void:
 			"配信する全モジュールに系統がある")
 		cutter.pressed.emit()
 		await _frames()
-		var parameters := screen.find_child("CollectionDetailBody",true,false) as Label
+		var list := screen.find_child("CollectionParameterRows",true,false) as VBoxContainer
 		var base: Dictionary = game.data.items.cutter
-		_expect(parameters.text.contains("威力 +%d" % int(base.value)) and
-			not parameters.text.contains("威力 +%d" % (int(base.value)+9)),"合成分を含めない初期パラメータを表示する")
-		drive.pressed.emit()
-		await _frames()
-		var missing := screen.find_child("CollectionItem_clock",true,false) as Button
-		_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
-			and missing.disabled and parameters.text == "取得済みの項目を選ぶ","別の分類に切り替えて前の詳細を消す")
-		await _capture("module-catalog")
+		if _expect(list != null and list.get_child_count() == 1,"ドロップ時の固定値を一覧の1行にする"):
+			var row := list.get_child(0) as PanelContainer
+			var values := row.get_node_or_null("CollectionParameterText") as Label
+			var chance := clampi(int(game.data.reliability.weapon)+int(base.accuracy_bonus),0,100)
+			var expected := "容量 %d  ·  威力 +%d · 基礎%d%%" % [base.cost,base.value,chance]
+			_expect(row.is_visible_in_tree() and values != null and values.text == expected,
+				"説明はなく、ドロップ時の初期パラメータの組だけを表示する")
+			_expect(is_equal_approx(cutter.global_position.y,row.global_position.y),"一覧の最上段を3列で揃える")
+			await _capture("module-catalog")
+			drive.pressed.emit()
+			await _frames()
+			var missing := screen.find_child("CollectionItem_clock",true,false) as Button
+			_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
+				and missing.disabled and not row.is_visible_in_tree(),"分類を切り替えると前の値を残さない")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()

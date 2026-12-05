@@ -22,7 +22,7 @@ const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const COLLECTION_TOOLS := {
-	"modules":["モジュール","package","系統から探し、取得済みのモジュールの初期値を確認"],
+	"modules":["モジュール","package","系統を選び、取得済みのモジュールのドロップ値を確認"],
 	"protocols":["プロトコル","list-ordered","初期設定と、編成管理で設定した行動を記録"],
 	"triggers":["トリガー","zap","編成管理で設定した条件と行動を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
@@ -933,25 +933,35 @@ func _collection_panel() -> void:
 	if classifications != null:
 		_collection_column_title(list_box,"モジュール名")
 	var list := _scroll(list_box)
-	var detail_box := _card(panes,PANEL,EDGE,14)
+	var detail_box := _card(panes,PANEL,EDGE,10 if classifications != null else 14)
 	detail_box.get_parent().name = "CollectionDetail"
 	detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_box.get_parent().size_flags_stretch_ratio = 1.25
 	if classifications != null:
 		_collection_column_title(detail_box,"パラメータ")
 	var detail := _scroll(detail_box)
-	var detail_title := _wrap(detail,"",21,TEXT)
-	detail_title.name = "CollectionDetailTitle"
-	_fit_orientation_control(detail_title,31,55,21,36)
-	var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
-	detail_body.name = "CollectionDetailBody"
-	_fit_orientation_control(detail_body,27,47,17,30)
 	if classifications != null:
-		_module_collection(classifications,list,detail_title,detail_body,rows)
+		detail.name = "CollectionParameterRows"
+		var parameter := PanelContainer.new()
+		parameter.add_theme_stylebox_override("panel",_style(BUTTON_FILL,BUTTON_EDGE,5,1,9))
+		detail.add_child(parameter)
+		var values := _wrap(parameter,"",17,TEXT)
+		values.name = "CollectionParameterText"
+		values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_fit_orientation_control(parameter,37,66,17,27)
+		_fit_orientation_control(values,20,32,17,27)
+		parameter.hide()
+		_module_collection(classifications,list,parameter,values,rows)
 	else:
+		var detail_title := _wrap(detail,"",21,TEXT)
+		detail_title.name = "CollectionDetailTitle"
+		_fit_orientation_control(detail_title,31,55,21,36)
+		var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
+		detail_body.name = "CollectionDetailBody"
+		_fit_orientation_control(detail_body,27,47,17,30)
 		var entries := ButtonGroup.new()
 		for row in rows:
-			_collection_entry(list,entries,detail_title,detail_body,row)
+			_collection_entry(list,entries,row,_show_collection_detail.bind(detail_title,detail_body,row))
 	if rows.is_empty():
 		_wrap(list,"この区画に記録はない",16,MUTED)
 	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
@@ -961,8 +971,8 @@ func _collection_panel() -> void:
 func _collection_column_title(parent: Control, title: String) -> void:
 	_fit_orientation_control(_label(parent,title,16,MUTED),26,43,16,26)
 
-func _collection_entry(list: Control, group: ButtonGroup, title: Label, body: Label, row: Dictionary) -> void:
-	var button := _button(list,row.title,_show_collection_detail.bind(title,body,row),
+func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show: Callable) -> void:
+	var button := _button(list,row.title,show,
 		"CollectionItem_" + str(row.key).validate_node_name())
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.clip_text = true
@@ -973,10 +983,9 @@ func _collection_entry(list: Control, group: ButtonGroup, title: Label, body: La
 	_fit_orientation_control(button,37,66,17,27)
 	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
 
-func _module_collection(classifications: Control, list: Control, title: Label, body: Label, rows: Array[Dictionary]) -> void:
+func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, rows: Array[Dictionary]) -> void:
 	var lists := {}
 	var labels := {}
-	var obtained := {}
 	var entries := ButtonGroup.new()
 	for row in rows:
 		var family: String = row.family
@@ -985,14 +994,12 @@ func _module_collection(classifications: Control, list: Control, title: Label, b
 			group.hide()
 			lists[family] = group
 			labels[family] = row.family_label
-			obtained[family] = false
-		obtained[family] = obtained[family] or row.collected
-		_collection_entry(lists[family],entries,title,body,row)
+		_collection_entry(lists[family],entries,row,_show_module_parameters.bind(parameter,values,row))
 
 	var categories := ButtonGroup.new()
 	for family: String in lists:
 		var label: String = labels[family]
-		var activate := _select_module_category.bind(family,lists,obtained,entries,title,body)
+		var activate := _select_module_category.bind(family,lists,entries,parameter)
 		var button := _button(classifications,label,activate,"ModuleCategory_" + family)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
@@ -1002,8 +1009,7 @@ func _module_collection(classifications: Control, list: Control, title: Label, b
 			button.set_pressed_no_signal(true)
 			activate.call()
 
-func _select_module_category(family: String, lists: Dictionary, obtained: Dictionary,
-		entries: ButtonGroup, title: Label, body: Label) -> void:
+func _select_module_category(family: String, lists: Dictionary, entries: ButtonGroup, parameter: Control) -> void:
 	if lists[family].visible:
 		return
 	for key: String in lists:
@@ -1013,17 +1019,24 @@ func _select_module_category(family: String, lists: Dictionary, obtained: Dictio
 		selected.set_pressed_no_signal(false)
 	var scroll := lists[family].get_parent().get_parent() as ScrollContainer
 	scroll.set_deferred("scroll_vertical",0)
-	title.text = ""
-	body.text = "取得済みの項目を選ぶ" if obtained[family] else "取得後に内容を確認できる"
+	parameter.hide()
+
+func _show_module_parameters(parameter: Control, values: Label, row: Dictionary) -> void:
+	if not row.collected:
+		return
+	# ドロップが固定値の間は、定義の組だけを1行にする。
+	var item: Dictionary = game.data.items[row.key]
+	var effect := _effect_note(item,"",true)
+	if item.has("guard_bonus"):
+		effect += " (−%d)" % item.guard_bonus
+	values.text = "容量 %d  ·  %s" % [item.cost,effect]
+	parameter.show()
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
 		return
 	title.text = row.title
 	match _collection_open:
-		"modules":
-			var item: Dictionary = game.data.items[row.key]
-			body.text = "合成前の初期値\n\n容量 %d\n%s" % [item.cost,_effect_note(item)]
 		"protocols":
 			body.text = _collection_protocol_detail(row.key)
 		"triggers":
