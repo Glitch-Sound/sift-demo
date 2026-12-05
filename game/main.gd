@@ -129,7 +129,7 @@ const PROLOGUE_PARAGRAPHS := [
 	"ある日、廃墟の深部から発せられた|奇妙な信号を受信する",
 	"生存者たちは限られた資源を取捨選択しながら、|その信号の発信源を目指す",
 ]
-const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
+const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","field_log","ai"]
 
 var game: Session
 var _screen: Control
@@ -1087,7 +1087,8 @@ func _map_legend(parent: Control) -> void:
 	var terrain := _row(legend,14)
 	terrain.alignment = BoxContainer.ALIGNMENT_CENTER
 	for kind in MAP_TERRAIN_LEGEND:
-		_map_legend_item(terrain,kind)
+		if kind != "field_log" or game.data.has("campaign"):
+			_map_legend_item(terrain,kind)
 	var locations := _row(legend,20)
 	locations.alignment = BoxContainer.ALIGNMENT_CENTER
 	_map_legend_item(locations,"current","現在地")
@@ -1328,7 +1329,7 @@ func _map_cell_usable(point: Vector2i, tile: String) -> bool:
 	if game.completed:
 		return false
 	if point == game.position:
-		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty()
+		return _can_confirm_encounter() or game.owned_facilities.has(point) or not game.damaged_archive(point).is_empty() or not game.field_log(point).is_empty()
 	var distance := absi(point.x-game.position.x)+absi(point.y-game.position.y)
 	return tile != "#" if distance == 1 else game.developer_destination(point)
 
@@ -1363,6 +1364,8 @@ func _exploration_actions(parent: Control) -> void:
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
 	status.tooltip_text = message
+	if not game.field_log(game.position).is_empty() and game.can_edit("line"):
+		_button(actions,"ログを読む",_interact,"ReadFieldLog")
 
 func _facility_tip(site: Dictionary) -> String:
 	var tip := "\n入ると自動で確保\n接続は現地で行う（容量 %d）" % int(site.connection_cost)
@@ -1635,6 +1638,9 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 		".", "R":
 			kind = "trail"
 			description = "通路"
+			if not game.field_log(point).is_empty():
+				kind = "field_log"
+				description = MapMarkers.STYLE.field_log.name
 		"X", "D":
 			if game.opened.has(point):
 				kind = "trail"
@@ -1743,6 +1749,8 @@ func _campaign_notice() -> void:
 	panel.get_parent().name = "CampaignNotice"
 	_label(panel,game.story_notice.title,25,TEXT)
 	_wrap(panel,game.story_notice.detail,16,MUTED)
+	if game.story_notice.has("capacity_bonus"):
+		_label(panel,"総容量  +%d" % int(game.story_notice.capacity_bonus),19,ACCENT).name = "FieldLogCapacity"
 	var actions := _dialog_actions(panel)
 	_button(actions,"OK",func(): _act(game.dismiss_story),"CloseCampaignNotice",ButtonRole.PRIMARY).grab_focus()
 
@@ -3509,7 +3517,7 @@ func _overview_coordinate(row: Control, title: String, first: int, last: int, va
 func _overview_color(point: Vector2i) -> Color:
 	if not game.map_visible(point):
 		return INK
-	var tint := Color("#556270")
+	var tint := Color("#556270") if game.field_log(point).is_empty() else Color("#a78abf")
 	match game.tile_at(point):
 		"#":
 			return Color("#292e35")

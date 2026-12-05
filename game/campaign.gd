@@ -184,6 +184,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var progression_error := _build_extensions(config,data,world,gates,release_archives)
 	if not progression_error.is_empty():
 		return _error(progression_error)
+	var log_issue := _field_log_issue(config,world,gates,release_archives)
+	if not log_issue.is_empty():
+		return _error(log_issue)
 	var reach_gates := gates.duplicate()
 	for door in config.exterior_gates:
 		reach_gates[_key(door)] = 4
@@ -275,6 +278,21 @@ static func _expand_maze(world: Array, rows: Variant, origin: Vector2i) -> Strin
 			if row[x] != "." or _tile(world,point) != "#":
 				return "既存の通路とイベントの地形を保ち、壁だけを通路に変える: "+_key(point)
 			_put(world,point,".")
+	return ""
+
+static func _field_log_issue(config: Dictionary, world: Array, gates: Dictionary, release_archives: Dictionary) -> String:
+	var logs: Variant = config.get("field_logs")
+	if not logs is Dictionary or not _int_between(config.get("field_log_capacity"),1,999):
+		return "探索ログの地点と容量報酬を指定する"
+	for key in logs:
+		var point := _parse_key(key)
+		var record: Variant = logs[key]
+		if not _inside(point) or _key(point) != key or _tile(world,point) != "." or gates.has(key) \
+				or release_archives.has(key) or config.damaged_index.has(key) or config.exterior_gates.has(point) \
+				or config.get("safe_approaches",[]).has(key):
+			return "探索ログは既存イベントを避けて通路に置く: " + String(key)
+		if not record is Dictionary or not _story_text(record.get("title")) or not _story_text(record.get("body")):
+			return "探索ログの題名と本文を指定する: " + String(key)
 	return ""
 
 static func _story_text(value: Variant) -> bool:

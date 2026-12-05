@@ -23,6 +23,7 @@ var campaign_stage := 0
 var ending := ""
 var unlocked_capstones := {}
 var story_notice := {}
+var _read_field_logs := {}
 var _read_block_intros := {}
 var _furthest_block := 1
 var _cleared_sites := {}
@@ -328,7 +329,7 @@ func budget_minimum() -> Dictionary:
 	required.storage = Capacity.storage_needed(data,reserve_count())
 	return Capacity.minimum_budget(required)
 
-## 初期値、加入分、全ユニットのレベルアップ分を合計した共有容量を返す。
+## 初期値、加入、レベルアップ、探索ログから得た共有容量を返す。
 func total_capacity() -> int:
 	var gained_levels := 0
 	for unit in _levels:
@@ -337,7 +338,7 @@ func total_capacity() -> int:
 	for unit in recruited:
 		if unit != "sift":
 			total += _recruit_bonus(unit)
-	return total
+	return total + _read_field_logs.size()*int(data.get("campaign",{}).get("field_log_capacity",0))
 
 ## 総容量の配分済みの合計を返す。
 func used_capacity() -> int:
@@ -960,7 +961,27 @@ func boss_party_issue() -> String:
 	var required := int(site.get("min_party",fallback))
 	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
 
-## 現在地で警備機または最終 AI との交戦を開始する。
+## 地点に未読の探索ログがあれば返す。
+func field_log(point: Vector2i) -> Dictionary:
+	if _read_field_logs.has(point):
+		return {}
+	return data.get("campaign",{}).get("field_logs",{}).get(_key(point),{})
+
+## 現在地の探索ログを読み、同じ走破で一度だけ共有容量を増やす。
+func read_field_log() -> bool:
+	if not _can_explore():
+		return false
+	var record := field_log(position)
+	if record.is_empty():
+		return _reject("現在地に未読の探索ログがない")
+	var gain: int = int(data.campaign.field_log_capacity)
+	_read_field_logs[position] = true
+	_grow_capacity_budget(gain)
+	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain}
+	_log("探索ログを取得　総容量 +%d" % gain)
+	return true
+
+## 現在地の探索ログを読むか、警備AIまたは固定AIとの交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
@@ -971,6 +992,8 @@ func interact() -> bool:
 			return _reject(issue)
 		if start_battle(site.group,site.kind == "final",site):
 			return true
+	if not field_log(position).is_empty():
+		return read_field_log()
 	var post := guard_post(position)
 	if not post.is_empty() and start_battle([post.enemy],false,{},true):
 		return true

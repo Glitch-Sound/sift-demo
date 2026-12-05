@@ -31,6 +31,7 @@ func _run() -> void:
 	await _check_developer_controls()
 	await _check_map_pan_and_overview()
 	await _capture("block-1")
+	await _check_field_log_ui()
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
 	game.position = point-Vector2i.RIGHT
@@ -631,4 +632,52 @@ func _check_freight_advice() -> void:
 	game.registered_base = home
 	game.connected_facilities.erase(departure)
 	game.owned_facilities.erase(departure)
+	await _frames()
+
+# REQ-057-S03
+func _check_field_log_ui() -> void:
+	var game := screen.game
+	var logs: Dictionary = game.data.campaign.get("field_logs",{})
+	if not _expect(not logs.is_empty(),"探索ログの表示を検証できる"):
+		return
+	var key: String = logs.keys()[0]
+	var xy := key.split(",")
+	var point := Vector2i(int(xy[0]),int(xy[1]))
+	var before := game.position
+	var prior_discovery := game.discovered.duplicate()
+	game.position = point+Vector2i.RIGHT
+	game.discovered.erase(point)
+	screen._render()
+	await _frames()
+	var cell_name := "Tile_%d_%d" % [point.x,point.y]
+	var cell := screen.find_child(cell_name,true,false) as Button
+	_expect(cell != null and cell.tooltip_text.begins_with("未踏"),"発見前はログの図柄を出さない")
+	game.discovered[point] = true
+	screen._render()
+	await _frames()
+	cell = screen.find_child(cell_name,true,false) as Button
+	_expect(cell != null and cell.tooltip_text.begins_with("探索ログ") and cell.text == "≡","発見したログを専用の図柄で表示する")
+	await _capture("field-log-map")
+	game.position = point
+	screen._render()
+	await _frames()
+	var read := screen.find_child("ReadFieldLog",true,false) as Button
+	if _expect(read != null and not read.disabled,"現在地のログを読むボタンが出る"):
+		read.pressed.emit()
+		await _frames()
+		var gain := "+%d" % int(game.data.campaign.field_log_capacity)
+		_expect(_text_present(logs[key].title) and _text_present(logs[key].body) and _text_present("総容量  "+gain),
+			"探索ログの題名、本文、総容量の増加を表示する")
+		await _capture("field-log-message")
+		(screen.find_child("CloseCampaignNotice",true,false) as Button).pressed.emit()
+		await _frames()
+		_expect(screen.find_child("ReadFieldLog",true,false) == null,"読了したログには読むボタンが残らない")
+		game.position = point+Vector2i.RIGHT
+		screen._render()
+		await _frames()
+		cell = screen.find_child(cell_name,true,false) as Button
+		_expect(cell != null and cell.text != "≡","読了したログの図柄は消える")
+	game.position = before
+	game.discovered = prior_discovery
+	screen._render()
 	await _frames()

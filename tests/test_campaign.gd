@@ -21,6 +21,8 @@ func _run() -> void:
 		return
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
+	_check_log_locations(config)
+	_check_read_log(config)
 	_check_invalid_config(original.data)
 	_check_labyrinth(original.data,config)
 	_check_node_spacing(original.data,config)
@@ -681,6 +683,7 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	for block: Dictionary in layout.blocks:
 		block.erase("maze")
+	layout.field_logs = {}
 	var original := Campaign.compose(base,layout)
 	if not _expect(String(original.get("error","")).is_empty(),"追加地形なしの地図を基準にできる"):
 		return
@@ -812,3 +815,59 @@ func _check_freight_passage(original: Dictionary) -> void:
 			if game.position == destination:
 				_expect(game.connect_facility(destination) and game.fast_travel(origin),"到着後は接続して元のノードへ転送できる")
 				_expect(game.disconnect_facility(destination),"再試行用に到着ノードを解除する")
+
+# REQ-057-S01
+func _check_log_locations(config: Dictionary) -> void:
+	var logs: Dictionary = config.campaign.get("field_logs",{})
+	var counts := [0,0,0,0]
+	for key: String in logs:
+		var xy := key.split(",")
+		var point := Vector2i(int(xy[0]),int(xy[1]))
+		counts[Campaign.block_number(point)-1] += 1
+		_expect(config.map[point.y][point.x] == "." and not config.campaign.damaged_index.has(key)
+			and not config.campaign.release_index.has(key) and not config.campaign.gate_index.has(key)
+			and not config.campaign.exterior_gates.has(point),
+			"探索ログは単独で通路に置く: " + key)
+	_expect(counts == [4,4,4,4],"各ブロックに4件の探索ログがある")
+	var empty_ends: Array[String] = []
+	for y in 100:
+		for x in 100:
+			if config.map[y][x] != ".":
+				continue
+			var key := "%d,%d" % [x,y]
+			if logs.has(key) or config.campaign.damaged_index.has(key) or config.campaign.release_index.has(key) 				or config.campaign.gate_index.has(key) or config.campaign.exterior_gates.has(Vector2i(x,y)):
+				continue
+			var exits := 0
+			for direction: Vector2i in DIRECTIONS:
+				var next := Vector2i(x,y)+direction
+				if Rect2i(0,0,100,100).has_point(next) and config.map[next.y][next.x] != "#":
+					exits += 1
+			if exits < 2:
+				empty_ends.append(key)
+	_expect(empty_ends.is_empty(),"本編に空の行き止まりがない: " + str(empty_ends))
+
+# REQ-057-S02
+func _check_read_log(config: Dictionary) -> void:
+	var game: Variant = Session.new(config,int(config.seed))
+	var logs: Dictionary = config.campaign.get("field_logs",{})
+	if logs.is_empty():
+		_expect(false,"探索ログ報酬が定義されている")
+		return
+	var key: String = logs.keys()[0]
+	var xy := key.split(",")
+	var at := Vector2i(int(xy[0]),int(xy[1]))
+	var initial: int = game.total_capacity()
+	var budget: Dictionary = game.capacity_budget()
+	var energy: int = game.maintenance
+	var gain := int(config.campaign.field_log_capacity)
+	_expect(not game.read_field_log() and game.total_capacity() == initial,"離れた場所から読めない")
+	game.position = at
+	_expect(game.read_field_log() and game.total_capacity() == initial+gain
+		and int(game.capacity_budget().hardware)+int(game.capacity_budget().software) == int(budget.hardware)+int(budget.software)+gain
+		and game.maintenance == energy and game.story_notice.detail == logs[key].body
+		and game.story_notice.capacity_bonus == gain,"本文を読み、エネルギーを使わず総容量と予算が増える")
+	game.dismiss_story()
+	game.underway = true
+	_expect(game.return_to_base() and game.total_capacity() == initial+gain,"帰還後も獲得分は残る")
+	game.position = at
+	_expect(not game.read_field_log() and game.total_capacity() == initial+gain,"再訪しても容量は増えない")
