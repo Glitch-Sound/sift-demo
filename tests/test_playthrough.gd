@@ -45,6 +45,7 @@ func _play() -> void:
 		return
 	screen = scene.instantiate() as Control
 	screen.set("_coach_enabled",false)
+	screen.set("_campaign_enabled",false)
 	var onboarding_path := "user://onboarding-test-%s.cfg" % Time.get_ticks_usec()
 	screen.set("_onboarding_path",onboarding_path)
 	root.add_child(screen)

@@ -1,10 +1,10 @@
 #!/bin/sh
-# 実行時エラーや途中終了も検出し、両方の検査が完走した場合だけ成功を返す。
+# 実行時エラーや途中終了も検出し、すべての検査が完走した場合だけ成功を返す。
 set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/sift-check.XXXXXX")
-trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log"; rmdir "$test_dir"' EXIT
+trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log"; rmdir "$test_dir"' EXIT
 
 run_case() {
     test_name=$1
@@ -26,5 +26,7 @@ if grep -q 'SCRIPT ERROR:' "$test_dir/import.log"; then
 fi
 
 run_case rules 'ルール検証: .*失敗 0 件' 1800
+run_case campaign '4ブロック検証: 成功' 1800
+run_case campaign_ui '4ブロック画面: 成功' 1800
 # 長い最終AI戦を最後まで操作しても、残りの画面検証を実行できるようにする。
 run_case playthrough '起動画面から走破: 成功' 3600

@@ -4,6 +4,7 @@ extends RefCounted
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
+const Campaign := preload("res://game/campaign.gd")
 const HOME_OWNER := "party"
 
 var data: Dictionary
@@ -17,6 +18,12 @@ var compute_intake := {}
 var cycles := 0
 var underway := false
 var completed := false
+var campaign_stage := 0
+var story_notice := {}
+var _furthest_block := 1
+var _cleared_sites := {}
+var _battle_site := {}
+var _pending_site := {}
 var owned_facilities := {}
 var connected_facilities := {}
 var recruitment_notice := {}
@@ -89,7 +96,66 @@ func _init(config: Dictionary, run_seed: int) -> void:
 func tile_at(point: Vector2i) -> String:
 	if point.y < 0 or point.y >= data.map.size() or point.x < 0 or point.x >= data.map[point.y].length():
 		return "#"
+	if gate_locked(point):
+		return "L"
+	var campaign: Dictionary = data.get("campaign",{})
+	var key := _key(point)
+	if campaign_stage >= 4 and campaign.get("release_index",{}).has(key):
+		return "C"
+	var site: Dictionary = campaign.get("site_index",{}).get(key,{})
+	if not site.is_empty() and int(site.get("min_stage",0)) > campaign_stage:
+		return "."
 	return data.map[point.y][point.x]
+
+## 座標の所属ブロックを返す。従来の試験シナリオは1を返す。
+func sector_number(point: Vector2i) -> int:
+	return Campaign.block_number(point) if data.has("campaign") else 1
+
+## 進行で開くゲートが、現在の段階では閉じているかを返す。
+func gate_locked(point: Vector2i) -> bool:
+	return int(data.get("campaign",{}).get("gate_index",{}).get(_key(point),0)) > campaign_stage
+
+## 現在地で残っているボスの定義を返す。
+func encounter_site(point: Vector2i) -> Dictionary:
+	if tile_at(point) != "A" or _cleared_sites.has(point) or completed:
+		return {}
+	if not data.has("campaign"):
+		return {"name":"最終AI","kind":"final","group":data.boss_group}
+	var site: Dictionary = data.campaign.site_index.get(_key(point),{})
+	if int(site.get("min_stage",0)) > campaign_stage:
+		return {}
+	return site
+
+## ストーリー通知を閉じ、探索に戻る。
+func dismiss_story() -> bool:
+	if story_notice.is_empty():
+		return false
+	story_notice.clear()
+	return true
+
+func _commit_campaign_site() -> void:
+	if _pending_site.is_empty():
+		return
+	var site := _pending_site
+	_pending_site = {}
+	var stage := int(site.stage)
+	if stage == 0:
+		return
+	campaign_stage = maxi(campaign_stage,stage)
+	if stage < 4:
+		var next: String = data.campaign.blocks[stage].name
+		var detail := "%sへの通路が開いた" % next
+		for gate in data.campaign.gates:
+			if int(gate.stage) == stage:
+				detail += "　%02d,%02d" % [int(gate.at[0]),int(gate.at[1])]
+				break
+		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n開通済みのブロックには引き続き帰還できる"}
+	elif stage == 4:
+		story_notice = {"title":"リミッター解除","detail":"最終AIが配下のリミッターを解除した\n旧ブロックに強化個体と新たなアーカイブが出現\n装備を整えるか、そのまま最終AIへ向かうことができる"}
+	else:
+		completed = true
+		story_notice = {"title":"走破完了","detail":"旧人類AIは停止し、廃域を覆っていた信号が途絶えた"}
+	_log(String(story_notice.title))
 
 ## 未撃破の警備機の定義を返す。該当するマスでなければ空の辞書を返す。
 func guard_post(point: Vector2i) -> Dictionary:
@@ -104,6 +170,11 @@ func base_name(point: Vector2i) -> String:
 
 ## 現在地の地域データを返す。point は地図上の座標。
 func region_at(point: Vector2i) -> Dictionary:
+	if data.has("campaign"):
+		var sector := maxi(1,sector_number(point))
+		var legacy: Vector2i = data.campaign.legacy_extent
+		if campaign_stage >= 4 or sector > 1 or point.x >= legacy.x or point.y >= legacy.y:
+			return data.campaign.blocks[sector-1].released if campaign_stage >= 4 else data.campaign.blocks[sector-1].normal
 	var region: Dictionary = data.regions[0]
 	for candidate in data.regions:
 		if point.x < candidate.min_x:
@@ -181,7 +252,7 @@ func maintenance_limit(budget := {}) -> int:
 ## 接続済みのノードの定期取込に必要な演算資源の量を返す。
 func compute_goal() -> int:
 	var rules: Dictionary = data.compute
-	return int(rules.initial_goal) + maxi(0,connected_facilities.size()-1)*int(rules.facility_increment)
+	return mini(int(rules.max_amount),int(rules.initial_goal) + maxi(0,connected_facilities.size()-1)*int(rules.facility_increment))
 
 ## 次の定期取込までに必要な帰還回数を返す。
 func compute_cycles_left() -> int:
@@ -281,7 +352,7 @@ func facility_offer(point: Vector2i) -> Dictionary:
 
 ## 調整データで定めた1歩のエネルギー費を返す。
 func move_cost() -> int:
-	return int(data.move_cost)
+	return int(region_at(position).get("move_cost",data.move_cost))
 
 ## ユニットの実効能力、プロトコルとトリガーの枠数、使用できるギア攻撃とスキルを返す。
 func stats(character: String) -> Dictionary:
@@ -439,7 +510,7 @@ func fuse_module(parent_id: int, material_id: int) -> bool:
 ## 現在の場所と状態でカテゴリを編集できるか返す。
 func can_edit(kind: String) -> bool:
 	return (combat == null and summary.is_empty() and loot.is_empty() and not completed
-		and return_alert.is_empty() and recruitment_notice.is_empty() and (kind in ["skill","line","trigger","party_add","formation"] or connected_facilities.has(position)))
+		and return_alert.is_empty() and recruitment_notice.is_empty() and story_notice.is_empty() and (kind in ["skill","line","trigger","party_add","formation"] or connected_facilities.has(position)))
 
 ## モジュール定義 key から個体を作成して返す。owner が空なら予備品となる。
 func grant(key: String, owner := "") -> int:
@@ -623,6 +694,8 @@ func move(direction: Vector2i) -> bool:
 	var tile := tile_at(next)
 	if tile == "#":
 		return _reject("壁は通れない")
+	if tile == "L":
+		return _reject("ゲートを開くには、先に認証リレーまたは最終AIの初戦を突破する")
 	if tile in ["X","D"] and not opened.has(next):
 		return _reject("隣の障害物・扉を開通させる")
 	var cost := move_cost()
@@ -630,12 +703,15 @@ func move(direction: Vector2i) -> bool:
 		return false
 	underway = true
 	position = next
+	_furthest_block = maxi(_furthest_block,sector_number(position))
 	_reveal()
 	match tile:
 		"C":
 			if not emptied_chests.has(position):
 				emptied_chests[position] = true
-				loot = data.chests[_key(position)].duplicate()
+				var key := _key(position)
+				var archive: Array = data.chests.get(key,data.get("campaign",{}).get("release_index",{}).get(key,[]))
+				loot = archive.duplicate()
 				compute_pending = _roll_compute("chest")
 				_log("固定アーカイブに%d個のモジュール。" % loot.size())
 		"F":
@@ -694,18 +770,24 @@ func _grow_capacity_budget(bonus: int) -> void:
 
 ## 最終 AI との交戦に必要な稼働数が足りない理由を返す。足りる場合は空文字。
 func boss_party_issue() -> String:
-	var required := int(data.get("boss_min_party",1))
+	var site := encounter_site(position)
+	if int(site.get("stage",0)) > campaign_stage+1:
+		return "旧区画の認証を先に進める"
+	var fallback := 1 if site.get("kind") == "optional" else int(data.get("boss_min_party",1))
+	var required := int(site.get("min_party",fallback))
 	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
 
 ## 現在地で警備機または最終 AI との交戦を開始する。
 func interact() -> bool:
 	if not _can_explore():
 		return false
-	if tile_at(position) == "A":
+	var site := encounter_site(position)
+	if not site.is_empty():
 		var issue := boss_party_issue()
 		if not issue.is_empty():
 			return _reject(issue)
-		return start_battle(data.boss_group,true)
+		if start_battle(site.group,site.kind == "final",site):
+			return true
 	var post := guard_post(position)
 	if not post.is_empty() and start_battle([post.enemy],false):
 		_guard_battle = true
@@ -782,7 +864,7 @@ func return_to_base() -> bool:
 	return true
 
 ## 敵の種別リストを現在地での戦闘に変える。is_boss は走破の決着戦を示す。
-func start_battle(group: Array, is_boss: bool) -> bool:
+func start_battle(group: Array, is_boss: bool, site := {}) -> bool:
 	if not _can_explore() or group.is_empty() or group.size() > Formation.ENEMY_LIMIT:
 		return false
 	var sizes: Array[Vector2i] = []
@@ -809,19 +891,28 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			"luck":values.luck,"gear_accuracy":values.gear_accuracy,"skill_accuracy":values.skill_accuracy,"skill_power_bonus":values.skill_power_bonus,"armor_procs":values.armor_procs,
 		})
 	var opponents: Array = []
+	var scale := float(site.get("enemy_scale",region_at(position).get("enemy_scale",1.0)))
 	for index in group.size():
 		var key: String = group[index]
 		var def: Dictionary = data.enemies[key]
+		var title: String = def.name
+		if index == 0 and not site.is_empty() and data.has("campaign"):
+			title = site.get("name",title)
+		elif group.count(key) > 1:
+			title = "%s %02d" % [title,index+1]
+		var maximum := maxi(1,roundi(float(def.hp)*scale))
 		opponents.append({
-			"key":key,"name":"%s %02d" % [def.name,index + 1] if group.count(key) > 1 else def.name,
-			"hp":int(def.hp),"max_hp":int(def.hp),"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":int(def.attack),"armor":int(def.armor),"speed":int(def.speed),"attack_power":int(def.attack_power),"gear_attacks":{},
+			"key":key,"name":title,
+			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
+			"attack":roundi(float(def.attack)*scale),"armor":roundi(float(def.armor)*scale),"speed":int(def.speed),
+			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"luck":int(def.luck),"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
 	_battle_pool = maintenance
 	_boss_battle = is_boss
+	_battle_site = site if data.has("campaign") else {}
 	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng)
-	_log("最終 AI と交戦。" if is_boss else "%sで敵に遭遇。" % region_at(position).name)
+	_log("%sと交戦" % site.name if not _battle_site.is_empty() else ("最終 AI と交戦。" if is_boss else "%sで敵に遭遇。" % region_at(position).name))
 	return true
 
 ## 追加コストなしで逃走を試す。成功時だけ現在の戦闘を精算する。
@@ -875,7 +966,7 @@ func _reveal() -> void:
 
 func _can_explore() -> bool:
 	return (combat == null and summary.is_empty() and loot.is_empty() and return_alert.is_empty()
-		and recruitment_notice.is_empty() and not completed and not _finish_pending)
+		and recruitment_notice.is_empty() and story_notice.is_empty() and not completed and not _finish_pending)
 
 func _reject(reason: String) -> bool:
 	notice = reason
@@ -922,8 +1013,10 @@ func _return(wipe: bool) -> void:
 	_log("%s へ帰還。エネルギーを補充。探索 %d 周期終了。" % [base_name(registered_base),cycles])
 
 func _roll_compute(source: String) -> int:
-	var rules: Dictionary = data.compute
-	return int(rules[source + "_amount"]) if _compute_drop_rng.randi_range(1,100) <= int(rules[source + "_drop_percent"]) else 0
+	var local: Dictionary = region_at(position).get("compute",{})
+	var amount := source + "_amount"
+	var chance := source + "_drop_percent"
+	return int(local.get(amount,data.compute[amount])) if _compute_drop_rng.randi_range(1,100) <= int(local.get(chance,data.compute[chance])) else 0
 
 func _settle_compute_intake() -> void:
 	var goal := compute_goal()
@@ -948,14 +1041,19 @@ func _finish_if_empty() -> void:
 		return
 	if maintenance <= 0 and underway:
 		_auto_return("エネルギーを使い切った")
+	_commit_campaign_site()
 	if _finish_pending:
 		completed = true
 		_finish_pending = false
 		_log("旧人類 AI を停止。走破完了。")
 
 func _xp_needed(level: int) -> int:
-	if level >= int(data.progression.level_cap):
+	var base_cap := int(data.progression.level_cap)
+	var cap: int = int(data.campaign.blocks[_furthest_block-1].level_cap) if data.has("campaign") else base_cap
+	if level >= cap:
 		return 0
+	if level >= base_cap:
+		return int(data.campaign.xp_after_10[level-base_cap])
 	return int(data.progression.xp_by_level[level-1])
 
 func _award_victory(battle: Combat) -> Dictionary:
@@ -966,7 +1064,7 @@ func _award_victory(battle: Combat) -> Dictionary:
 		var key: String = actor.key
 		if _xp_needed(_levels[key]) == 0:
 			continue
-		var amount := int(data.progression.xp_per_win)
+		var amount := int(region_at(position).get("xp_per_win",data.progression.xp_per_win))
 		awards[key] = {"name":actor.name,"xp":amount}
 		var before := stats(key)
 		_experience[key] += amount
@@ -991,7 +1089,7 @@ func _award_victory(battle: Combat) -> Dictionary:
 func _roll_module_drops(defeated_count: int) -> void:
 	if defeated_count == 0:
 		return
-	var settings: Dictionary = data.module_drops
+	var settings: Dictionary = region_at(position).get("module_drops",data.module_drops)
 	var roll := _loot_rng.randi_range(1,100)
 	var two := int(settings.two_percent)
 	var amount := 2 if roll <= two else (1 if roll <= two + int(settings.one_percent) else 0)
@@ -1001,6 +1099,8 @@ func _roll_module_drops(defeated_count: int) -> void:
 
 func _settle_battle() -> void:
 	var battle := combat
+	var site := _battle_site
+	_battle_site = {}
 	var defeated: Array = []
 	var after_spend := 0
 	var growth := {"xp_awards":{},"level_ups":[],"capacity_gained":0}
@@ -1022,8 +1122,13 @@ func _settle_battle() -> void:
 		_roll_module_drops(defeated.size())
 		if battle.result != "retreat":
 			after_spend = _recover()
-	if _boss_battle and battle.result == "win":
-		_finish_pending = true
+	if battle.result == "win":
+		if not site.is_empty():
+			_cleared_sites[position] = true
+			_pending_site = site
+			loot.append_array(site.get("reward",[]))
+		elif _boss_battle:
+			_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance
 	summary = {"result":battle.result,"boss":_boss_battle,"round":battle.round_number,"defeated":defeated,
 		"battle_spend":battle_spend,"after_spend":after_spend,

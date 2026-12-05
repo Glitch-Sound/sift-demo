@@ -42,3 +42,12 @@ OpenSpec を更新した後は、`npx --no-install openspec update` で生成し
 ### 調整データ
 
 数値は `data/tuning.json` を正とする。現行区画のレベル上限は `progression.level_cap`、Lv1から昇格に必要な経験値は `progression.xp_by_level` で管理する。演算資源は `compute`、戦闘のモジュール候補数は `module_drops`、遭遇と報酬候補は `regions` で独立して調整する。
+
+## 4ブロックの調整
+
+- data/tuning.json はユニット、効果、基本ルールと既存区画。data/campaign.json は各ブロックの経路、専用ボス、報酬、レベル上限と通常時・解除後の上書き。
+- `node scripts/campaign-balance.mjs --steps 100` でブロックと段階別の期待値を確認する。\
+  `--baseline-tuning` と `--baseline-campaign` に比較元を指定すると、旧設定との差が出る。期待値は走破率ではない。
+- 既存の固定10シードの試遊は、ブロック1の旧基準を測る。4ブロックの進行保証は tests/test_campaign.gd が別に扱う。
+- 4ブロックの通常進行は `godot --headless --path . --script res://tests/playtest_campaign.gd` で再試行できる。\
+  `-- 7419 1 2 3 4 5 6 7 8 9` を付けるとシードを比較し、未走破も含む結果を1行ずつJSONで出す。

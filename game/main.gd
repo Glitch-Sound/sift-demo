@@ -121,6 +121,8 @@ var game: Session
 var _screen: Control
 var _map_area: Control
 var _map_grid: GridContainer
+var _map_origin := Vector2i.ZERO
+var _map_rows := 0
 var _map_edge := MIN_TILE_EDGE
 var _map_zoom := 1.0
 var _active_touches: Dictionary[int,bool] = {}
@@ -140,6 +142,7 @@ var _facilities_open := false
 var _encounter_confirm_open := false
 var _resources_open := false
 var _web_demo := OS.has_feature("web")
+var _campaign_enabled := true
 var _onboarding_path := "user://onboarding.cfg"
 var _onboarding_open := false
 var _coach_enabled := true
@@ -234,7 +237,7 @@ func _input(event: InputEvent) -> void:
 		_close_editor()
 		get_viewport().set_input_as_handled()
 		return
-	if _editor or _organize or _facilities_open or _resources_open or game.completed or game.combat != null or not game.loot.is_empty() or not game.summary.is_empty() or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty():
+	if _editor or _organize or _facilities_open or _resources_open or game.completed or not game.story_notice.is_empty() or game.combat != null or not game.loot.is_empty() or not game.summary.is_empty() or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty():
 		return
 	if DIRECTIONS.has(event.keycode):
 		_tile(game.position + DIRECTIONS[event.keycode])
@@ -249,7 +252,7 @@ func _input(event: InputEvent) -> void:
 func _start(check_onboarding := false) -> void:
 	_map_zoom = 1.0
 	_prologue_open = false
-	var loaded := Tuning.read()
+	var loaded := Tuning.read_campaign() if _campaign_enabled else Tuning.read()
 	_startup_error = loaded.get("error", "")
 	_editor = false
 	_fusion_open = false
@@ -352,6 +355,8 @@ func _render() -> void:
 	_save_battle_log_position()
 	_map_area = null
 	_map_grid = null
+	_map_origin = Vector2i.ZERO
+	_map_rows = 0
 	_map_touches.clear()
 	_coach_overlay = null
 	_coach_modes.clear()
@@ -372,7 +377,7 @@ func _render() -> void:
 		return
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
-			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty()
+			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
 			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
@@ -397,6 +402,8 @@ func _render() -> void:
 		_recruitment()
 	elif not game.return_alert.is_empty():
 		_forced_return()
+	elif not game.story_notice.is_empty():
+		_campaign_notice()
 	elif _encounter_confirm_open:
 		_encounter_confirmation()
 	elif _resources_open:
@@ -469,7 +476,7 @@ func _show_coach() -> void:
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or game.completed
-			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()):
+			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
 		if _coach_seen.has("map"):
 			key = "compute"
 			message = "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
@@ -813,9 +820,15 @@ func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
 
 func _map(parent: VBoxContainer, resources: Control) -> void:
 	var top := _row(parent,8)
-	var point := _label(top,"%s   %02d,%02d" % [game.region_at(game.position).name,game.position.x,game.position.y],15,ACCENT)
+	var caption: String = game.region_at(game.position).name
+	if game.data.has("campaign"):
+		caption = "%d / 4  ·  %s" % [game.sector_number(game.position),caption]
+	var point := _label(top,"%s   %02d,%02d" % [caption,game.position.x,game.position.y],15,ACCENT)
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var state := _label(top,"走破完了" if game.completed else ("探索中" if game.underway else "待機中"),14,LIME)
+	var status := "走破完了" if game.completed else ("探索中" if game.underway else "待機中")
+	if game.campaign_stage == 4:
+		status += "  ·  解除後"
+	var state := _label(top,status,14,LIME)
 	state.name = "RunState"
 	state.mouse_filter = Control.MOUSE_FILTER_PASS
 	state.tooltip_text = "SEED %d" % game.seed
@@ -832,9 +845,11 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	area.add_child(grid)
 	_map_area = area
 	_map_grid = grid
-	for y in game.data.map.size():
-		for x in grid.columns:
-			_draw_cell(grid,Vector2i(x,y))
+	if not game.data.has("campaign"):
+		_map_rows = game.data.map.size()
+		for y in _map_rows:
+			for x in grid.columns:
+				_draw_cell(grid,Vector2i(x,y))
 	var outside := _style(PANEL,Color("#182128"),3)
 	area.draw.connect(_draw_map_outside.bind(area,grid,outside))
 	grid.resized.connect(area.queue_redraw)
@@ -849,7 +864,7 @@ func _map_legend(parent: Control) -> void:
 	var terrain := _row(legend,14)
 	terrain.alignment = BoxContainer.ALIGNMENT_CENTER
 	for kind in MAP_TERRAIN_LEGEND:
-		_map_legend_item(terrain,kind)
+		_map_legend_item(terrain,kind,"ボス" if kind == "ai" and game.data.has("campaign") else "")
 	var locations := _row(legend,20)
 	locations.alignment = BoxContainer.ALIGNMENT_CENTER
 	_map_legend_item(locations,"current","現在地")
@@ -880,17 +895,38 @@ func _map_legend_item(parent: Control, kind: String, caption_first := "") -> voi
 		item.move_child(caption,0)
 
 func _fit_map(resources: Control) -> void:
-	var rows: int = game.data.map.size()
-	var columns := mini(_map_grid.columns,MAP_DENSITY_COLUMNS)
+	var rows: int = mini(game.data.map.size(),12) if game.data.has("campaign") else game.data.map.size()
+	var columns := mini(game.data.map[0].length(),MAP_DENSITY_COLUMNS)
 	var gaps := Vector2(columns-1,rows-1) * TILE_GAP
 	var sidebar := _field_sidebar_width()
 	var preferred_width := _map_area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
 	var space := (Vector2(minf(_map_area.size.x,preferred_width),_map_area.size.y)-gaps)/Vector2(columns,rows)
 	_map_edge = clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
+	if game.data.has("campaign"):
+		_fill_campaign_map()
 	for cell in _map_grid.get_children():
 		cell.custom_minimum_size = Vector2.ONE*_map_edge
 	_map_grid.reset_size()
 	_place_map()
+
+func _fill_campaign_map() -> void:
+	var stride := float(_map_edge+TILE_GAP)*MAP_ZOOM_MIN
+	var span := Vector2i((_map_area.size/(stride*2.0)).ceil())+Vector2i(2,2)
+	var origin := (game.position-span).max(Vector2i.ZERO)
+	var last := (game.position+span).min(Vector2i(99,99))
+	var width := last.x-origin.x+1
+	var height := last.y-origin.y+1
+	if origin == _map_origin and width == _map_grid.columns and height == _map_rows and _map_grid.get_child_count() > 0:
+		return
+	for cell in _map_grid.get_children():
+		_map_grid.remove_child(cell)
+		cell.queue_free()
+	_map_origin = origin
+	_map_rows = height
+	_map_grid.columns = width
+	for y in range(origin.y,last.y+1):
+		for x in range(origin.x,last.x+1):
+			_draw_cell(_map_grid,Vector2i(x,y))
 
 func _map_zoom_limit() -> float:
 	var size := _map_area.size
@@ -898,7 +934,7 @@ func _map_zoom_limit() -> float:
 
 func _place_map() -> void:
 	var zoom := minf(_map_zoom,_map_zoom_limit())
-	var cell_center := Vector2(game.position)*(_map_edge+TILE_GAP)+Vector2.ONE*_map_edge*0.5
+	var cell_center := Vector2(game.position-_map_origin)*(_map_edge+TILE_GAP)+Vector2.ONE*_map_edge*0.5
 	_map_grid.scale = Vector2.ONE*zoom
 	_map_grid.position = _map_area.size*0.5-cell_center*zoom
 	_map_area.queue_redraw()
@@ -974,11 +1010,11 @@ func _tap_map_cell(start: Vector2, finish: Vector2, area: Rect2) -> void:
 		return
 	var local := _map_grid.get_global_transform().affine_inverse() * finish
 	var point := Vector2i((local/(_map_edge+TILE_GAP)).floor())
-	if point.x < 0 or point.y < 0 or point.x >= _map_grid.columns or point.y >= game.data.map.size():
+	if point.x < 0 or point.y < 0 or point.x >= _map_grid.columns or point.y >= _map_rows:
 		return
 	var cell := _map_grid.get_child(point.y*_map_grid.columns+point.x) as Button
 	if not cell.disabled and cell.get_global_rect().has_point(start) and cell.get_global_rect().has_point(finish):
-		_tile(point)
+		_tile(point+_map_origin)
 
 func _draw_map_outside(area: Control, grid: GridContainer, style: StyleBoxFlat) -> void:
 	for cell in _map_outside_cells(area,grid):
@@ -1033,7 +1069,7 @@ func _encounter_confirmation() -> void:
 	var boss := post.is_empty()
 	var kind := "Boss" if boss else "Guard"
 	panel.get_parent().name = kind + "Confirmation"
-	_label(panel,"最終AI" if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
+	_label(panel,str(game.encounter_site(game.position).get("name","最終AI")) if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
 	if not boss:
 		_wrap(panel,post.clue,17,AMBER)
 	var issue := game.boss_party_issue() if boss else ""
@@ -1207,9 +1243,13 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			var post := game.guard_post(point)
 			kind = "trail" if post.is_empty() else "guard"
 			description = "通路" if post.is_empty() else str(game.data.enemies[post.enemy].name)
+		"L":
+			kind = "door"
+			description = "未開通のブロック間ゲート"
 		"A":
-			kind = "ai"
-			description = "旧人類 AI"
+			var encounter := game.encounter_site(point)
+			kind = "trail" if encounter.is_empty() else "ai"
+			description = ("戦闘済み" if encounter.is_empty() else encounter.name) if game.data.has("campaign") else "旧人類 AI"
 	if player:
 		kind = "current"
 		description = "現在地 / " + description
@@ -1241,7 +1281,16 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	MapMarkers.add_symbol(cell,kind,TILE_SYMBOL_EDGE)
 
 func _can_confirm_encounter() -> bool:
-	return (game.tile_at(game.position) == "A" or not game.guard_post(game.position).is_empty()) and game.can_edit("line")
+	return (not game.encounter_site(game.position).is_empty() or not game.guard_post(game.position).is_empty()) and game.can_edit("line")
+
+func _campaign_notice() -> void:
+	var panel := _overlay(560,0)
+	panel.get_parent().name = "CampaignNotice"
+	_label(panel,game.story_notice.title,25,TEXT)
+	_wrap(panel,game.story_notice.detail,16,MUTED)
+	var actions := _dialog_actions(panel)
+	var done := _button(actions,"OK",func(): _act(game.dismiss_story),"CloseCampaignNotice",ButtonRole.PRIMARY)
+	done.grab_focus()
 
 func _forced_return() -> void:
 	var alert := game.return_alert

@@ -1,0 +1,179 @@
+{
+  "blocks": [
+    {
+      "name": "外周ブロック",
+      "origin": [0,0],
+      "level_cap": 10,
+      "normal": {"chance":0.23,"groups":[["runner","scout"],["drone"],["sentinel"],["runner","drone"]],"drops":["mesh","clock","coil","repair_cache"],"enemy_scale":1,"patrol_chance":0.07,"patrol_group":["patrol"]},
+      "released": {"chance":0.33,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","sentinel"]],"drops":["flux_core","phase_lance","reinforced_mesh","capacitor","repair_cache"],"enemy_scale":2.05,"patrol_chance":0.09,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":12,"chest_amount":14},"module_drops":{"one_percent":15,"two_percent":2}},
+      "routes": [
+        [[29,2],[50,2]],
+        [[41,2],[41,13],[46,13],[46,25],[41,25],[41,43],[34,43]],
+        [[41,13],[34,13],[34,21],[27,21],[27,29],[34,29],[34,43],[22,43],[22,34],[16,34],[16,23],[8,23],[8,10]],
+        [[41,25],[34,25],[34,21]],
+        [[27,21],[22,21],[22,15],[17,15],[17,19]],
+        [[27,29],[22,29],[22,34]],
+        [[41,37],[46,37],[46,44]],
+        [[16,34],[10,34],[10,44],[5,44],[5,36]],
+        [[10,44],[15,44],[15,46],[22,46],[22,43]],
+        [[8,23],[4,23],[4,16],[8,16]],
+        [[16,23],[27,23]]
+      ],
+      "nodes": {
+        "41,2": {"name":"外周継送ノード","connection_cost":3,"recruit":""},
+        "8,23": {"name":"導管監視ノード","connection_cost":3,"recruit":""},
+        "27,25": {"name":"地下搬送ノード","connection_cost":4,"recruit":""}
+      },
+      "archives": {
+        "4,16": ["maintenance_cell"],
+        "17,19": ["actions"],
+        "46,25": ["reinforced_mesh"],
+        "15,46": ["capacitor","repair_cache"]
+      },
+      "released_archives": {
+        "5,36": ["phase_lance"],
+        "46,44": ["flux_core"]
+      }
+    },
+    {
+      "name": "制御ブロック",
+      "origin": [50,0],
+      "level_cap": 14,
+      "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache"],"enemy_scale":1.21,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":3,"compute":{"enemy_amount":10,"chest_amount":11},"module_drops":{"one_percent":12,"two_percent":1}},
+      "released": {"chance":0.3,"groups":[["patrol"],["warden","drone"],["sentinel","runner"],["sentinel","warden"]],"drops":["phase_lance","reinforced_mesh","repair_cache","capacitor","actions"],"enemy_scale":1.85,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":12,"chest_amount":14},"module_drops":{"one_percent":15,"two_percent":2}},
+      "routes": [
+        [[51,2],[58,2],[58,10],[65,10],[65,16],[76,16],[76,32],[82,32],[82,40],[76,40],[76,49]],
+        [[58,10],[54,10],[54,22],[59,22],[59,28],[65,28],[65,16]],
+        [[65,10],[65,5],[73,5],[73,9],[83,9],[83,16],[76,16]],
+        [[76,23],[85,23],[85,16],[83,16]],
+        [[85,23],[92,23],[92,12],[88,12],[88,7],[94,7]],
+        [[76,32],[69,32],[69,38],[61,38],[61,33],[59,33],[59,28]],
+        [[69,38],[69,45],[76,45]],
+        [[82,32],[93,32],[93,41],[88,41],[88,46],[82,46],[82,40]],
+        [[93,32],[95,32],[95,28],[91,28]],
+        [[76,49],[76,50]]
+      ],
+      "nodes": {
+        "58,8": {"name":"制御入口ノード","connection_cost":3,"recruit":""},
+        "68,16": {"name":"演算中継ノード","connection_cost":3,"recruit":""},
+        "76,29": {"name":"配線制御ノード","connection_cost":3,"recruit":""},
+        "82,39": {"name":"下層連絡ノード","connection_cost":4,"recruit":""}
+      },
+      "archives": {
+        "54,22": ["repair_cache"],
+        "73,5": ["coil"],
+        "88,12": ["flux_core"],
+        "61,38": ["patch_kit"],
+        "88,46": ["reinforced_mesh","cells"]
+      },
+      "released_archives": {
+        "94,7": ["phase_lance"],
+        "91,28": ["flux_core"]
+      }
+    },
+    {
+      "name": "搬送ブロック",
+      "origin": [50,50],
+      "level_cap": 18,
+      "normal": {"chance":0.25,"groups":[["sentinel","runner"],["warden"],["warden","scout"],["drone","drone"]],"drops":["reinforced_mesh","flux_core","clock","capacitor","repair_cache"],"enemy_scale":1.44,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":4,"compute":{"enemy_amount":11,"chest_amount":12},"module_drops":{"one_percent":13,"two_percent":1}},
+      "released": {"chance":0.28,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","drone"]],"drops":["phase_lance","flux_core","capacitor","repair_cache","cells"],"enemy_scale":1.66,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":12,"chest_amount":14},"module_drops":{"one_percent":15,"two_percent":2}},
+      "routes": [
+        [[76,51],[76,63],[82,63],[82,70],[72,70],[72,76],[51,76]],
+        [[76,55],[69,55],[69,61],[62,61],[62,69],[57,69],[57,76]],
+        [[76,63],[69,63],[69,61]],
+        [[62,61],[62,56],[56,56],[56,52]],
+        [[82,63],[91,63],[91,55],[86,55],[86,52],[94,52]],
+        [[91,63],[95,63],[95,75],[87,75],[87,70],[82,70]],
+        [[72,76],[72,84],[79,84],[79,91],[86,91],[86,83],[87,83],[87,75]],
+        [[95,75],[95,89],[92,89],[92,95],[86,95],[86,91]],
+        [[63,76],[63,84],[58,84],[58,92],[64,92],[64,96],[71,96],[71,91],[79,91]],
+        [[58,92],[54,92],[54,86]],
+        [[51,76],[50,76]]
+      ],
+      "nodes": {
+        "76,58": {"name":"搬送入口ノード","connection_cost":3,"recruit":""},
+        "81,70": {"name":"駆動管制ノード","connection_cost":3,"recruit":""},
+        "65,76": {"name":"西向搬送ノード","connection_cost":3,"recruit":""},
+        "79,84": {"name":"深部整備ノード","connection_cost":4,"recruit":""}
+      },
+      "archives": {
+        "56,52": ["coil"],
+        "94,52": ["reinforced_mesh"],
+        "95,75": ["capacitor"],
+        "54,86": ["phase_lance"],
+        "71,96": ["phase_lance","flux_core"]
+      },
+      "released_archives": {
+        "92,95": ["repair_cache"]
+      }
+    },
+    {
+      "name": "中枢ブロック",
+      "origin": [0,50],
+      "level_cap": 22,
+      "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","capacitor","repair_cache","phase_lance"],"enemy_scale":1.59,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":4,"compute":{"enemy_amount":12,"chest_amount":13},"module_drops":{"one_percent":14,"two_percent":1}},
+      "released": {"chance":0.25,"groups":[["sentinel","warden"],["patrol","runner"],["warden","drone"],["warden","runner"]],"drops":["phase_lance","flux_core","capacitor","repair_cache","reinforced_mesh"],"enemy_scale":1.62,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":5,"compute":{"enemy_amount":12,"chest_amount":14},"module_drops":{"one_percent":15,"two_percent":2}},
+      "routes": [
+        [[49,76],[43,76],[43,68],[35,68],[35,74],[24,74],[24,82],[17,82],[17,90],[8,90]],
+        [[43,68],[43,58],[35,58],[35,54],[27,54],[27,60],[21,60],[21,70],[25,70],[25,74]],
+        [[35,58],[35,68]],
+        [[43,76],[43,87],[37,87],[37,92],[31,92],[31,82],[24,82]],
+        [[43,87],[47,87],[47,95],[41,95],[41,93]],
+        [[35,74],[35,79],[31,79],[31,82]],
+        [[21,70],[14,70],[14,76],[18,76],[18,82]],
+        [[14,70],[14,60],[8,60],[8,55],[3,55],[3,64],[8,64],[8,60]],
+        [[14,76],[9,76],[9,80],[5,80],[5,85],[9,85]],
+        [[17,90],[17,95],[23,95],[23,91],[28,91],[28,88],[31,88]]
+      ],
+      "nodes": {
+        "43,76": {"name":"中枢入口ノード","connection_cost":3,"recruit":""},
+        "35,68": {"name":"監査中継ノード","connection_cost":3,"recruit":""},
+        "24,76": {"name":"深層管理ノード","connection_cost":3,"recruit":""},
+        "17,84": {"name":"主幹保全ノード","connection_cost":4,"recruit":""}
+      },
+      "archives": {
+        "47,95": ["capacitor"],
+        "27,54": ["phase_lance"],
+        "3,55": ["repair_cache"],
+        "9,85": ["flux_core"],
+        "23,95": ["phase_lance","repair_cache"]
+      },
+      "released_archives": {
+        "41,93": ["capacitor"]
+      }
+    }
+  ],
+  "gates": [
+    {"at":[50,2],"stage":1},
+    {"at":[76,50],"stage":2},
+    {"at":[50,76],"stage":3},
+    {"at":[15,90],"stage":4}
+  ],
+  "sites": [
+    {"at":[17,1],"name":"外周認証リレー","kind":"relay","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3},
+    {"at":[76,24],"name":"制御認証リレー","kind":"relay","stage":2,"group":["ai","warden"],"enemy_scale":1.15,"min_party":3},
+    {"at":[60,76],"name":"搬送認証リレー","kind":"relay","stage":3,"group":["ai","warden"],"enemy_scale":1.28,"min_party":3},
+    {"at":[24,74],"name":"旧人類 AI：初戦","kind":"probe","stage":4,"group":["ai","warden"],"enemy_scale":1.42,"min_party":3},
+    {"at":[8,90],"name":"旧人類 AI","kind":"final","stage":5,"group":["ai","warden"],"enemy_scale":1.60,"min_party":3},
+    {"at":[4,21],"name":"旧配電監視機","kind":"optional","stage":0,"group":["sentinel"],"enemy_scale":1.05,"reward":["mesh"]},
+    {"at":[17,17],"name":"導管制圧機","kind":"optional","stage":0,"group":["warden"],"enemy_scale":1.08,"reward":["coil"]},
+    {"at":[46,40],"name":"外周巡回機","kind":"optional","stage":0,"group":["patrol"],"enemy_scale":1.04,"reward":["repair_cache"]},
+    {"at":[5,39],"name":"奪還掃討機","kind":"optional","stage":0,"group":["patrol","warden"],"enemy_scale":2.1,"reward":["phase_lance"],"min_stage":4},
+    {"at":[22,46],"name":"階層防衛機","kind":"optional","stage":0,"group":["warden","sentinel"],"enemy_scale":2.12,"reward":["flux_core"],"min_stage":4},
+    {"at":[54,18],"name":"配線監視機","kind":"optional","stage":0,"group":["sentinel","drone"],"enemy_scale":1.26,"reward":["reinforced_mesh"]},
+    {"at":[88,8],"name":"高負荷護衛機","kind":"optional","stage":0,"group":["warden","runner"],"enemy_scale":1.25,"reward":["clock"]},
+    {"at":[62,38],"name":"制御巡回機","kind":"optional","stage":0,"group":["patrol","scout"],"enemy_scale":1.32,"reward":["repair_cache"]},
+    {"at":[95,30],"name":"非常駆動機","kind":"optional","stage":0,"group":["patrol","drone"],"enemy_scale":1.9,"reward":["capacitor"],"min_stage":4},
+    {"at":[88,43],"name":"制御隔離機","kind":"optional","stage":0,"group":["warden","sentinel"],"enemy_scale":1.91,"reward":["phase_lance"],"min_stage":4},
+    {"at":[56,54],"name":"搬路認識機","kind":"optional","stage":0,"group":["sentinel","warden"],"enemy_scale":1.45,"reward":["coil"]},
+    {"at":[91,57],"name":"搬送護衛機","kind":"optional","stage":0,"group":["patrol"],"enemy_scale":1.52,"reward":["reinforced_mesh"]},
+    {"at":[54,88],"name":"集積監視機","kind":"optional","stage":0,"group":["warden","drone"],"enemy_scale":1.54,"reward":["repair_cache"]},
+    {"at":[95,87],"name":"輸送封鎖機","kind":"optional","stage":0,"group":["patrol","runner"],"enemy_scale":1.7,"reward":["capacitor"],"min_stage":4},
+    {"at":[65,96],"name":"積荷防衛機","kind":"optional","stage":0,"group":["warden","sentinel"],"enemy_scale":1.73,"reward":["phase_lance"],"min_stage":4},
+    {"at":[47,90],"name":"中枢分岐機","kind":"optional","stage":0,"group":["patrol","scout"],"enemy_scale":1.62,"reward":["reinforced_mesh"]},
+    {"at":[8,55],"name":"旧制御衛兵","kind":"optional","stage":0,"group":["warden","sentinel"],"enemy_scale":1.63,"reward":["flux_core"]},
+    {"at":[5,84],"name":"侵入排除機","kind":"optional","stage":0,"group":["patrol","drone"],"enemy_scale":1.76,"reward":["repair_cache"],"min_stage":4},
+    {"at":[23,93],"name":"最終隔離機","kind":"optional","stage":0,"group":["patrol","warden"],"enemy_scale":1.8,"reward":["capacitor"],"min_stage":4}
+  ],
+  "xp_after_10": [12,12,13,13,14,14,15,15,16,16,17,17]
+}

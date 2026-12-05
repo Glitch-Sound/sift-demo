@@ -4,6 +4,8 @@ extends RefCounted
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const PATH := "res://data/tuning.json"
+const CAMPAIGN_PATH := "res://data/campaign.json"
+const Campaign := preload("res://game/campaign.gd")
 const UNIT_STATS := {"hp":1,"attack":0,"armor":0,"speed":0,"luck":0}
 const NUMBERS := {
 	"seed": 0, "capacity": 1, "recruit_capacity_bonus": 1, "max_party": 1, "base_maintenance": 1, "maintenance_per_capacity": 1,
@@ -31,6 +33,22 @@ static func read(path := PATH) -> Dictionary:
 		for key in json.data.initial_budgets:
 			json.data.initial_budgets[key] = int(json.data.initial_budgets[key])
 	return {"data": json.data, "error": error}
+
+## 基本設定とブロック設定を読み、4ブロック版の開始状態を返す。
+static func read_campaign(base_path := PATH, campaign_path := CAMPAIGN_PATH) -> Dictionary:
+	var base := read(base_path)
+	if not base.get("error","").is_empty():
+		return base
+	if not FileAccess.file_exists(campaign_path):
+		return {"error":"ブロック設定を開けない: " + campaign_path}
+	var parser := JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(campaign_path)) != OK:
+		return {"error":"ブロック設定の%d行目: %s" % [parser.get_error_line(),parser.get_error_message()]}
+	var result := Campaign.compose(base.data,parser.data)
+	if not result.get("error","").is_empty():
+		return result
+	var issue := _validate(result.data)
+	return result if issue.is_empty() else {"error":issue}
 
 static func _upgrade_unit_growth(config: Dictionary) -> void:
 	if not config.has("progression"):
@@ -185,7 +203,7 @@ static func _validate(data: Dictionary) -> String:
 	if not module_drops is Dictionary or not _numeric_fields(module_drops,{"one_percent":0,"two_percent":0}) \
 		or module_drops.one_percent + module_drops.two_percent > 100:
 		return "戦闘のモジュールドロップ率は0以上で合計100%まで"
-	var compute_issue := _validate_compute(data.get("compute"),data.facilities.size())
+	var compute_issue := _validate_compute(data.get("compute"),1 if data.has("campaign") else data.facilities.size())
 	if not compute_issue.is_empty():
 		return compute_issue
 	for section in ["map","starting_items","regions","boss_group"]:
@@ -372,7 +390,8 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 					pass
 				_:
 					return "不明な地図記号: " + tile
-	if starts != 1 or bosses != 1 or facilities != data.facilities.size() or chests != data.chests.size():
+	var expected_bosses: int = data.campaign.site_index.size() if data.has("campaign") else 1
+	if starts != 1 or bosses != expected_bosses or facilities != data.facilities.size() or chests != data.chests.size():
 		return "地図とノード、アーカイブ、最終AIの定義を一致させる"
 	if guards != guard_posts.size():
 		return "地図と警備機の配置を一致させる"
