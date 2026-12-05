@@ -688,6 +688,10 @@ func _finish_coach() -> void:
 		if button != null and not button.disabled:
 			button.grab_focus()
 
+func _freight_advice(cost: int) -> String:
+	var destination: Vector2i = game.data.campaign.freight_passage.destination
+	return "%sまで片道目安 %d EN" % [game.base_name(destination),cost]
+
 func _field(parent: Control) -> void:
 	var field := _row(parent,10)
 	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -995,6 +999,10 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	state.name = "RunState"
 	state.mouse_filter = Control.MOUSE_FILTER_PASS
 	state.tooltip_text = "SEED %d" % game.seed
+	var passage_cost := game.freight_passage_cost()
+	if passage_cost >= 0:
+		var color := AMBER if game.maintenance <= passage_cost and not game.developer.free_energy else MUTED
+		_wrap(parent,_freight_advice(passage_cost)+"　移動のみ",14,color).name = "FreightPassage"
 	var area := Control.new()
 	area.name = "MapArea"
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2264,6 +2272,9 @@ func _resource_panel() -> void:
 	var heading := _label(title,"リソース管理",26,TEXT)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var editable := game.can_edit("allocation")
+	var passage_cost := game.freight_passage_cost()
+	if passage_cost >= 0:
+		_wrap(panel,_freight_advice(passage_cost)+"　移動のみ・配分変更後は帰還して補充",15,MUTED).name = "FreightPassageBudget"
 	var content := _row(panel,18)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)

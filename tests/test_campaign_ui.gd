@@ -69,6 +69,7 @@ func _run() -> void:
 	screen._tile(Vector2i(76,50))
 	await _frames()
 	await _read_block_intro("配給ブロック")
+	await _check_freight_advice()
 	var site: Dictionary = game.data.campaign.sites.filter(func(row): return row.kind == "probe")[0]
 	game.campaign_stage = 3
 	game.position = Vector2i(int(site.at[0]),int(site.at[1]))
@@ -506,3 +507,30 @@ func _check_map_pan_and_overview() -> void:
 	screen._place_map()
 	await _frames()
 	_check_center(game.position)
+
+# REQ-056-S02
+func _check_freight_advice() -> void:
+	var game := screen.game
+	_expect(screen.find_child("FreightPassage",true,false) == null,"対象外では搬送路の案内を出さない")
+	var home := game.registered_base
+	var departure := Vector2i(81,70)
+	game.position = departure
+	game.owned_facilities[game.position] = true
+	game.connected_facilities[game.position] = true
+	game.register_base()
+	screen._render()
+	await _frames()
+	var advice := screen.find_child("FreightPassage",true,false) as Label
+	if _expect(advice != null,"出発前の探索画面に片道目安を出す"):
+		_expect(advice.text.contains("西向搬送ノード") and advice.text.contains("片道") and advice.text.contains(str(game.freight_passage_cost())),
+			"到着先と片道の移動費を案内する")
+	await _capture("freight-field")
+	screen._open_resources()
+	await _frames()
+	_expect(screen.find_child("FreightPassageBudget",true,false) != null and _text_present("帰還して補充"),"リソース管理でも目安と補給手順を確認できる")
+	await _capture("freight-resources")
+	screen._close_resources()
+	game.registered_base = home
+	game.connected_facilities.erase(departure)
+	game.owned_facilities.erase(departure)
+	await _frames()

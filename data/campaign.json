@@ -332,13 +332,13 @@
       "nodes": {
         "76,58": {"name":"搬送入口ノード","connection_cost":3,"recruit":""},
         "81,70": {"name":"駆動管制ノード","connection_cost":3,"recruit":""},
-        "65,76": {"name":"西向搬送ノード","connection_cost":3,"recruit":""},
+        "59,76": {"name":"西向搬送ノード","connection_cost":3,"recruit":""},
         "79,84": {"name":"深部整備ノード","connection_cost":4,"recruit":""},
         "53,53": {"name":"信号残響ノード","connection_cost":3,"recruit":"echo"},
         "83,80": {"name":"駆動試験ノード","connection_cost":3,"recruit":"drift"},
         "55,81": {"name":"遮断処理ノード","connection_cost":3,"recruit":"null"},
         "96,95": {"name":"搬送南東ノード","connection_cost":3,"recruit":""},
-        "69,52": {"name":"搬送北端ノード","connection_cost":3,"recruit":""}
+        "86,52": {"name":"搬送北端ノード","connection_cost":3,"recruit":""}
       },
       "archives": {
         "56,52": ["coil"],
@@ -449,6 +449,7 @@
       }
     }
   ],
+  "freight_passage": {"from":[81,70],"to":[59,76],"west_x":61,"east_x":75,"step_cost":8},
   "gates": [
     {"at":[50,2],"stage":1},
     {"at":[76,50],"stage":2},

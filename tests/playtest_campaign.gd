@@ -9,7 +9,7 @@ class Route extends Expedition:
 	const DIRS := [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]
 	const MAIN_PATH := [
 		[Vector2i(41,2),Vector2i(58,8),Vector2i(68,16),Vector2i(76,24)],
-		[Vector2i(76,29),Vector2i(82,39),Vector2i(76,58),Vector2i(81,70),Vector2i(65,76),Vector2i(60,76)],
+		[Vector2i(76,29),Vector2i(82,39),Vector2i(76,58),Vector2i(81,70),Vector2i(59,76),Vector2i(60,76)],
 		[Vector2i(43,76),Vector2i(35,68),Vector2i(24,74)],
 		[Vector2i(24,76),Vector2i(17,84),Vector2i(8,90)]
 	]
@@ -46,9 +46,11 @@ class Route extends Expedition:
 				if not _navigate(node) or not _checkpoint():
 					return false
 				_improve_equipment()
-				if index >= 1 and game.maintenance_limit() < 144:
-					_allocate_expedition(144 - game.maintenance_limit(),0)
-					if not _navigate(_adjacent_floor()) or not _return():
+				var energy_target := 144 if index >= 1 else 0
+				if game.freight_passage_cost() > 0:
+					energy_target = game.freight_passage_cost() + 46
+				if game.maintenance_limit() < energy_target:
+					if not _fit_energy(energy_target) or not _navigate(_adjacent_floor()) or not _return():
 						return false
 			if not (index == MAIN_PATH.size()-1 and preserve) and not _prepare(route.back(),LEVEL_TARGETS[index]):
 				return false
@@ -61,6 +63,21 @@ class Route extends Expedition:
 			if index < MAIN_PATH.size()-1 and game.underway and game.maintenance < 90 and not _return():
 				return false
 		return game.completed
+
+	func _fit_energy(target: int) -> bool:
+		var budget := game.capacity_budget()
+		var minimum := game.budget_minimum()
+		var shortfall := ceili(float(target-game.maintenance_limit())/int(game.data.maintenance_per_capacity))
+		for donor in ["skill","tactical","storage","components","facility"]:
+			var spare := 4 if donor in ["storage","facility"] else 0
+			var extra := mini(shortfall,maxi(0,int(budget[donor])-int(minimum[donor])-spare))
+			budget[donor] -= extra
+			budget.maintenance += extra
+			if donor in ["skill","tactical"]:
+				budget.software -= extra
+				budget.hardware += extra
+			shortfall -= extra
+		return (shortfall == 0 and game.apply_capacity_plan(budget)) or _fail("移動に必要なエネルギー容量 %d を配分できない" % target)
 
 	func _fit_first_relay() -> void:
 		# 認証戦は前のユニットが集中攻撃を受けるため、防具と貫通用の武器を攻撃役へ回す。
@@ -102,13 +119,13 @@ class Route extends Expedition:
 				if site.kind == "optional" and game.sector_number(goal) == game.sector_number(target) and not game.encounter_site(goal).is_empty():
 					var steps := _path(goal).size()
 					if steps > 0:
-						options.append({"goal":goal,"distance":steps})
+						options.append({"goal":goal,"distance":steps,"cost":_travel_cost(goal)})
 			options.sort_custom(func(a,b): return a.distance < b.distance)
 			if options.is_empty():
 				break
 			# 既知の固定戦だけを一度ずつ訪ね、同じ通路での経験値稼ぎはしない。
 			var goal: Vector2i = options[0].goal
-			if game.maintenance < int(options[0].distance)*game.move_cost()+28 and game.underway and not _return():
+			if game.maintenance < int(options[0].cost)+28 and game.underway and not _return():
 				return false
 			if not _navigate(goal) or not _fight_site():
 				return false
@@ -116,10 +133,18 @@ class Route extends Expedition:
 		return true
 
 	func _take_boss_route(target: Vector2i) -> bool:
-		if game.maintenance < _path(target).size()*game.move_cost()+38 and game.underway:
+		if game.maintenance < _travel_cost(target)+38 and game.underway:
 			if not _return():
 				return false
 		return _navigate(target)
+
+	func _travel_cost(target: Vector2i) -> int:
+		var cost := 0
+		var from := game.position
+		for point in _path(target):
+			cost += game.move_cost_at(from)
+			from = point
+		return cost
 
 	func _navigate(target: Vector2i) -> bool:
 		var path := _path(target)

@@ -185,6 +185,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var approaches: Variant = config.get("safe_approaches")
 	if not approaches is Array or approaches.any(func(key): return not _inside(_parse_key(key)) or _tile(world,_parse_key(key)) != "."):
 		return _error("安全な加入支線は通路を指定する")
+	var freight_issue := _build_freight_passage(config,world,data)
+	if not freight_issue.is_empty():
+		return _error(freight_issue)
 	config["legacy_extent"] = Vector2i(String(base.map[0]).length(),base.map.size())
 	config["site_index"] = sites
 	config["gate_index"] = gates
@@ -192,6 +195,57 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	data["campaign"] = config
 	data["map"] = world
 	return {"data":data,"error":""}
+
+## 配給ブロックの長距離搬送路からの1歩の設定費。搬送帯の外では0を返す。
+static func freight_step_cost(passage: Dictionary, point: Vector2i) -> int:
+	if not passage.is_empty() and block_number(point) == 3 and point.x >= int(passage.west_x) and point.x <= int(passage.east_x):
+		return int(passage.step_cost)
+	return 0
+
+static func _build_freight_passage(config: Dictionary, world: Array, data: Dictionary) -> String:
+	var passage: Variant = config.get("freight_passage")
+	var walk := int(data.move_cost)
+	if not passage is Dictionary or not _int_between(passage.get("west_x"),51,96) \
+			or not _int_between(passage.get("east_x"),int(passage.west_x),98) \
+			or not _int_between(passage.get("step_cost"),walk+1,99):
+		return "長距離搬送路の範囲と通常より高い移動費を指定する"
+	var origin := _point(passage.get("from"))
+	var destination := _point(passage.get("to"))
+	if block_number(origin) != 3 or block_number(destination) != 3 or _tile(world,origin) != "F" \
+			or _tile(world,destination) != "F" or origin.x <= int(passage.east_x) or destination.x >= int(passage.west_x):
+		return "長距離搬送路の両側に出発と到着のノードを指定する"
+	for key in config.blocks[2].nodes:
+		if freight_step_cost(passage,_parse_key(key)) > 0:
+			return "長距離搬送路の帯内にノードは置けない"
+	passage["origin"] = origin
+	passage["destination"] = destination
+	for phase in ["normal","released"]:
+		var default_cost := int(config.blocks[2][phase].get("move_cost",walk))
+		var minimum := _freight_route_cost(world,passage,default_cost)
+		if minimum < 0:
+			return "長距離搬送路の両側に通行可能な経路が必要"
+		passage[phase+"_cost"] = minimum
+	return ""
+
+static func _freight_route_cost(world: Array, passage: Dictionary, default_cost: int) -> int:
+	var origin: Vector2i = passage.origin
+	var pending: Array[Vector2i] = [origin]
+	var distance := {origin:0}
+	while not pending.is_empty():
+		pending.sort_custom(func(a,b): return int(distance[a]) > int(distance[b]))
+		var point: Vector2i = pending.pop_back()
+		if point == passage.destination:
+			return int(distance[point])
+		var step := freight_step_cost(passage,point)
+		var next_cost := int(distance[point]) + (default_cost if step == 0 else step)
+		for direction: Vector2i in DIRS:
+			var next := point + direction
+			if block_number(next) != 3 or _tile(world,next) in ["#","L","D","X"] or next_cost >= int(distance.get(next,2147483647)):
+				continue
+			distance[next] = next_cost
+			if not pending.has(next):
+				pending.append(next)
+	return -1
 
 static func _expand_maze(world: Array, rows: Variant, origin: Vector2i) -> String:
 	var side := BLOCK_SIZE-2

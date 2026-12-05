@@ -489,7 +489,20 @@ func energy_cost(amount: int) -> int:
 
 ## 現在地から1歩進む場合の実際のエネルギー費を返す。
 func move_cost() -> int:
-	return energy_cost(int(region_at(position).get("move_cost",data.move_cost)))
+	return move_cost_at(position)
+
+## point から1歩進むときの費用を、区間の移動費と消費免除を含めて返す。
+func move_cost_at(point: Vector2i) -> int:
+	var passage: Dictionary = data.get("campaign",{}).get("freight_passage",{})
+	var freight := Campaign.freight_step_cost(passage,point)
+	return energy_cost(freight if freight > 0 else int(region_at(point).get("move_cost",data.move_cost)))
+
+## 長距離搬送路の出発ノードにいる場合のみ、片道移動の目安を返す。
+func freight_passage_cost() -> int:
+	var passage: Dictionary = data.get("campaign",{}).get("freight_passage",{})
+	if passage.get("origin",Vector2i(-1,-1)) != position:
+		return -1
+	return energy_cost(int(passage.released_cost if campaign_stage >= 4 else passage.normal_cost))
 
 ## ユニットの実効能力、プロトコルとトリガーの枠数、使用できるギア攻撃とスキルを返す。
 func stats(character: String) -> Dictionary:

@@ -26,6 +26,7 @@ func _run() -> void:
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
+	_check_freight_passage(config)
 	_check_level_and_rematches(_deterministic_config(config))
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
@@ -737,3 +738,62 @@ static func _open_square(rows: Array, point: Vector2i, side: int) -> bool:
 		if String(rows[row]).substr(point.x,side).contains("#"):
 			return false
 	return true
+
+# REQ-056-S01
+func _check_freight_passage(original: Dictionary) -> void:
+	var config := _deterministic_config(original)
+	config.base_maintenance = original.base_maintenance
+	config.capacity = 418
+	var game := Session.new(config,7419)
+	var origin := Vector2i(81,70)
+	var destination := Vector2i(59,76)
+	var start := Vector2i(75,76)
+	var route := [Vector2i(79,70),Vector2i(79,73),Vector2i(81,73),Vector2i(81,76),Vector2i(79,76),Vector2i(79,75),Vector2i(73,75),Vector2i(73,76),destination]
+	game.campaign_stage = 2
+	game.position = origin
+	game.owned_facilities[origin] = true
+	_expect(game.connect_facility(origin) and game.register_base(),"出発ノードを既存の操作で接続する")
+	if not _expect(game.tile_at(destination) == "F" and game.tile_at(start) == ".","到着ノードは搬送帯の外側にある"):
+		return
+	var heavy := int(config.campaign.freight_passage.step_cost)
+	var planned := 16*heavy+18*int(config.move_cost)
+	_expect(game.freight_passage_cost() == planned,"片道の目安に帯内と帯外の移動費のみを合計する")
+	var baseline := game.capacity_budget()
+	baseline.maintenance = 133
+	baseline.components += 40
+	baseline.storage += 10
+	baseline.skill += 70
+	baseline.hardware = baseline.maintenance+baseline.components+baseline.storage+baseline.facility
+	baseline.software = baseline.skill+baseline.tactical
+	_expect(game.apply_capacity_plan(baseline),"中盤の通常配分を適用する")
+	for donor in ["","storage","skill"]:
+		var budget := baseline.duplicate()
+		if donor != "":
+			var extra := planned + 12 - game.maintenance_limit(baseline)
+			budget.maintenance += extra
+			budget[donor] -= extra
+			if donor == "skill":
+				budget.hardware += extra
+				budget.software -= extra
+		_expect(game.apply_capacity_plan(budget),"配分を選べる: " + donor)
+		game.underway = true
+		_expect(game.return_to_base(),"帰還で配分後の上限まで充電する")
+		var continue_route := true
+		for bend: Vector2i in route:
+			while game.position != bend:
+				var delta := bend - game.position
+				var next := Vector2i(signi(delta.x),signi(delta.y))
+				if not game.move(next) or not game.return_alert.is_empty():
+					continue_route = false
+					break
+			if not continue_route:
+				break
+		if donor.is_empty():
+			_expect(not continue_route and game.position == origin and not game.return_alert.is_empty(),"通常配分では西側へ着く前に帰還する")
+			game.dismiss_return_alert()
+		else:
+			_expect(continue_route and game.position == destination and game.maintenance == 12,
+				"%sから振ると予定の余力を残して到着する" % donor)
+			if game.position == destination:
+				_expect(game.connect_facility(destination) and game.fast_travel(origin),"到着後は接続して元のノードへ転送できる")
+				_expect(game.disconnect_facility(destination),"再試行用に到着ノードを解除する")
