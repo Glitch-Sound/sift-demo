@@ -22,7 +22,7 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
-	_check_connected_rooms(original.data,config)
+	_check_labyrinth(original.data,config)
 	_check_developer_rules(config)
 	_check_developer_endings(config)
 	_check_developer_energy(config)
@@ -661,7 +661,7 @@ func _check_developer_energy(config: Dictionary) -> void:
 
 
 # REQ-055-S03
-func _check_connected_rooms(base: Dictionary, expanded: Dictionary) -> void:
+func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	for block: Dictionary in layout.blocks:
 		block.erase("maze")
@@ -673,7 +673,8 @@ func _check_connected_rooms(base: Dictionary, expanded: Dictionary) -> void:
 	var preserved := true
 	var dead_ends := 0
 	var starter := Rect2i(Vector2i.ZERO,Vector2i(String(base.map[0]).length(),base.map.size()))
-	var has_room := [false,false,false,false]
+	var chamber_windows := [0,0,0,0]
+	var room_windows := [0,0,0,0]
 	for y in 100:
 		for x in 100:
 			var point := Vector2i(x,y)
@@ -690,11 +691,10 @@ func _check_connected_rooms(base: Dictionary, expanded: Dictionary) -> void:
 				var other := Campaign.block_number(next)
 				if other > 0 and other != block and expanded.map[next.y][next.x] != "#":
 					crossings.append("%d,%d>%d,%d" % [x,y,next.x,next.y])
-			if not has_room[block-1] and Campaign.block_number(point+Vector2i(7,7)) == block:
-				var room := true
-				for row in range(y,y+8):
-					room = room and not String(expanded.map[row]).substr(x,8).contains("#")
-				has_room[block-1] = room
+			if Campaign.block_number(point+Vector2i(5,5)) == block and _open_square(expanded.map,point,6):
+				room_windows[block-1] += 1
+			if Campaign.block_number(point+Vector2i(7,7)) == block and _open_square(expanded.map,point,8):
+				chamber_windows[block-1] += 1
 			if previous != "#":
 				continue
 			var exits := 0
@@ -706,8 +706,20 @@ func _check_connected_rooms(base: Dictionary, expanded: Dictionary) -> void:
 	var total: int = counts.reduce(func(sum,count): return sum+count,0)
 	_expect(preserved,"導入区画、既存通路とイベントの地形を保持する")
 	_expect(crossings == ["49,2>50,2","76,49>76,50","49,76>50,76"],"隣のブロックへ渡れるのは既存の進行ゲートだけ")
-	_expect(total >= 6800 and total <= 7200,"100×100の約7割が歩ける: %d" % total)
-	_expect(counts.all(func(count): return count >= 1550 and count <= 1900),"4ブロックのどれにも歩ける地形が十分ある")
-	_expect(has_room.all(func(found): return found),"全ブロックに広い部屋がある")
+	_expect(total >= 6000 and total <= 7000,"100×100の6〜7割が歩ける: %d" % total)
+	_expect(counts.all(func(count): return count >= 1375 and count <= 1830),"4ブロックのどれにも歩ける地形が十分ある")
+	_expect(chamber_windows.all(func(count): return count > 0),"全ブロックに広い空間を少なくとも1つ置く")
+	_expect(room_windows.all(func(count): return count <= 45),"広い床を敷き詰めず通路を主体にする: %s" % str(room_windows))
+	_expect(expanded.campaign.exterior == original.data.campaign.exterior
+		and expanded.campaign.exterior_tiles == original.data.campaign.exterior_tiles
+		and expanded.campaign.exterior_gates == original.data.campaign.exterior_gates,
+		"9か所の隠し区画の地形と入口を維持する")
+	print("各ブロックの6×6広場候補: %s" % str(room_windows))
 	_expect(dead_ends == 0,"追加の行き止まりを作らない: %d" % dead_ends)
 	print("本編の歩けるマス: %s / 合計 %d" % [counts,total])
+
+static func _open_square(rows: Array, point: Vector2i, side: int) -> bool:
+	for row in range(point.y,point.y+side):
+		if String(rows[row]).substr(point.x,side).contains("#"):
+			return false
+	return true
