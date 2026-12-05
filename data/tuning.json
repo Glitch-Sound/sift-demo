@@ -6,7 +6,7 @@
   "progression": {"level_cap":10,"xp_per_win":2,"xp_by_level":[4,5,6,7,9,13,18,24,31],"capacity_per_level":2},
   "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"luck_per_point":1,"dry_round_limit":3},
   "combat_modules": {
-    "weapon_rates": {"blade":95,"scattergun":86,"electromagnetic":94,"phase_lance":81},
+    "weapon_rates": {"blade":96,"scattergun":86,"electromagnetic":94,"phase_lance":81},
     "advantage": 1.5, "disadvantage": 0.75,
     "statuses": {
       "burn": {"turns":2,"amount":2}, "shock": {"turns":1,"amount":3},
@@ -128,7 +128,7 @@
   ],
   "enemies": {
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0,"attack_attribute":"bullet","armor_attribute":"cut","machine":false},
-    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1,"attack_attribute":"impact","armor_attribute":"cut","machine":false},
+    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1,"attack_attribute":"bullet","armor_attribute":"cut","machine":false},
     "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0,"attack_attribute":"bullet","armor_attribute":"impact"},
     "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":11,"attack_power":2,"armor":6,"speed":10,"luck":0,"attack_attribute":"cut","armor_attribute":"cut"},
     "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"attack_attribute":"cut","armor_attribute":"cut"},
