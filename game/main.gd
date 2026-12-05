@@ -173,12 +173,7 @@ var _block_intro := {}
 var _roster_scroll := 0
 var _unit_axis_max := {}
 var _resources_open := false
-var _resources_manual := false
-var _web_demo := OS.has_feature("web")
 var _campaign_enabled := true
-var _onboarding_path := "user://onboarding.cfg"
-var _onboarding_open := false
-var _initial_resources_pending := false
 var _coach_enabled := true
 var _coach_seen := {}
 var _coach_overlay: CoachOverlay
@@ -295,7 +290,7 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
-func _start(check_onboarding := false) -> void:
+func _start() -> void:
 	_map_zoom = 1.0
 	_map_camera_owner = Vector2i(-999,-999)
 	_prologue_open = false
@@ -315,8 +310,6 @@ func _start(check_onboarding := false) -> void:
 	_block_intro.clear()
 	_roster_scroll = 0
 	_resources_open = false
-	_onboarding_open = false
-	_initial_resources_pending = false
 	_joined_member_after_return = ""
 	_organize = false
 	_discard_id = -1
@@ -336,26 +329,10 @@ func _start(check_onboarding := false) -> void:
 			if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
 				chosen_seed = arg.trim_prefix("--seed=").to_int()
 		game = Session.new(config,chosen_seed)
-		if check_onboarding and _needs_initial_resources():
-			_initial_resources_pending = true
-			_block_intro = game.take_block_intro()
-			if _block_intro.is_empty():
-				_open_initial_resources()
-				return
 	else:
 		game = null
 	_render()
 
-func _open_initial_resources() -> void:
-	_initial_resources_pending = false
-	_onboarding_open = not _web_demo
-	_open_resources(false)
-
-func _needs_initial_resources() -> bool:
-	if _web_demo:
-		return true
-	var onboarding := ConfigFile.new()
-	return onboarding.load(_onboarding_path) != OK or not onboarding.get_value("intro","resources_seen",false)
 
 func _act(action: Callable) -> void:
 	action.call()
@@ -453,7 +430,7 @@ func _render() -> void:
 		_label(layout, "SIFT", 46, TEXT)
 		_label(layout, "調整ファイルを確認する", 24, AMBER)
 		_wrap(layout, _startup_error, 17, TEXT)
-		_button(layout, "再読み込み", _start.bind(true), "Retry", ButtonRole.PRIMARY)
+		_button(layout, "再読み込み", _start, "Retry", ButtonRole.PRIMARY)
 		return
 	_field_header(layout)
 	_field(layout)
@@ -572,7 +549,7 @@ func _show_prologue() -> void:
 		var label := _wrap(passages,"",20,TEXT)
 		label.name = "PrologueParagraph%d" % i
 		labels.append(label)
-	var next := _story_continue(card,_start.bind(true),"PrologueContinue")
+	var next := _story_continue(card,_start,"PrologueContinue")
 	var screen := _screen
 	var fit := func():
 		var portrait := screen.size.x < screen.size.y
@@ -595,8 +572,6 @@ func _show_coach() -> void:
 	var restore := ""
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
-		if not _resources_manual:
-			return
 		key = "resources"
 		message = "総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える"
 		target_names = ["BudgetRing"]
@@ -632,11 +607,7 @@ func _show_coach() -> void:
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _overview_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
-		if _coach_seen.has("map"):
-			key = "compute"
-			message = "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
-			target_names = ["ComputeReadings"]
-		else:
+		if not _coach_seen.has("map"):
 			key = "map"
 			message = "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標"
 			var current := game.position
@@ -646,6 +617,14 @@ func _show_coach() -> void:
 				if game.tile_at(adjacent) in [".","R","C","F"]:
 					target_names.append("Tile_%d_%d" % [adjacent.x,adjacent.y])
 					break
+		elif not _coach_seen.has("compute"):
+			key = "compute"
+			message = "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
+			target_names = ["ComputeReadings"]
+		else:
+			key = "capacity"
+			message = "総容量のグラフで配分と使用量を確認できる"
+			target_names = ["CapacityGauge","CapacityLegend"]
 	if key.is_empty() or _coach_seen.has(key):
 		return
 	var targets: Array[Control] = []
@@ -672,6 +651,8 @@ func _show_coach() -> void:
 	var card := _card(overlay,LIFT,DIALOG_EDGE,16)
 	card.get_parent().name = "CoachCard"
 	_wrap(card,message,17,TEXT).name = "CoachText"
+	if key == "capacity":
+		_show_budget_guide(card,true)
 	var actions := _row(card,10)
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	var done := _guide_confirm(actions,_finish_coach,"CoachDone")
@@ -702,7 +683,7 @@ func _finish_coach() -> void:
 	for child: Node in _coach_modes:
 		child.process_mode = _coach_modes[child]
 	_coach_modes.clear()
-	if key in ["map","battle"]:
+	if key in ["map","compute","battle"]:
 		_show_coach()
 		return
 	if not restore.is_empty():
@@ -1701,10 +1682,7 @@ func _show_block_intro() -> void:
 	_story_copy(body,String(_block_intro.detail),20,38,MUTED).name = "BlockIntroText"
 	var done := _story_continue(body,func():
 		_block_intro.clear()
-		if _initial_resources_pending:
-			_open_initial_resources()
-		else:
-			_render(),"CloseBlockIntro")
+		_render(),"CloseBlockIntro")
 	done.grab_focus()
 
 func _campaign_notice() -> void:
@@ -2262,22 +2240,16 @@ func _unit_stat_meter(axis: Array, amount: int) -> ProgressBar:
 	bar.add_theme_stylebox_override("fill",_style(fill,fill,1,0))
 	return bar
 
-func _open_resources(manual := true) -> void:
+func _open_resources() -> void:
 	if not _can_open_editor():
 		return
 	_resources_open = true
-	_resources_manual = manual
 	_draft_budget = game.capacity_budget()
 	_render()
 	if not is_instance_valid(_coach_overlay):
 		_screen.find_child("CloseResources",true,false).grab_focus()
 
 func _close_resources() -> void:
-	if _onboarding_open:
-		_onboarding_open = false
-		var onboarding := ConfigFile.new()
-		onboarding.set_value("intro","resources_seen",true)
-		onboarding.save(_onboarding_path)
 	_resources_open = false
 	_draft_budget.clear()
 	_drag_budget.clear()
@@ -2338,9 +2310,9 @@ func _resource_panel() -> void:
 	ring.drag_finished.connect(func(): _drag_budget.clear())
 	preview.call()
 
-func _show_budget_guide(parent: Control) -> void:
+func _show_budget_guide(parent: Control, compact := false) -> void:
 	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_left",BUDGET_GUIDE_INDENT)
+	inset.add_theme_constant_override("margin_left",0 if compact else BUDGET_GUIDE_INDENT)
 	parent.add_child(inset)
 	var guide := _column(inset,4)
 	guide.name = "BudgetGuide"
@@ -2348,9 +2320,9 @@ func _show_budget_guide(parent: Control) -> void:
 	bold.base_font = WEB_FONT.base_font
 	bold.variation_opentype = {2003265652:700.0}
 	for key: String in BUDGET_GUIDE:
-		if Capacity.GROUPS.has(key):
+		if Capacity.GROUPS.has(key) and (not compact or key != "hardware"):
 			var space := Control.new()
-			space.custom_minimum_size.y = BUDGET_GUIDE_GROUP_SPACE
+			space.custom_minimum_size.y = 7 if compact else BUDGET_GUIDE_GROUP_SPACE
 			guide.add_child(space)
 		var row := _row(guide,12)
 		var title := _label(row,KIND[key],14,TEXT)

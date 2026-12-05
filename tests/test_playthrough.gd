@@ -46,8 +46,6 @@ func _play() -> void:
 	screen = scene.instantiate() as Control
 	screen.set("_coach_enabled",false)
 	screen.set("_campaign_enabled",false)
-	var onboarding_path := "user://onboarding-test-%s.cfg" % Time.get_ticks_usec()
-	screen.set("_onboarding_path",onboarding_path)
 	root.add_child(screen)
 	current_scene = screen
 	await _frames()
@@ -60,8 +58,8 @@ func _play() -> void:
 	_expect(game.seed == int(game.data.seed),"既定シードを画面の入口から読む")
 	if DisplayServer.get_name() != "headless" and OS.get_name() == "macOS":
 		await _wait_for_display(Window.MODE_FULLSCREEN)
-	await _check_first_start(onboarding_path)
-	await _check_web_launch(onboarding_path)
+	await _check_first_start()
+	await _check_restart_without_resources()
 	game = screen.game
 	await _check_fusion_panel()
 	if OS.get_cmdline_user_args().has("--probe-fusion"):
@@ -345,20 +343,16 @@ func _check_startup_prologue() -> void:
 	await _capture("00-prologue")
 	await _click("PrologueContinue")
 	_expect(screen.game != null and screen.find_child("Prologue",true,false) == null
-		and screen.find_child("ResourceManager",true,false) != null,"プロローグの後に既存の初回リソース管理を開く")
+		and screen.find_child("ResourceManager",true,false) == null,"プロローグの後は初期配分画面を挟まず探索へ進む")
 
 # REQ-033-S01, REQ-033-S02, REQ-033-S03, REQ-034-S01
 func _check_coach_marks() -> void:
 	if window_probe:
 		await _resize_for_probe(Vector2i(1200,800))
-	screen.set("_web_demo",true)
 	screen.set("_coach_enabled",true)
-	screen.call("_start",true)
+	screen.call("_start")
 	await _frames()
-	if not _expect(screen.find_child("ResourceManager",true,false) != null
-			and screen.find_child("CoachOverlay",true,false) == null,"起動時の自動表示は初期配分だけを開く"):
-		return
-	await _click("CloseResources")
+	_expect(screen.find_child("ResourceManager",true,false) == null,"起動時にリソース管理を開かない")
 	await _verify_coach("map","coach-02-map")
 	_expect(root.gui_get_focus_owner() == screen.find_child("CoachDone",true,false),"探索案内にキーボードフォーカスを移す")
 	var initial: Vector2i = screen.game.position
@@ -369,8 +363,21 @@ func _check_coach_marks() -> void:
 	await _send_key(KEY_RIGHT)
 	_expect(screen.game.position == initial,"演算資源の案内も閉じるまで探索を始めない")
 	await _click("CoachDone")
+	await _verify_coach("capacity","coach-09-capacity")
+	var graph_notes := _read_capacity_notes()
+	var graph_coach := screen.find_child("CoachOverlay",true,false) as Control
+	var ring := screen.find_child("CapacityGauge",true,false) as Control
+	var legend := screen.find_child("CapacityLegend",true,false) as Control
+	if graph_coach != null and ring != null and legend != null:
+		var highlight: Rect2 = graph_coach.call("highlight_rect")
+		_expect(highlight.encloses(ring.get_global_rect()) and highlight.encloses(legend.get_global_rect()),"最後に右上の総容量グラフと凡例を強調する")
+	await _send_key(KEY_RIGHT)
+	_expect(screen.game.position == initial,"容量グラフの案内が終わるまで探索を始めない")
+	await _click("CoachDone")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"3枚目で探索ガイドを終える")
 	await _click("Resources")
 	await _verify_coach("resources","coach-01-resources")
+	_expect(graph_notes == _read_capacity_notes(),"探索の容量グラフとリソース管理で説明を揃える")
 	await _send_key(KEY_ESCAPE)
 	_expect(screen.find_child("CoachOverlay",true,false) != null,"Escで初回案内をスキップできない")
 	await _click("CoachDone")
@@ -411,7 +418,7 @@ func _check_coach_marks() -> void:
 	screen.call("_render")
 	await _frames()
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"2回目の交戦ではどちらの案内も出さない")
-	screen.call("_start",true)
+	screen.call("_start")
 	await _frames()
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"同じ起動内の再開始で確認済み案内を出さない")
 	_expect(screen.find_child("Prologue",true,false) == null,"同じ起動内の再開始ではプロローグを表示しない")
@@ -469,6 +476,9 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		if key == "resources":
 			_expect(copy.text == "総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える",
 				"リソース管理の案内は指定の3行で句点を付けない")
+		elif key == "capacity":
+			_expect(copy.text == "総容量のグラフで配分と使用量を確認できる","最後に総容量グラフの読み方を示す")
+			_check_visible_controls(["BudgetGuide"])
 		elif key == "map":
 			_expect(copy.text == "明るい枠で示された隣のマスに進む\nどこかにいる最終AIを見つけ、倒すことが目標",
 				"探索の案内は移動方法と最終目標を指定の2行で示す")
@@ -3076,9 +3086,12 @@ func _check_compute_progress_pixels() -> void:
 
 
 # REQ-027-S01, REQ-030-S01, REQ-030-S03, REQ-036-S01
-func _check_first_start(path: String) -> void:
+func _check_first_start() -> void:
 	var before: Dictionary = screen.game.capacity_budget()
-	_expect(screen.find_child("ResourceManager",true,false) != null,"初回起動ではリソース管理を開く")
+	_expect(screen.find_child("ResourceManager",true,false) == null,"初回起動ではリソース管理を開かない")
+	await _click("Resources")
+	if not _expect(screen.find_child("ResourceManager",true,false) != null,"左メニューから初期配分を確認できる"):
+		return
 	_expect(screen.find_child("BudgetApplyHint",true,false) == null
 		and screen.find_child("AllocationStorage",true,false) == null,"確定の説明文と予備品整理ボタンを置かない")
 	var untouched_apply := screen.find_child("ApplyBudget",true,false) as Button
@@ -3106,11 +3119,6 @@ func _check_first_start(path: String) -> void:
 	_expect(screen.game.capacity_budget() == before and screen.find_child("ResourceManager",true,false) == null,"配分を変えずに探索へ戻る")
 	_check_closed_resource_hint()
 	await _capture("resources-close-clean")
-	screen.call("_start",true)
-	await _frames()
-	_expect(screen.find_child("ResourceManager",true,false) == null,"案内を閉じた後の起動では自動表示しない")
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
 
 # REQ-022-S08
 func _check_closed_resource_hint() -> void:
@@ -3120,26 +3128,21 @@ func _check_closed_resource_hint() -> void:
 		"ダイアログを閉じた直後はフォーカスを戻してもリソース管理の名前を出さない")
 
 # REQ-027-S02
-func _check_web_launch(path: String) -> void:
-	var seen := ConfigFile.new()
-	seen.set_value("intro","resources_seen",true)
-	seen.set_value("test","sentinel","keep")
-	_expect(seen.save(path) == OK,"旧版の表示済み状態を再現する")
-	screen.set("_web_demo",true)
-	for launch in range(2):
-		screen.call("_start",true)
-		await _frames()
-		if _expect(screen.find_child("ResourceManager",true,false) != null,"Webの起動ごとにリソース管理を開く"):
-			_expect(screen.game.capacity_budget() == screen.game.data.initial_budgets,"初期配分を開く")
-			await _click("CloseResources")
-		_expect(screen.find_child("ResourceManager",true,false) == null,"閉じるとそのページの探索に戻る")
-	var persisted := ConfigFile.new()
-	_expect(persisted.load(path) == OK and persisted.get_value("test","sentinel","") == "keep","Web版は過去の表示済み設定を書き換えない")
+func _check_restart_without_resources() -> void:
 	screen.call("_start")
 	await _frames()
-	_expect(screen.find_child("ResourceManager",true,false) == null,"ページ内での再開始では開かない")
-	screen.set("_web_demo",false)
-	DirAccess.remove_absolute(path)
+	_expect(screen.find_child("ResourceManager",true,false) == null,"再開始でもリソース管理を自動表示しない")
+	_expect(screen.game.capacity_budget() == screen.game.data.initial_budgets,"再開始後は既定の配分で探索する")
+
+func _read_capacity_notes() -> Dictionary:
+	var notes := {}
+	var keys := ["hardware","maintenance","components","storage","facility","software","skill","tactical"]
+	for key: String in keys:
+		var description := _label("BudgetGuide_" + key)
+		_expect(not description.is_empty(),"容量項目の説明がある: " + key)
+		_check_visible_controls(["BudgetGuide_" + key])
+		notes[key] = description
+	return notes
 
 # REQ-028-S01, REQ-030-S02
 func _check_joining_tactical(key: String) -> void:

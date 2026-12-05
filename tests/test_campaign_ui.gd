@@ -16,7 +16,6 @@ func _run() -> void:
 		if arg.begins_with("--capture-dir="):
 			capture_dir = arg.trim_prefix("--capture-dir=")
 	screen = Scene.instantiate()
-	screen._web_demo = true
 	root.add_child(screen)
 	current_scene = screen
 	await _frames()
@@ -294,27 +293,10 @@ func _read_startup_story() -> void:
 			and screen.find_child("ResourceManager",true,false) == null
 			and screen.find_child("CoachOverlay",true,false) == null,"プロローグ後は設定やガイドより先に居住ブロックを紹介する"):
 		await _read_block_intro("居住ブロック")
-		var panel := screen.find_child("ResourceManager",true,false)
-		var coach := screen.find_child("CoachDone",true,false) as Button
-		if _expect(panel != null and coach == null and not screen._coach_seen.has("resources"),
-				"導入を閉じたらリソース管理だけが開き、案内は手動で開くまで出さない"):
-			await _capture("startup-resources")
-		screen._coach_enabled = false
-		if coach != null:
-			coach.pressed.emit()
-			await _frames()
-	else:
-		# 旧順序でも残りのカバレッジを続け、順序の失敗だけを報告する。
-		screen._coach_enabled = false
-		screen._finish_coach()
-		await _frames()
-	var close := screen.find_child("CloseResources",true,false) as Button
-	if close != null:
-		close.pressed.emit()
-		await _frames()
-	screen._coach_enabled = false
-	_expect(screen.find_child("BlockIntro",true,false) == null and screen.find_child("ResourceManager",true,false) == null,
-		"設定後は導入を再表示せず探索する")
+		var coach := screen.find_child("CoachOverlay",true,false) as Control
+		_expect(screen.find_child("ResourceManager",true,false) == null and coach != null and coach.get_meta("screen","") == "map",
+			"導入の後はリソース管理を挟まず最初の探索ガイドを表示する")
+		await _capture("startup-to-map")
 
 
 # REQ-053-S01
@@ -341,7 +323,8 @@ func _expect_story_layer(name: String) -> void:
 # REQ-053-S02
 func _check_map_coach_rebuild() -> void:
 	screen._coach_enabled = true
-	screen._show_coach()
+	if screen.find_child("CoachOverlay",true,false) == null:
+		screen._show_coach()
 	await _frames()
 	var overlay := screen.find_child("CoachOverlay",true,false) as Control
 	if not _expect(overlay != null,"最初のマス案内を開く"):
