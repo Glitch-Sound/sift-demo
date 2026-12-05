@@ -29,6 +29,7 @@ func _run() -> void:
 	_test_gear_action()
 	_test_module_fusion()
 	_test_fusion_intake()
+	_test_fusion_module_effects()
 	_test_allocations()
 	_test_capacity_budget_transfer()
 	_test_budget_boundaries()
@@ -2162,3 +2163,17 @@ func _test_fusion_intake() -> void:
 		else:
 			_expect(reached and invested == game.compute_goal() and game.compute_intake.lost.is_empty(),"合成が少なければ演算資源を回収して取込を達成する")
 	print("合成と取込の比較: ",results)
+
+func _test_fusion_module_effects() -> void:
+	var game = _session()
+	var skill_id: int = game.grant("patch_kit","sift")
+	var baseline: int = int(game.data.skills.kit.power)
+	_expect(game.fuse_module(skill_id,game.grant("patch_kit")),"確定発動の回復モジュールは回復性能を強化する")
+	_expect(game.start_battle(["scout"],false),"強化したモジュールを持って交戦できる")
+	var effect: Dictionary = game.combat._effect(game.combat.allies[0],"skill:kit")
+	_expect(effect.power == baseline+int(game.data.fusion.power_step),"合成による回復の増分を実際の戦闘に渡す")
+	var saturated = _session()
+	saturated.data.reliability.weapon = 100
+	saturated.data.items.cutter.accuracy_bonus = 0
+	_expect(saturated.fuse_module(1,saturated.grant("cutter"))
+		and int(saturated.module_values(saturated.module_instance(1)).value) == int(saturated.data.items.cutter.value)+int(saturated.data.fusion.power_step),"命中100%の武器は効果が出ない強化を抽選しない")

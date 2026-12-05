@@ -1432,7 +1432,8 @@ func _discard_confirm() -> void:
 func _effect_note(item: Dictionary) -> String:
 	if item.kind == "skill":
 		var skill: Dictionary = game.data.skills[item.value]
-		var effect := "%s  ·  回復 %d  ·  エネルギー %d" % [skill.name,skill.power,skill.cost] if skill.effect == "heal" else "%s  ·  威力 %d" % [skill.name,skill.power]
+		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
+		var effect := "%s  ·  回復 %d  ·  エネルギー %d" % [skill.name,power,skill.cost] if skill.effect == "heal" else "%s  ·  威力 %d" % [skill.name,power]
 		var bonus := int(item.get("accuracy_bonus",0))
 		return effect if bonus == 0 else "%s  ·  発動 %+d%%" % [effect,bonus]
 	if item.kind == "maintenance":

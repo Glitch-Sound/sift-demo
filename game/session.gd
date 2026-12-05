@@ -288,7 +288,7 @@ func stats(character: String) -> Dictionary:
 	var definition: Dictionary = data.characters[character]
 	var level := int(_levels.get(character,1))
 	var values := {"name":definition.name,"level":level,"xp":int(_experience.get(character,0)),
-		"xp_next":_xp_needed(level),"gear_attacks":{},"gear_accuracy":{},"skill_accuracy":{},"armor_procs":[],
+		"xp_next":_xp_needed(level),"gear_attacks":{},"gear_accuracy":{},"skill_accuracy":{},"skill_power_bonus":{},"armor_procs":[],
 		"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
 	for stat in ["hp","attack","armor","speed","luck"]:
 		values[stat] = int(definition[stat]) + floori(float(definition.growth[stat])*(level-1))
@@ -312,6 +312,8 @@ func stats(character: String) -> Dictionary:
 				if not values.skills.has(item.value):
 					values.skills.append(item.value)
 					values.skill_accuracy[item.value] = int(item.get("accuracy_bonus",0))
+				var boost := int(item.get("skill_power_bonus",0))
+				values.skill_power_bonus[item.value] = maxi(boost,int(values.skill_power_bonus.get(item.value,0)))
 			_:
 				values[item.stat] += int(item.value)
 	return values
@@ -401,10 +403,8 @@ func fuse_module(parent_id: int, material_id: int) -> bool:
 	if not issue.is_empty():
 		return _reject(issue)
 	var item := module_values(parent)
-	var fields: Array[String] = []
-	if item.kind != "skill":
-		fields.append("value")
-	if item.kind == "skill" or item.stat == "power":
+	var fields: Array[String] = ["skill_power_bonus" if item.kind == "skill" else "value"]
+	if item.stat == "power" and int(data.reliability.weapon)+int(item.get("accuracy_bonus",0)) < 100:
 		fields.append("accuracy_bonus")
 	if item.has("guard_bonus"):
 		fields.append("guard_bonus")
@@ -794,7 +794,7 @@ func start_battle(group: Array, is_boss: bool) -> bool:
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
-			"luck":values.luck,"gear_accuracy":values.gear_accuracy,"skill_accuracy":values.skill_accuracy,"armor_procs":values.armor_procs,
+			"luck":values.luck,"gear_accuracy":values.gear_accuracy,"skill_accuracy":values.skill_accuracy,"skill_power_bonus":values.skill_power_bonus,"armor_procs":values.armor_procs,
 		})
 	var opponents: Array = []
 	for index in group.size():

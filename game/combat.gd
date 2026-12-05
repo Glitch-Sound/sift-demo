@@ -225,6 +225,7 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 			var effect: Dictionary = data.skills[key].duplicate()
 			effect.rate_key = "attack_skill" if effect.effect == "attack" else "heal"
 			effect.accuracy_bonus = actor.get("skill_accuracy",{}).get(key,0)
+			effect.power = int(effect.power) + int(actor.get("skill_power_bonus",{}).get(key,0))
 			return effect
 	return {}
 
