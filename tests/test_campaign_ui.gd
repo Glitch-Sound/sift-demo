@@ -137,6 +137,8 @@ func _check_inheritance_choices() -> void:
 	if _expect(intro != null and options != null,"説明と選択肢は別の段落にする"):
 		var first := options.get_child(0).get_child(0) as Label
 		_expect(first.global_position.y >= intro.get_global_rect().end.y + 18 and first.global_position.x == intro.global_position.x + 32,"選択肢は1行空けて字下げする")
+		var last := options.get_child(0).get_child(1) as Label
+		_expect(back.global_position.y >= last.get_global_rect().end.y + 24,"選択肢の説明とボタンの間を1行空ける")
 	await _capture("inheritance-choice")
 	back.pressed.emit()
 	await _frames()

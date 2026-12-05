@@ -1101,7 +1101,10 @@ func _inheritance_choice() -> void:
 	var issue := game.boss_party_issue()
 	if not issue.is_empty():
 		_wrap(panel,"交戦には"+issue,14,AMBER)
-	var actions := _dialog_actions(panel)
+	var footer := MarginContainer.new()
+	footer.add_theme_constant_override("margin_top",18)
+	panel.add_child(footer)
+	var actions := _dialog_actions(footer)
 	var back := _button(actions,"戻る",_close_encounter_confirmation,"BackInheritance")
 	_button(actions,"残す",_preserve_inheritance,"PreserveSystem")
 	var fight := _button(actions,"壊す",_confirm_encounter,"FightSystem",ButtonRole.DANGER)
