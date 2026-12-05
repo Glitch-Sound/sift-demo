@@ -870,21 +870,28 @@ func _check_module_catalog() -> void:
 	weapon["fusion_count"] = 1
 	(screen.find_child("CollectionTool_modules",true,false) as Button).pressed.emit()
 	await _frames()
-	var gear := screen.find_child("ModuleCategory_gear",true,false) as Button
-	var stats := screen.find_child("ModuleCategory_stat",true,false) as Button
-	if _expect(gear != null and stats != null,"モジュールの分類を選べる"):
+	var blades := screen.find_child("ModuleCategory_blade",true,false) as Button
+	var drive := screen.find_child("ModuleCategory_drive",true,false) as Button
+	if _expect(blades != null and drive != null,"世界観上の系統を選べる"):
 		var cutter := screen.find_child("CollectionItem_cutter",true,false) as Button
 		var force := screen.find_child("CollectionItem_force",true,false) as Button
-		_expect(gear.button_pressed and cutter.is_visible_in_tree() and not force.is_visible_in_tree(),"ギアだけを表示する")
+		var precision := screen.find_child("CollectionItem_precision_edge",true,false) as Button
+		var scatter := screen.find_child("CollectionItem_scatter",true,false) as Button
+		var mesh := screen.find_child("CollectionItem_mesh",true,false) as Button
+		_expect(blades.text == "切断刃" and blades.button_pressed and cutter.is_visible_in_tree()
+			and precision.is_visible_in_tree() and precision.disabled and not scatter.is_visible_in_tree()
+			and not mesh.is_visible_in_tree() and not force.is_visible_in_tree(),"同じギアでも刃と投射器、装甲を別の系統にする")
+		_expect(screen.find_child("ModuleCategory_unclassified",true,false) == null,
+			"配信する全モジュールに系統がある")
 		cutter.pressed.emit()
 		await _frames()
 		var parameters := screen.find_child("CollectionDetailBody",true,false) as Label
 		var base: Dictionary = game.data.items.cutter
 		_expect(parameters.text.contains("威力 +%d" % int(base.value)) and
 			not parameters.text.contains("威力 +%d" % (int(base.value)+9)),"合成分を含めない初期パラメータを表示する")
-		stats.pressed.emit()
+		drive.pressed.emit()
 		await _frames()
-		var missing := screen.find_child("CollectionItem_cells",true,false) as Button
+		var missing := screen.find_child("CollectionItem_clock",true,false) as Button
 		_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
 			and missing.disabled and parameters.text == "取得済みの項目を選ぶ","別の分類に切り替えて前の詳細を消す")
 		await _capture("module-catalog")

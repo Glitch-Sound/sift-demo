@@ -22,7 +22,7 @@ const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const COLLECTION_TOOLS := {
-	"modules":["モジュール","package","分類から探し、取得済みのモジュールの初期値を確認"],
+	"modules":["モジュール","package","系統から探し、取得済みのモジュールの初期値を確認"],
 	"protocols":["プロトコル","list-ordered","初期設定と、編成管理で設定した行動を記録"],
 	"triggers":["トリガー","zap","編成管理で設定した条件と行動を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
@@ -975,23 +975,25 @@ func _collection_entry(list: Control, group: ButtonGroup, title: Label, body: La
 
 func _module_collection(classifications: Control, list: Control, title: Label, body: Label, rows: Array[Dictionary]) -> void:
 	var lists := {}
+	var labels := {}
 	var obtained := {}
 	var entries := ButtonGroup.new()
 	for row in rows:
-		var kind: String = row.kind
-		if not lists.has(kind):
+		var family: String = row.family
+		if not lists.has(family):
 			var group := _column(list,7)
 			group.hide()
-			lists[kind] = group
-			obtained[kind] = false
-		obtained[kind] = obtained[kind] or row.collected
-		_collection_entry(lists[kind],entries,title,body,row)
+			lists[family] = group
+			labels[family] = row.family_label
+			obtained[family] = false
+		obtained[family] = obtained[family] or row.collected
+		_collection_entry(lists[family],entries,title,body,row)
 
 	var categories := ButtonGroup.new()
-	for kind: String in lists:
-		var label: String = KIND.get(kind,kind)
-		var activate := _select_module_category.bind(kind,lists,obtained,entries,title,body)
-		var button := _button(classifications,label,activate,"ModuleCategory_" + kind)
+	for family: String in lists:
+		var label: String = labels[family]
+		var activate := _select_module_category.bind(family,lists,obtained,entries,title,body)
+		var button := _button(classifications,label,activate,"ModuleCategory_" + family)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		button.button_group = categories
@@ -1000,19 +1002,19 @@ func _module_collection(classifications: Control, list: Control, title: Label, b
 			button.set_pressed_no_signal(true)
 			activate.call()
 
-func _select_module_category(kind: String, lists: Dictionary, obtained: Dictionary,
+func _select_module_category(family: String, lists: Dictionary, obtained: Dictionary,
 		entries: ButtonGroup, title: Label, body: Label) -> void:
-	if lists[kind].visible:
+	if lists[family].visible:
 		return
 	for key: String in lists:
-		lists[key].visible = key == kind
+		lists[key].visible = key == family
 	var selected := entries.get_pressed_button()
 	if selected != null:
 		selected.set_pressed_no_signal(false)
-	var scroll := lists[kind].get_parent().get_parent() as ScrollContainer
+	var scroll := lists[family].get_parent().get_parent() as ScrollContainer
 	scroll.set_deferred("scroll_vertical",0)
 	title.text = ""
-	body.text = "取得済みの項目を選ぶ" if obtained[kind] else "取得後に内容を確認できる"
+	body.text = "取得済みの項目を選ぶ" if obtained[family] else "取得後に内容を確認できる"
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:

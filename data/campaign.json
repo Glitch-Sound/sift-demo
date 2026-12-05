@@ -32,8 +32,8 @@
     "null": {"name":"NULL","call":"遮断ユニット","cost":3,"skill_cost":0,"starting_level":23,"starting_weapon":"cutter","hp":26,"attack":3,"armor":3,"speed":6,"luck":2,"growth":{"hp":2.5,"attack":1.25,"armor":0.8,"speed":0.5,"luck":0.5},"skill":""}
   },
   "new_items": {
-    "precision_edge": {"name":"精密切断刃","kind":"gear","cost":2,"stat":"power","value":5,"accuracy_bonus":12},
-    "light_lattice": {"name":"軽量格子","kind":"gear","cost":2,"stat":"armor","value":2,"guard_chance":20,"guard_bonus":1}
+    "precision_edge": {"name":"精密切断刃","catalog_family":"blade","kind":"gear","cost":2,"stat":"power","value":5,"accuracy_bonus":12},
+    "light_lattice": {"name":"軽量格子","catalog_family":"armor","kind":"gear","cost":2,"stat":"armor","value":2,"guard_chance":20,"guard_bonus":1}
   },
   "safe_approaches": ["2,5","2,6","2,7","2,8","1,8","1,9","1,10","1,11","1,12","1,13","2,13","2,14","2,15","21,8","21,9","21,10","21,11","20,11"],
   "minimum_node_steps": 18,

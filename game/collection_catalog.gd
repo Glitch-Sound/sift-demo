@@ -3,14 +3,37 @@ extends RefCounted
 
 const Combat := preload("res://game/combat.gd")
 
-## モジュールは個体番号や合成数に関係なく種類単位で並べる。
+const MODULE_FAMILIES := {
+	"blade":"切断刃",
+	"scattergun":"散弾銃",
+	"electromagnetic":"電磁砲",
+	"phase_lance":"位相槍",
+	"armor":"複合装甲",
+	"drive":"駆動系",
+	"reinforcement":"補強セル",
+	"power":"蓄電器",
+	"control_memory":"制御メモリ",
+	"repair_code":"修復コード",
+	"unclassified":"未分類",
+}
+
+## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
 static func modules(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
-	var rows: Array[Dictionary] = []
+	var groups := {}
+	for family: String in MODULE_FAMILIES:
+		groups[family] = []
 	for key: String in data.items:
 		var item: Dictionary = data.items[key]
+		var family: String = str(item.get("catalog_family",""))
+		if not MODULE_FAMILIES.has(family):
+			family = "unclassified"
 		var row := _entry(key,item.name,collected.has(key))
-		row["kind"] = item.kind
-		rows.append(row)
+		row["family"] = family
+		row["family_label"] = MODULE_FAMILIES[family]
+		groups[family].append(row)
+	var rows: Array[Dictionary] = []
+	for family: String in groups:
+		rows.append_array(groups[family])
 	return rows
 
 ## プロトコルは行動を並べ、攻撃ギアは種類でまとめる。
