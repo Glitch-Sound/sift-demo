@@ -797,12 +797,13 @@ func _check_collection_menu() -> void:
 		_expect(title != null and title.text == expected_title and close != null
 			and not screen._map_area.can_process(),"アイコンで該当一覧を表示して探索操作を止める")
 		var list := screen.find_child("CollectionList",true,false) as PanelContainer
-		var detail := screen.find_child("CollectionDetail",true,false) as PanelContainer
+		var secondary := "CollectionClassification" if category in ["protocols","triggers"] else "CollectionDetail"
+		var detail := screen.find_child(secondary,true,false) as PanelContainer
 		_expect(list != null and detail != null and list.size.x > 220 and detail.size.x > 220,
 			"一覧と内容の両方に文言が読める幅を確保する")
 		if category == "triggers":
-			var missing := screen.find_child("CollectionItem_ally_hp_cross_below_heal",true,false) as Button
-			_expect(missing != null and missing.disabled,"まだ使っていないトリガーは無効")
+			var missing := screen.find_child("CollectionItem_ally_hp_cross_below",true,false) as PanelContainer
+			_expect(missing != null and not missing.get_meta("collected"),"まだ使っていないトリガーは未収集")
 		if close != null:
 			close.pressed.emit()
 		await _frames()
@@ -839,12 +840,13 @@ func _check_collection_history() -> void:
 				_expect(kept != null and not kept.disabled and started != null and not started.disabled
 					and missing != null and missing.disabled,"初期品と破棄済みの種類は有効で未取得は無効")
 			"protocols":
-				var guard := screen.find_child("CollectionItem_guard",true,false) as Button
-				var heal := screen.find_child("CollectionItem_heal",true,false) as Button
-				_expect(guard != null and not guard.disabled and heal != null and heal.disabled,"設定を外しても登録済みの行動は有効")
+				await _check_condition_catalog()
 			"triggers":
-				var trigger := screen.find_child("CollectionItem_ally_hp_cross_below_heal",true,false) as Button
-				_expect(trigger != null and not trigger.disabled,"設定を外しても登録済みトリガーは有効")
+				var trigger := screen.find_child("CollectionItem_ally_hp_cross_below",true,false) as PanelContainer
+				var category_button := screen.find_child("ConditionCategory_ally_hp",true,false) as Button
+				_expect(trigger != null and trigger.get_meta("collected") and category_button != null
+					and trigger.get_child(0).text == "%d%% 未満になった瞬間" % int(game.data.trigger_hp_percent),
+					"外したトリガーの条件を残し、回復などの行動は並べない")
 			"logs":
 				var first := screen.find_child("CollectionItem_0",true,false) as Button
 				var unread := screen.find_child("CollectionItem_1",true,false) as Button
@@ -905,3 +907,23 @@ func _check_module_catalog() -> void:
 	weapon.erase("fusion_count")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
+
+
+# REQ-058-S04
+func _check_condition_catalog() -> void:
+	var enemy := screen.find_child("ConditionCategory_enemy_distance",true,false) as Button
+	var nearest := screen.find_child("CollectionItem_enemy",true,false) as PanelContainer
+	var own := screen.find_child("ConditionCategory_self",true,false) as Button
+	if not _expect(enemy != null and nearest != null and own != null,"プロトコルに分類と条件の列を出す"):
+		return
+	var mode := screen.find_child("CollectionItem_self",true,false) as PanelContainer
+	var ally := screen.find_child("CollectionItem_low",true,false) as PanelContainer
+	_expect(enemy.text == "敵：距離" and nearest.get_child(0).text == "1番近い" and nearest.get_meta("collected")
+		and nearest.is_visible_in_tree() and not mode.is_visible_in_tree()
+		and not ally.get_meta("collected") and screen.find_child("CollectionDetail",true,false) == null,
+		"敵の距離と条件だけを表示する")
+	own.pressed.emit()
+	await _frames()
+	_expect(not nearest.is_visible_in_tree() and mode.is_visible_in_tree() and mode.get_meta("collected"),
+		"分類を切り替え、設定を外した条件も履歴に残す")
+	await _capture("protocol-conditions")

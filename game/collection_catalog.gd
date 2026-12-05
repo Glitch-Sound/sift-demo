@@ -36,34 +36,36 @@ static func modules(data: Dictionary, collected: Dictionary) -> Array[Dictionary
 		rows.append_array(groups[family])
 	return rows
 
-## プロトコルは行動を並べ、攻撃ギアは種類でまとめる。
+## プロトコルの対象を、何を基準に選ぶかで分類する。
 static func protocols(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
-	for action: String in Combat.ACTIONS:
-		rows.append(_entry(action,Combat.action_name(action,data),collected.has(action)))
-	for key: String in data.items:
-		var item: Dictionary = data.items[key]
-		if item.kind == "gear" and item.stat == "power":
-			var action := Combat.GEAR_PREFIX + key
-			rows.append(_entry(action,"攻撃：%s" % item.name,collected.has(action)))
-	for key: String in data.skills:
-		var action := "skill:" + key
-		rows.append(_entry(action,Combat.action_name(action,data),collected.has(action)))
+	for key: String in Combat.TARGETS:
+		match key:
+			"enemy":
+				rows.append(_condition_entry(key,"enemy_distance","敵：距離","1番近い",collected))
+			"low":
+				rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 以下" % int(data.low_hp_percent),collected))
+			"self":
+				rows.append(_condition_entry(key,"self","対象","自身",collected))
+			_:
+				rows.append(_condition_entry(key,"other","その他",Combat.target_name(key,data),collected))
 	return rows
 
-## トリガーは設定できる条件と行動の組を並べる。
+## トリガーは発動条件を並べ、行動は収集対象に含めない。
 static func triggers(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
-	for condition: String in Combat.TRIGGER_ACTIONS:
-		var action: String = Combat.TRIGGER_ACTIONS[condition]
-		var key := trigger_key(condition,action)
-		var title := "%s → %s" % [Combat.trigger_condition_name(data,condition),Combat.action_name(action,data)]
-		rows.append(_entry(key,title,collected.has(key)))
+	for key: String in Combat.TRIGGER_ACTIONS:
+		if key == Combat.LOW_HP_TRIGGER:
+			rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 未満になった瞬間" % int(data.trigger_hp_percent),collected))
+		else:
+			rows.append(_condition_entry(key,"other","その他",Combat.trigger_condition_name(data,key),collected))
 	return rows
 
-## 閲覧履歴に使う条件と行動の識別子を組み立てる。
-static func trigger_key(condition: String, action: String) -> String:
-	return "%s_%s" % [condition,action]
+static func _condition_entry(key: String, family: String, label: String, title: String, collected: Dictionary) -> Dictionary:
+	var row := _entry(key,title,collected.has(key))
+	row["family"] = family
+	row["family_label"] = label
+	return row
 
 ## 未読のログは題名と本文を伏せ、設定順の番号だけを出す。
 static func logs(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:

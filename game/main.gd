@@ -23,8 +23,8 @@ const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const COLLECTION_TOOLS := {
 	"modules":["モジュール","package","系統を選び、取得済みのモジュールのドロップ値を確認"],
-	"protocols":["プロトコル","list-ordered","初期設定と、編成管理で設定した行動を記録"],
-	"triggers":["トリガー","zap","編成管理で設定した条件と行動を記録"],
+	"protocols":["プロトコル","list-ordered","編成管理で設定した対象条件を記録"],
+	"triggers":["トリガー","zap","編成管理で設定した発動条件を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
 }
 const COLLECTION_DIVIDER_MARGIN := 8
@@ -919,49 +919,55 @@ func _collection_panel() -> void:
 	var panes := _row(panel,12)
 	panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var classifications: VBoxContainer
-	if _collection_open == "modules":
+	var is_module := _collection_open == "modules"
+	var is_condition := _collection_open in ["protocols","triggers"]
+	if is_module or is_condition:
 		var class_box := _card(panes,PANEL,EDGE,10)
 		class_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		class_box.get_parent().name = "CollectionClassification"
 		class_box.get_parent().size_flags_stretch_ratio = 0.83
 		_collection_column_title(class_box,"分類")
 		classifications = _scroll(class_box)
 	var list_box := _card(panes,PANEL,EDGE,10)
 	list_box.get_parent().name = "CollectionList"
 	list_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if _collection_open == "triggers":
-		list_box.get_parent().size_flags_stretch_ratio = 1.65
+	if is_condition:
+		list_box.get_parent().size_flags_stretch_ratio = 1.35
 	if classifications != null:
-		_collection_column_title(list_box,"モジュール名")
+		_collection_column_title(list_box,"モジュール名" if is_module else "条件")
 	var list := _scroll(list_box)
-	var detail_box := _card(panes,PANEL,EDGE,10 if classifications != null else 14)
-	detail_box.get_parent().name = "CollectionDetail"
-	detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_box.get_parent().size_flags_stretch_ratio = 1.25
-	if classifications != null:
-		_collection_column_title(detail_box,"パラメータ")
-	var detail := _scroll(detail_box)
-	if classifications != null:
-		detail.name = "CollectionParameterRows"
-		var parameter := PanelContainer.new()
-		parameter.add_theme_stylebox_override("panel",_style(BUTTON_FILL,BUTTON_EDGE,5,1,9))
-		detail.add_child(parameter)
-		var values := _wrap(parameter,"",17,TEXT)
-		values.name = "CollectionParameterText"
-		values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_fit_orientation_control(parameter,37,66,17,27)
-		_fit_orientation_control(values,20,32,17,27)
-		parameter.hide()
-		_module_collection(classifications,list,parameter,values,rows)
+	if is_condition:
+		_classified_collection(classifications,list,rows,"ConditionCategory_",_condition_catalog_entry)
 	else:
-		var detail_title := _wrap(detail,"",21,TEXT)
-		detail_title.name = "CollectionDetailTitle"
-		_fit_orientation_control(detail_title,31,55,21,36)
-		var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
-		detail_body.name = "CollectionDetailBody"
-		_fit_orientation_control(detail_body,27,47,17,30)
-		var entries := ButtonGroup.new()
-		for row in rows:
-			_collection_entry(list,entries,row,_show_collection_detail.bind(detail_title,detail_body,row))
+		var detail_box := _card(panes,PANEL,EDGE,10 if classifications != null else 14)
+		detail_box.get_parent().name = "CollectionDetail"
+		detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		detail_box.get_parent().size_flags_stretch_ratio = 1.25
+		if classifications != null:
+			_collection_column_title(detail_box,"パラメータ")
+		var detail := _scroll(detail_box)
+		if classifications != null:
+			detail.name = "CollectionParameterRows"
+			var parameter := PanelContainer.new()
+			parameter.add_theme_stylebox_override("panel",_style(BUTTON_FILL,BUTTON_EDGE,5,1,9))
+			detail.add_child(parameter)
+			var values := _wrap(parameter,"",17,TEXT)
+			values.name = "CollectionParameterText"
+			values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_fit_orientation_control(parameter,37,66,17,27)
+			_fit_orientation_control(values,20,32,17,27)
+			parameter.hide()
+			_module_collection(classifications,list,parameter,values,rows)
+		else:
+			var detail_title := _wrap(detail,"",21,TEXT)
+			detail_title.name = "CollectionDetailTitle"
+			_fit_orientation_control(detail_title,31,55,21,36)
+			var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
+			detail_body.name = "CollectionDetailBody"
+			_fit_orientation_control(detail_body,27,47,17,30)
+			var entries := ButtonGroup.new()
+			for row in rows:
+				_collection_entry(list,entries,row,_show_collection_detail.bind(detail_title,detail_body,row))
 	if rows.is_empty():
 		_wrap(list,"この区画に記録はない",16,MUTED)
 	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
@@ -984,9 +990,33 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
 
 func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, rows: Array[Dictionary]) -> void:
+	var entries := ButtonGroup.new()
+	var add := func(group: Control, row: Dictionary):
+		_collection_entry(group,entries,row,_show_module_parameters.bind(parameter,values,row))
+	var reset := func():
+		var selected := entries.get_pressed_button()
+		if selected != null:
+			selected.set_pressed_no_signal(false)
+		parameter.hide()
+	_classified_collection(classifications,list,rows,"ModuleCategory_",add,reset)
+
+func _condition_catalog_entry(list: Control, row: Dictionary) -> void:
+	var item := PanelContainer.new()
+	item.name = "CollectionItem_" + str(row.key).validate_node_name()
+	item.set_meta("collected",row.collected)
+	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item.add_theme_stylebox_override("panel",_style(BUTTON_FILL,BUTTON_EDGE,5,1,9))
+	list.add_child(item)
+	var label := _wrap(item,row.title,17,TEXT if row.collected else Color("#727981"))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fit_orientation_control(item,37,66,17,27)
+	_fit_orientation_control(label,20,32,17,27)
+
+func _classified_collection(classifications: Control, list: Control, rows: Array[Dictionary], prefix: String,
+		add: Callable, reset := Callable()) -> void:
 	var lists := {}
 	var labels := {}
-	var entries := ButtonGroup.new()
 	for row in rows:
 		var family: String = row.family
 		if not lists.has(family):
@@ -994,13 +1024,12 @@ func _module_collection(classifications: Control, list: Control, parameter: Cont
 			group.hide()
 			lists[family] = group
 			labels[family] = row.family_label
-		_collection_entry(lists[family],entries,row,_show_module_parameters.bind(parameter,values,row))
-
+		add.call(lists[family],row)
 	var categories := ButtonGroup.new()
 	for family: String in lists:
 		var label: String = labels[family]
-		var activate := _select_module_category.bind(family,lists,entries,parameter)
-		var button := _button(classifications,label,activate,"ModuleCategory_" + family)
+		var activate := _select_collection_category.bind(family,lists,list.get_parent(),reset)
+		var button := _button(classifications,label,activate,prefix + family)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
 		button.button_group = categories
@@ -1009,17 +1038,14 @@ func _module_collection(classifications: Control, list: Control, parameter: Cont
 			button.set_pressed_no_signal(true)
 			activate.call()
 
-func _select_module_category(family: String, lists: Dictionary, entries: ButtonGroup, parameter: Control) -> void:
+func _select_collection_category(family: String, lists: Dictionary, scroll: ScrollContainer, reset: Callable) -> void:
 	if lists[family].visible:
 		return
 	for key: String in lists:
 		lists[key].visible = key == family
-	var selected := entries.get_pressed_button()
-	if selected != null:
-		selected.set_pressed_no_signal(false)
-	var scroll := lists[family].get_parent().get_parent() as ScrollContainer
 	scroll.set_deferred("scroll_vertical",0)
-	parameter.hide()
+	if reset.is_valid():
+		reset.call()
 
 func _show_module_parameters(parameter: Control, values: Label, row: Dictionary) -> void:
 	if not row.collected:
@@ -1036,23 +1062,7 @@ func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void
 	if not row.collected:
 		return
 	title.text = row.title
-	match _collection_open:
-		"protocols":
-			body.text = _collection_protocol_detail(row.key)
-		"triggers":
-			body.text = "条件を満たした直後に、通常手番の外で発動"
-		"logs":
-			body.text = row.body
-
-func _collection_protocol_detail(key: String) -> String:
-	if key.begins_with(Combat.GEAR_PREFIX):
-		return _effect_note(game.data.items[key.trim_prefix(Combat.GEAR_PREFIX)])
-	if key.begins_with("skill:"):
-		var skill: Dictionary = game.data.skills[key.trim_prefix("skill:")]
-		return "回復 %d  /  エネルギー %d" % [skill.power,skill.cost] if skill.effect == "heal" else "威力 %d" % skill.power
-	if key == "guard":
-		return "自分を防御し、受けるダメージを軽減する"
-	return "エネルギーを消費し、味方1体のHPを回復する"
+	body.text = row.body
 
 func _resource_readings(parent: Control) -> void:
 	var amounts := game.capacity_breakdown()

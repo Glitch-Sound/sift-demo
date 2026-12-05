@@ -800,7 +800,7 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
 	if not Combat.TARGETS.has(target) or (not unchanged_action and not actions_from_stats(values).has(action)):
 		return _reject("対象または行動を設定できない")
-	_remember_protocol(action)
+	_collected_protocols[target] = true
 	var line := {"target":target,"action":action}
 	if index == lines.size():
 		lines.append(line)
@@ -841,7 +841,7 @@ func set_trigger(character: String, index: int, condition: String, action: Strin
 	for other in rules.size():
 		if other != index and rules[other].condition == condition:
 			return _reject("同じ条件はユニットごとに1つまで設定できる")
-	_collected_triggers[Collections.trigger_key(condition,action)] = true
+	_collected_triggers[condition] = true
 	var rule := {"condition":condition,"action":action}
 	if index == rules.size():
 		rules.append(rule)
@@ -1004,18 +1004,6 @@ func collection_entries(category: String) -> Array[Dictionary]:
 		"logs":
 			return Collections.logs(data,_read_field_logs)
 	return []
-
-func _remember_protocol(action: String) -> void:
-	var key := action
-	if action.begins_with(Combat.GEAR_PREFIX):
-		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
-		for instance in inventory:
-			if instance.id == id:
-				key = Combat.GEAR_PREFIX + str(instance.key)
-				break
-		if key == action:
-			return
-	_collected_protocols[key] = true
 
 ## 地点に未読の探索ログがあれば返す。
 func field_log(point: Vector2i) -> Dictionary:
@@ -1205,7 +1193,7 @@ func _init_character(character: String) -> void:
 	if not values.gear_attacks.is_empty():
 		action = {"target":"enemy","action":values.gear_attacks.keys()[0]}
 	protocols[character] = [action]
-	_remember_protocol(action.action)
+	_collected_protocols[action.target] = true
 	triggers[character] = []
 	hp[character] = values.hp
 
