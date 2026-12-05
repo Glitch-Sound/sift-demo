@@ -15,6 +15,7 @@ var maintenance: int
 var compute_held := 0
 var compute_pending := 0
 var compute_intake := {}
+var developer := {"reveal_map":false,"warp":false,"skip_battle":false,"free_energy":false,"protect_reserves":false}
 var cycles := 0
 var underway := false
 var completed := false
@@ -179,7 +180,7 @@ func restore_issue() -> String:
 	var archive := damaged_archive(position)
 	if not _can_explore() or archive.is_empty():
 		return "未回収の破損アーカイブで復元する"
-	if maintenance < int(archive.energy):
+	if maintenance < energy_cost(int(archive.energy)):
 		return "エネルギーが%d不足" % (int(archive.energy)-maintenance)
 	return ""
 
@@ -189,7 +190,7 @@ func restore_archive() -> bool:
 	if not issue.is_empty():
 		return _reject(issue)
 	var archive := damaged_archive(position)
-	maintenance -= int(archive.energy)
+	maintenance -= energy_cost(int(archive.energy))
 	underway = true
 	emptied_chests[position] = true
 	loot = archive.items.duplicate()
@@ -482,9 +483,13 @@ func facility_offer(point: Vector2i) -> Dictionary:
 		return {}
 	return data.facilities[_key(point)]
 
-## 調整データで定めた1歩のエネルギー費を返す。
+## 開発者モードの免除を反映したエネルギー消費を返す。
+func energy_cost(amount: int) -> int:
+	return 0 if developer.free_energy else amount
+
+## 現在地から1歩進む場合の実際のエネルギー費を返す。
 func move_cost() -> int:
-	return int(region_at(position).get("move_cost",data.move_cost))
+	return energy_cost(int(region_at(position).get("move_cost",data.move_cost)))
 
 ## ユニットの実効能力、プロトコルとトリガーの枠数、使用できるギア攻撃とスキルを返す。
 func stats(character: String) -> Dictionary:
@@ -611,7 +616,7 @@ func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
 		return "合成できる親を選ぶ"
 	if material.is_empty() or material.id == parent.id or material.key != parent.key or not material.owner.is_empty():
 		return "同種の予備品を素材に選ぶ"
-	if maintenance < fusion_cost(parent):
+	if maintenance < energy_cost(fusion_cost(parent)):
 		return "エネルギーが%d不足" % (fusion_cost(parent)-maintenance)
 	return ""
 
@@ -635,7 +640,7 @@ func fuse_module(parent_id: int, material_id: int) -> bool:
 	if field == "guard_chance":
 		amount = mini(amount,100-int(item.guard_chance))
 	var gains: Dictionary = parent.get("fusion_gains",{})
-	maintenance -= fusion_cost(parent)
+	maintenance -= energy_cost(fusion_cost(parent))
 	underway = true
 	inventory.erase(material)
 	gains[field] = int(gains.get(field,0)) + amount
@@ -838,8 +843,30 @@ func move(direction: Vector2i) -> bool:
 	var cost := move_cost()
 	if not _spend(cost, "移動"):
 		return false
+	return _arrive(next,tile,true)
+
+## 全体表示または探索で、地図上に表示してよい座標かを返す。
+func map_visible(point: Vector2i) -> bool:
+	return developer.reveal_map or discovered.has(point)
+
+## 開発者用の移動先として選べるマスかを返す。
+func developer_destination(point: Vector2i) -> bool:
+	if not developer.warp or point == position or not map_visible(point):
+		return false
+	if data.has("campaign") and sector_number(point) > mini(4,campaign_stage+1):
+		return false
+	var tile := tile_at(point)
+	return tile not in ["#","L"] and (tile not in ["X","D"] or opened.has(point))
+
+## 開発者用の任意移動。エネルギー、ランダム遭遇、周期を進めない。
+func developer_warp(point: Vector2i) -> bool:
+	if not _can_explore() or not developer_destination(point):
+		return _reject("表示済みの進入可能なマスを選ぶ")
+	return _arrive(point,tile_at(point),false)
+
+func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
 	underway = true
-	position = next
+	position = point
 	_furthest_block = maxi(_furthest_block,sector_number(position))
 	_reveal()
 	match tile:
@@ -856,11 +883,13 @@ func move(direction: Vector2i) -> bool:
 			if not site.is_empty():
 				_secure_facility(site)
 		"G":
-			if guard_post(position).is_empty() and encounter_site(position).is_empty():
+			if walking and guard_post(position).is_empty() and encounter_site(position).is_empty():
 				_roll_encounter()
 		".","R","X","D":
-			_roll_encounter()
-	_finish_if_empty()
+			if walking:
+				_roll_encounter()
+	if walking:
+		_finish_if_empty()
 	return true
 
 ## 現在地に隣接する障害物または扉を開通する。
@@ -870,7 +899,7 @@ func clear_tile(point: Vector2i) -> bool:
 	var tile := tile_at(point)
 	if tile not in ["X","D"] or opened.has(point):
 		return _reject("ここはすでに通行可能")
-	var cost := int(data.debris_cost if tile == "X" else data.door_cost)
+	var cost := energy_cost(int(data.debris_cost if tile == "X" else data.door_cost))
 	var action := "障害物除去" if tile == "X" else "扉のハック"
 	if not _spend(cost, action):
 		return false
@@ -930,8 +959,7 @@ func interact() -> bool:
 		if start_battle(site.group,site.kind == "final",site):
 			return true
 	var post := guard_post(position)
-	if not post.is_empty() and start_battle([post.enemy],false):
-		_guard_battle = true
+	if not post.is_empty() and start_battle([post.enemy],false,{},true):
 		return true
 	return _reject("現在地に調べるものがない")
 
@@ -1005,7 +1033,7 @@ func return_to_base() -> bool:
 	return true
 
 ## 敵の種別リストを現在地での戦闘に変える。is_boss は走破の決着戦を示す。
-func start_battle(group: Array, is_boss: bool, site := {}) -> bool:
+func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) -> bool:
 	if not _can_explore() or group.is_empty() or group.size() > Formation.ENEMY_LIMIT:
 		return false
 	var sizes: Array[Vector2i] = []
@@ -1053,8 +1081,13 @@ func start_battle(group: Array, is_boss: bool, site := {}) -> bool:
 	_battle_pool = maintenance
 	_boss_battle = is_boss
 	_battle_site = site if data.has("campaign") else {}
-	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng)
+	_guard_battle = is_guard
+	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng,developer.free_energy)
 	_log("%sと交戦" % site.name if not _battle_site.is_empty() else ("最終 AI と交戦。" if is_boss else "%sで敵に遭遇。" % region_at(position).name))
+	if developer.skip_battle:
+		combat.skip_as_victory()
+		_settle_battle()
+		summary["developer_skip"] = true
 	return true
 
 ## 追加コストなしで逃走を試す。成功時だけ現在の戦闘を精算する。
@@ -1174,7 +1207,7 @@ func _settle_compute_intake() -> void:
 	var shortfall := maxi(0,goal-invested)
 	var reserve_loss := int(data.compute.max_reserve_loss)
 	var lost: Array[String] = []
-	if shortfall > 0:
+	if shortfall > 0 and not developer.protect_reserves:
 		var candidates: Array = inventory.filter(func(item): return item.owner.is_empty())
 		var count := mini(ceili(float(shortfall)*reserve_loss/goal),candidates.size())
 		for index in count:
@@ -1183,12 +1216,14 @@ func _settle_compute_intake() -> void:
 			lost.append(data.items[item.key].name)
 			inventory.erase(item)
 	compute_intake = {"cycle":cycles,"invested":invested,"goal":goal,"lost":lost}
+	if shortfall > 0 and developer.protect_reserves:
+		compute_intake["waived"] = true
 	_log("演算資源を%d取込（目標%d）。予備品を%d個喪失。" % [invested,goal,lost.size()])
 
 func _finish_if_empty() -> void:
 	if combat != null or not summary.is_empty() or not loot.is_empty() or not recruitment_notice.is_empty():
 		return
-	if maintenance <= 0 and underway:
+	if maintenance <= 0 and underway and not developer.free_energy:
 		_auto_return("エネルギーを使い切った")
 	_commit_campaign_site()
 	if _finish_pending:
@@ -1312,7 +1347,7 @@ func _settle_battle() -> void:
 	_log("戦闘終了 | %s · 撃破 %d · 候補 %d · エネルギー −%d。" % [Combat.RESULTS[battle.result],defeated.size(),loot.size(),summary.total_spend])
 
 func _recover() -> int:
-	var cost := int(data.recovery_cost)
+	var cost := energy_cost(int(data.recovery_cost))
 	var heal := int(data.recovery_hp)
 	var before := maintenance
 	for character in active:

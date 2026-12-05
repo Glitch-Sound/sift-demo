@@ -33,9 +33,10 @@ var _round_changed := false
 var _random_stall := false
 var _dry_rounds := 0
 var _rng: RandomNumberGenerator
+var _free_energy: bool
 
 ## 戦闘設定、両陣営の初期状態、現在のエネルギーとギアの表示名を受け取る。
-func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, gear_names := {}, rng: RandomNumberGenerator = null) -> void:
+func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, gear_names := {}, rng: RandomNumberGenerator = null, free_energy := false) -> void:
 	data = config
 	_rng = rng if rng != null else RandomNumberGenerator.new()
 	if rng == null:
@@ -44,6 +45,7 @@ func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, g
 	allies = players.duplicate(true)
 	enemies = opponents.duplicate(true)
 	maintenance = reserve
+	_free_energy = free_energy
 	_prepare_side(allies,"ally")
 	_prepare_side(enemies,"enemy")
 	for actor in allies:
@@ -76,6 +78,12 @@ func try_retreat(roll: float) -> bool:
 	if not retreat_failed:
 		result = "retreat"
 	return not retreat_failed
+
+## 攻撃ログや被害を加えず、開発者モードの勝利として結果を返せる状態にする。
+func skip_as_victory() -> void:
+	for enemy in enemies:
+		enemy.hp = 0
+	result = "win"
 
 ## 戦闘を1行動または1順番だけ進める。決着のみなら空の辞書を返す。
 func step() -> Dictionary:
@@ -248,7 +256,7 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 				return "回復は味方のみ"
 			if target.hp >= target.max_hp:
 				return "HP満タン"
-			if maintenance < int(effect.cost):
+			if not _free_energy and maintenance < int(effect.cost):
 				return "エネルギー不足"
 	return ""
 
@@ -344,7 +352,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 	event.success_percent = adjusted_percent(int(reliability[rate_key]),int(actor.get("luck",0)),int(effect.get("accuracy_bonus",0)),reliability)
 	event.failed = not _roll(event.success_percent)
 	if effect.effect == "heal":
-		event.spend = int(effect.cost)
+		event.spend = 0 if _free_energy else int(effect.cost)
 		maintenance -= event.spend
 		_round_changed = _round_changed or event.spend > 0
 	if event.failed:

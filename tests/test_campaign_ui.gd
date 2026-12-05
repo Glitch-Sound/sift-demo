@@ -30,6 +30,7 @@ func _run() -> void:
 	_check_center(game.position)
 	await _read_block_intro("居住ブロック")
 	await _check_map_coach_rebuild()
+	await _check_developer_controls()
 	await _capture("block-1")
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -327,4 +328,64 @@ func _check_map_coach_rebuild() -> void:
 	await _capture("map-coach")
 	screen._coach_enabled = false
 	screen._finish_coach()
+	await _frames()
+
+
+# REQ-054-S01, REQ-054-S02
+func _check_developer_controls() -> void:
+	var icon := screen.find_child("DeveloperTools",true,false) as Button
+	var back := screen.find_child("Return",true,false) as Button
+	if not _expect(icon != null and icon.get_global_rect().position.y > back.get_global_rect().position.y,"探索の左下に管理者アイコンを表示する"):
+		return
+	icon.pressed.emit()
+	await _frames()
+	var keys := ["reveal_map","warp","skip_battle","free_energy","protect_reserves"]
+	for key in keys:
+		var toggle := screen.find_child("DeveloperToggle_" + key,true,false) as CheckButton
+		_expect(toggle != null and not toggle.button_pressed,"個別トグルはすべて初期オフ: " + key)
+	var reveal := screen.find_child("DeveloperToggle_reveal_map",true,false) as CheckButton
+	var close := screen.find_child("CloseDeveloperTools",true,false) as Button
+	if not _expect(reveal != null and close != null,"開発者モードを開閉できる"):
+		return
+	reveal.button_pressed = true
+	await _capture("developer-tools")
+	close.pressed.emit()
+	await _frames()
+	var full := screen.find_child("OpenOverview",true,false) as Button
+	if _expect(full != null,"全体マップを表示できる"):
+		full.pressed.emit()
+		await _frames()
+		var board := screen.find_child("OverviewMap",true,false) as TextureRect
+		_expect(board != null and board.texture.get_size() == Vector2(100,100),"全体図は100×100を1枚で表示する")
+		await _capture("developer-map")
+		var done := screen.find_child("CloseOverview",true,false) as Button
+		if done != null:
+			done.pressed.emit()
+			await _frames()
+	icon = screen.find_child("DeveloperTools",true,false) as Button
+	icon.pressed.emit()
+	await _frames()
+	reveal = screen.find_child("DeveloperToggle_reveal_map",true,false) as CheckButton
+	_expect(reveal.button_pressed,"開き直してもプレイ中の設定を保つ")
+	var warp := screen.find_child("DeveloperToggle_warp",true,false) as CheckButton
+	_expect(not warp.button_pressed,"全体表示と任意移動は独立している")
+	warp.button_pressed = true
+	(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
+	await _frames()
+	(screen.find_child("OpenOverview",true,false) as Button).pressed.emit()
+	await _frames()
+	var step := screen.find_child("OverviewWarp",true,false) as Button
+	var x_axis := screen.find_child("OverviewX",true,false) as SpinBox
+	var home := screen.game.position
+	x_axis.value = home.x+1
+	_expect(not step.disabled,"全体図の座標で進入可能なマスを指定できる")
+	await _capture("developer-warp")
+	step.pressed.emit()
+	await _frames()
+	_expect(screen.game.position == home+Vector2i.RIGHT and screen.find_child("OverviewMap",true,false) == null,
+		"移動ボタンで指定したマスへ移動する")
+	screen.game.developer.reveal_map = false
+	screen.game.developer.warp = false
+	screen.game.position = home
+	screen._render()
 	await _frames()

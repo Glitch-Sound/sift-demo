@@ -22,6 +22,9 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_invalid_config(original.data)
+	_check_developer_rules(config)
+	_check_developer_endings(config)
+	_check_developer_energy(config)
 	_check_level_and_rematches(_deterministic_config(config))
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
@@ -544,3 +547,110 @@ func _check_block_sweep(config: Dictionary, block: int) -> void:
 		game.step_battle()
 	_expect(game.summary.get("result") == "win" and game.stats("sift").level == cap and game.stats("sift").xp_next == 0,
 		"専用戦を一通り攻略すれば区画上限まで届く: %d" % block)
+
+
+# REQ-054-S02, REQ-054-S03, REQ-054-S04, REQ-054-S05
+func _check_developer_rules(config: Dictionary) -> void:
+	var game := Session.new(_deterministic_config(config),7419)
+	if not _expect(game.has_method("developer_warp"),"開発者用の移動を通常移動と分ける"):
+		return
+	var start := game.position
+	var support: Vector2i = _recruit_node(game,"patch")
+	var first_gate := _point(_staged(config.campaign.gates)[0].at)
+	var options: Dictionary = game.get("developer")
+	options.warp = true
+	_expect(not game.call("developer_warp",support) and game.position == start,"全体マップ表示なしでは未発見の移動先を選べない")
+	options.reveal_map = true
+	_expect(not game.discovered.has(support) and not game.call("developer_warp",first_gate),"表示は未踏記録を変えず、閉じたゲートは通れない")
+	var energy := game.maintenance
+	_expect(game.call("developer_warp",support) and game.position == support and game.recruited.has("patch")
+		and game.maintenance == energy and game.cycles == 0 and game.combat == null,"任意移動もノード到着処理を行い資源と周期を進めない")
+	game.dismiss_recruitment()
+	options.warp = false
+	_expect(not game.call("developer_warp",start) and game.position == support,"任意移動は他の設定と独立して無効にできる")
+	options.free_energy = true
+	game.maintenance = 0
+	game.position = start
+	_expect(game.move(Vector2i.RIGHT) and game.maintenance == 0 and game.return_alert.is_empty(),"エネルギー0でも消費なしで探索を継続できる")
+	game.position = start
+	var boss: Dictionary = _staged(config.campaign.sites)[0]
+	game.position = _point(boss.at)
+	for unit in ["patch","pulse"]:
+		if not game.recruited.has(unit):
+			game.recruited.append(unit)
+			game._init_character(unit)
+		if not game.active.has(unit):
+			game.active.append(unit)
+	options.skip_battle = true
+	_expect(game.interact() and game.combat == null and game.summary.get("developer_skip",false)
+		and game.summary.get("result") == "win" and game.summary.get("defeated",[]).size() == boss.group.size()
+		and game.campaign_stage == 0,"ボス戦を勝利でスキップしても報酬の確定は省略しない")
+	_expect(_confirm(game) and game.feature_unlocked("fusion") and not game.story_notice.get("question","").is_empty(),
+		"通常の精算で合成を解放し、問いを表示する")
+	game.dismiss_story()
+	options.protect_reserves = true
+	game.grant(String(game.inventory[0].key),"")
+	var stash := game.reserve_count()
+	game.cycles = int(config.compute.intake_cycles)-1
+	game.compute_held = 1
+	game.underway = true
+	_expect(game.return_to_base() and game.compute_intake.get("invested") == 1
+		and int(game.compute_intake.get("goal",0)) > 1 and game.compute_held == 0
+		and game.compute_intake.get("waived",false) and game.reserve_count() == stash,
+		"ペナルティを免除しても期限の取込量を表示する")
+	options.protect_reserves = false
+	game.cycles += int(config.compute.intake_cycles)-1
+	game.underway = true
+	_expect(game.return_to_base() and not game.compute_intake.get("waived",false) and game.reserve_count() < stash,
+		"トグルを切ると通常の取込ペナルティに戻る")
+
+
+# REQ-054-S03
+func _check_developer_endings(config: Dictionary) -> void:
+	for ending in ["preserved","destroyed"]:
+		var game := Session.new(config.duplicate(true),7419)
+		game.developer.warp = true
+		game.developer.reveal_map = true
+		game.developer.skip_battle = true
+		var energy := game.maintenance
+		for unit in ["patch","pulse"]:
+			if not _expect(game.developer_warp(_recruit_node(game,unit)) and game.dismiss_recruitment()
+					and game.set_active(unit,true),"開発者モードも正規の加入と編成を経る: " + unit):
+				return
+		for site in _staged(config.campaign.sites):
+			if not _expect(game.developer_warp(_point(site.at)),"任意移動で開通済みブロックの必須戦へ移動"):
+				return
+			if site.kind == "final" and ending == "preserved":
+				_expect(game.preserve_system(),"最終選択で継承を残せる")
+			else:
+				if not _expect(game.interact() and game.summary.get("developer_skip",false) and _confirm(game),
+						"スキップ後も必須戦の精算を通過: " + String(site.name)):
+					return
+				_expect(game.campaign_stage == int(site.stage) and not game.story_notice.is_empty(),"精算後に通常の進行と通知を得る")
+				_expect(game.dismiss_story(),"進行の通知を閉じられる")
+		_expect(game.completed and game.ending == ending and game.cycles == 0 and game.maintenance == energy,
+			"任意移動とスキップで実データの全区画を経て走破する: " + ending)
+
+
+# REQ-054-S04
+func _check_developer_energy(config: Dictionary) -> void:
+	var game := Session.new(_deterministic_config(config),7419)
+	game.developer.free_energy = true
+	game.maintenance = 0
+	var home := game.position
+	var path := _walk_to_side(game,Vector2i(10,30))
+	_expect(path.x >= 0 and game.cycles == 0 and game.maintenance == 0,"無料の探索で自動帰還しない")
+	game.position = Vector2i(10,30)
+	_expect(not game.restore_archive(),"エネルギーが無料でも復元の解放条件は保つ")
+	game.campaign_stage = 3
+	_expect(game.restore_archive() and _confirm(game) and game.maintenance == 0 and game.cycles == 0,
+		"無料で破損アーカイブを復元し、通常の報酬精算を行う")
+	game.position = home
+	var parent: Dictionary = game.inventory.filter(func(item): return item.owner == "sift")[0]
+	var material := game.grant(parent.key,"")
+	_expect(game.fuse_module(parent.id,material) and parent.get("fusion_count") == 1
+		and game.module_instance(material).is_empty() and game.maintenance == 0,
+		"無料の合成でも素材を使って強化する")
+	game.hp.sift -= 9
+	_expect(game._recover() == 0 and game.hp.sift == game.stats("sift").hp and game.maintenance == 0,
+		"戦闘後の回復にもエネルギーを使わない")
