@@ -7,7 +7,10 @@ const Combat := preload("res://game/combat.gd")
 static func modules(data: Dictionary, collected: Dictionary) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	for key: String in data.items:
-		rows.append(_entry(key,data.items[key].name,collected.has(key)))
+		var item: Dictionary = data.items[key]
+		var row := _entry(key,item.name,collected.has(key))
+		row["kind"] = item.kind
+		rows.append(row)
 	return rows
 
 ## プロトコルは行動を並べ、攻撃ギアは種類でまとめる。

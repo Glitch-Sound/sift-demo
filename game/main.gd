@@ -22,7 +22,7 @@ const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const COLLECTION_TOOLS := {
-	"modules":["モジュール","package","取得したモジュールを種類ごとに記録"],
+	"modules":["モジュール","package","分類から探し、取得済みのモジュールの初期値を確認"],
 	"protocols":["プロトコル","list-ordered","初期設定と、編成管理で設定した行動を記録"],
 	"triggers":["トリガー","zap","編成管理で設定した条件と行動を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
@@ -916,18 +916,29 @@ func _collection_panel() -> void:
 	_fit_orientation_control(count,36,68,18,34)
 	var guidance := _wrap(panel,info[2],16,MUTED)
 	_fit_orientation_control(guidance,25,50,16,28)
-	var panes := _row(panel,14)
+	var panes := _row(panel,12)
 	panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var classifications: VBoxContainer
+	if _collection_open == "modules":
+		var class_box := _card(panes,PANEL,EDGE,10)
+		class_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		class_box.get_parent().size_flags_stretch_ratio = 0.83
+		_collection_column_title(class_box,"分類")
+		classifications = _scroll(class_box)
 	var list_box := _card(panes,PANEL,EDGE,10)
 	list_box.get_parent().name = "CollectionList"
 	list_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _collection_open == "triggers":
 		list_box.get_parent().size_flags_stretch_ratio = 1.65
+	if classifications != null:
+		_collection_column_title(list_box,"モジュール名")
 	var list := _scroll(list_box)
 	var detail_box := _card(panes,PANEL,EDGE,14)
 	detail_box.get_parent().name = "CollectionDetail"
 	detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_box.get_parent().size_flags_stretch_ratio = 1.25
+	if classifications != null:
+		_collection_column_title(detail_box,"パラメータ")
 	var detail := _scroll(detail_box)
 	var detail_title := _wrap(detail,"",21,TEXT)
 	detail_title.name = "CollectionDetailTitle"
@@ -935,23 +946,73 @@ func _collection_panel() -> void:
 	var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
 	detail_body.name = "CollectionDetailBody"
 	_fit_orientation_control(detail_body,27,47,17,30)
-	var entries := ButtonGroup.new()
-	for row in rows:
-		var button := _button(list,row.title,
-			_show_collection_detail.bind(detail_title,detail_body,row),"CollectionItem_" + str(row.key).validate_node_name())
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.clip_text = true
-		button.toggle_mode = true
-		button.button_group = entries
-		button.disabled = not row.collected
-		button.add_theme_color_override("font_disabled_color",Color("#727981"))
-		_fit_orientation_control(button,37,66,17,27)
-		button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
+	if classifications != null:
+		_module_collection(classifications,list,detail_title,detail_body,rows)
+	else:
+		var entries := ButtonGroup.new()
+		for row in rows:
+			_collection_entry(list,entries,detail_title,detail_body,row)
 	if rows.is_empty():
 		_wrap(list,"この区画に記録はない",16,MUTED)
 	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
 	_fit_orientation_control(close,40,72,17,30)
 	close.grab_focus()
+
+func _collection_column_title(parent: Control, title: String) -> void:
+	_fit_orientation_control(_label(parent,title,16,MUTED),26,43,16,26)
+
+func _collection_entry(list: Control, group: ButtonGroup, title: Label, body: Label, row: Dictionary) -> void:
+	var button := _button(list,row.title,_show_collection_detail.bind(title,body,row),
+		"CollectionItem_" + str(row.key).validate_node_name())
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.clip_text = true
+	button.toggle_mode = true
+	button.button_group = group
+	button.disabled = not row.collected
+	button.add_theme_color_override("font_disabled_color",Color("#727981"))
+	_fit_orientation_control(button,37,66,17,27)
+	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
+
+func _module_collection(classifications: Control, list: Control, title: Label, body: Label, rows: Array[Dictionary]) -> void:
+	var lists := {}
+	var obtained := {}
+	var entries := ButtonGroup.new()
+	for row in rows:
+		var kind: String = row.kind
+		if not lists.has(kind):
+			var group := _column(list,7)
+			group.hide()
+			lists[kind] = group
+			obtained[kind] = false
+		obtained[kind] = obtained[kind] or row.collected
+		_collection_entry(lists[kind],entries,title,body,row)
+
+	var categories := ButtonGroup.new()
+	for kind: String in lists:
+		var label: String = KIND.get(kind,kind)
+		var activate := _select_module_category.bind(kind,lists,obtained,entries,title,body)
+		var button := _button(classifications,label,activate,"ModuleCategory_" + kind)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.toggle_mode = true
+		button.button_group = categories
+		_fit_orientation_control(button,37,66,17,26)
+		if categories.get_pressed_button() == null:
+			button.set_pressed_no_signal(true)
+			activate.call()
+
+func _select_module_category(kind: String, lists: Dictionary, obtained: Dictionary,
+		entries: ButtonGroup, title: Label, body: Label) -> void:
+	if lists[kind].visible:
+		return
+	for key: String in lists:
+		lists[key].visible = key == kind
+	var selected := entries.get_pressed_button()
+	if selected != null:
+		selected.set_pressed_no_signal(false)
+	var scroll := lists[kind].get_parent().get_parent() as ScrollContainer
+	scroll.set_deferred("scroll_vertical",0)
+	title.text = ""
+	body.text = "取得済みの項目を選ぶ" if obtained[kind] else "取得後に内容を確認できる"
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
@@ -960,7 +1021,7 @@ func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void
 	match _collection_open:
 		"modules":
 			var item: Dictionary = game.data.items[row.key]
-			body.text = "%s  /  容量 %d\n\n%s" % [KIND.get(item.kind,item.kind),item.cost,_effect_note(item)]
+			body.text = "合成前の初期値\n\n容量 %d\n%s" % [item.cost,_effect_note(item)]
 		"protocols":
 			body.text = _collection_protocol_detail(row.key)
 		"triggers":

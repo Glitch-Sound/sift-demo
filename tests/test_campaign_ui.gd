@@ -34,6 +34,7 @@ func _run() -> void:
 	await _check_field_log_ui()
 	await _check_collection_menu()
 	await _check_collection_history()
+	await _check_module_catalog()
 	await _check_admin_key_marker()
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -859,3 +860,35 @@ func _check_collection_history() -> void:
 		if close != null:
 			close.pressed.emit()
 		await _frames()
+
+
+# REQ-058-S03
+func _check_module_catalog() -> void:
+	var game := screen.game
+	var weapon := game.module_instance(1)
+	weapon["fusion_gains"] = {"value":9}
+	weapon["fusion_count"] = 1
+	(screen.find_child("CollectionTool_modules",true,false) as Button).pressed.emit()
+	await _frames()
+	var gear := screen.find_child("ModuleCategory_gear",true,false) as Button
+	var stats := screen.find_child("ModuleCategory_stat",true,false) as Button
+	if _expect(gear != null and stats != null,"モジュールの分類を選べる"):
+		var cutter := screen.find_child("CollectionItem_cutter",true,false) as Button
+		var force := screen.find_child("CollectionItem_force",true,false) as Button
+		_expect(gear.button_pressed and cutter.is_visible_in_tree() and not force.is_visible_in_tree(),"ギアだけを表示する")
+		cutter.pressed.emit()
+		await _frames()
+		var parameters := screen.find_child("CollectionDetailBody",true,false) as Label
+		var base: Dictionary = game.data.items.cutter
+		_expect(parameters.text.contains("威力 +%d" % int(base.value)) and
+			not parameters.text.contains("威力 +%d" % (int(base.value)+9)),"合成分を含めない初期パラメータを表示する")
+		stats.pressed.emit()
+		await _frames()
+		var missing := screen.find_child("CollectionItem_cells",true,false) as Button
+		_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
+			and missing.disabled and parameters.text == "取得済みの項目を選ぶ","別の分類に切り替えて前の詳細を消す")
+		await _capture("module-catalog")
+	weapon.erase("fusion_gains")
+	weapon.erase("fusion_count")
+	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
+	await _frames()
