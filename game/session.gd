@@ -4,6 +4,7 @@ extends RefCounted
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
+const Collections := preload("res://game/collection_catalog.gd")
 const Campaign := preload("res://game/campaign.gd")
 const HOME_OWNER := "party"
 
@@ -24,6 +25,9 @@ var ending := ""
 var unlocked_capstones := {}
 var story_notice := {}
 var _read_field_logs := {}
+var _collected_modules := {}
+var _collected_protocols := {}
+var _collected_triggers := {}
 var _read_block_intros := {}
 var _furthest_block := 1
 var _cleared_sites := {}
@@ -92,6 +96,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	for item in data.starting_items:
 		_id += 1
 		inventory.append({"id":_id,"key":item.item,"owner":item.owner})
+		_collected_modules[item.item] = true
 	_budgets = Capacity.initial_budget(data,_capacity_commitments(),reserve_count())
 	maintenance = maintenance_limit()
 	_init_character("sift")
@@ -685,6 +690,7 @@ func grant(key: String, owner := "") -> int:
 		return -1
 	_id += 1
 	inventory.append({"id":_id,"key":key,"owner":owner})
+	_collected_modules[key] = true
 	return _id
 
 ## 予備の個体をキャラまたは共通枠に採用する。不可時は理由を通知する。
@@ -794,6 +800,7 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
 	if not Combat.TARGETS.has(target) or (not unchanged_action and not actions_from_stats(values).has(action)):
 		return _reject("対象または行動を設定できない")
+	_remember_protocol(action)
 	var line := {"target":target,"action":action}
 	if index == lines.size():
 		lines.append(line)
@@ -829,11 +836,12 @@ func set_trigger(character: String, index: int, condition: String, action: Strin
 	var rules: Array = triggers[character]
 	if index < 0 or index > rules.size() or index >= stats(character).triggers:
 		return _reject("トリガーの設定枠が足りない")
-	if condition != Combat.LOW_HP_TRIGGER or action != "heal":
+	if not Combat.TRIGGER_ACTIONS.has(condition) or Combat.TRIGGER_ACTIONS[condition] != action:
 		return _reject("この条件と行動の組は設定できない")
 	for other in rules.size():
 		if other != index and rules[other].condition == condition:
 			return _reject("同じ条件はユニットごとに1つまで設定できる")
+	_collected_triggers[Collections.trigger_key(condition,action)] = true
 	var rule := {"condition":condition,"action":action}
 	if index == rules.size():
 		rules.append(rule)
@@ -983,6 +991,31 @@ func boss_party_issue() -> String:
 	var fallback := 1 if site.get("kind") == "optional" else int(data.get("boss_min_party",1))
 	var required := int(site.get("min_party",fallback))
 	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
+
+## 種別ごとの閲覧用項目と取得状況を返す。装備や設定を外しても履歴は維持する。
+func collection_entries(category: String) -> Array[Dictionary]:
+	match category:
+		"modules":
+			return Collections.modules(data,_collected_modules)
+		"protocols":
+			return Collections.protocols(data,_collected_protocols)
+		"triggers":
+			return Collections.triggers(data,_collected_triggers)
+		"logs":
+			return Collections.logs(data,_read_field_logs)
+	return []
+
+func _remember_protocol(action: String) -> void:
+	var key := action
+	if action.begins_with(Combat.GEAR_PREFIX):
+		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
+		for instance in inventory:
+			if instance.id == id:
+				key = Combat.GEAR_PREFIX + str(instance.key)
+				break
+		if key == action:
+			return
+	_collected_protocols[key] = true
 
 ## 地点に未読の探索ログがあれば返す。
 func field_log(point: Vector2i) -> Dictionary:
@@ -1172,6 +1205,7 @@ func _init_character(character: String) -> void:
 	if not values.gear_attacks.is_empty():
 		action = {"target":"enemy","action":values.gear_attacks.keys()[0]}
 	protocols[character] = [action]
+	_remember_protocol(action.action)
 	triggers[character] = []
 	hp[character] = values.hp
 

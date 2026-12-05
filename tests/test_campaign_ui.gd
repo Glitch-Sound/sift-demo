@@ -32,6 +32,8 @@ func _run() -> void:
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
 	await _check_field_log_ui()
+	await _check_collection_menu()
+	await _check_collection_history()
 	await _check_admin_key_marker()
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -764,3 +766,96 @@ func _check_admin_key_marker() -> void:
 	game.discovered = discovery
 	screen._render()
 	await _frames()
+
+
+# REQ-058-S01
+func _check_collection_menu() -> void:
+	var game := screen.game
+	var previous := game.position
+	game.position = Vector2i(2,1)
+	var position := game.position
+	var power := game.maintenance
+	var menu := screen.find_child("CollectionTools",true,false) as Control
+	var line := screen.find_child("CollectionDivider",true,false) as Control
+	var admin := screen.find_child("DeveloperTools",true,false) as Button
+	if not _expect(menu != null and line != null and admin != null,"収集メニューと区切りがあり管理者アイコンも残る"):
+		return
+	_expect(is_equal_approx(line.size.x,menu.size.x*0.7)
+		and line.get_global_rect().end.y <= menu.global_position.y
+		and menu.get_global_rect().end.y <= admin.global_position.y
+		and admin.get_index() == admin.get_parent().get_child_count()-1,"区切りは70%で収集と管理者を上下に並べる")
+	for category in ["modules","protocols","triggers","logs"]:
+		var entry := screen.find_child("CollectionTool_" + category,true,false) as Button
+		if not _expect(entry != null and not entry.disabled and entry.icon != null,"対応する収集アイコンに到達できる"):
+			continue
+		var expected_title := entry.accessibility_name
+		entry.pressed.emit()
+		await _frames()
+		var title := screen.find_child("CollectionTitle",true,false) as Label
+		var close := screen.find_child("CloseCollection",true,false) as Button
+		_expect(title != null and title.text == expected_title and close != null
+			and not screen._map_area.can_process(),"アイコンで該当一覧を表示して探索操作を止める")
+		var list := screen.find_child("CollectionList",true,false) as PanelContainer
+		var detail := screen.find_child("CollectionDetail",true,false) as PanelContainer
+		_expect(list != null and detail != null and list.size.x > 220 and detail.size.x > 220,
+			"一覧と内容の両方に文言が読める幅を確保する")
+		if category == "triggers":
+			var missing := screen.find_child("CollectionItem_ally_hp_cross_below_heal",true,false) as Button
+			_expect(missing != null and missing.disabled,"まだ使っていないトリガーは無効")
+		if close != null:
+			close.pressed.emit()
+		await _frames()
+	_expect(not game.connected_facilities.has(position) and game.position == position and game.maintenance == power,
+		"ノード外でも一覧の往復は位置とエネルギーを変えない")
+	game.position = previous
+	screen._render()
+	await _frames()
+
+# REQ-058-S02
+func _check_collection_history() -> void:
+	var game := screen.game
+	var old_lines: Array = game.protocols["sift"].duplicate(true)
+	var item := game.grant("force")
+	if not _expect(item > 0 and game.discard_reserve(item),"収集済みの予備品を破棄する"):
+		return
+	_expect(game.set_line("sift",0,"self","guard") and game.remove_line("sift",0),"設定した行動を外す")
+	game.protocols["sift"] = old_lines
+	var memory := game.grant("actions","sift")
+	var configured := game.set_trigger("sift",0,"ally_hp_cross_below","heal")
+	_expect(memory > 0 and configured and game.remove_trigger("sift",0),"設定したトリガーを外す")
+	game.inventory = game.inventory.filter(func(value): return value.id != memory)
+	for category in ["modules","protocols","triggers","logs"]:
+		var entry := screen.find_child("CollectionTool_" + category,true,false) as Button
+		if not _expect(entry != null,"取得履歴の一覧を開ける"):
+			return
+		entry.pressed.emit()
+		await _frames()
+		match category:
+			"modules":
+				var kept := screen.find_child("CollectionItem_force",true,false) as Button
+				var started := screen.find_child("CollectionItem_cutter",true,false) as Button
+				var missing := screen.find_child("CollectionItem_phase_lance",true,false) as Button
+				_expect(kept != null and not kept.disabled and started != null and not started.disabled
+					and missing != null and missing.disabled,"初期品と破棄済みの種類は有効で未取得は無効")
+			"protocols":
+				var guard := screen.find_child("CollectionItem_guard",true,false) as Button
+				var heal := screen.find_child("CollectionItem_heal",true,false) as Button
+				_expect(guard != null and not guard.disabled and heal != null and heal.disabled,"設定を外しても登録済みの行動は有効")
+			"triggers":
+				var trigger := screen.find_child("CollectionItem_ally_hp_cross_below_heal",true,false) as Button
+				_expect(trigger != null and not trigger.disabled,"設定を外しても登録済みトリガーは有効")
+			"logs":
+				var first := screen.find_child("CollectionItem_0",true,false) as Button
+				var unread := screen.find_child("CollectionItem_1",true,false) as Button
+				if _expect(first != null and not first.disabled and unread != null and unread.disabled
+						and unread.text.begins_with("未取得"),"読了したログだけ題名を出して選べる"):
+					var capacity := game.total_capacity()
+					first.pressed.emit()
+					await _frames()
+					var logs: Dictionary = game.data.campaign.field_logs
+					_expect(_text_present(logs[logs.keys()[0]].body) and game.total_capacity() == capacity,"ログ本文は再表示しても容量を増やさない")
+					await _capture("collection-logs")
+		var close := screen.find_child("CloseCollection",true,false) as Button
+		if close != null:
+			close.pressed.emit()
+		await _frames()

@@ -9,3 +9,5 @@ SVGの線色は currentColor から白へ置換し、Godotでテクスチャに�
 リソース管理には地図と共用の `cpu.svg` を使う。
 
 地図の未確保、接続済み、未接続、帰還先には、同じ公式コミットの `radar.svg`、`link-2.svg`、`unlink-2.svg`、`log-in.svg` を使う。
+
+収集メニューには同じ公式コミットの `list-ordered.svg`、`zap.svg`、`file-text.svg` を使う。

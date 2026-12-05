@@ -5,6 +5,7 @@ const TARGETS := {"enemy":"一番近い敵", "low":"HP 50% 以下の味方", "se
 const ACTIONS := {"guard":"防御", "heal":"回復"}
 const GEAR_PREFIX := "gear:"
 const LOW_HP_TRIGGER := "ally_hp_cross_below"
+const TRIGGER_ACTIONS := {LOW_HP_TRIGGER:"heal"}
 const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5

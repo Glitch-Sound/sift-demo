@@ -21,6 +21,13 @@ const SIFT_LOGO := preload("res://assets/branding/sift-sunburst.svg")
 const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
+const COLLECTION_TOOLS := {
+	"modules":["モジュール","package","取得したモジュールを種類ごとに記録"],
+	"protocols":["プロトコル","list-ordered","初期設定と、編成管理で設定した行動を記録"],
+	"triggers":["トリガー","zap","編成管理で設定した条件と行動を記録"],
+	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
+}
+const COLLECTION_DIVIDER := Color("#353535")
 const DEVELOPER_OPTIONS := {
 	"reveal_map":["未踏マスを表示","探索済みにせず未踏の地形を表示"],
 	"warp":["任意移動","探索マップで表示済みのマスへ移動"],
@@ -171,6 +178,7 @@ var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
 var _developer_open := false
+var _collection_open := ""
 var _block_intro := {}
 var _roster_scroll := 0
 var _unit_axis_max := {}
@@ -244,6 +252,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if not _block_intro.is_empty():
 		return
+	if not _collection_open.is_empty():
+		if event.keycode == KEY_ESCAPE:
+			_close_collection()
+			get_viewport().set_input_as_handled()
+		return
 	if _developer_open:
 		if event.keycode == KEY_ESCAPE:
 			_close_developer_layer()
@@ -308,6 +321,7 @@ func _start() -> void:
 	_encounter_confirm_open = false
 	_archive_restore_open = false
 	_developer_open = false
+	_collection_open = ""
 	_block_intro.clear()
 	_roster_scroll = 0
 	_resources_open = false
@@ -352,7 +366,7 @@ func _tile(point: Vector2i) -> void:
 		_render()
 
 func _can_open_editor() -> bool:
-	return _block_intro.is_empty() and not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open) and game.can_edit("line")
+	return _block_intro.is_empty() and not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or not _collection_open.is_empty()) and game.can_edit("line")
 
 func _open_editor(shortcut := "") -> void:
 	if not _can_open_editor():
@@ -425,7 +439,7 @@ func _render() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or not _block_intro.is_empty()):
+			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -453,6 +467,8 @@ func _render() -> void:
 		_campaign_notice()
 	elif not _block_intro.is_empty():
 		_show_block_intro()
+	elif not _collection_open.is_empty():
+		_collection_panel()
 	elif _developer_open:
 		_developer_panel()
 	elif _archive_restore_open:
@@ -565,6 +581,8 @@ func _show_prologue() -> void:
 	next.grab_focus()
 
 func _show_coach() -> void:
+	if not _collection_open.is_empty():
+		return
 	if not _coach_enabled or not _block_intro.is_empty():
 		return
 	var key := ""
@@ -810,6 +828,20 @@ func _field_tools(parent: Control) -> void:
 	if return_lock.is_empty() and not game.underway:
 		return_lock = "探索に出発すると帰還できます"
 	_field_tool(tools,"Return","帰還","undo-2",func(): _act(game.return_to_base),return_lock)
+	var divider := ColorRect.new()
+	divider.name = "CollectionDivider"
+	divider.color = COLLECTION_DIVIDER
+	divider.custom_minimum_size = Vector2(FIELD_TOOLS_WIDTH*0.7,1)
+	divider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sidebar.add_child(divider)
+	var collections := _column(sidebar,4)
+	collections.name = "CollectionTools"
+	for category: String in COLLECTION_TOOLS:
+		var entry: Array = COLLECTION_TOOLS[category]
+		var button := _field_tool(collections,"CollectionTool_" + category,entry[0],entry[1],_open_collection.bind(category),"")
+		button.custom_minimum_size.y = 32
+		button.add_theme_constant_override("icon_max_width",19)
 	var space := Control.new()
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sidebar.add_child(space)
@@ -849,6 +881,96 @@ func _field_tool(parent: Control, key: String, title: String, icon: String, acti
 	button.mouse_entered.connect(hint.hide)
 	button.mouse_exited.connect(func(): hint.visible = button.has_focus() and not button.has_meta(SILENT_TOOL_FOCUS))
 	return button
+
+func _open_collection(category: String) -> void:
+	_collection_open = category
+	_render()
+
+func _close_collection() -> void:
+	var category := _collection_open
+	_collection_open = ""
+	_render()
+	var entry := _screen.find_child("CollectionTool_" + category,true,false) as Button
+	if entry != null:
+		entry.set_meta(SILENT_TOOL_FOCUS,true)
+		entry.grab_focus()
+
+func _collection_panel() -> void:
+	var rows := game.collection_entries(_collection_open)
+	var panel := _overlay(890,600)
+	panel.get_parent().name = "CollectionPanel"
+	var heading := _row(panel,12)
+	var info: Array = COLLECTION_TOOLS[_collection_open]
+	var title := _label(heading,info[0],26,TEXT)
+	title.name = "CollectionTitle"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fit_orientation_control(title,36,68,26,46)
+	var obtained := rows.filter(func(row): return row.collected).size()
+	var count := _label(heading,"%d / %d" % [obtained,rows.size()],18,LIME)
+	_fit_orientation_control(count,36,68,18,34)
+	var guidance := _wrap(panel,info[2],16,MUTED)
+	_fit_orientation_control(guidance,25,50,16,28)
+	var panes := _row(panel,14)
+	panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var list_box := _card(panes,PANEL,EDGE,10)
+	list_box.get_parent().name = "CollectionList"
+	list_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _collection_open == "triggers":
+		list_box.get_parent().size_flags_stretch_ratio = 1.65
+	var list := _scroll(list_box)
+	var detail_box := _card(panes,PANEL,EDGE,14)
+	detail_box.get_parent().name = "CollectionDetail"
+	detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.get_parent().size_flags_stretch_ratio = 1.25
+	var detail := _scroll(detail_box)
+	var detail_title := _wrap(detail,"",21,TEXT)
+	detail_title.name = "CollectionDetailTitle"
+	_fit_orientation_control(detail_title,31,55,21,36)
+	var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
+	detail_body.name = "CollectionDetailBody"
+	_fit_orientation_control(detail_body,27,47,17,30)
+	var entries := ButtonGroup.new()
+	for row in rows:
+		var button := _button(list,row.title,
+			_show_collection_detail.bind(detail_title,detail_body,row),"CollectionItem_" + str(row.key).validate_node_name())
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.clip_text = true
+		button.toggle_mode = true
+		button.button_group = entries
+		button.disabled = not row.collected
+		button.add_theme_color_override("font_disabled_color",Color("#727981"))
+		_fit_orientation_control(button,37,66,17,27)
+		button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
+	if rows.is_empty():
+		_wrap(list,"この区画に記録はない",16,MUTED)
+	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
+	_fit_orientation_control(close,40,72,17,30)
+	close.grab_focus()
+
+func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
+	if not row.collected:
+		return
+	title.text = row.title
+	match _collection_open:
+		"modules":
+			var item: Dictionary = game.data.items[row.key]
+			body.text = "%s  /  容量 %d\n\n%s" % [KIND.get(item.kind,item.kind),item.cost,_effect_note(item)]
+		"protocols":
+			body.text = _collection_protocol_detail(row.key)
+		"triggers":
+			body.text = "条件を満たした直後に、通常手番の外で発動"
+		"logs":
+			body.text = row.body
+
+func _collection_protocol_detail(key: String) -> String:
+	if key.begins_with(Combat.GEAR_PREFIX):
+		return _effect_note(game.data.items[key.trim_prefix(Combat.GEAR_PREFIX)])
+	if key.begins_with("skill:"):
+		var skill: Dictionary = game.data.skills[key.trim_prefix("skill:")]
+		return "回復 %d  /  エネルギー %d" % [skill.power,skill.cost] if skill.effect == "heal" else "威力 %d" % skill.power
+	if key == "guard":
+		return "自分を防御し、受けるダメージを軽減する"
+	return "エネルギーを消費し、味方1体のHPを回復する"
 
 func _resource_readings(parent: Control) -> void:
 	var amounts := game.capacity_breakdown()
@@ -3398,7 +3520,7 @@ func _developer_panel() -> void:
 		toggle.name = "DeveloperToggle_"+key
 		toggle.text = option[0]
 		toggle.button_pressed = game.developer[key]
-		_fit_developer_control(toggle,34,92,DEVELOPER_TOGGLE_FONTS.x,DEVELOPER_TOGGLE_FONTS.y)
+		_fit_orientation_control(toggle,34,92,DEVELOPER_TOGGLE_FONTS.x,DEVELOPER_TOGGLE_FONTS.y)
 		var viewport := _screen
 		var fit_switch := func():
 			toggle.theme_type_variation = DEVELOPER_PORTRAIT_TOGGLE if viewport.size.x < viewport.size.y else &""
@@ -3410,7 +3532,7 @@ func _developer_panel() -> void:
 		toggle.toggled.connect(func(on: bool): game.developer[key] = on)
 	var actions := _dialog_actions(panel)
 	var close := _button(actions,"閉じる",_close_developer_layer,"CloseDeveloperTools",ButtonRole.PRIMARY)
-	_fit_developer_control(close,38,96,15,40)
+	_fit_orientation_control(close,38,96,15,40)
 	close.grab_focus()
 
 func _fit_developer_panel(panel: VBoxContainer, width: float) -> void:
@@ -3421,7 +3543,7 @@ func _fit_developer_panel(panel: VBoxContainer, width: float) -> void:
 	screen.resized.connect(resize)
 	resize.call()
 
-func _fit_developer_control(control: Control, height: float, tall_height: float, font: int, tall_font: int) -> void:
+func _fit_orientation_control(control: Control, height: float, tall_height: float, font: int, tall_font: int) -> void:
 	var screen := _screen
 	var resize := func():
 		var portrait := screen.size.x < screen.size.y
