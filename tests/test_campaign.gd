@@ -236,6 +236,8 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 		return false
 	_expect(game.campaign_stage == before and not game.completed and game.story_notice.is_empty(),
 		"戦闘に勝っただけでは報酬・進行・完了を確定しない: %d" % next_stage)
+	if next_stage == 4 and before < next_stage:
+		_expect(game.summary.get("campaign_name") == "文明維持AI","戦闘結果でも中枢のAI固有名を保持する")
 	for module in guaranteed_rewards:
 		_expect(game.loot.has(module),"追加強敵は定義済みの報酬候補を出す: " + String(module))
 	var reserve_before := game.reserve_count()
@@ -513,7 +515,7 @@ func _check_level_and_rematches(config: Dictionary) -> void:
 	_expect(game.encounter_site(first).is_empty(),"解除前は撃破した認証ボスが復活しない")
 	game.campaign_stage = 4
 	_expect(game.encounter_site(first).get("kind") == "rematch","解除後は認証ボスが再起動する")
-	_expect(game.encounter_site(Vector2i(4,3)).get("kind") == "rematch","解除後は高出力警備機が再起動する")
+	_expect(game.encounter_site(Vector2i(4,3)).get("kind") == "rematch","解除後は高出力警備AIが再起動する")
 	for unit in ["patch","pulse"]:
 		game.recruited.append(unit)
 		game._init_character(unit)

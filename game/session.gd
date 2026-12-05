@@ -269,7 +269,7 @@ func _commit_campaign_site() -> void:
 				break
 		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n"+["モジュール合成を解放","ファストトラベルを解放","アーカイブ復元を解放"][stage-1]}
 	elif stage == 4:
-		story_notice = {"title":"リミッター解除","detail":"旧人類AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n認証リレーと高出力警備機が再起動\nだが、廃墟の奥からの信号はまだ続いている"}
+		story_notice = {"title":"リミッター解除","detail":"文明維持AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n各ブロックの管理AIと高出力警備AIが再起動\nだが、廃墟の奥からの信号はまだ続いている"}
 	else:
 		_finish_inheritance("destroyed")
 		return
@@ -850,7 +850,7 @@ func move(direction: Vector2i) -> bool:
 	if tile == "#":
 		return _reject("壁は通れない")
 	if tile == "L":
-		return _reject("管理者キーが必要" if admin_gate(next) else "ゲートを開くには、先に認証リレーまたは最終AIの初戦を突破する")
+		return _reject("管理者キーが必要" if admin_gate(next) else "ゲートを開くには、先に必須のAI戦を突破する")
 	if tile in ["X","D"] and not opened.has(next):
 		return _reject("隣の障害物・扉を開通させる")
 	var cost := move_cost()
@@ -1350,7 +1350,7 @@ func _settle_battle() -> void:
 		elif _boss_battle:
 			_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance
-	summary = {"result":battle.result,"boss":_boss_battle,"campaign_kind":site.get("kind",""),"round":battle.round_number,"defeated":defeated,
+	summary = {"result":battle.result,"boss":_boss_battle,"campaign_kind":site.get("kind",""),"campaign_name":site.get("name",""),"round":battle.round_number,"defeated":defeated,
 		"battle_spend":battle_spend,"after_spend":after_spend,
 		"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
 		"capacity_gained":growth.capacity_gained,

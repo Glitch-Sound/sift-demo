@@ -137,6 +137,8 @@ var _map_area: Control
 var _map_grid: GridContainer
 var _map_compact: TextureRect
 var _map_cursor: Control
+var _inheritance_marker: Control
+var _inheritance_point := Vector2i(-1,-1)
 var _map_recenter: Button
 var _map_camera := Vector2.ZERO
 var _map_camera_owner := Vector2i(-999,-999)
@@ -396,6 +398,7 @@ func _render() -> void:
 	_map_grid = null
 	_map_compact = null
 	_map_cursor = null
+	_inheritance_marker = null
 	_map_recenter = null
 	_map_mouse_down = false
 	_map_origin = Vector2i.ZERO
@@ -1048,6 +1051,15 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	cursor.draw.connect(func():
 		cursor.draw_arc(Vector2.ZERO,12.0 if _screen.size.x < _screen.size.y else 8.0,0,TAU,28,LIME,1.5,true))
 	_map_cursor = cursor
+	_inheritance_point = _visible_inheritance_site()
+	if _inheritance_point.x >= 0:
+		var marker := Control.new()
+		marker.name = "InheritanceMapMarker"
+		marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		area.add_child(marker)
+		marker.draw.connect(func():
+			MapMarkers.draw_inheritance(marker,marker.size*0.5,marker.size.x))
+		_inheritance_marker = marker
 	var recenter := _button(area,"現在地",_recenter_map,"MapRecenter")
 	recenter.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	recenter.offset_left = -87.0
@@ -1075,7 +1087,7 @@ func _map_legend(parent: Control) -> void:
 	var terrain := _row(legend,14)
 	terrain.alignment = BoxContainer.ALIGNMENT_CENTER
 	for kind in MAP_TERRAIN_LEGEND:
-		_map_legend_item(terrain,kind,"ボス" if kind == "ai" and game.data.has("campaign") else "")
+		_map_legend_item(terrain,kind)
 	var locations := _row(legend,20)
 	locations.alignment = BoxContainer.ALIGNMENT_CENTER
 	_map_legend_item(locations,"current","現在地")
@@ -1177,8 +1189,22 @@ func _place_map() -> void:
 		_map_compact.size = Vector2(bounds.size)*pitch
 		_map_cursor.position = _map_local(Vector2(game.position),pitch)
 		_map_cursor.queue_redraw()
+	if is_instance_valid(_inheritance_marker):
+		_inheritance_marker.size = Vector2.ONE*pitch*2.0
+		_inheritance_marker.position = _map_local(Vector2(_inheritance_point),pitch)-_inheritance_marker.size*0.5
+		_inheritance_marker.queue_redraw()
 	_map_recenter.visible = _map_camera.distance_to(Vector2(game.position)) > 0.01
 	_map_area.queue_redraw()
+
+func _visible_inheritance_site() -> Vector2i:
+	if game.data.has("campaign") and game.campaign_stage == 4 and not game.completed:
+		for site: Dictionary in game.data.campaign.sites:
+			if site.kind == "final":
+				var point := Vector2i(int(site.at[0]),int(site.at[1]))
+				if game.map_visible(point) and not game.encounter_site(point).is_empty():
+					return point
+				break
+	return Vector2i(-1,-1)
 
 func _map_local(point: Vector2, pitch: float) -> Vector2:
 	return _map_area.size*0.5+(point-_map_camera)*pitch
@@ -1637,7 +1663,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 		"G":
 			var rematch := game.encounter_site(point)
 			var post := game.guard_post(point)
-			kind = "trail" if post.is_empty() and rematch.is_empty() else "guard"
+			kind = "trail" if post.is_empty() and rematch.is_empty() else "ai"
 			description = String(rematch.name) if not rematch.is_empty() else ("通路" if post.is_empty() else str(game.data.enemies[post.enemy].name))
 		"P":
 			var emptied := game.emptied_chests.has(point)
@@ -1648,8 +1674,13 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 			description = "管理者キーが必要" if game.admin_gate(point) else "未開通のブロック間ゲート"
 		"A":
 			var encounter := game.encounter_site(point)
-			kind = "trail" if encounter.is_empty() else "ai"
-			description = ("戦闘済み" if encounter.is_empty() else encounter.name) if game.data.has("campaign") else "旧人類 AI"
+			var inheritance: bool = game.data.has("campaign") and encounter.get("kind") == "final"
+			if inheritance:
+				kind = "trail"
+				description = "信号源" if point == _inheritance_point else "通路"
+			else:
+				kind = "trail" if encounter.is_empty() else "ai"
+				description = ("戦闘済み" if encounter.is_empty() else encounter.name) if game.data.has("campaign") else "旧人類 AI"
 	if game.admin_gate(point) and known and tile != "L":
 		kind = "door"
 		description = "管理者ゲート / 開通済み"
@@ -2970,7 +3001,9 @@ func _summary() -> void:
 	if report.result == "win":
 		if report.get("campaign_kind") == "final":
 			title = "継承システム停止"
-		elif report.boss or report.get("campaign_kind") == "probe":
+		elif report.get("campaign_kind") == "probe":
+			title = "%s 停止" % report.campaign_name
+		elif report.boss:
 			title = "旧人類 AI 停止"
 	var banner := _row(panel,10)
 	_label(banner,title,32,LIME if report.result == "win" else AMBER).name = "BattleResult"
@@ -3414,15 +3447,18 @@ func _overview_panel() -> void:
 		board.custom_minimum_size = Vector2(span)*maxf(60.0,extent)/maxi(span.x,span.y)
 	_screen.resized.connect(resize)
 	resize.call()
-	var legend := _story_copy(panel,"現在地　黄緑　　ノード　水色　　ボス　赤",14,34,MUTED)
+	var legend := _story_copy(panel,"現在地　黄緑　　ノード　水色　　AI　赤",14,34,MUTED)
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var actions := _dialog_actions(panel)
 	var close := _button(actions,"閉じる",_close_developer_layer.bind("OpenOverview"),"CloseOverview")
 	_fit_developer_control(close,38,96,15,40)
 	close.grab_focus()
+	var inheritance_point := _visible_inheritance_site()
 	var current := func():
 		var pitch := board.size/Vector2(span)
 		var center := (Vector2(game.position-start)+Vector2.ONE*0.5)*pitch
+		if inheritance_point.x >= 0:
+			MapMarkers.draw_inheritance(board,(Vector2(inheritance_point-start)+Vector2.ONE*0.5)*pitch,pitch.x*2.0)
 		board.draw_arc(center,5,0,TAU,16,LIME,1.5,true)
 	board.draw.connect(current)
 	if not game.developer.warp:
@@ -3480,7 +3516,9 @@ func _overview_color(point: Vector2i) -> Color:
 		"B","F":
 			tint = Color("#75c8c2")
 		"A","G":
-			if not game.encounter_site(point).is_empty() or not game.guard_post(point).is_empty():
+			var site := game.encounter_site(point)
+			var inheritance: bool = game.data.has("campaign") and site.get("kind") == "final"
+			if not inheritance and (not site.is_empty() or not game.guard_post(point).is_empty()):
 				tint = Color("#c0787a")
 		"L","X","D":
 			if not game.opened.has(point):

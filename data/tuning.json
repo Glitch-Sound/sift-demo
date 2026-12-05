@@ -122,7 +122,7 @@
     "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0},
     "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1},
     "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0},
-    "guard": {"footprint":[4,3],"name":"高出力警備機","hp":21,"attack":12,"attack_power":2,"armor":6,"speed":10,"luck":0},
+    "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":12,"attack_power":2,"armor":6,"speed":10,"luck":0},
     "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2},
     "ai": {"footprint":[5,5],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5},
     "inheritance": {"footprint":[5,5],"name":"継承システム","hp":248,"attack":18,"attack_power":5,"armor":15,"speed":6,"luck":4},

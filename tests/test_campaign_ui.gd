@@ -79,6 +79,7 @@ func _run() -> void:
 	screen._interact()
 	await _frames()
 	_expect(screen.find_child("BossConfirmation",true,false) != null and _text_present(site.name),"初戦のボス名を確認画面に表示する")
+	await _capture("civilization-ai-entry")
 	screen._close_encounter_confirmation()
 	_check_story()
 	await _frames()
@@ -94,6 +95,7 @@ func _run() -> void:
 	await _check_unlock_controls()
 	await _check_rematch_screen()
 	game.campaign_stage = 4
+	await _check_inheritance_marker()
 	await _check_inheritance_choices()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
@@ -129,6 +131,62 @@ func _capture(name: String) -> void:
 func _frames() -> void:
 	for _frame in range(3):
 		await process_frame
+
+# REQ-022-S04, REQ-022-S10
+func _check_inheritance_marker() -> void:
+	var game := screen.game
+	var site: Dictionary = game.data.campaign.sites.filter(func(s): return s.kind == "final")[0]
+	var point := Vector2i(site.at[0],site.at[1])
+	game.position = point + Vector2i.RIGHT
+	game._reveal()
+	game.discovered.erase(point)
+	screen._render()
+	await _frames()
+	var legend := screen.find_child("Legend_ai",true,false) as Control
+	_expect(legend != null and legend.get_child(0) is Panel and legend.get_child(1) is Label
+		and legend.get_child(1).text == "AI" and not _text_present("ボス") and not _text_present("継承システム"),
+		"AIは図柄の右に表示し、継承システムは凡例に入れない")
+	var hidden := screen.find_child("InheritanceMapMarker",true,false) as Control
+	_expect(hidden == null or not hidden.is_visible_in_tree(),"未踏の発信元を表示しない")
+	game.discovered[point] = true
+	game.campaign_stage = 3
+	screen._render()
+	await _frames()
+	hidden = screen.find_child("InheritanceMapMarker",true,false) as Control
+	_expect(hidden == null or not hidden.is_visible_in_tree(),"管理者キー取得前は発信元の図柄を表示しない")
+	game.campaign_stage = 4
+	screen._render()
+	await _frames()
+	var marker := screen.find_child("InheritanceMapMarker",true,false) as Control
+	var cell := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
+	if not _expect(marker != null and marker.is_visible_in_tree() and cell != null and not cell.disabled,
+			"発見後は発信元の専用図柄と従来の移動先を表示する"):
+		return
+	var pitch := float(screen._map_edge + screen.TILE_GAP) * screen._map_grid.scale.x
+	_expect(marker.mouse_filter == Control.MOUSE_FILTER_IGNORE and cell.find_child("Symbol",true,false) == null
+		and marker.size.is_equal_approx(Vector2.ONE * pitch * 2.0)
+		and marker.get_global_rect().get_center().is_equal_approx(cell.get_global_rect().get_center()),
+		"発信元の図柄を2×2マス相当にし、同じマスを中心に描画して入力を遮らない")
+	await _capture("inheritance-map")
+	var start := marker.position
+	screen._pan_map(Vector2(20,0))
+	await _frames()
+	_expect(marker.position.is_equal_approx(start + Vector2(20,0)),"専用の図柄をスクロールに追従させる")
+	screen._zoom_map(0.4)
+	await _frames()
+	_expect(not screen._map_grid.visible and marker.is_visible_in_tree() and marker.size.x < pitch * 2.0,
+		"縮小時も専用の図柄を地図に重ねる")
+	screen._map_zoom = 1.0
+	screen._recenter_map()
+	await _frames()
+	var area := screen._map_area.get_global_rect()
+	var hit := cell.get_global_rect().get_center()
+	screen._tap_map_cell(hit,hit,area)
+	await _frames()
+	_expect(game.position == point and screen.find_child("InheritanceChoice",true,false) != null,
+		"専用図柄を重ねても元の1マスを選ぶと継承システムを開く")
+	screen._close_encounter_confirmation()
+	await _frames()
 
 # REQ-049-S01
 func _check_inheritance_choices() -> void:
@@ -246,7 +304,7 @@ func _check_unlock_controls() -> void:
 	_check_center(game.position)
 	screen._interact()
 	await _frames()
-	_expect(_text_present("選別実験庫の守護機") and _text_present("TRACE / 選別演算"),"隠し区画の勝利で解放するスキルを事前に示す")
+	_expect(_text_present("選別実験庫の守護AI") and _text_present("TRACE / 選別演算"),"隠し区画の勝利で解放するスキルを事前に示す")
 	await _capture("hidden-capstone")
 	screen._close_encounter_confirmation()
 	for unit in game.recruited:
@@ -265,7 +323,7 @@ func _check_rematch_screen() -> void:
 	await _frames()
 	screen._interact()
 	await _frames()
-	_expect(_text_present("高出力警備機・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
+	_expect(_text_present("高出力警備AI・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
 	await _capture("guard-rematch")
 	screen._close_encounter_confirmation()
 

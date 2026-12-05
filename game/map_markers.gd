@@ -15,8 +15,7 @@ const STYLE := {
 	"base": {"name":"接続済み","icon":"link-2","fill":Color("#142728"),"ink":Color("#d9ef9e")},
 	"offline": {"name":"未接続","icon":"unlink-2","fill":Color("#292017"),"ink":Color("#e7b28a")},
 	"return": {"name":"帰還先","icon":"log-in","fill":Color("#142728"),"ink":Color("#d9ef9e")},
-	"guard": {"name":"警備機","icon":"radar","fill":Color("#301c21"),"ink":Color("#ff9b91")},
-	"ai": {"name":"最終AI","icon":"cpu","fill":Color("#301c21"),"ink":Color("#ff9b91")},
+	"ai": {"name":"AI","icon":"cpu","fill":Color("#301c21"),"ink":Color("#ff9b91")},
 }
 
 ## 共有の SVG 図柄を表示する。シンボルのない種類では何も加えない。
@@ -42,3 +41,22 @@ static func add_symbol(parent: Control, kind: String, edge: float) -> void:
 	view.offset_right = half
 	view.offset_top = -half
 	view.offset_bottom = half
+
+## 発信源を専用の環と四隅で示す。中心と地形は隠さない。
+static func draw_inheritance(canvas: CanvasItem, center: Vector2, edge: float) -> void:
+	var ink := Color("#cbb9dd")
+	var shadow := Color("#121019")
+	var stroke := clampf(edge*0.028,1.0,3.5)
+	var diamond := PackedVector2Array()
+	for offset: Vector2 in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP]:
+		diamond.append(center+offset*edge*0.35)
+	canvas.draw_polyline(diamond,shadow,stroke+2.0,true)
+	canvas.draw_polyline(diamond,ink,stroke,true)
+	canvas.draw_arc(center,edge*0.16,0,TAU,24,ink,stroke,true)
+	if edge < 18.0:
+		return
+	for corner: Vector2 in [Vector2(-1,-1),Vector2(1,-1),Vector2(1,1),Vector2(-1,1)]:
+		var bend := center+corner*edge*0.45
+		var points := PackedVector2Array([bend-Vector2(corner.x,0)*edge*0.13,bend,bend-Vector2(0,corner.y)*edge*0.13])
+		canvas.draw_polyline(points,shadow,stroke+2.0,true)
+		canvas.draw_polyline(points,ink,stroke,true)
