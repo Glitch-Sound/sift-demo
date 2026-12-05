@@ -1163,7 +1163,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
-			"luck":values.luck,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
+			"cyb":values.cyb,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
 			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
 	var opponents: Array = []
@@ -1186,7 +1186,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":def.get("attack_attribute",""),"armor_attribute":def.get("armor_attribute",""),
 			"machine":def.get("machine",true),
-			"luck":values.luck,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
+			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
 	_battle_pool = maintenance
 	_boss_battle = is_boss

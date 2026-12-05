@@ -24,6 +24,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var game := screen.game
+	_check_failed_support_log()
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
@@ -113,6 +114,16 @@ func _run() -> void:
 	await _check_inheritance_choices()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
+
+# REQ-040-S03
+func _check_failed_support_log() -> void:
+	var container := VBoxContainer.new()
+	screen.add_child(container)
+	screen._battle_event(container,{"kind":"support","action":"support:1","failed":true,"actor":"TRACE",
+		"actor_key":"sift","team":"ally","target":"TRACE","spend":0},false,80.0)
+	var result := container.find_child("LogResult",true,false) as Label
+	_expect(result != null and result.text == "失敗","サポートの不発も効果量のない失敗として表示する")
+	container.queue_free()
 
 # REQ-048-S02
 func _check_story() -> void:

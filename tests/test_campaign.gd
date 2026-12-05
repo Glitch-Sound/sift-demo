@@ -74,7 +74,7 @@ func _run() -> void:
 func _deterministic_config(original: Dictionary) -> Dictionary:
 	var config := original.duplicate(true)
 	config.base_maintenance = 10000
-	config.retreat = {"base_percent":100,"luk_percent_per_point":0}
+	config.retreat = {"base_percent":100,"spd_percent_per_point":0}
 	config.module_drops = {"one_percent":0,"two_percent":0}
 	config.compute.enemy_drop_percent = 0
 	for region in config.regions:
@@ -85,7 +85,7 @@ func _deterministic_config(original: Dictionary) -> Dictionary:
 		config.characters[key].hp = 10000
 		config.characters[key].armor = 10000
 		config.characters[key].speed = 10000
-		config.characters[key].luck = 10000
+		config.characters[key].cyb = 10000
 	for block in config.campaign.blocks:
 		for phase in ["normal","released"]:
 			block[phase].chance = 0
@@ -587,7 +587,7 @@ func _check_roster_routes(config: Dictionary) -> void:
 # REQ-039-S04 / REQ-039-S05 / REQ-051-S04
 func _check_battle_profiles(config: Dictionary) -> void:
 	var game := Session.new(config,int(config.seed))
-	var stat_keys := ["hp","attack","armor","speed","luck"]
+	var stat_keys := ["hp","attack","armor","speed","cyb"]
 	var strong_pairs := {}
 	var vit_leads := 0
 	for unit: String in config.characters:
@@ -656,7 +656,7 @@ func _check_battle_profiles(config: Dictionary) -> void:
 func _check_enemy_stat_scale(base: Dictionary) -> void:
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
 	layout.battle_profiles.enemies.scout.hp = 125
-	layout.sites[0].primary = {"hp":160,"attack":128,"armor":131,"speed":122,"luck":119}
+	layout.sites[0].primary = {"hp":160,"attack":128,"armor":131,"speed":122,"cyb":119}
 	var setup := Campaign.compose(base,layout)
 	if not _expect(setup.get("error","").is_empty(),"本編の通常敵と名前付きの能力に100超を設定できる"):
 		return
@@ -666,7 +666,7 @@ func _check_enemy_stat_scale(base: Dictionary) -> void:
 	var site: Dictionary = setup.data.campaign.site_index["49,2"]
 	_expect(game.start_battle(site.group,false,site) and game.combat.enemies[0].max_hp == 160
 		and game.combat.enemies[0].attack == 128 and game.combat.enemies[0].armor == 131
-		and game.combat.enemies[0].speed == 122 and game.combat.enemies[0].luck == 119,
+		and game.combat.enemies[0].speed == 122 and game.combat.enemies[0].cyb == 119,
 		"名前付きの敵の能力を100に丸めない")
 	game.combat = null
 	game.region_at(position).enemy_scale = 1.2

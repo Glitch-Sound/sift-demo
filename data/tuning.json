@@ -4,9 +4,10 @@
   "recruit_capacity_bonus": 24,
   "max_party": 3,
   "progression": {"level_cap":10,"xp_per_win":2,"xp_by_level":[4,5,6,7,9,13,18,24,31],"capacity_per_level":2},
-  "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"luck_per_point":1,"dry_round_limit":3},
+  "reliability": {"weapon":98,"enemy":100,"attack_skill":98,"heal":100,"guard":100,"dry_round_limit":3},
+  "cyb_rules": {"status_base":78,"support_base":80,"effect_gain":22,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05},
   "combat_modules": {
-    "weapon_rates": {"blade":96,"scattergun":86,"electromagnetic":94,"phase_lance":81},
+    "weapon_rates": {"blade":98,"scattergun":92,"electromagnetic":97,"phase_lance":95},
     "advantage": 1.5, "disadvantage": 0.75,
     "statuses": {
       "burn": {"turns":2,"amount":2}, "shock": {"turns":1,"amount":3},
@@ -48,7 +49,7 @@
   "low_hp_percent": 50,
   "normal_battle_seconds": 1.15,
   "fast_battle_seconds": 0.09,
-  "retreat": {"base_percent":75,"luk_percent_per_point":0.5},
+  "retreat": {"base_percent":75,"spd_percent_per_point":0.15},
   "patrol_opening_seconds": 4.0,
   "map": [
     "###############################",
@@ -85,9 +86,9 @@
     "19,2": ["patch_kit"]
   },
   "characters": {
-    "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"luck":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"luck":0.5},"skill":"","intro":"信号の出所を追い、廃墟から使えるものを拾い出す"},
-    "pulse":{"name":"PULSE","call":"観測ユニット","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"luck":3,"growth":{"hp":1.5,"attack":1.5,"armor":0.5,"speed":0.75,"luck":1},"skill":"surge","intro":"観測機器を使い、敵の行動より先に変化を捉える"},
-    "patch":{"name":"PATCH","call":"医療ユニット","starting_weapon":"cutter","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"luck":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"luck":1},"skill":"mend","intro":"限られたエネルギーで仲間の損傷を修復する"}
+    "sift":{"name":"TRACE","call":"回収ユニット","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"cyb":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"cyb":0.5},"skill":"","intro":"信号の出所を追い、廃墟から使えるものを拾い出す"},
+    "pulse":{"name":"PULSE","call":"観測ユニット","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"cyb":3,"growth":{"hp":1.5,"attack":1.5,"armor":0.5,"speed":0.75,"cyb":1},"skill":"surge","intro":"観測機器を使い、敵の行動より先に変化を捉える"},
+    "patch":{"name":"PATCH","call":"医療ユニット","starting_weapon":"cutter","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"cyb":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"cyb":1},"skill":"mend","intro":"限られたエネルギーで仲間の損傷を修復する"}
   },
   "skills": {
     "surge": {"name":"過負荷","effect":"attack","power":8,"cost":0},
@@ -127,15 +128,15 @@
     {"name":"中枢区","min_x":23,"chance":0.27,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
   "enemies": {
-    "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"luck":0,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"旧文明の資源を漁る別系統の回収者","trait":"少数または複数で外周を探索"},
-    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"luck":1,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"侵入者を見つけると素早く距離を詰める追跡役","trait":"素早い行動で先手を取る"},
-    "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"luck":0,"attack_attribute":"bullet","armor_attribute":"impact","intro":"旧市街の監視を止めずに飛び続ける機体","trait":"遠隔監視用の射撃機構"},
-    "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":11,"attack_power":2,"armor":6,"speed":10,"luck":0,"attack_attribute":"cut","armor_attribute":"cut","intro":"侵入者を排除するため出力を上げた警備AI","trait":"高出力の攻撃と頑丈な装甲","catalog_family":"ai"},
-    "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"luck":2,"attack_attribute":"cut","armor_attribute":"cut","intro":"閉鎖区画の巡回を続ける大型の無人機","trait":"巡回中に遭遇する大型機"},
-    "ai": {"footprint":[5,5],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"luck":5,"attack_attribute":"cyber","armor_attribute":"cut","intro":"旧文明から委ねられた管理を続けるAI","trait":"区画の管理規則に従って行動","catalog_family":"ai"},
-    "inheritance": {"footprint":[5,5],"name":"継承システム","hp":248,"attack":18,"attack_power":5,"armor":15,"speed":6,"luck":4,"attack_attribute":"cut","armor_attribute":"bullet","intro":"管理の継承を行う旧文明の制御システム","trait":"文明維持の判断を継承するシステム","catalog_family":"ai"},
-    "sentinel": {"footprint":[3,4],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"luck":2,"attack_attribute":"bullet","armor_attribute":"bullet","intro":"監視カメラと重装甲を備えた固定警備用の機体","trait":"監視と防衛に特化"},
-    "warden": {"footprint":[3,5],"name":"中枢警備機","hp":42,"attack":12,"attack_power":4,"armor":5,"speed":8,"luck":3,"attack_attribute":"cyber","armor_attribute":"impact","intro":"許可のない侵入者を排除する中枢警備機","trait":"高い防御と電脳攻撃"}
+    "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"cyb":0,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"旧文明の資源を漁る別系統の回収者","trait":"少数または複数で外周を探索"},
+    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"cyb":1,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"侵入者を見つけると素早く距離を詰める追跡役","trait":"素早い行動で先手を取る"},
+    "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"cyb":0,"attack_attribute":"bullet","armor_attribute":"impact","intro":"旧市街の監視を止めずに飛び続ける機体","trait":"遠隔監視用の射撃機構"},
+    "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":11,"attack_power":2,"armor":6,"speed":10,"cyb":0,"attack_attribute":"cut","armor_attribute":"cut","intro":"侵入者を排除するため出力を上げた警備AI","trait":"高出力の攻撃と頑丈な装甲","catalog_family":"ai"},
+    "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"cyb":2,"attack_attribute":"cut","armor_attribute":"cut","intro":"閉鎖区画の巡回を続ける大型の無人機","trait":"巡回中に遭遇する大型機"},
+    "ai": {"footprint":[5,5],"name":"旧人類 AI","hp":230,"attack":20,"attack_power":3,"armor":13,"speed":9,"cyb":5,"attack_attribute":"cyber","armor_attribute":"cut","intro":"旧文明から委ねられた管理を続けるAI","trait":"区画の管理規則に従って行動","catalog_family":"ai"},
+    "inheritance": {"footprint":[5,5],"name":"継承システム","hp":248,"attack":18,"attack_power":5,"armor":15,"speed":6,"cyb":4,"attack_attribute":"cut","armor_attribute":"bullet","intro":"管理の継承を行う旧文明の制御システム","trait":"文明維持の判断を継承するシステム","catalog_family":"ai"},
+    "sentinel": {"footprint":[3,4],"name":"重装監視機","hp":34,"attack":11,"attack_power":3,"armor":4,"speed":6,"cyb":2,"attack_attribute":"bullet","armor_attribute":"bullet","intro":"監視カメラと重装甲を備えた固定警備用の機体","trait":"監視と防衛に特化"},
+    "warden": {"footprint":[3,5],"name":"中枢警備機","hp":42,"attack":12,"attack_power":4,"armor":5,"speed":8,"cyb":3,"attack_attribute":"cyber","armor_attribute":"impact","intro":"許可のない侵入者を排除する中枢警備機","trait":"高い防御と電脳攻撃"}
   },
   "boss_min_party": 3,
   "boss_group":["ai","warden"]

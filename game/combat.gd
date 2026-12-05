@@ -13,7 +13,8 @@ const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
 const UNIT_STAT_MAX := 100
-const UNIT_STAT_KEYS := ["hp","attack","armor","speed","luck"]
+const DEFAULT_CYB_RULES := {"status_base":78,"support_base":80,"effect_gain":22,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05}
+const UNIT_STAT_KEYS := ["hp","attack","armor","speed","cyb"]
 
 var data: Dictionary
 var allies: Array
@@ -66,14 +67,14 @@ func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, g
 func can_retreat() -> bool:
 	return result.is_empty() and _retreat_round != round_number and not _living(allies).is_empty() and not _living(enemies).is_empty()
 
-## 生存中の稼働ユニットの平均LUKを反映した逃走成功率を百分率で返す。
+## 生存中の稼働ユニットの平均SPDを反映した逃走成功率を百分率で返す。
 func retreat_chance() -> float:
 	var living := _living(allies)
-	var luck := 0
+	var speed := 0
 	for actor in living:
-		luck += int(actor.get("luck",0))
+		speed += _stat(actor,"speed")
 	var tuning: Dictionary = data.get("retreat",{})
-	return clampf(float(tuning.get("base_percent",75)) + float(luck) / maxi(1,living.size()) * float(tuning.get("luk_percent_per_point",0.5)),0.0,100.0)
+	return clampf(float(tuning.get("base_percent",75)) + minf(100.0,float(speed) / maxi(1,living.size())) * float(tuning.get("spd_percent_per_point",0.15)),0.0,100.0)
 
 ## 0以上100未満の抽選値で逃走を判定する。失敗時も戦闘状態は試行記録以外変えない。
 func try_retreat(roll: float) -> bool:
@@ -270,7 +271,6 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 	if action.begins_with(SUPPORT_PREFIX) and actor.get("support_actions",{}).has(action):
 		var support: Dictionary = actor.support_actions[action].duplicate()
 		support.effect = "support"
-		support.rate = 100
 		return support
 	if action.begins_with("skill:"):
 		var key := action.trim_prefix("skill:")
@@ -403,15 +403,18 @@ static func enemy_stats(definition: Dictionary, primary: Dictionary, scale: floa
 	var values := {}
 	for stat: String in UNIT_STAT_KEYS:
 		var factor := scale
-		if stat in ["speed","luck"]:
+		if stat in ["speed","cyb"]:
 			factor = 1.0 + (scale-1.0)*0.4 if campaign else 1.0
 		var amount := int(primary.get(stat,roundi(float(definition[stat])*factor)))
 		values[stat] = maxi(amount,1 if stat == "hp" else 0)
 	return values
 
-## 行動の最終成功率。rate はパーセントポイント。
-static func adjusted_percent(rate: int, luck: int, reliability: Dictionary) -> int:
-	return clampi(rate + roundi(luck * float(reliability.luck_per_point)),0,100)
+## 追加効果または補助の発動率を百分率で求める。kind は該当する基礎値のキー。
+static func cyb_effect_chance(rules: Dictionary, cyb: int, kind: String) -> int:
+	return clampi(roundi(float(rules[kind]) + float(rules.effect_gain) * _cyb_fraction(cyb)),0,100)
+
+static func _cyb_fraction(cyb: int) -> float:
+	return clampf(float(cyb) / UNIT_STAT_MAX,0.0,1.0)
 
 func _roll(rate: int) -> bool:
 	return rate >= 100 or (rate > 0 and _rng.randi_range(1,100) <= rate)
@@ -419,7 +422,13 @@ func _roll(rate: int) -> bool:
 func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary) -> void:
 	var reliability: Dictionary = data.reliability
 	var rate_key: String = effect.get("rate_key",effect.effect)
-	event.success_percent = adjusted_percent(int(effect.rate) if effect.has("rate") else int(reliability[rate_key]),_stat(actor,"luck"),reliability)
+	var control: Dictionary = data.get("cyb_rules",DEFAULT_CYB_RULES)
+	var cyb := _stat(actor,"cyb")
+	var normalized := _cyb_fraction(cyb)
+	if effect.effect == "support":
+		event.success_percent = cyb_effect_chance(control,cyb,"support_base")
+	else:
+		event.success_percent = clampi(int(effect.rate) if effect.has("rate") else int(reliability[rate_key]),0,100)
 	var shock := actor.statuses.get("shock",{}) as Dictionary
 	if effect.effect == "attack":
 		actor.statuses.erase("shock")
@@ -436,7 +445,8 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			var reduction := int(data.guard_reduction) if target.guard else 0
 			var raw := maxi(0,int(effect.power) + _stat(actor,"attack") - _stat(target,"armor") - reduction - int(shock.get("amount",0)))
 			var ratio := Modules.multiplier(str(effect.get("attribute","")),str(target.get("armor_attribute","")),data.get("combat_modules",{}))
-			var per_hit := roundi(raw * ratio)
+			var effective_ratio := minf(1.0,ratio + normalized * float(control.disadvantage_relief)) if ratio < 1.0 else ratio
+			var per_hit := roundi(raw * effective_ratio * (1.0 + normalized * float(control.damage_gain)))
 			var hits := int(effect.get("hits",1))
 			event.hits = mini(hits,ceili(float(target.hp)/per_hit)) if per_hit > 0 else hits
 			event.affinity = "有利" if ratio > 1.0 else ("不利" if ratio < 1.0 else "")
@@ -444,7 +454,9 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			_damage(actor,target,per_hit * event.hits,event)
 			var status: String = effect.get("status","")
 			if target.hp > 0 and not status.is_empty():
-				_apply_status(actor,target,status,int(effect.get("status_bonus",0)),event)
+				var chance := cyb_effect_chance(control,cyb,"status_base")
+				if _roll(chance):
+					_apply_status(actor,target,status,int(effect.get("status_bonus",0)),event)
 		"support":
 			target.modifiers[_modifier_key(effect)] = {"stat":effect.stat,"amount":effect.amount,"expires":round_number+int(effect.duration)}
 			event.amount = effect.amount
@@ -453,7 +465,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 		"guard":
 			actor.guard = true
 		"heal":
-			var healed := mini(int(effect.power), int(target.max_hp - target.hp))
+			var healed := mini(roundi(int(effect.power) * (1.0 + normalized * float(control.heal_gain))), int(target.max_hp - target.hp))
 			event.heal = healed
 			target.hp += healed
 			_round_changed = true

@@ -24,28 +24,28 @@
     "13,82": {"title":"保全対象の追記申請","body":"申請理由：いつか必要になるかもしれない\n不採用：必要となる時期を算定できず"}
   },
   "battle_profiles": {
-    "accuracy": {"enemy":78,"luck_per_point":0.35},
+    "accuracy": {"enemy":86},
     "characters": {
-      "sift": {"hp":24,"attack":22,"armor":10,"speed":15,"luck":9,"growth":{"hp":1.35,"attack":1.25,"armor":0.55,"speed":0.55,"luck":0.5},"late_growth":{"after_level":32,"rates":{"hp":0.93,"attack":1.1,"armor":0.55,"speed":0.55,"luck":0.5}}},
-      "patch": {"hp":19,"attack":8,"armor":23,"speed":13,"luck":24,"growth":{"hp":0.97,"attack":0.8,"armor":1.19,"speed":0.55,"luck":1.19}},
-      "pulse": {"hp":14,"attack":23,"armor":8,"speed":25,"luck":16,"growth":{"hp":1.05,"attack":1.4,"armor":0.48,"speed":1.1,"luck":0.7},"late_growth":{"after_level":32,"rates":{"hp":0.94,"attack":0.89,"armor":0.48,"speed":1.13,"luck":0.7}}},
-      "prism": {"hp":13,"attack":24,"armor":8,"speed":16,"luck":22,"growth":{"hp":0.96,"attack":1.21,"armor":0.45,"speed":0.63,"luck":1.17}},
-      "bulwark": {"hp":27,"attack":12,"armor":25,"speed":8,"luck":14,"growth":{"hp":1.15,"attack":0.77,"armor":1.13,"speed":0.43,"luck":0.58}},
-      "relay": {"hp":18,"attack":9,"armor":22,"speed":24,"luck":15,"growth":{"hp":0.88,"attack":0.75,"armor":1.17,"speed":1.19,"luck":0.62}},
-      "echo": {"hp":13,"attack":16,"armor":8,"speed":23,"luck":24,"growth":{"hp":0.89,"attack":0.9,"armor":0.54,"speed":1.15,"luck":1.21}},
-      "drift": {"hp":22,"attack":14,"armor":8,"speed":27,"luck":11,"growth":{"hp":1.19,"attack":1.05,"armor":0.48,"speed":1.15,"luck":0.54}},
-      "null": {"hp":16,"attack":24,"armor":25,"speed":11,"luck":8,"growth":{"hp":1.02,"attack":1.17,"armor":1.13,"speed":0.54,"luck":0.49}}
+      "sift": {"hp":24,"attack":22,"armor":10,"speed":15,"cyb":9,"growth":{"hp":1.35,"attack":1.25,"armor":0.55,"speed":0.55,"cyb":0.5},"late_growth":{"after_level":32,"rates":{"hp":0.93,"attack":1.1,"armor":0.55,"speed":0.55,"cyb":0.5}}},
+      "patch": {"hp":19,"attack":8,"armor":23,"speed":13,"cyb":24,"growth":{"hp":0.97,"attack":0.8,"armor":1.19,"speed":0.55,"cyb":1.19}},
+      "pulse": {"hp":14,"attack":23,"armor":8,"speed":25,"cyb":16,"growth":{"hp":1.05,"attack":1.4,"armor":0.48,"speed":1.1,"cyb":0.7},"late_growth":{"after_level":32,"rates":{"hp":0.94,"attack":0.89,"armor":0.48,"speed":1.13,"cyb":0.7}}},
+      "prism": {"hp":13,"attack":24,"armor":8,"speed":16,"cyb":22,"growth":{"hp":0.96,"attack":1.21,"armor":0.45,"speed":0.63,"cyb":1.17}},
+      "bulwark": {"hp":27,"attack":12,"armor":25,"speed":8,"cyb":14,"growth":{"hp":1.15,"attack":0.77,"armor":1.13,"speed":0.43,"cyb":0.58}},
+      "relay": {"hp":18,"attack":9,"armor":22,"speed":24,"cyb":15,"growth":{"hp":0.88,"attack":0.75,"armor":1.17,"speed":1.19,"cyb":0.62}},
+      "echo": {"hp":13,"attack":16,"armor":8,"speed":23,"cyb":24,"growth":{"hp":0.89,"attack":0.9,"armor":0.54,"speed":1.15,"cyb":1.21}},
+      "drift": {"hp":22,"attack":14,"armor":8,"speed":27,"cyb":11,"growth":{"hp":1.19,"attack":1.05,"armor":0.48,"speed":1.15,"cyb":0.54}},
+      "null": {"hp":16,"attack":24,"armor":25,"speed":11,"cyb":8,"growth":{"hp":1.02,"attack":1.17,"armor":1.13,"speed":0.54,"cyb":0.49}}
     },
     "enemies": {
-      "scout": {"hp":12,"attack":9,"armor":3,"speed":14,"luck":16},
-      "runner": {"hp":14,"attack":12,"armor":4,"speed":21,"luck":10},
-      "drone": {"hp":14,"attack":16,"armor":6,"speed":10,"luck":17},
-      "guard": {"hp":24,"attack":24,"armor":22,"speed":19,"luck":7},
-      "patrol": {"hp":28,"attack":18,"armor":19,"speed":9,"luck":8},
-      "ai": {"hp":25,"attack":20,"armor":18,"speed":29,"luck":25},
-      "inheritance": {"hp":29,"attack":25,"armor":30,"speed":22,"luck":20},
-      "sentinel": {"hp":20,"attack":9,"armor":20,"speed":6,"luck":15},
-      "warden": {"hp":22,"attack":15,"armor":12,"speed":17,"luck":22}
+      "scout": {"hp":12,"attack":9,"armor":3,"speed":14,"cyb":16},
+      "runner": {"hp":14,"attack":12,"armor":4,"speed":21,"cyb":10},
+      "drone": {"hp":14,"attack":16,"armor":6,"speed":10,"cyb":17},
+      "guard": {"hp":24,"attack":24,"armor":22,"speed":19,"cyb":7},
+      "patrol": {"hp":28,"attack":18,"armor":19,"speed":9,"cyb":8},
+      "ai": {"hp":25,"attack":20,"armor":18,"speed":29,"cyb":25},
+      "inheritance": {"hp":29,"attack":25,"armor":30,"speed":22,"cyb":20},
+      "sentinel": {"hp":20,"attack":9,"armor":20,"speed":6,"cyb":15},
+      "warden": {"hp":22,"attack":15,"armor":12,"speed":17,"cyb":22}
     }
   },
   "new_units": {
@@ -70,7 +70,7 @@
   "extra_recruit_capacity": 10,
   "analysis": {"unit":"pulse","level":7},
   "capstones": {
-    "prism": {"name":"偏光照準","stat":"luck","amount":7},
+    "prism": {"name":"偏光照準","stat":"cyb","amount":7},
     "bulwark": {"name":"重層装甲","stat":"armor","amount":5},
     "relay": {"name":"広域再同期","stat":"hp","amount":12},
     "echo": {"name":"先読み信号","stat":"speed","amount":5},
@@ -78,7 +78,7 @@
     "null": {"name":"遮断相","stat":"armor","amount":4},
     "sift": {"name":"選別演算","stat":"attack","amount":5},
     "patch": {"name":"自己修復層","stat":"hp","amount":16},
-    "pulse": {"name":"先行観測","stat":"luck","amount":8}
+    "pulse": {"name":"先行観測","stat":"cyb","amount":8}
   },
   "damaged_archives": {
     "10,30": {"energy":8,"items":["precision_edge"]},
@@ -513,11 +513,11 @@
     {"at":[15,90],"stage":4}
   ],
   "sites": [
-    {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":82,"attack":30,"armor":45,"speed":49,"luck":23},"xp_bonus":16},
-    {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":84,"attack":50,"armor":61,"speed":21,"luck":67},"xp_bonus":42},
-    {"at":[50,76],"name":"配給統制AI","kind":"relay","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":99,"attack":64,"armor":70,"speed":57,"luck":26},"xp_bonus":50},
-    {"at":[24,74],"name":"文明維持AI","kind":"probe","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":90,"attack":68,"armor":72,"speed":65,"luck":77},"xp_bonus":42},
-    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":95,"attack":70,"armor":82,"speed":46,"luck":86},"xp_bonus":0},
+    {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":94,"attack":39,"armor":45,"speed":49,"cyb":23},"xp_bonus":16},
+    {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":84,"attack":52,"armor":61,"speed":21,"cyb":67},"xp_bonus":42},
+    {"at":[50,76],"name":"配給統制AI","kind":"relay","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":99,"attack":64,"armor":72,"speed":57,"cyb":26},"xp_bonus":50},
+    {"at":[24,74],"name":"文明維持AI","kind":"probe","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":90,"attack":72,"armor":72,"speed":65,"cyb":77},"xp_bonus":42},
+    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":95,"attack":70,"armor":82,"speed":46,"cyb":86},"xp_bonus":0},
     {"at":[4,21],"name":"生活電力監視AI","kind":"optional","intro":"居住区に残る電力の利用を監視する","stage":0,"group":["sentinel"],"enemy_scale":1.05,"reward":["mesh"],"xp_bonus":7},
     {"at":[17,17],"name":"生活路封鎖AI","kind":"optional","intro":"旧居住区の生活路を封鎖する","stage":0,"group":["warden"],"enemy_scale":1.08,"reward":["coil"],"xp_bonus":7},
     {"at":[46,40],"name":"居住外縁巡回AI","kind":"optional","intro":"居住圏の境目を無人で巡回する","stage":0,"group":["patrol"],"enemy_scale":1.04,"reward":["repair_cache"],"xp_bonus":7},
@@ -540,9 +540,9 @@
   ],
   "xp_after_10": [8,8,8,8,9,9,9,9,10,10,10,10,11,11,11,11,12,12,12,12,13,13,13,13,14,14,14,14,15,15,15,15,16,16,16,16,17,17,17,17],
   "rematches": [
-    {"name":"居住認証AI・再起動","group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":93,"attack":51,"armor":79,"speed":88,"luck":38},"xp_bonus":85,"reward":["phase_lance"]},
-    {"name":"生産配分AI・再起動","group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":87,"attack":47,"armor":74,"speed":51,"luck":73},"xp_bonus":80,"reward":["flux_core"]},
-    {"name":"配給統制AI・再起動","group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":90,"attack":44,"armor":69,"speed":72,"luck":38},"xp_bonus":75,"reward":["reinforced_mesh"]},
-    {"name":"高出力警備AI・リミッター解除","group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":95,"attack":78,"armor":82,"speed":84,"luck":44},"xp_bonus":100,"reward":["phase_lance","flux_core"]}
+    {"name":"居住認証AI・再起動","group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":93,"attack":51,"armor":79,"speed":88,"cyb":38},"xp_bonus":85,"reward":["phase_lance"]},
+    {"name":"生産配分AI・再起動","group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":87,"attack":47,"armor":74,"speed":51,"cyb":73},"xp_bonus":80,"reward":["flux_core"]},
+    {"name":"配給統制AI・再起動","group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":90,"attack":44,"armor":69,"speed":72,"cyb":38},"xp_bonus":75,"reward":["reinforced_mesh"]},
+    {"name":"高出力警備AI・リミッター解除","group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":95,"attack":78,"armor":82,"speed":84,"cyb":44},"xp_bonus":100,"reward":["phase_lance","flux_core"]}
   ]
 }

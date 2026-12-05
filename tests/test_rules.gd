@@ -1833,12 +1833,11 @@ func _test_action_miss() -> void:
 	if not config.has("reliability"):
 		_expect(false,"成功率の調整値が必要")
 		return
-	config.reliability.luck_per_point = 1
 	config.reliability.weapon = 0
 	var ally := _fighter("ally",24,10,4,0)
 	ally.lines = [{"target":"enemy","action":"gear:1"},{"target":"self","action":"guard"}]
 	ally.gear_attacks = {"gear:1":6}
-	ally.luck = 0
+	ally.cyb = 0
 	var enemy := _fighter("enemy",24,3,3,2,0,true)
 	var battle = combat_script.new(config,[ally],[enemy],20)
 	var event: Dictionary = battle.step()
@@ -1852,8 +1851,8 @@ func _test_action_miss() -> void:
 		if rng.randi_range(1,100) > 50 and rng.randi_range(1,100) <= 50:
 			chosen_seed = trial
 			break
-	config.reliability.weapon = 47
-	ally.luck = 3
+	config.reliability.weapon = 50
+	ally.cyb = 100
 	enemy.lines = [{"target":"self","action":"guard"}]
 	for attempt in 2:
 		rng.seed = chosen_seed
@@ -1867,29 +1866,46 @@ func _test_action_miss() -> void:
 
 # REQ-040-S02 / REQ-040-S03
 func _test_action_effect() -> void:
-	_expect(combat_script.adjusted_percent(78,14,{"luck_per_point":0.35}) == 83
-		and combat_script.adjusted_percent(78,4,{"luck_per_point":0.35}) == 79
-		and combat_script.adjusted_percent(95,30,{"luck_per_point":0.35}) == 100,
-		"小数のLUK補正を丸めて加算し、成功率を100以下に制限する")
 	var config := _data()
-	if not config.has("reliability"):
-		_expect(false,"成功率の調整値が必要")
-		return
-	config.combat_modules.weapon_rates.blade = 94
-	config.reliability.luck_per_point = 2
-	var ally := _fighter("ally",24,10,4,0)
+	config.cyb_rules = {"status_base":0,"support_base":0,"effect_gain":100,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05}
+	var ally := _fighter("ally",100,10,40,0)
 	ally.lines = [{"target":"enemy","action":"gear:1"}]
-	ally.gear_attacks = {"gear:1":6}
-	ally.weapon_profiles = {"gear:1":{"rate":config.combat_modules.weapon_rates.blade,"attribute":"cut"}}
-	ally.luck = 3
-	var enemy := _fighter("enemy",24,3,3,2,0,true)
-	enemy.luck = 2
-	enemy.armor_attribute = "cyber"
-	var battle = combat_script.new(config,[ally],[enemy],20)
-	var event: Dictionary = battle.step()
-	_expect(not event.get("failed",true) and event.success_percent == 100 and event.damage == 12
-		and event.affinity == "有利" and battle.enemies[0].hp == 12,
-		"武器の分類とLUKで命中を判定し、命中後は武器の攻撃、ATK、DEF、属性から算出する")
+	ally.gear_attacks = {"gear:1":0}
+	ally.weapon_profiles = {"gear:1":{"rate":100,"attribute":"cut","status":"virus"}}
+	var enemy := _fighter("enemy",100,3,0,0,0,true)
+	enemy.armor_attribute = "impact"
+	for ability in [0,100]:
+		ally.cyb = ability
+		var battle = combat_script.new(config,[ally],[enemy],20)
+		var event: Dictionary = battle.step()
+		_expect(event.success_percent == 100 and event.affinity == "不利"
+			and event.damage == (30 if ability == 0 else 33)
+			and event.get("status","") == ("" if ability == 0 else "virus"),
+			"切断でもCYBは不利を緩和し、命中は変えずに追加効果の発動率を上げる")
+		enemy.armor_attribute = "cyber"
+		battle = combat_script.new(config,[ally],[enemy],20)
+		event = battle.step()
+		_expect(event.affinity == "有利" and event.damage == (60 if ability == 0 else 62),
+			"有利倍率を維持し、CYBの威力補正だけを加える")
+		enemy.armor_attribute = "impact"
+	for ability in [0,100]:
+		ally.cyb = ability
+		ally.lines = [{"target":"enemy","action":"support:1"}]
+		ally.support_actions = {"support:1":{"stat":"armor","amount":-3,"duration":2}}
+		var battle = combat_script.new(config,[ally],[enemy],20)
+		var support: Dictionary = battle.step()
+		_expect(support.success_percent == ability and support.failed == (ability == 0)
+			and int(support.get("amount",0)) == (0 if ability == 0 else -3),
+			"補助の成否はCYBで変わるが効果量は変わらない")
+		ally.lines = [{"target":"self","action":"heal"}]
+		ally.hp = 80
+		config.field_heal.power = 20
+		var full = combat_script.new(config,[ally],[enemy],20).step()
+		_expect(full.heal == 20 and full.spend == config.field_heal.cost,"回復は最大HPを超えない")
+		ally.hp = 70
+		var heal = combat_script.new(config,[ally],[enemy],20).step()
+		_expect(heal.heal == (20 if ability == 0 else 21),"CYBは回復量にだけ小幅に効く")
+		ally.hp = 100
 
 # REQ-008-S04
 func _test_relay_without_recruit() -> void:
@@ -1980,13 +1996,13 @@ func _test_retreat_failure() -> void:
 	game.data.retreat.base_percent = 0
 	game.start_battle(["runner"],false)
 	var battle: Variant = game.combat
-	battle.allies[0].luck = 0
+	battle.allies[0].speed = 0
 	var energy: int = battle.maintenance
 	_expect(battle.retreat_chance() == 0 and not game.try_retreat() and game.combat == battle
 		and battle.history.is_empty() and battle.maintenance == energy and battle.retreat_failed and not battle.can_retreat(),
 		"失敗は行動やエネルギーを消費せず同ラウンドの再試行を無効にする")
-	battle.allies[0].luck = 4
-	_expect(is_equal_approx(battle.retreat_chance(),4 * float(game.data.retreat.luk_percent_per_point)),"LUKは逃走率を小幅に補正する")
+	battle.allies[0].speed = 4
+	_expect(is_equal_approx(battle.retreat_chance(),4 * float(game.data.retreat.spd_percent_per_point)),"SPDは逃走率を小幅に補正する")
 	battle.round_number += 1
 	_expect(battle.can_retreat(),"次のラウンドで再試行できる")
 
@@ -2186,6 +2202,9 @@ func _test_fusion_module_effects() -> void:
 # REQ-059-S03
 func _test_modern_module_combat() -> void:
 	var config := _data()
+	# 発動そのものはCYBの試験で検証し、ここでは発動後の挙動を固定する。
+	config.cyb_rules.status_base = 100
+	config.cyb_rules.support_base = 100
 	var ally := _fighter("ally",30,10,4,0)
 	ally.lines = [{"target":"enemy","action":"gear:2"},{"target":"enemy","action":"gear:1"}]
 	ally.gear_attacks = {"gear:1":4,"gear:2":20}

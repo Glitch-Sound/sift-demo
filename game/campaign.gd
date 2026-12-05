@@ -307,7 +307,6 @@ static func _battle_profiles(data: Dictionary, profiles: Variant) -> String:
 	if not accuracy is Dictionary or not _int_between(accuracy.get("enemy"),0,100):
 		return "本編用の敵基礎命中率を指定する"
 	data.reliability.enemy = accuracy.enemy
-	data.reliability.luck_per_point = accuracy.get("luck_per_point")
 	for section in ["characters","enemies"]:
 		var rows: Variant = profiles.get(section)
 		if not rows is Dictionary or rows.size() != data[section].size():
@@ -388,7 +387,7 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		return "各ユニットの最終パッシブを指定する"
 	for unit in recruits:
 		var passive: Variant = capstones.get(unit)
-		if not passive is Dictionary or not passive.get("name") is String or passive.get("stat") not in ["hp","attack","armor","speed","luck"] or not _int_between(passive.get("amount"),1,99):
+		if not passive is Dictionary or not passive.get("name") is String or passive.get("stat") not in ["hp","attack","armor","speed","cyb"] or not _int_between(passive.get("amount"),1,99):
 			return "最終パッシブの能力を指定する: " + String(unit)
 	var damaged: Variant = config.get("damaged_archives")
 	if not damaged is Dictionary or damaged.is_empty():

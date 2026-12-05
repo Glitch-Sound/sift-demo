@@ -2354,7 +2354,7 @@ func _check_roster_comparison() -> void:
 			return
 		_expect(_label("SortieLabel_" + unit) == ("稼働" if unit == "sift" else ""),"オンのトグルの横にだけ稼働を表示する")
 		var expected: Dictionary = screen.game.stats(unit)
-		var keys := ["hp","attack","armor","speed","luck"]
+		var keys := ["hp","attack","armor","speed","cyb"]
 		for index in keys.size():
 			var bar := card_chart.get_child(index) as ProgressBar
 			var reference := detail.get_child(index).get_node("Bar") as ProgressBar
@@ -2391,7 +2391,7 @@ func _check_unit_stat_bars() -> void:
 	var config: Dictionary = screen.game.data
 	var start: Dictionary = config.characters.sift
 	var expected := {"VIT":int(start.hp),"ATK":int(start.attack),"DEF":int(start.armor)+int(config.items.mesh.value),
-		"SPD":int(start.speed),"LUK":int(start.luck)}
+		"SPD":int(start.speed),"CYB":int(start.cyb)}
 	_expect(screen.find_child("GearProtocolLimits",true,false) == null,"ギア枠などの集計行を表示しない")
 	if not _expect(chart != null and chart.get_child_count() == 5,"5能力を棒で表示する"):
 		return
@@ -2412,7 +2412,7 @@ func _check_unit_stat_bars() -> void:
 			return
 		_expect(value_label.text == str(expected[code]) and bar.value == minf(expected[code],bar.max_value)
 			and bar.max_value == 100 and not bar.show_percentage,"実数と棒の両方に能力を反映する: " + code)
-	_expect(titles == ["VIT","ATK","DEF","SPD","LUK"],"左からVIT、ATK、DEF、SPD、LUKの順に並べる")
+	_expect(titles == ["VIT","ATK","DEF","SPD","CYB"],"左からVIT、ATK、DEF、SPD、CYBの順に並べる")
 
 # REQ-018-S01
 func _check_first_part_preview() -> void:
@@ -2609,7 +2609,7 @@ func _check_retreat_button() -> void:
 	if not _expect(retreat != null and retreat.text == "逃走" and retreat.theme_type_variation == &"DangerAction","戦闘中に赤系の逃走操作を出す"):
 		return
 	battle.data.retreat.base_percent = 0
-	battle.data.retreat.luk_percent_per_point = 0
+	battle.data.retreat.spd_percent_per_point = 0
 	await _click("RetreatBattle")
 	retreat = screen.find_child("RetreatBattle",true,false) as Button
 	_expect(retreat != null and retreat.disabled and _label("RetreatFeedback").contains("逃走失敗"),"失敗を表示し、このラウンドの操作を無効にする")

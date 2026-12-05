@@ -83,7 +83,7 @@ const UNIT_STAT_AXES := [
 	["ATK","attack",Color("#a15358")],
 	["DEF","armor",Color("#548369")],
 	["SPD","speed",Color("#4f77a1")],
-	["LUK","luck",Color("#9a8146")],
+	["CYB","cyb",Color("#9a8146")],
 ]
 const PART_COLUMN_GAP := 6
 const PART_ACTION_WIDTH := 68.0
@@ -106,7 +106,7 @@ const BUDGET_GUIDE := {
 	"skill":"戦闘で使うスキルを採用するための容量",
 	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
 }
-const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","luck":"LUK","power":"威力",
+const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
 const DIRECTIONS := {KEY_UP:Vector2i.UP,KEY_DOWN:Vector2i.DOWN,KEY_LEFT:Vector2i.LEFT,KEY_RIGHT:Vector2i.RIGHT,
 	KEY_W:Vector2i.UP,KEY_S:Vector2i.DOWN,KEY_A:Vector2i.LEFT,KEY_D:Vector2i.RIGHT}
@@ -2580,6 +2580,9 @@ func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> Bo
 		readout.name = "Readout"
 		var title := _label(readout,code,12,MUTED)
 		title.name = "Title"
+		if code == "CYB":
+			title.mouse_filter = Control.MOUSE_FILTER_PASS
+			title.tooltip_text = "電脳制御｜追加効果とサポートの発動率を上げ、攻撃と回復、不利相性をわずかに補正"
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var value := _label(readout,str(amount),15,TEXT)
 		value.name = "Value"
@@ -2906,11 +2909,14 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 	effect.tooltip_text = _module_fixed_note(item)
 	var owner_key: String = _member if instance.owner.is_empty() else instance.owner
 	if game.data.characters.has(owner_key):
-		var luck := int(game.stats(owner_key).luck)
-		var reliability: Dictionary = game.data.reliability
+		var stats := game.stats(owner_key)
+		var control: Dictionary = game.data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 		if item.stat == "power":
-			var rate := Combat.adjusted_percent(game.weapon_rate(item),luck,reliability)
-			effect.tooltip_text += "\n%sの命中率 %d%%" % [game.stats(owner_key).name,rate]
+			effect.tooltip_text += "\n命中率 %d%%" % game.weapon_rate(item)
+			if not str(item.get("effect","")).is_empty():
+				effect.tooltip_text += "\n%sの追加効果発動率 %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
+		elif item.has("support"):
+			effect.tooltip_text += "\n%sの発動率 %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
 	var owner_name := ""
@@ -3259,7 +3265,8 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 			outcome = "ダメージ %d" % event.damage
 			extra = "撃破" if event.get("defeated",false) else ""
 		"support":
-			outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","luck":"LUK"}[event.stat],event.amount]
+			if not event.get("failed",false):
+				outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat],event.amount]
 		"heal":
 			if event.get("source") == "trigger":
 				action = "トリガー · " + action

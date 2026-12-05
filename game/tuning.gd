@@ -1,4 +1,5 @@
 extends RefCounted
+const Combat := preload("res://game/combat.gd")
 ## 試遊データを読み込み、起動前に設定の整合を検査する。
 
 const Modules := preload("res://game/combat_modules.gd")
@@ -7,7 +8,7 @@ const Capacity := preload("res://game/capacity.gd")
 const PATH := "res://data/tuning.json"
 const CAMPAIGN_PATH := "res://data/campaign.json"
 const Campaign := preload("res://game/campaign.gd")
-const UNIT_STATS := {"hp":1,"attack":0,"armor":0,"speed":0,"luck":0}
+const UNIT_STATS := {"hp":1,"attack":0,"armor":0,"speed":0,"cyb":0}
 const NUMBERS := {
 	"seed": 0, "capacity": 1, "recruit_capacity_bonus": 1, "max_party": 1, "base_maintenance": 1, "maintenance_per_capacity": 1,
 	"base_storage": 0, "storage_per_capacity": 1,
@@ -62,17 +63,17 @@ static func _upgrade_unit_growth(config: Dictionary) -> void:
 			thresholds.append(int(progression.xp_first) + level * int(progression.xp_increment))
 		progression.xp_by_level = thresholds
 	if not config.has("reliability"):
-		config.reliability = {"weapon":100,"enemy":100,"attack_skill":100,"heal":100,"guard":100,"luck_per_point":0,"dry_round_limit":3}
+		config.reliability = {"weapon":100,"enemy":100,"attack_skill":100,"heal":100,"guard":100,"dry_round_limit":3}
 	for section in ["characters","enemies"]:
 		if not config.get(section) is Dictionary:
 			continue
 		for actor in config[section].values():
 			if not actor is Dictionary:
 				continue
-			if not actor.has("luck"):
-				actor.luck = 0
+			if not actor.has("cyb"):
+				actor.cyb = 0
 			if section == "characters" and not actor.has("growth"):
-				actor.growth = {"hp":0,"attack":0,"armor":0,"speed":0,"luck":0}
+				actor.growth = {"hp":0,"attack":0,"armor":0,"speed":0,"cyb":0}
 
 static func _upgrade_gear(config: Dictionary) -> void:
 	var items: Variant = config.get("items")
@@ -194,13 +195,10 @@ static func _validate(data: Dictionary) -> String:
 			or thresholds.any(func(amount): return not _integer(amount,1)):
 		return "必要経験値はLv1から上限の手前まで正の整数で指定する"
 	if not reliability is Dictionary or not _numeric_fields(reliability,{"weapon":0,"enemy":0,"attack_skill":0,"heal":0,"guard":0,"dry_round_limit":2}):
-		return "基礎成功率とLUK補正の設定を確認する"
-	var luck_rate: Variant = reliability.get("luck_per_point")
-	if not (luck_rate is int or luck_rate is float) or not is_finite(float(luck_rate)) or float(luck_rate) < 0 or float(luck_rate) > 100:
-		return "LUK補正は0〜100の数で指定する"
+		return "基礎成功率の設定を確認する"
 	for key in ["weapon","enemy","attack_skill","heal","guard"]:
 		if reliability[key] > 100:
-			return "基礎成功率とLUK補正は100以下にする"
+			return "基礎成功率は100以下にする"
 	if int(data.capacity) + maxi(0,data.characters.size()-1)*int(data.recruit_capacity_bonus) + data.characters.size()*(int(progression.level_cap)-1)*int(progression.capacity_per_level) > 2147483647:
 		return "加入後の総容量は整数設定の上限以下にする"
 	var module_drops: Variant = data.get("module_drops")
@@ -244,10 +242,19 @@ static func _validate(data: Dictionary) -> String:
 			if not size is Array or size.size() != 2 or not _integer(size[0],1) or not _integer(size[1],1) \
 					or size[0] > Formation.ENEMY_SIZE.x or size[1] > Formation.ENEMY_SIZE.y or size[0] * size[1] < 4:
 				return "敵の占有範囲は盤面内の4マス以上にする"
+	var control: Variant = data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
+	if not control is Dictionary:
+		return "CYBの補正を設定する"
+	for key in ["status_base","support_base","effect_gain"]:
+		if not _percent(control.get(key),100.0):
+			return "CYBの発動率の設定は0〜100とする"
+	for key in ["damage_gain","heal_gain","disadvantage_relief"]:
+		if not _percent(control.get(key),0.1):
+			return "CYBの効果量と相性の補正は0〜0.1とする"
 	var retreat: Variant = data.get("retreat",{})
 	if not retreat is Dictionary or not _percent(retreat.get("base_percent",75),100.0) \
-			or not _percent(retreat.get("luk_percent_per_point",0.5),1.0):
-		return "逃走率とLUK補正を確認する"
+			or not _percent(retreat.get("spd_percent_per_point",0.15),1.0):
+		return "逃走率とSPD補正を確認する"
 	if not _seconds(data.get("patrol_opening_seconds",4.0)):
 		return "強敵戦の開始猶予を確認する"
 	var module_rules: Variant = data.get("combat_modules",{})
@@ -265,7 +272,7 @@ static func _validate(data: Dictionary) -> String:
 		for key in Modules.EFFECTS:
 			if not statuses.get(key) is Dictionary or not _numeric_fields(statuses[key],{"turns":1,"amount":1}):
 				return "各追加効果の期間と強さを確認する"
-	var item_stats := {"gear":["power","hp","attack","armor","speed","luck"],"stat":["hp","attack","armor","speed","luck"],
+	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb"],"stat":["hp","attack","armor","speed","cyb"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
 		if not item is Dictionary or not item.get("name") is String or not _integer(item.get("cost"), 1):
@@ -286,7 +293,7 @@ static func _validate(data: Dictionary) -> String:
 				return "防具の対属性と耐性を確認する"
 		if item.has("support"):
 			var action: Variant = item.support
-			if kind != "skill" or not action is Dictionary or action.get("stat") not in ["attack","armor","speed","luck"] \
+			if kind != "skill" or not action is Dictionary or action.get("stat") not in ["attack","armor","speed","cyb"] \
 					or not _integer(action.get("duration"),1) or not action.get("label") is String \
 					or not _integer(item.get("amount"),-100) or item.amount == 0 or item.amount > 100:
 				return "サポートの対象能力、期間と効果量を確認する"
