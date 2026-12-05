@@ -27,6 +27,7 @@ const COLLECTION_TOOLS := {
 	"triggers":["トリガー","zap","編成管理で設定した条件と行動を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
 }
+const COLLECTION_DIVIDER_MARGIN := 8
 const COLLECTION_DIVIDER := Color("#353535")
 const DEVELOPER_OPTIONS := {
 	"reveal_map":["未踏マスを表示","探索済みにせず未踏の地形を表示"],
@@ -828,13 +829,18 @@ func _field_tools(parent: Control) -> void:
 	if return_lock.is_empty() and not game.underway:
 		return_lock = "探索に出発すると帰還できます"
 	_field_tool(tools,"Return","帰還","undo-2",func(): _act(game.return_to_base),return_lock)
+	var divider_margin := MarginContainer.new()
+	divider_margin.add_theme_constant_override("margin_top",COLLECTION_DIVIDER_MARGIN)
+	divider_margin.add_theme_constant_override("margin_bottom",COLLECTION_DIVIDER_MARGIN)
+	divider_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sidebar.add_child(divider_margin)
 	var divider := ColorRect.new()
 	divider.name = "CollectionDivider"
 	divider.color = COLLECTION_DIVIDER
 	divider.custom_minimum_size = Vector2(FIELD_TOOLS_WIDTH*0.7,1)
 	divider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sidebar.add_child(divider)
+	divider_margin.add_child(divider)
 	var collections := _column(sidebar,4)
 	collections.name = "CollectionTools"
 	for category: String in COLLECTION_TOOLS:
