@@ -2264,11 +2264,11 @@ func _test_protocol_expansion() -> void:
 	_expect(battle.step().kind == "guard","初期のHP条件はちょうど50%では成立しない")
 	ally.lines[0].target = "low:60"
 	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","従来のしきい値も引き続き使える")
-	ally.lines[0].target = "low:35"
-	ally.hp = 35
-	_expect(combat_script.new(config,[ally],[close],20).step().kind == "guard","HPが指定した35%と同じなら回復しない")
-	ally.hp = 34
-	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","HPが指定した35%を下回ると回復する")
+	ally.lines[0].target = "low:30"
+	ally.hp = 30
+	_expect(combat_script.new(config,[ally],[close],20).step().kind == "guard","HPが指定した30%と同じなら回復しない")
+	ally.hp = 29
+	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","HPが指定した30%を下回ると回復する")
 	ally.hp = 100
 	ally.lines = [{"target":"enemy_virus_on","action":"gear:1"}]
 	ally.weapon_profiles["gear:1"] = {"rate":100,"reach":3}
