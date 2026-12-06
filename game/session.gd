@@ -24,7 +24,11 @@ var underway := false
 var completed := false
 var campaign_stage := 0
 var ending := ""
+const PASSIVE_LEVEL := 20
 var unlocked_capstones := {}
+var _walked_tiles := {}
+var _fork_steps := 0
+var _fork_reward_cycle := -1
 var story_notice := {}
 var _read_field_logs := {}
 var _collected_modules := {}
@@ -223,6 +227,19 @@ func analysis_ready() -> bool:
 	var unit: String = rule.get("unit","")
 	return active.has(unit) and int(hp.get(unit,0)) > 0 and int(_levels.get(unit,0)) >= int(rule.get("level",99))
 
+## Lv20に到達した加入ユニットの技を返す。
+func level_passive(character: String) -> Dictionary:
+	if not recruited.has(character) or int(_levels.get(character,0)) < PASSIVE_LEVEL:
+		return {}
+	return data.get("campaign",{}).get("level_passives",{}).get(character,{})
+
+func _unit_passive_ids(character: String) -> Array:
+	var ids := []
+	for passive: Dictionary in [level_passive(character),capstone(character)]:
+		if not passive.is_empty():
+			ids.append(passive.id)
+	return ids
+
 ## 解放済みの最終パッシブを返す。未解放なら空の辞書。
 func capstone(character: String) -> Dictionary:
 	if not unlocked_capstones.has(character):
@@ -302,11 +319,8 @@ func _commit_campaign_site() -> void:
 func _unlock_capstone(unit: String) -> void:
 	if unlocked_capstones.has(unit):
 		return
-	var previous_max := int(stats(unit).hp) if int(hp.get(unit,0)) > 0 else 0
 	unlocked_capstones[unit] = true
 	var passive := capstone(unit)
-	if passive.stat == "hp" and previous_max > 0:
-		hp[unit] += int(stats(unit).hp) - previous_max
 	story_notice = {"title":"最終パッシブ解放","detail":"%s　%s" % [data.characters[unit].name,passive.name]}
 	_log(String(story_notice.title))
 
@@ -579,9 +593,6 @@ func stats(character: String) -> Dictionary:
 				values.skill_power_bonus[item.value] = maxi(boost,int(values.skill_power_bonus.get(item.value,0)))
 			_:
 				values[item.stat] += int(item.value)
-	var passive := capstone(character)
-	if not passive.is_empty():
-		values[passive.stat] += int(passive.amount)
 	for stat: String in Combat.UNIT_STAT_KEYS:
 		values[stat] = mini(int(values[stat]),Combat.UNIT_STAT_MAX)
 	values["trigger_only_skills"] = values.skills.filter(func(key): return data.skills[key].effect == "cleanse")
@@ -977,11 +988,25 @@ func move(direction: Vector2i) -> bool:
 	var cost := move_cost()
 	if not _spend(cost, "移動"):
 		return false
+	_count_walk(next,cost)
 	var linked: Variant = admin_link(next)
 	if linked != null:
 		discovered[next] = true
 		return _cross_admin_link(linked)
 	return _arrive(next,tile,true)
+
+func _count_walk(next: Vector2i, cost: int) -> void:
+	_walked_tiles[position] = true
+	var fresh := not _walked_tiles.has(next)
+	_walked_tiles[next] = true
+	if not fresh or cost <= 0 or not active.has("drift") or int(hp.get("drift",0)) <= 0 \
+			or level_passive("drift").is_empty() or _fork_reward_cycle == cycles:
+		return
+	_fork_steps += 1
+	if _fork_steps >= 10:
+		maintenance = mini(maintenance_limit(),maintenance+2)
+		_fork_reward_cycle = cycles
+		_log("FORK　迂回経路　エネルギー +2")
 
 func _cross_admin_link(destination: Vector2i) -> bool:
 	_arrive(destination,tile_at(destination),false)
@@ -1100,7 +1125,7 @@ func collection_entries(category: String, preview := false) -> Array[Dictionary]
 		"modules":
 			return Collections.modules(data,_collected_modules,preview)
 		"units":
-			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones,preview)
+			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones,preview,_levels)
 		"protocols":
 			return Collections.protocols(data,_collected_protocols,preview)
 		"triggers":
@@ -1236,7 +1261,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"key":character,"name":values.name,"hp":hp[character],"max_hp":values.hp,"row":index,
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
-			"skills":values.skills,"lines":_combat_protocols(character),"triggers":triggers[character],
+			"skills":values.skills,"passives":_unit_passive_ids(character),"lines":_combat_protocols(character),"triggers":triggers[character],
 			"cyb":values.cyb,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
 			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
@@ -1376,6 +1401,7 @@ func _return(wipe: bool) -> void:
 	maintenance = maintenance_limit()
 	underway = false
 	cycles += 1
+	_fork_steps = 0
 	if wipe:
 		for character in recruited:
 			hp[character] = stats(character).hp
@@ -1476,7 +1502,12 @@ func _award_victory(battle: Combat, site: Dictionary) -> Dictionary:
 			var after := stats(key)
 			if hp[key] > 0:
 				hp[key] += after.hp - before.hp
-			levels.append({"name":actor.name,"level":after.level})
+			var entry := {"name":actor.name,"level":after.level}
+			if int(before.level) < PASSIVE_LEVEL and int(after.level) >= PASSIVE_LEVEL:
+				var passive := level_passive(key)
+				if not passive.is_empty():
+					entry.learned_passive = passive.name
+			levels.append(entry)
 	return {"xp_awards":awards,"level_ups":levels,"capacity_gained":capacity_gained}
 
 ## 撃破がある戦闘でだけ、地域のモジュール候補数を一度抽選する。

@@ -98,7 +98,7 @@ static func site_unit_key(coordinate: String, kind: String) -> String:
 	return ("rematch_" if kind == "rematch" else "site_") + coordinate.replace(",","_")
 
 ## 味方の加入と敵の撃破を、分類ごとの図鑑にまとめる。
-static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary, preview := false) -> Array[Dictionary]:
+static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary, preview := false, levels := {}) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var missing := {}
 	for key: String in data.characters:
@@ -115,7 +115,11 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 				row.final_level = int(blocks.back().level_cap) if not blocks.is_empty() else int(data.progression.level_cap)
 				row.final_stats = _base_unit_stats(definition,row.final_level)
 			row.skill = data.skills.get(definition.skill,{}).get("name","なし")
-			row.capstone = data.get("campaign",{}).get("capstones",{}).get(key,{}).get("name","") if preview or capstones.has(key) else ""
+			var rules: Dictionary = data.get("campaign",{})
+			row.level_passive = rules.get("level_passives",{}).get(key,{}).duplicate()
+			row.key_passive = rules.get("capstones",{}).get(key,{}).duplicate()
+			row.level_passive["learned"] = preview or int(levels.get(key,1)) >= 20
+			row.key_passive["learned"] = preview or capstones.has(key)
 		rows.append(row)
 	var campaign: Dictionary = data.get("campaign",{})
 	for key: String in data.enemies:

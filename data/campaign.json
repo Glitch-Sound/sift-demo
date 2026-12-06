@@ -69,16 +69,27 @@
   "relocated_recruits": {"2,5":"2,16","21,8":"19,11"},
   "extra_recruit_capacity": 10,
   "analysis": {"unit":"pulse","level":7},
+  "level_passives": {
+    "sift": {"id":"glitch_switch","name":"逐次検証","detail":"前回と異なる種類の通常行動の成功率＋8ポイント"},
+    "prism": {"id":"proxy_relief","name":"例外登録","detail":"不利属性で攻撃したときの相性の減衰を2割緩和"},
+    "drift": {"id":"fork_walk","name":"迂回経路","detail":"未踏のマスを10歩進むとエネルギー2回復 · 1周期に1回"},
+    "bulwark": {"id":"vault_layers","name":"多重隔壁","detail":"同じラウンドで2回目以降に受ける攻撃のダメージを8%軽減"},
+    "null": {"id":"gate_relief","name":"検問","detail":"自分に最初に通った状態異常の効果量を半減 · 持続は3ターン"},
+    "patch": {"id":"triage_heal","name":"選別反転","detail":"HP30%未満の味方への回復量＋15%"},
+    "echo": {"id":"sync_chance","name":"待機短縮","detail":"自分のトリガー行動の成功率＋10ポイント"},
+    "pulse": {"id":"burst_repeat","name":"連続処理","detail":"直前の通常行動と同じ敵への通常攻撃は初撃ダメージ＋6%"},
+    "relay": {"id":"rush_full","name":"先陣","detail":"HP満タンの敵への通常攻撃のダメージ＋25%"}
+  },
   "capstones": {
-    "prism": {"name":"偏光照準","stat":"cyb","amount":7},
-    "bulwark": {"name":"重層装甲","stat":"armor","amount":5},
-    "relay": {"name":"広域再同期","stat":"hp","amount":12},
-    "echo": {"name":"先読み信号","stat":"speed","amount":5},
-    "drift": {"name":"残像駆動","stat":"speed","amount":6},
-    "null": {"name":"遮断相","stat":"armor","amount":4},
-    "sift": {"name":"選別演算","stat":"attack","amount":5},
-    "patch": {"name":"自己修復層","stat":"hp","amount":16},
-    "pulse": {"name":"先行観測","stat":"cyb","amount":8}
+    "sift": {"id":"glitch_retry","name":"手動復旧","detail":"最初に失敗した通常行動の成否を1回だけ再抽選"},
+    "prism": {"id":"proxy_neutral","name":"例外承認","detail":"毎ラウンド最初の不利属性の命中は相性不利を無効化"},
+    "drift": {"id":"fork_relay","name":"攻撃中継","detail":"命中した敵への次の別の味方の攻撃ダメージ＋25% · そのラウンドに1回"},
+    "bulwark": {"id":"vault_cover","name":"備蓄開放","detail":"防御時にHP割合が最も低いほかの味方の次の被ダメージを15%軽減 · 1戦闘に1回"},
+    "null": {"id":"gate_screen","name":"隔離線","detail":"各味方が最初に受ける状態異常を無効化 · 1戦闘に各1回"},
+    "patch": {"id":"triage_revive","name":"救命介入","detail":"戦闘不能になった味方1人を最大HPの25%で蘇生 · 1戦闘に1回"},
+    "echo": {"id":"sync_copy","name":"並列同期","detail":"毎ラウンド最初の成功した回復・解除トリガーを別の味方にも適用 · 回復量は半分"},
+    "pulse": {"id":"burst_extra","name":"第三工程","detail":"同じ敵への通常攻撃が3行動連続で命中すると威力50%の追撃"},
+    "relay": {"id":"rush_open","name":"先行出動","detail":"戦闘開始時に通常威力100%で先制攻撃 · 通常の手番は維持"}
   },
   "damaged_archives": {
     "10,30": {"energy":8,"items":["precision_edge"]},

@@ -1135,10 +1135,15 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			_unit_collection_text(detail,"最終ステータス  Lv.%d" % row.final_level,true)
 			_unit_stat_bars(detail,row.final_stats,true).name = "FinalUnitStats"
 		_unit_collection_text(detail,"固有スキル",true)
-		_unit_collection_text(detail,row.skill,false)
-		if not str(row.capstone).is_empty():
-			_unit_collection_text(detail,"最終スキル",true)
-			_unit_collection_text(detail,row.capstone,false)
+		if row.skill != "なし" or not row.level_passive.has("id"):
+			_unit_collection_text(detail,row.skill,false)
+		for tier in [["Lv.20",row.level_passive],["隠し区画",row.key_passive]]:
+			var passive: Dictionary = tier[1]
+			if not passive.has("id"):
+				continue
+			_unit_collection_text(detail,"%s　%s" % [tier[0],"習得済み" if passive.learned else "未習得"],true)
+			_unit_collection_text(detail,passive.name,false)
+			_unit_collection_text(detail,passive.detail,false)
 	else:
 		_unit_collection_text(detail,"属性",true)
 		_unit_collection_attributes(detail,row)
@@ -1730,10 +1735,7 @@ func _encounter_confirmation() -> void:
 	decline.grab_focus()
 
 func _passive_text(passive: Dictionary) -> String:
-	for axis: Array in UNIT_STAT_AXES:
-		if axis[1] == passive.stat:
-			return "%s　%s +%d" % [passive.name,axis[0],passive.amount]
-	return String(passive.name)
+	return "%s　%s" % [passive.name,passive.detail]
 
 func _analysis_hint(site: Dictionary) -> String:
 	var strongest := 0
@@ -2587,9 +2589,11 @@ func _editor_character(parent: Control) -> void:
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading.add_child(gap)
 	_unit_stat_bars(heading,stats)
-	var passive := game.capstone(_member)
-	if not passive.is_empty():
-		_label(body,"最終パッシブ　%s" % _passive_text(passive),14,ACCENT)
+	var campaign: Dictionary = game.data.get("campaign",{})
+	for tier in [["Lv.20","level_passives",game.level_passive(_member)],["隠し区画","capstones",game.capstone(_member)]]:
+		var passive: Dictionary = campaign.get(tier[1],{}).get(_member,{})
+		if not passive.is_empty():
+			_wrap(body,"%s　%s" % [tier[0],_passive_text(passive)],14,ACCENT if not tier[2].is_empty() else MUTED)
 	if _member == game.data.get("campaign",{}).get("analysis",{}).get("unit",""):
 		var unlock := int(game.data.campaign.analysis.level)
 		_label(body,"敵解析" if int(stats.level) >= unlock else "敵解析　Lv.%dで習得" % unlock,14,MUTED)
@@ -3508,6 +3512,8 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 			var count: int = event.get("status_count",1)
 			details.append(event.status_name + (" ×%d" % count if count > 1 else "") + ("軽減" if event.get("resisted",false) else ""))
 		extra = " · ".join(details)
+	if event.has("passive_names"):
+		extra = " · ".join([extra,"・".join(event.passive_names)].filter(func(value): return not value.is_empty()))
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else ACCENT) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
@@ -3610,6 +3616,8 @@ func _growth_report(parent: Control, report: Dictionary) -> void:
 		_label(parent,"%s   EXP +%d" % [award.name,award.xp],14,MUTED)
 	for entry in report.get("level_ups",[]):
 		_label(parent,"%s   レベルアップ   Lv.%d" % [entry.name,entry.level],15,LIME)
+		if entry.has("learned_passive"):
+			_label(parent,"習得　%s" % entry.learned_passive,14,LIME)
 	var gained := int(report.get("capacity_gained",0))
 	if gained > 0:
 		_label(parent,"総容量 +%d" % gained,14,LIME)

@@ -470,7 +470,7 @@ func _check_unlock_controls() -> void:
 	_check_center(game.position)
 	screen._interact()
 	await _frames()
-	_expect(_text_present("選別実験庫の守護AI") and _text_present("GLITCH / 選別演算"),"隠し区画の勝利で解放するスキルを事前に示す")
+	_expect(_text_present("選別実験庫の守護AI") and _text_present("GLITCH / 手動復旧"),"隠し区画の勝利で解放するスキルを事前に示す")
 	await _capture("hidden-capstone")
 	screen._close_encounter_confirmation()
 	for unit in game.recruited:
@@ -1250,6 +1250,7 @@ func _check_unit_catalog() -> void:
 		_expect(screen.find_child("UnitCatalogCrest",true,false) != null
 			and _text_present("初期ステータス") and _text_present("固有スキル")
 			and not _text_present("バランス") and _text_present("旧文明のAI技師"),"タイプ名は出さず人間としての紹介を表示する")
+		_expect(_text_present("逐次検証") and _text_present("手動復旧") and _text_present("Lv.20　未習得"),"REQ-060-S01: 図鑑にスキルの効果と習得条件が並ぶ")
 		var intro := screen.find_child("UnitCatalogIntro",true,false) as Label
 		var inset := screen.find_child("UnitCatalogScrollInset",true,false) as MarginContainer
 		_expect(intro != null and not intro.text.contains("\n") and intro.text.contains("難を逃れた")

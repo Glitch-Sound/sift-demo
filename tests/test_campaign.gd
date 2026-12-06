@@ -22,6 +22,7 @@ func _run() -> void:
 		return
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
+	_check_unit_passives(config)
 	_check_log_locations(config)
 	_check_read_log(config)
 	_check_open_campaign_paths(original.data,config)
@@ -530,7 +531,12 @@ func _check_progression_features(config: Dictionary) -> void:
 	_expect(not game.analysis_ready(),"BURSTが習得レベル未満なら敵解析は使えない")
 	game._levels.pulse = 7
 	_expect(game.analysis_ready(),"BURSTが習得後に稼働中なら敵解析を使える")
-	var attack: int = game.stats("sift").attack
+	var saved_level: int = game._levels.sift
+	game._levels.sift = 19
+	_expect(not game.has_method("level_passive") or game.call("level_passive","sift").is_empty(),"Lv19では固有パッシブを習得しない")
+	game._levels.sift = 20
+	_expect(game.has_method("level_passive") and game.call("level_passive","sift").get("id") == "glitch_switch","REQ-060-S01: Lv20で逐次検証を習得する")
+	game._levels.sift = saved_level
 	if not _expect(game.interact() and game.try_retreat() and _confirm(game) and game.capstone("sift").is_empty(),"逃走は最終パッシブを解放しない"):
 		return
 	if not _expect(game.interact(),"外側の強敵に挑める"):
@@ -540,8 +546,8 @@ func _check_progression_features(config: Dictionary) -> void:
 			break
 		game.step_battle()
 	_expect(game.summary.get("result") == "win" and game.capstone("sift").is_empty(),"勝利しても精算前は最終パッシブを有効にしない")
-	_expect(_confirm(game) and not game.completed and game.campaign_stage == 4 and game.capstone("sift").get("stat") == "attack"
-		and game.stats("sift").attack >= attack+5 and game.encounter_site(game.position).is_empty(),"勝利の精算で対応する能力が上がり、本編進行を変えない")
+	_expect(_confirm(game) and not game.completed and game.campaign_stage == 4 and game.capstone("sift").get("id") == "glitch_retry"
+		and game.encounter_site(game.position).is_empty(),"勝利の精算で対応する固有パッシブを解放し、本編進行を変えない")
 	_expect(game.dismiss_story(),"解放通知を閉じる")
 	for region in config.campaign.exterior:
 		var boss: Dictionary = region.boss
@@ -1062,3 +1068,121 @@ func _check_read_log(config: Dictionary) -> void:
 	_expect(ambush.move(at-source) and not ambush.story_notice.is_empty() and ambush.combat == null,
 		"遭遇する移動でもログを先に表示する")
 	_expect(ambush.dismiss_story() and ambush.combat != null,"ログを閉じてから通常の遭遇を表示する")
+
+func _passive_actor(key: String, abilities := [], speed := 20, hp := 100) -> Dictionary:
+	return {"key":key,"name":key,"hp":hp,"max_hp":100,"attack":10,"armor":0,"speed":speed,"cyb":0,
+		"row":0,"gear_attacks":{"gear:1":10},"skills":[],"passives":abilities,
+		"lines":[{"target":"enemy","action":"gear:1"}]}
+
+func _passive_hit(battle: Combat, actor: Dictionary, target: Dictionary, attribute := "") -> Dictionary:
+	var effect := {"effect":"attack","power":10,"rate":100,"cost":0,"attribute":attribute,"protocol_turn":true}
+	var event := {}
+	battle._apply(actor,target,effect,event)
+	return event
+
+# REQ-060-S01
+# REQ-060-S02
+# REQ-060-S03
+func _check_unit_passives(config: Dictionary) -> void:
+	config = config.duplicate(true)
+	config.reliability.weapon = 100
+	config.reliability.heal = 90
+	config.field_heal.power = 20
+	config.trigger_hp_percent = 50
+	var dummy := _passive_actor("dummy",[],1)
+	dummy.lines = []
+	var run := _passive_actor("relay",["rush_full","rush_open"],70)
+	run.lines.push_front({"target":"self","action":"guard"})
+	var battle := Combat.new(config,[run],[dummy],20)
+	var open := battle.step()
+	_expect(open.get("damage",0) == 25 and open.get("passive_names",[]).has("先行出動"),"戦闘開始時の先制は通常威力のまま満タン補正も乗る")
+	_expect(battle.step().get("kind") == "guard" and battle.round_number == 1,"先制攻撃は攻撃以外を飛ばし、通常の手番を消費しない")
+	run.lines.resize(1)
+	battle = Combat.new(config,[run],[dummy],20)
+	_expect(battle.step().get("kind") == "guard","使える攻撃行がなければ先制の空振りを出さない")
+	var warrior := _passive_actor("pulse",["burst_repeat","burst_extra"])
+	battle = Combat.new(config,[warrior],[dummy],20)
+	var amounts: Array = []
+	for turn in 6:
+		var event := battle.step()
+		if event.get("actor_key") == "pulse":
+			amounts.append(event.damage)
+	_expect(amounts == [20,21,31],"連続処理は初撃＋6%、3回目の命中には威力50%の追撃が加わる")
+	var proxy := _passive_actor("prism",["proxy_relief","proxy_neutral"])
+	dummy["armor_attribute"] = "impact"
+	battle = Combat.new(config,[proxy],[dummy],20)
+	_expect(_passive_hit(battle,battle.allies[0],battle.enemies[0],"cut").damage == 20
+		and _passive_hit(battle,battle.allies[0],battle.enemies[0],"cut").damage == 16,"不利属性を等倍にするのは最初だけ、次から減衰を2割緩和")
+	dummy.erase("armor_attribute")
+	var fork := _passive_actor("drift",["fork_relay"])
+	var other := _passive_actor("other")
+	battle = Combat.new(config,[fork,other],[dummy],20)
+	_expect(_passive_hit(battle,battle.allies[0],battle.enemies[0]).damage == 20
+		and _passive_hit(battle,battle.allies[1],battle.enemies[0]).damage == 25
+		and _passive_hit(battle,battle.allies[1],battle.enemies[0]).damage == 20,"攻撃中継は別の味方の次の命中だけ")
+	var vault := _passive_actor("bulwark",["vault_layers","vault_cover"])
+	battle = Combat.new(config,[vault,other],[dummy],20)
+	var cover := {}
+	battle._apply(battle.allies[0],battle.allies[0],{"effect":"guard","cost":0},cover)
+	battle.allies[0].guard = false
+	_expect(_passive_hit(battle,battle.enemies[0],battle.allies[1]).damage == 17
+		and _passive_hit(battle,battle.enemies[0],battle.allies[1]).damage == 20,"備蓄開放はほかの味方を一度だけ守る")
+	_expect(_passive_hit(battle,battle.enemies[0],battle.allies[0]).damage == 20
+		and _passive_hit(battle,battle.enemies[0],battle.allies[0]).damage == 18,"多重隔壁は同じラウンドの2回目から")
+	var gate := _passive_actor("null",["gate_relief","gate_screen"])
+	battle = Combat.new(config,[gate,other],[dummy],20)
+	for target: Dictionary in battle.allies:
+		battle._apply_status(battle.enemies[0],target,"shock",0,{})
+		_expect(target.statuses.is_empty(),"隔離線は各味方の最初の状態異常を無効化")
+		battle._apply_status(battle.enemies[0],target,"shock",0,{})
+	_expect(is_equal_approx(float(battle.allies[0].statuses.shock[0].amount),12.5)
+		and int(battle.allies[0].statuses.shock[0].turns) == 3
+		and int(battle.allies[1].statuses.shock[0].amount) == 25,"検問はGATEに通った最初の状態異常だけを半減し、ターンを変えない")
+	var triage := _passive_actor("patch",["triage_heal","triage_revive"])
+	other.hp = 25
+	battle = Combat.new(config,[triage,other],[dummy],20)
+	var healed := {}
+	battle._apply(battle.allies[0],battle.allies[1],{"effect":"heal","power":20,"rate":100,"cost":0},healed)
+	_expect(int(healed.heal) == 23,"選別反転はHP30%未満の回復を15%強化する")
+	battle._damage(battle.enemies[0],battle.allies[1],100,{})
+	_expect(battle.step().get("heal",0) == 25 and battle.allies[1].hp == 25,"救命介入は最初の戦闘不能を25%で蘇生")
+	battle._damage(battle.enemies[0],battle.allies[1],100,{})
+	battle.step()
+	_expect(battle.allies[1].hp == 0,"救命介入は同じ戦闘で再発動しない")
+	var sync := _passive_actor("echo",["sync_chance","sync_copy"])
+	sync.triggers = [{"condition":Combat.LOW_HP_TRIGGER,"action":"heal"}]
+	var secondary := _passive_actor("other2",[],20,30)
+	battle = Combat.new(config,[sync,other,secondary],[dummy],20)
+	battle._queue_hp_trigger(battle.allies[1],75)
+	var trigger := battle.step()
+	_expect(trigger.get("success_percent",0) == 100 and trigger.get("heal",0) == 30 and battle.allies[2].hp == 40
+		and trigger.get("spend",0) == int(config.field_heal.cost)+1,"待機短縮と並列同期が働き、追加回復は半分でエネルギーを消費しない")
+	config.reliability.weapon = 90
+	var glitch := _passive_actor("sift",["glitch_switch","glitch_retry"])
+	battle = Combat.new(config,[glitch],[dummy],20)
+	battle.allies[0].passive_state.previous_action = "guard"
+	var effect := {"effect":"attack","power":10,"rate":90,"cost":0,"protocol_turn":true}
+	_expect(battle._action_chance(battle.allies[0],battle.enemies[0],effect) == 98,"逐次検証は異なる種類の通常行動の成功率を8ポイント上げる")
+	var retry := {}
+	effect.rate = 0
+	battle.allies[0].passive_state.previous_action = "attack"
+	battle._apply(battle.allies[0],battle.enemies[0],effect,retry)
+	_expect(retry.get("passive_names",[]).has("手動復旧") and battle.allies[0].passive_state.retried,"手動復旧は最初の失敗時にだけ再抽選する")
+	var no_retry := {}
+	battle._apply(battle.allies[0],battle.enemies[0],effect,no_retry)
+	_expect(not no_retry.has("passive_names"),"手動復旧は同じ戦闘で再発動しない")
+	var game := Session.new(config,0)
+	game.recruited.append("drift")
+	game._init_character("drift")
+	game.active.append("drift")
+	game._levels.drift = 20
+	game.maintenance = 10
+	for index in 9:
+		game._count_walk(Vector2i(300+index,0),2)
+	_expect(game.maintenance == 10,"迂回経路は未踏9歩では発動しない")
+	game._count_walk(Vector2i(300,0),2)
+	_expect(game.maintenance == 10,"迂回経路は再訪を歩数に加えない")
+	game._count_walk(Vector2i(309,0),2)
+	for index in range(10,22):
+		game._count_walk(Vector2i(300+index,0),2)
+	_expect(game.maintenance == 12,"迂回経路は未踏10歩で2回復し、1周期に1回")

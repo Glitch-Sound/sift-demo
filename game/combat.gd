@@ -44,6 +44,7 @@ var _retryable_stall := false
 var _dry_rounds := 0
 var _rng: RandomNumberGenerator
 var _free_energy: bool
+var _opening_pending := true
 
 ## 戦闘設定、両陣営の初期状態、現在のエネルギーとギアの表示名を受け取る。
 func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, gear_names := {}, rng: RandomNumberGenerator = null, free_energy := false) -> void:
@@ -99,6 +100,17 @@ func skip_as_victory() -> void:
 
 ## 戦闘を1行動または1順番だけ進める。決着のみなら空の辞書を返す。
 func step() -> Dictionary:
+	if _opening_pending:
+		_opening_pending = false
+		if result.is_empty():
+			for actor: Dictionary in _living(allies):
+				if not _has_passive(actor,"rush_open"):
+					continue
+				var opening := _attempt(actor,true)
+				if opening.kind != "pass":
+					_mark_passive(opening,"rush_open")
+					history.append(opening)
+					return opening
 	var interrupt := _next_trigger()
 	if not interrupt.is_empty():
 		history.append(interrupt)
@@ -234,6 +246,7 @@ func _prepare_side(side: Array, team: String) -> void:
 		actor.guard = false
 		actor.statuses = {}
 		actor.modifiers = {}
+		actor.passive_state = {}
 
 func _start_round() -> void:
 	_order = _living(allies) + _living(enemies)
@@ -411,7 +424,7 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 				return "エネルギー不足"
 	return ""
 
-func _attempt(actor: Dictionary) -> Dictionary:
+func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	var event := {"kind":"pass","actor":actor.name,"actor_key":actor.key,"team":actor.team,"round":round_number,
 		"target":"","line":0,"action":"","damage":0,"heal":0,"spend":0,"skips":[]}
 	if actor.lines.is_empty():
@@ -419,6 +432,11 @@ func _attempt(actor: Dictionary) -> Dictionary:
 	for index in actor.lines.size():
 		var line: Dictionary = actor.lines[index]
 		var effect := _effect(actor, line.action)
+		if opening and effect.get("effect","") != "attack":
+			continue
+		if not effect.is_empty():
+			effect.protocol_turn = not opening
+			effect.rush_opening = opening
 		var selection := _choose_targets(actor,line.target,effect,line.action)
 		if not selection.reason.is_empty():
 			_add_skip(event, index + 1, {}, line.target, line.action, selection.reason)
@@ -433,11 +451,48 @@ func _attempt(actor: Dictionary) -> Dictionary:
 		else:
 			var target: Dictionary = targets[0]
 			_apply(actor, target, effect, event)
+		if not opening and actor.team == "ally":
+			if _has_passive(actor,"glitch_switch"):
+				if _switch_bonus(actor,effect):
+					_mark_passive(event,"glitch_switch")
+				actor.passive_state.previous_action = effect.effect
+			if not effect.get("burst_hit",false):
+				actor.passive_state.erase("burst_target")
+				actor.passive_state.erase("burst_streak")
 		if actor.team == "ally":
 			var label := _line_label(event.line, line.target, line.action)
 			executed[actor.key][label] = executed[actor.key].get(label, 0) + 1
 		break
+	if not opening and event.kind == "pass":
+		actor.passive_state.erase("burst_target")
+		actor.passive_state.erase("burst_streak")
 	return event
+
+func _has_passive(actor: Dictionary, id: String) -> bool:
+	return actor.get("passives",[]).has(id)
+
+func _mark_passive(event: Dictionary, id: String) -> void:
+	var names: Array = event.get_or_add("passive_names",[])
+	var campaign: Dictionary = data.get("campaign",{})
+	for tier in ["level_passives","capstones"]:
+		for passive: Dictionary in campaign.get(tier,{}).values():
+			if passive.id == id:
+				if not names.has(passive.name):
+					names.append(passive.name)
+				return
+	if not names.has(id):
+		names.append(id)
+
+func _switch_bonus(actor: Dictionary, effect: Dictionary) -> bool:
+	var previous: String = actor.passive_state.get("previous_action","")
+	return effect.get("protocol_turn",false) and _has_passive(actor,"glitch_switch") and not previous.is_empty() and previous != effect.effect
+
+func _retry_roll(actor: Dictionary, effect: Dictionary, event: Dictionary) -> bool:
+	if not effect.get("protocol_turn",false) or not _has_passive(actor,"glitch_retry") or actor.passive_state.get("retried",false):
+		return false
+	actor.passive_state.retried = true
+	_mark_passive(event,"glitch_retry")
+	return true
 
 func _queue_hp_trigger(target: Dictionary, previous_hp: int) -> void:
 	if target.team == "ally" and previous_hp > int(target.hp):
@@ -462,6 +517,10 @@ func _next_trigger() -> Dictionary:
 		if int(entry.owner) >= allies.size():
 			_pending_triggers.pop_front()
 			continue
+		if entry.family == DOWN_TRIGGER and entry.target.hp == 0:
+			var rescue := _triage_rescue(entry.target)
+			if not rescue.is_empty():
+				return rescue
 		var actor: Dictionary = allies[entry.owner]
 		entry.owner += 1
 		if actor.hp <= 0 or _triggered_this_round.has(actor.key):
@@ -472,6 +531,7 @@ func _next_trigger() -> Dictionary:
 			var target: Dictionary = entry.target
 			var effect := _effect(actor,rule.action)
 			effect.cost = trigger_cost(data,rule.action)
+			effect.trigger_action = true
 			if effect.effect == "cleanse":
 				effect.status = TRIGGER_STATUSES[entry.family]
 			if not _cannot_act(actor,target,"",rule.action,effect).is_empty():
@@ -480,10 +540,60 @@ func _next_trigger() -> Dictionary:
 				"actor_key":actor.key,"team":actor.team,"round":round_number,"target":target.name,
 				"line":0,"action":rule.action,"damage":0,"heal":0,"spend":0,"skips":[]}
 			_apply(actor,target,effect,event)
+			if _has_passive(actor,"sync_chance"):
+				_mark_passive(event,"sync_chance")
+			_sync_repeat(actor,target,rule.condition,effect,event)
 			_triggered_this_round[actor.key] = true
 			triggered[actor.key] += 1
 			return event
 	return {}
+
+func _triage_rescue(target: Dictionary) -> Dictionary:
+	for actor: Dictionary in _living(allies):
+		if not _has_passive(actor,"triage_revive") or actor.passive_state.get("rescue_used",false):
+			continue
+		actor.passive_state.rescue_used = true
+		var amount := maxi(1,roundi(int(target.max_hp)*0.25))
+		_restore_life(target,amount)
+		metrics[actor.key].healing += amount
+		_round_changed = true
+		var event := {"kind":"revive","source":"passive","actor":actor.name,"actor_key":actor.key,"team":actor.team,
+			"round":round_number,"target":target.name,"line":0,"action":"救命介入","damage":0,"heal":amount,"spend":0,"skips":[]}
+		_mark_passive(event,"triage_revive")
+		return event
+	return {}
+
+func _sync_repeat(actor: Dictionary, primary: Dictionary, condition: String, effect: Dictionary, event: Dictionary) -> void:
+	if event.failed or effect.effect not in ["heal","cleanse"] or not _has_passive(actor,"sync_copy") \
+			or actor.passive_state.get("copy_round",0) == round_number:
+		return
+	actor.passive_state.copy_round = round_number
+	var copy := effect.duplicate()
+	copy.cost = 0
+	copy.heal_fraction = 0.5
+	var target := {}
+	for candidate: Dictionary in _living(allies):
+		if candidate.seat == primary.seat:
+			continue
+		if effect.effect == "heal" and int(candidate.hp)*100 >= int(candidate.max_hp)*trigger_threshold(data,condition):
+			continue
+		if not _cannot_act(actor,candidate,"",event.action,copy).is_empty():
+			continue
+		if target.is_empty() or int(candidate.hp)*int(target.max_hp) < int(target.hp)*int(candidate.max_hp):
+			target = candidate
+	if target.is_empty():
+		return
+	var report := {}
+	_apply(actor,target,copy,report,true)
+	event.heal += int(report.get("heal",0))
+	event.target += "、" + String(target.name)
+	_mark_passive(event,"sync_copy")
+
+func _restore_life(target: Dictionary, hp: int) -> void:
+	target.statuses.clear()
+	target.modifiers.clear()
+	target.guard = false
+	target.hp = hp
 
 func _line_label(number: int, target: String, action: String) -> String:
 	if number == 0:
@@ -537,6 +647,8 @@ func _roll(rate: int) -> bool:
 func _apply_strip(actor: Dictionary, targets: Array, effect: Dictionary, event: Dictionary) -> void:
 	var rates := targets.map(func(target): return _action_chance(actor,target,effect))
 	var roll := _rng.randi_range(1,100) if rates.any(func(rate): return rate > 0 and rate < 100) else 1
+	if roll > int(rates.max()) and _retry_roll(actor,effect,event) and int(rates.max()) > 0:
+		roll = _rng.randi_range(1,100)
 	event.success_percent = int(rates.max())
 	event.target_count = targets.size()
 	var hits := 0
@@ -547,6 +659,10 @@ func _apply_strip(actor: Dictionary, targets: Array, effect: Dictionary, event: 
 		var hit := {"damage":0}
 		_apply(actor,targets[index],effect,hit,true)
 		event.damage += int(hit.damage)
+		for name in hit.get("passive_names",[]):
+			var names: Array = event.get_or_add("passive_names",[])
+			if not names.has(name):
+				names.append(name)
 		defeated += int(hit.defeated)
 		event.hits = maxi(int(event.get("hits",1)),int(hit.get("hits",1)))
 		hits += 1
@@ -564,7 +680,10 @@ func _action_chance(actor: Dictionary, target: Dictionary, effect: Dictionary) -
 		var key: String = effect.get("rate_key",effect.effect)
 		base = int(effect.rate) if effect.has("rate") else int(data.reliability[key])
 	var exposed := _status_total(target,"delay",true) if actor.team != target.team else 0.0
-	return clampi(roundi(float(base) - _status_total(actor,"shock") + exposed),0,100)
+	var bonus := 8 if _switch_bonus(actor,effect) else 0
+	if effect.get("trigger_action",false) and _has_passive(actor,"sync_chance"):
+		bonus += 10
+	return clampi(roundi(float(base) - _status_total(actor,"shock") + exposed)+bonus,0,100)
 
 func _status_chance(actor: Dictionary,target: Dictionary,kind: String) -> int:
 	var base := cyb_effect_chance(data.get("cyb_rules",DEFAULT_CYB_RULES),_stat(actor,"cyb"),"status_base")
@@ -577,6 +696,8 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 	var normalized := _cyb_fraction(cyb)
 	event.success_percent = _action_chance(actor,target,effect)
 	event.failed = not hit_confirmed and not _roll(event.success_percent)
+	if event.failed and _retry_roll(actor,effect,event):
+		event.failed = not _roll(event.success_percent)
 	if effect.effect in ["heal","revive","cleanse"]:
 		event.spend = 0 if _free_energy else int(effect.cost)
 		maintenance -= event.spend
@@ -586,16 +707,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 		return
 	match effect.effect:
 		"attack":
-			var reduction := int(data.guard_reduction) if target.guard else 0
-			var raw := maxi(0,int(effect.power) + _stat(actor,"attack") - _stat(target,"armor") - reduction)
-			var ratio := Modules.multiplier(str(effect.get("attribute","")),str(target.get("armor_attribute","")),data.get("combat_modules",{}))
-			var effective_ratio := minf(1.0,ratio + normalized * float(control.disadvantage_relief)) if ratio < 1.0 else ratio
-			var per_hit := roundi(raw * effective_ratio * (1.0 + normalized * float(control.damage_gain)))
-			var hits := int(effect.get("hits",1))
-			event.hits = mini(hits,ceili(float(target.hp)/per_hit)) if per_hit > 0 else hits
-			event.affinity = "有利" if ratio > 1.0 else ("不利" if ratio < 1.0 else "")
-			event.guarded = reduction > 0
-			_damage(actor,target,per_hit * event.hits,event)
+			_attack_damage(actor,target,effect,event,control,normalized)
 			var status: String = effect.get("status","")
 			if target.hp > 0 and not status.is_empty():
 				var chance := _status_chance(actor,target,status)
@@ -608,6 +720,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			_retryable_stall = true
 		"guard":
 			actor.guard = true
+			_vault_guard(actor,event)
 		"cleanse":
 			target.statuses.erase(effect.status)
 			if effect.status == "delay":
@@ -616,16 +729,99 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			_round_changed = true
 		"heal", "revive":
 			var factor := 1.0 - _status_total(target,"virus")/100.0 if effect.effect == "heal" else 1.0
+			if effect.effect == "heal" and _has_passive(actor,"triage_heal") and int(target.hp)*100 < int(target.max_hp)*30:
+				factor *= 1.15
+				_mark_passive(event,"triage_heal")
+			factor *= float(effect.get("heal_fraction",1.0))
 			var healed := mini(maxi(1,roundi(int(effect.power) * (1.0 + normalized * float(control.heal_gain)) * factor)), int(target.max_hp - target.hp))
 			event.heal = healed
 			if effect.effect == "revive":
-				target.statuses.clear()
-				target.modifiers.clear()
-				target.guard = false
-			target.hp += healed
+				_restore_life(target,healed)
+			else:
+				target.hp += healed
 			_round_changed = true
 			if actor.team == "ally":
 				metrics[actor.key].healing += healed
+
+func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary,
+		control: Dictionary, cyb: float) -> void:
+	var state: Dictionary = actor.passive_state
+	var target_state: Dictionary = target.passive_state
+	var reduction := int(data.guard_reduction) if target.guard else 0
+	var raw := maxi(0,int(effect.power)+_stat(actor,"attack")-_stat(target,"armor")-reduction)
+	var ratio := Modules.multiplier(str(effect.get("attribute","")),str(target.get("armor_attribute","")),data.get("combat_modules",{}))
+	var affinity := minf(1.0,ratio+cyb*float(control.disadvantage_relief)) if ratio < 1.0 else ratio
+	if ratio < 1.0:
+		if _has_passive(actor,"proxy_neutral") and state.get("neutral_round",0) != round_number:
+			state.neutral_round = round_number
+			ratio = 1.0
+			affinity = 1.0
+			_mark_passive(event,"proxy_neutral")
+		elif _has_passive(actor,"proxy_relief"):
+			affinity += (1.0-affinity)*0.20
+			_mark_passive(event,"proxy_relief")
+	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))
+	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
+		power *= 1.25
+		_mark_passive(event,"rush_full")
+	if actor.team == "ally" and target_state.get("fork_round",0) == round_number and target_state.get("fork_owner","") != actor.key:
+		power *= 1.25
+		target_state.erase("fork_round")
+		_mark_passive(event,"fork_relay")
+	if _has_passive(actor,"fork_relay") and state.get("relay_round",0) != round_number:
+		state.relay_round = round_number
+		target_state.fork_round = round_number
+		target_state.fork_owner = actor.key
+		_mark_passive(event,"fork_relay")
+	if _has_passive(target,"vault_layers"):
+		if target_state.get("tank_round",0) == round_number:
+			power *= 0.92
+			_mark_passive(event,"vault_layers")
+		target_state.tank_round = round_number
+	if target_state.get("vault_cover",false):
+		target_state.erase("vault_cover")
+		power *= 0.85
+		_mark_passive(event,"vault_cover")
+	var per_hit := roundi(power)
+	var first := per_hit
+	var bonus := 0
+	if effect.get("protocol_turn",false) and not effect.get("burst_hit",false) \
+			and (_has_passive(actor,"burst_repeat") or _has_passive(actor,"burst_extra")):
+		var repeats: bool = state.get("burst_target",-1) == target.seat
+		if repeats and _has_passive(actor,"burst_repeat"):
+			first = roundi(power*1.06)
+			_mark_passive(event,"burst_repeat")
+		var streak: int = int(state.get("burst_streak",0))+1 if repeats else 1
+		var base_damage := first + maxi(0,int(effect.get("hits",1))-1)*per_hit
+		if streak >= 3 and _has_passive(actor,"burst_extra"):
+			streak = 0
+			if target.hp > base_damage:
+				bonus = roundi(power*0.5)
+				_mark_passive(event,"burst_extra")
+		effect.burst_hit = true
+		state.burst_target = target.seat
+		state.burst_streak = streak
+	var hits := int(effect.get("hits",1))
+	event.hits = mini(hits,1+ceili(float(maxi(0,int(target.hp)-first))/per_hit)) if per_hit > 0 else hits
+	if bonus > 0:
+		event.hits += 1
+	event.affinity = "有利" if ratio > 1.0 else ("不利" if ratio < 1.0 else "")
+	event.guarded = reduction > 0
+	_damage(actor,target,first+per_hit*(hits-1)+bonus,event)
+
+func _vault_guard(actor: Dictionary, event: Dictionary) -> void:
+	if not _has_passive(actor,"vault_cover") or actor.passive_state.get("cover_used",false):
+		return
+	var target := {}
+	for ally: Dictionary in _living(allies):
+		if ally.seat == actor.seat:
+			continue
+		if target.is_empty() or int(ally.hp)*int(target.max_hp) < int(target.hp)*int(ally.max_hp):
+			target = ally
+	if not target.is_empty():
+		actor.passive_state.cover_used = true
+		target.passive_state.vault_cover = true
+		_mark_passive(event,"vault_cover")
 
 func _modifier_key(effect: Dictionary) -> String:
 	return str(effect.stat) + ("+" if int(effect.amount) > 0 else "-")
@@ -658,6 +854,17 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 		return
 	var resistant: bool = target.get("resistances",[]).has(kind)
 	var factor := Modules.STATUS_RESISTANCE_FACTOR if resistant else 1.0
+	var state: Dictionary = target.passive_state
+	if target.team == "ally" and not state.get("gate_screened",false) and _living(allies).any(func(unit): return _has_passive(unit,"gate_screen")):
+		state.gate_screened = true
+		event.resisted_status = Modules.STATUS_NAMES[kind]
+		_mark_passive(event,"gate_screen")
+		return
+	if _has_passive(target,"gate_relief") and not state.get("gate_checked",false):
+		state.gate_checked = true
+		factor *= 0.5
+		resistant = true
+		_mark_passive(event,"gate_relief")
 	if target.team == "ally":
 		var family: String = TRIGGER_STATUSES.find_key(kind)
 		_pending_triggers.append({"target":target,"family":family,"owner":0})

@@ -385,13 +385,18 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 	var analysis: Variant = config.get("analysis")
 	if not analysis is Dictionary or not recruits.has(analysis.get("unit")) or not _int_between(analysis.get("level"),1,22):
 		return "敵解析のユニットと習得レベルを指定する"
-	var capstones: Variant = config.get("capstones")
-	if not capstones is Dictionary or capstones.size() != recruits.size():
-		return "各ユニットの最終パッシブを指定する"
-	for unit in recruits:
-		var passive: Variant = capstones.get(unit)
-		if not passive is Dictionary or not passive.get("name") is String or passive.get("stat") not in ["hp","attack","armor","speed","cyb"] or not _int_between(passive.get("amount"),1,99):
-			return "最終パッシブの能力を指定する: " + String(unit)
+	var passive_ids := {}
+	for section: String in ["level_passives","capstones"]:
+		var skills: Variant = config.get(section)
+		if not skills is Dictionary or skills.size() != recruits.size():
+			return "各ユニットの習得スキルを指定する: " + section
+		for unit in recruits:
+			var passive: Variant = skills.get(unit)
+			if not passive is Dictionary or not passive.get("id") is String or String(passive.id).is_empty() \
+					or passive_ids.has(passive.id) or not passive.get("name") is String or String(passive.name).is_empty() \
+					or not passive.get("detail") is String or String(passive.detail).is_empty():
+				return "固有パッシブの定義を確認する: " + String(unit)
+			passive_ids[passive.id] = true
 	var damaged: Variant = config.get("damaged_archives")
 	if not damaged is Dictionary or damaged.is_empty():
 		return "破損アーカイブを指定する"
