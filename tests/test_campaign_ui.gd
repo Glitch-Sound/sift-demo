@@ -1116,7 +1116,18 @@ func _check_crest_families() -> void:
 		_expect(shape.size() == 1 and not allies.has(shape) and not foes.has(shape),
 			"敵種の紋は別々の一体型輪郭とし、味方と重ならない: "+key)
 		foes.append(shape)
-	_expect(Crest.shape_for("sift",Crest.Kind.UNIT).size() > 5,"GLITCHは多層の専用紋を使う")
+	var tomoe := Crest.shape_for("sift",Crest.Kind.UNIT)
+	if _expect(tomoe.size() == 3,"GLITCHは3つの同形で紋を作る"):
+		var consistent := true
+		for part in range(1,3):
+			for index in tomoe[0].size():
+				consistent = consistent and tomoe[part][index].distance_to(tomoe[0][index].rotated(TAU*part/3.0)) < 0.001
+		_expect(consistent,"GLITCHの3つの図形は120度ごとに同形である")
+		_expect(tomoe.all(func(shape): return not Geometry2D.triangulate_polygon(shape).is_empty()),"三つ巴の全ての輪郭を欠けずに描画できる")
+	for key: String in screen.game.data.characters:
+		var color := Crest.unit_color(key)
+		var gray_white := minf(color.r,minf(color.g,color.b)) >= 0.72 and maxf(color.r,maxf(color.g,color.b))-minf(color.r,minf(color.g,color.b)) <= 0.02
+		_expect(gray_white == (key == "sift"),"味方でGLITCHだけが灰白色: "+key)
 
 func _check_unit_catalog() -> void:
 	var game := screen.game
@@ -1147,8 +1158,8 @@ func _check_unit_catalog() -> void:
 			and not _text_present("バランス") and _text_present("旧文明のAI技師"),"タイプ名は出さず人間としての紹介を表示する")
 		var intro := screen.find_child("UnitCatalogIntro",true,false) as Label
 		var inset := screen.find_child("UnitCatalogScrollInset",true,false) as MarginContainer
-		_expect(intro != null and intro.text.contains("\n") and intro.get_line_count() == intro.text.split("\n").size()
-			and not intro.text.ends_with("。"),"紹介は意味で区切った行だけを表示する")
+		_expect(intro != null and not intro.text.contains("\n") and intro.text.contains("難を逃れた")
+			and not intro.text.ends_with("。"),"紹介は手動の改行を入れず、元の文面で表示する")
 		_expect(inset != null and inset.get_theme_constant("margin_right") >= 8 and inset.get_theme_constant("margin_top") > 0,
 			"スクロールする内容に縦と横の余白を設ける")
 		var stats := screen.find_child("UnitStats",true,false) as VBoxContainer

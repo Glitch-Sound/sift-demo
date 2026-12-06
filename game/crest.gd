@@ -15,7 +15,7 @@ const ENEMY_OUTLINES := {
 	"warden":[6,PI/6,0.82,0.97],
 }
 const UNIT_COLORS := {
-	"sift":Color("#8ccdc7"),
+	"sift":Color("#c8c8c8"),
 	"patch":Color("#cea774"),
 	"pulse":Color("#b2a0db"),
 	"prism":Color("#d6a671"),
@@ -87,16 +87,20 @@ static func _enemy_outline(key: String) -> PackedVector2Array:
 	return shell
 
 static func _glitch_mark() -> Array:
-	var wing := [Vector2(0.33,-0.09),Vector2(0.56,-0.24),Vector2(0.95,-0.24),
-		Vector2(0.71,-0.03),Vector2(0.85,0.10),Vector2(0.48,0.10)]
-	var mark := [
-		PackedVector2Array([Vector2(0,-0.26),Vector2(0.29,-0.01),Vector2(0.03,0.24),Vector2(-0.24,0.03)]),
-		PackedVector2Array([Vector2(-0.79,-0.67),Vector2(-0.62,-0.75),Vector2(-0.54,-0.57),Vector2(-0.71,-0.49)]),
-		PackedVector2Array([Vector2(0.79,0.67),Vector2(0.62,0.75),Vector2(0.54,0.57),Vector2(0.71,0.49)]),
+	# 中央寄りの丸い頭から、右回りの細い尾へつながる輪郭。
+	var profile := [
+		Vector3(0.18,-60,0),Vector3(0.24,-59,23),Vector3(0.31,-54,36),
+		Vector3(0.41,-47,45),Vector3(0.52,-34,48),Vector3(0.62,-17,47),
+		Vector3(0.72,4,43),Vector3(0.81,23,37),Vector3(0.88,42,27),
+		Vector3(0.93,65,10),Vector3(0.96,78,0),
 	]
-	for angle in [-PI/8,PI*3/8,PI*7/8,PI*11/8]:
-		mark.append(_rotate(wing,angle))
-	return mark
+	var lobe: Array = []
+	for ring: Vector3 in profile:
+		lobe.append(Vector2.from_angle(deg_to_rad(ring.y + ring.z))*ring.x)
+	for index in range(profile.size()-2,0,-1):
+		var ring: Vector3 = profile[index]
+		lobe.append(Vector2.from_angle(deg_to_rad(ring.y - ring.z))*ring.x)
+	return [_rotate(lobe,0.0),_rotate(lobe,TAU/3.0),_rotate(lobe,TAU*2.0/3.0)]
 
 static func _rotate(points: Array, angle: float) -> PackedVector2Array:
 	var transformed := PackedVector2Array()

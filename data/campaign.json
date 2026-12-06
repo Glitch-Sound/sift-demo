@@ -49,12 +49,12 @@
     }
   },
   "new_units": {
-    "prism": {"name":"PROXY","call":"身分登録の職員","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"身分登録の職員\n身分証のない人を助けた\n記録の上では全員が\n彼と同じ名になった","role":"balanced"},
-    "bulwark": {"name":"VAULT","call":"倉庫番","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"備蓄庫の倉庫番\n物資はすべて守った\n受け取るはずの住民は\n戻らなかった","role":"tank"},
-    "relay": {"name":"RUSH","call":"救助隊員","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"旧文明の救助隊員\n誰より早く現場に着いた\n救援の承認だけは\n最後まで届かなかった","role":"attacker"},
-    "echo": {"name":"SYNC","call":"生産調整員","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"生産ラインの調整員\n待ち時間をなくしたら、\n働く人の休みも消えた","role":"support"},
-    "drift": {"name":"FORK","call":"通信技師","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"予備回線を設計した技師\n文明が崩れた日、\n最後に通じた回線は\n廃止が決まっていた","role":"balanced"},
-    "null": {"name":"GATE","call":"門番","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"居住区の門番\n近所の顔は覚えていた\n認証が通らない住民を\n入れることは禁止だった","role":"tank"}
+    "prism": {"name":"PROXY","call":"身分登録の職員","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"身分証を失った人を助けていた職員、助けた人は全員、記録の上では彼と同じ名前になった","role":"balanced"},
+    "bulwark": {"name":"VAULT","call":"倉庫番","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"備蓄庫を守っていた倉庫番、物資は一つも失わなかったが、受け取るはずの住民は戻らなかった","role":"tank"},
+    "relay": {"name":"RUSH","call":"救助隊員","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"誰より早く現場に着いた救助隊員、救援の承認だけは最後まで届かなかった","role":"attacker"},
+    "echo": {"name":"SYNC","call":"生産調整員","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"生産ラインの調整員、待ち時間をなくしたら、働く人が休む時間もなくなった","role":"support"},
+    "drift": {"name":"FORK","call":"通信技師","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"予備の通信路を設計していた技師、文明が崩れた日、最後に通じたのは廃止予定の回線だった","role":"balanced"},
+    "null": {"name":"GATE","call":"門番","cost":3,"skill_cost":0,"starting_weapon":"cutter","skill":"","intro":"居住区の門番、近所の顔は見分けられたが、認証が通らない彼らを入れることは許されなかった","role":"tank"}
   },
   "new_items": {
     "precision_edge": {"name":"精密切断刃","catalog_family":"blade","kind":"gear","cost":2,"stat":"power","value":3,"weapon":{"attribute":"cut","reach":3,"hits":2},"effect":"delay"},
