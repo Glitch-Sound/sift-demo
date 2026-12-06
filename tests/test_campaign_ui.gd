@@ -1036,14 +1036,14 @@ func _check_module_catalog() -> void:
 	var drive := screen.find_child("ModuleCategory_drive",true,false) as Button
 	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
 	if _expect(blade != null and drive != null and list != null,"分類を選ぶだけで比較表を表示する"):
-		var fixed := screen.find_child("ModuleFamilyProfile",true,false) as Label
+		var fixed := screen.find_child("ModuleFamilyProfile",true,false) as RichTextLabel
 		var intro := screen.find_child("ModuleFamilyIntro",true,false) as Label
 		var cutter := list.get_node_or_null("CollectionItem_cutter") as VBoxContainer
 		var locked := list.get_node_or_null("CollectionItem_blade_2") as VBoxContainer
 		var base: Dictionary = game.data.items.cutter
 		_expect(blade.text == "刀" and blade.button_pressed and list.get_child_count() == 11
 			and intro != null and not intro.text.is_empty() and fixed != null
-			and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d" % base.weapon.hits,
+			and fixed.get_parsed_text() == "属性: 切断・範囲: 単体・回数: %d" % base.weapon.hits,
 			"分類の説明と共通値の下に同系統だけを並べる")
 		if _expect(cutter != null and locked != null,"名前とパラメータを同じ行に並べる"):
 			var attack := cutter.find_child("CatalogAttack",true,false) as Label
@@ -1061,6 +1061,9 @@ func _check_module_catalog() -> void:
 				"補足はパラメータの下で一覧の全幅を使い1行で表示する")
 			_expect(not locked.get_meta("collected") and locked.find_child("CatalogAttack",true,false) == null
 				and locked.find_child("CatalogSuccess",true,false) == null and locked.find_child("CatalogModuleNote",true,false) == null,"未取得は個別の値と補足を出さない")
+		_expect(fixed.bbcode_enabled and fixed.text.contains("属性: [color=#ccd3d2]切断[/color]")
+			and fixed.get_theme_color("default_color").get_luminance() < Color("#ccd3d2").get_luminance(),
+			"パラメータ名より値を少し明るく表示する")
 		await _capture("module-catalog")
 		drive.pressed.emit()
 		await _frames()
@@ -1082,8 +1085,8 @@ func _check_module_catalog() -> void:
 		await _frames()
 	var shown := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
 	if _expect(shown != null and shown.get_child_count() == 11,"全件表示で10点の武器を並べる"):
-		var profile := screen.find_child("ModuleFamilyProfile",true,false) as Label
-		_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1",
+		var profile := screen.find_child("ModuleFamilyProfile",true,false) as RichTextLabel
+		_expect(profile.get_parsed_text() == "属性: 電脳・範囲: 横一列・回数: 1",
 			"属性と範囲、回数だけを共通情報に出し、射程は表示しない")
 		var more := shown.get_node("CollectionItem_wide_node_9") as VBoxContainer
 		var last := shown.get_node("CollectionItem_wide_node_10") as VBoxContainer
@@ -1104,7 +1107,7 @@ func _check_module_catalog() -> void:
 			"個別の成功率を攻撃と効果の間に揃えて表示する")
 		(screen.find_child("ModuleCategory_scattergun",true,false) as Button).pressed.emit()
 		await _frames()
-		_expect(profile.text.begins_with("属性 貫通 · 範囲 横一列"),"投射器の属性は貫通と表示する")
+		_expect(profile.get_parsed_text().begins_with("属性: 貫通・範囲: 横一列"),"投射器の属性は貫通と表示する")
 		await _capture("piercing-attribute")
 	await _check_armor_support_catalog()
 	await _check_module_catalog_row_layout()
@@ -1123,10 +1126,10 @@ func _check_armor_support_catalog() -> void:
 		return
 	armor.pressed.emit()
 	await _frames()
-	var profile := screen.find_child("ModuleFamilyProfile",true,false) as Label
+	var profile := screen.find_child("ModuleFamilyProfile",true,false) as RichTextLabel
 	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
 	var row := list.get_node("CollectionItem_armor_cut_shock")
-	_expect(list.get_child_count() == 4 and profile.text == "対属性 切断"
+	_expect(list.get_child_count() == 4 and profile.get_parsed_text() == "対属性: 切断"
 		and row.find_child("CatalogDefense",true,false).text == "+2" and row.find_child("CatalogEffect",true,false).text == "感電"
 		and row.find_child("CatalogCost",true,false).text == "4",
 		"防具3点の対属性、防御、耐性を比較できる")
@@ -1151,12 +1154,16 @@ func _check_module_catalog_row_layout() -> void:
 	screen.theme.default_font = Main.WEB_FONT
 	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
 	var categories := screen.find_children("ModuleCategory_*","Button",true,false)
+	var profile := screen.find_child("ModuleFamilyProfile",true,false) as RichTextLabel
 	for size: Vector2 in [Vector2(1200,2597),Vector2(1200,2664),Vector2(1200,800)]:
 		screen._screen.size = size
 		await _frames()
 		for category: Button in categories:
 			category.pressed.emit()
 			await _frames()
+			if profile.visible:
+				_expect(profile.get_line_count() == 1 and profile.get_content_width() <= profile.size.x,
+					"共通パラメータを横幅内の1行に収める: " + category.text)
 			var header: HBoxContainer = list.get_child(0)
 			var viewport := screen._collection_scroller(list).get_global_rect()
 			for row: Control in list.get_children():

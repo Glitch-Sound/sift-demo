@@ -60,6 +60,7 @@ const MODULE_FAMILY_NOTES := {
 	"amplifier":"戦闘中に味方の性能を一時的に高める",
 	"interference":"戦闘中に敵の性能を一時的に下げる",
 }
+const MODULE_PROFILE_VALUE := Color("#ccd3d2")
 const MODULE_PORTRAIT_HEADING_FONT := 21
 const MODULE_PORTRAIT_VALUE_FONT := 24
 const COLLECTION_DIVIDER_MARGIN := 8
@@ -1061,8 +1062,16 @@ func _module_collection(panes: Control, classifications: Control, rows: Array[Di
 	var intro := _wrap(pane,"",16,MUTED)
 	intro.name = "ModuleFamilyIntro"
 	_fit_orientation_control(intro,24,35,16,23)
-	var profile := _wrap(pane,"",16,ACCENT)
+	var profile := RichTextLabel.new()
 	profile.name = "ModuleFamilyProfile"
+	profile.bbcode_enabled = true
+	profile.fit_content = true
+	profile.scroll_active = false
+	profile.autowrap_mode = TextServer.AUTOWRAP_OFF
+	profile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	profile.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	profile.add_theme_color_override("default_color",ACCENT)
+	pane.add_child(profile)
 	profile.hide()
 	_fit_orientation_control(profile,24,35,16,23)
 	var list := _scroll(pane,0,true,"ModuleComparisonInset")
@@ -1088,7 +1097,7 @@ func _module_collection(panes: Control, classifications: Control, rows: Array[Di
 	if rows.is_empty():
 		_wrap(list,"この区画に記録はない",16,MUTED)
 
-func _show_module_family(family: String, entries: Array, title: Label, intro: Label, profile: Label, list: Control) -> void:
+func _show_module_family(family: String, entries: Array, title: Label, intro: Label, profile: RichTextLabel, list: Control) -> void:
 	if title.has_meta("family") and title.get_meta("family") == family:
 		return
 	title.set_meta("family",family)
@@ -1099,7 +1108,8 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	var weapon: bool = base.has("weapon")
 	var armor: bool = base.has("armor_attribute")
 	profile.visible = shared_weapon or armor
-	profile.text = _module_fixed_note(base) if profile.visible else ""
+	profile.text = _module_fixed_note(base,true) if profile.visible else ""
+	profile.accessibility_name = profile.get_parsed_text()
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
@@ -2425,16 +2435,23 @@ func _discard_confirm() -> void:
 func _effect_value(value: String, field: String, highlighted: String) -> String:
 	return "[color=#%s]%s[/color]" % [LIME.to_html(false),value] if field == highlighted else value
 
-func _module_fixed_note(item: Dictionary) -> String:
+func _module_fixed_note(item: Dictionary, color_values := false) -> String:
+	var fields := {}
 	if item.has("weapon"):
 		var weapon: Dictionary = item.weapon
 		var scope: String = {"row":"横一列","column":"縦一列"}.get(weapon.get("pattern",""),"単体")
-		return "属性 %s · 範囲 %s · 回数 %d" % [Modules.ATTRIBUTES[weapon.attribute],scope,weapon.hits]
-	if item.has("armor_attribute"):
-		return "対属性 %s" % Modules.ATTRIBUTES[item.armor_attribute]
-	if item.has("support"):
+		fields = {"属性":Modules.ATTRIBUTES[weapon.attribute],"範囲":scope,"回数":str(int(weapon.hits))}
+	elif item.has("armor_attribute"):
+		fields = {"対属性":Modules.ATTRIBUTES[item.armor_attribute]}
+	elif item.has("support"):
 		return "%s · %dラウンド" % [item.support.label,item.support.duration]
-	return ""
+	var parts := PackedStringArray()
+	for label: String in fields:
+		var value: String = fields[label]
+		if color_values:
+			value = "[color=#%s]%s[/color]" % [MODULE_PROFILE_VALUE.to_html(false),value]
+		parts.append("%s: %s" % [label,value])
+	return "・".join(parts)
 
 func _module_kind(item: Dictionary) -> String:
 	if item.kind == "gear" and item.stat == "power":
@@ -3118,11 +3135,11 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 		var stats := game.stats(owner_key)
 		var control: Dictionary = game.data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 		if item.stat == "power":
-			effect.tooltip_text += "\n成功率 %d%%" % game.weapon_rate(item)
+			effect.tooltip_text += "\n成功率: %d%%" % game.weapon_rate(item)
 			if not str(item.get("effect","")).is_empty():
-				effect.tooltip_text += "\n%sの追加効果発動率 %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
+				effect.tooltip_text += "\n%sの追加効果発動率: %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):
-			effect.tooltip_text += "\n%sの発動率 %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
+			effect.tooltip_text += "\n%sの発動率: %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
 	var owner_name := ""
@@ -4166,7 +4183,7 @@ func _fit_orientation_control(control: Control, height: float, tall_height: floa
 	var resize := func():
 		var portrait := screen.size.x < screen.size.y
 		control.custom_minimum_size.y = tall_height if portrait else height
-		control.add_theme_font_size_override("font_size",tall_font if portrait else font)
+		control.add_theme_font_size_override("normal_font_size" if control is RichTextLabel else "font_size",tall_font if portrait else font)
 	screen.resized.connect(resize)
 	control.tree_exiting.connect(func():
 		if is_instance_valid(screen) and screen.resized.is_connected(resize):
