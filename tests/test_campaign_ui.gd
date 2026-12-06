@@ -1126,19 +1126,22 @@ func _check_crest_families() -> void:
 				consistent = consistent and tomoe[part][index].distance_to(tomoe[0][index].rotated(TAU*part/3.0)) < 0.001
 		_expect(consistent,"GLITCHの3つの図形は120度ごとに同形である")
 		_expect(tomoe.all(func(shape): return not Geometry2D.triangulate_polygon(shape).is_empty()),"三つ巴の全ての輪郭を欠けずに描画できる")
-		var limits := Rect2(tomoe[0][0],Vector2.ZERO)
-		for polygon: PackedVector2Array in tomoe:
-			for point in polygon:
-				limits = limits.expand(point)
-		_expect(absf(limits.size.x/limits.size.y-1.0) < 0.015,"三つ巴の描画範囲は縦横同程度")
 		var ink_area := 0.0
+		var edge := 0.0
 		for shape: PackedVector2Array in tomoe:
 			var area := 0.0
 			for index in shape.size():
 				area += shape[index].cross(shape[(index+1)%shape.size()])
+				edge = maxf(edge,shape[index].length())
 			ink_area += absf(area)*0.5
-		_expect(ink_area > 0.3 and ink_area < 0.6 and tomoe.all(func(shape): return not Geometry2D.is_point_in_polygon(Vector2.ZERO,shape)),
-			"三つ巴は細い抜き形だけを塗り、中央と太い部分は透明にする")
+		_expect(ink_area > 1.2 and ink_area < 2.0 and Geometry2D.is_point_in_polygon(Vector2(0,-0.36),tomoe[0]),
+			"三つ巴は細い線でなく丸い頭と尾を持つ")
+		_expect(tomoe.all(func(shape): return not Geometry2D.is_point_in_polygon(Vector2.ZERO,shape))
+			and Geometry2D.intersect_polygons(tomoe[0],tomoe[1]).is_empty(),"巴の中央と巴の間は透明")
+		var mark := Crest.new("sift",Crest.Kind.UNIT,Crest.unit_color("sift"),34)
+		_expect(mark.rim_radius-Crest.TOMOE_RIM_WIDTH*0.5 > edge and mark.get("_ink") == Color("#c8c8c8"),
+			"GLITCHは巴から離れた灰白色の円を持つ")
+		mark.free()
 	for key: String in screen.game.data.characters:
 		var color := Crest.unit_color(key)
 		var gray_white := minf(color.r,minf(color.g,color.b)) >= 0.72 and maxf(color.r,maxf(color.g,color.b))-minf(color.r,minf(color.g,color.b)) <= 0.02

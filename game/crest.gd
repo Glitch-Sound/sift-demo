@@ -22,6 +22,9 @@ const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
 var polygons: Array
 var _ink: Color
+const TOMOE_RIM_WIDTH := 0.12
+
+var rim_radius := 0.0
 var _outline_width := 1.0
 
 ## key は不変の識別子。kind はユニットまたは敵。
@@ -29,7 +32,8 @@ func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	polygons = shape_for(key,kind)
 	_ink = ink
 	if kind == Kind.UNIT and key == "sift":
-		_outline_width = 0.7
+		_outline_width = 0.65
+		rim_radius = 0.94
 	custom_minimum_size = Vector2(edge,edge)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -95,21 +99,24 @@ static func _enemy_outline(key: String) -> PackedVector2Array:
 	return points
 
 static func _glitch_mark() -> Array:
-	# 半径に応じて角度と幅を変え、先細りの抜き形だけを描く。
-	const SAMPLE_COUNT := 24
-	var sweep: Array[Vector2] = []
-	for step in range(SAMPLE_COUNT+1):
-		sweep.append(_tomoe_point(float(step)/SAMPLE_COUNT,1.0))
-	for step in range(SAMPLE_COUNT-1,0,-1):
-		sweep.append(_tomoe_point(float(step)/SAMPLE_COUNT,-1.0))
-	# 15度の向きで外接範囲の縦横を揃え、個々の図形は変形しない。
-	return _radial_copies(sweep,3,PI/12)
-
-static func _tomoe_point(progress: float, side: float) -> Vector2:
-	var radius := 0.14+0.83*progress
-	var angle := -1.67+1.56*pow(1.0-progress,1.25)
-	var taper := 0.29*pow(sin(PI*progress),1.17)*(1.20-0.40*progress)
-	return Vector2.from_angle(angle+side*taper)*radius
+	# 丸い頭から外周を回る細い尾まで、1つの閉じた曲線を反復する。
+	const STEPS_PER_CURVE := 10
+	var curves := [
+		[Vector2(0.2690,-0.4966),Vector2(0.3276,-0.4276),Vector2(0.3621,-0.2034),Vector2(0.2069,-0.1103)],
+		[Vector2(0.2069,-0.1103),Vector2(0.0138,0.0034),Vector2(-0.2207,-0.1034),Vector2(-0.2828,-0.2724)],
+		[Vector2(-0.2828,-0.2724),Vector2(-0.3448,-0.4241),Vector2(-0.2379,-0.6448),Vector2(-0.0828,-0.7207)],
+		[Vector2(-0.0828,-0.7207),Vector2(0.1034,-0.8310),Vector2(0.3310,-0.7655),Vector2(0.4862,-0.6586)],
+		[Vector2(0.4862,-0.6586),Vector2(0.8345,-0.4207),Vector2(0.8724,-0.0207),Vector2(0.6793,0.3552)],
+		[Vector2(0.6793,0.3552),Vector2(0.7621,0.0414),Vector2(0.6000,-0.3379),Vector2(0.3517,-0.4793)],
+		[Vector2(0.3517,-0.4793),Vector2(0.1931,-0.5759),Vector2(0.0862,-0.5517),Vector2(0.0034,-0.4138)],
+		[Vector2(0.0034,-0.4138),Vector2(0.0828,-0.4966),Vector2(0.1793,-0.5379),Vector2(0.2690,-0.4966)],
+	]
+	var lobe: Array[Vector2] = []
+	for curve: Array in curves:
+		var start: Vector2 = curve[0]
+		for step in STEPS_PER_CURVE:
+			lobe.append(start.bezier_interpolate(curve[1],curve[2],curve[3],float(step)/STEPS_PER_CURVE))
+	return _radial_copies(lobe,3,0.0)
 
 static func _radial_copies(points: Array, folds: int, orientation: float) -> Array:
 	var copies: Array = []
@@ -128,6 +135,8 @@ func _draw() -> void:
 	var radius := minf(center.x,center.y) - 1.5
 	if radius <= 0.0:
 		return
+	if rim_radius > 0.0:
+		draw_arc(center,radius*rim_radius,0.0,TAU,96,_ink,radius*TOMOE_RIM_WIDTH,true)
 	for polygon: PackedVector2Array in polygons:
 		var path := PackedVector2Array()
 		for point in polygon:
