@@ -304,10 +304,10 @@ func _check_boss_confirmation() -> bool:
 func _check_boot_mark() -> bool:
 	var mark: String = ProjectSettings.get_setting("application/boot_splash/image")
 	var icon: String = ProjectSettings.get_setting("application/config/icon")
-	return _expect(mark == "res://assets/branding/sift-mark.png" and icon == mark \
+	return _expect(mark == "res://assets/branding/sift-startup.png" and icon == "res://assets/branding/sift-mark.png" \
 		and ProjectSettings.get_setting("application/boot_splash/show_image") == true \
 		and ProjectSettings.get_setting("application/boot_splash/bg_color").get_luminance() < 0.05 \
-		and ResourceLoader.exists(mark),"起動画面とアプリに同じSIFTのマークを使う")
+		and ResourceLoader.exists(mark) and Image.load_from_file(mark).get_size() == Vector2i(3840,2160),"起動画面は4K画像にし、アプリのアイコンは小型のマークを保つ")
 
 # REQ-034-S01 / REQ-053-S01
 func _check_startup_prologue() -> void:

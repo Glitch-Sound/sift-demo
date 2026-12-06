@@ -27,3 +27,17 @@ test('chapter anchors, images, and relative Pages links resolve',()=>{
   assert.match(html,/<html lang="ja">/);
   assert.match(readFileSync(new URL('scripts/export-web.sh',root),'utf8'),/cp -R "\$project\/manual\/media" "\$output\/manual\/"/);
 });
+
+// REQ-046-S01
+test('web loading has a local vector logo and keeps its progress indicator',()=>{
+  const asset = readFileSync(new URL('assets/branding/sift-startup.svg',root),'utf8');
+  const original = readFileSync(new URL('assets/branding/sift-sunburst.svg',root),'utf8')
+    .replace(/^<svg[^>]+>/,'').replace(/<\/svg>\s*$/,'');
+  const exporter = readFileSync(new URL('scripts/export-web.sh',root),'utf8');
+  const options = readFileSync(new URL('export_presets.cfg',root),'utf8');
+  assert.match(asset,/viewBox="0 0 1600 900"/);
+  assert(asset.includes(original));
+  assert.match(exporter,/<img id="status-splash" src="sift-startup.svg"/);
+  assert.match(options,/object-fit: contain/);
+  assert(options.includes('#36383a') && options.includes('#202224'));
+});
