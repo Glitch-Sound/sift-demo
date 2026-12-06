@@ -3,16 +3,9 @@ extends Control
 
 enum Kind { UNIT, ENEMY }
 
-const ENEMY_OUTLINES := {
-	"scout":[4,0.0,0.76,0.88],
-	"runner":[4,PI/4,1.28,0.70],
-	"drone":[6,0.0,0.92,0.73],
-	"guard":[8,PI/8,0.83,0.83],
-	"patrol":[5,PI/2,0.95,0.88],
-	"ai":[3,-PI/2,0.92,0.95],
-	"inheritance":[10,PI/10,0.92,0.92],
-	"sentinel":[5,-PI/2,0.86,0.94],
-	"warden":[6,PI/6,0.82,0.97],
+const ENEMY_SIDES := {
+	"scout":4, "runner":4, "drone":6, "guard":8, "patrol":5,
+	"ai":3, "sentinel":5, "warden":6,
 }
 const UNIT_COLORS := {
 	"sift":Color("#c8c8c8"),
@@ -53,55 +46,76 @@ static func shape_for(key: String, kind: Kind) -> Array:
 		return _glitch_mark()
 	var bytes := ("SIFT/crest/v1/unit\n%s" % key).sha256_buffer()
 	var folds: int = [2,3,4,3,2][bytes[0]%5]
-	var orientation := -PI/2 + (TAU/folds) * float(bytes[1]%4) * 0.25
-	var width := 0.17 + float(bytes[2]%3)*0.04
-	var root := 0.32 + float(bytes[3]%3)*0.025
+	var orientation := -PI/2 + (TAU/folds)*float(bytes[1]%4)*0.25
+	var width := 0.15 + float(bytes[2]%4)*0.027
+	var root := 0.34 + float(bytes[3]%3)*0.045
 	var arm := [
-		Vector2(root,-width*0.58),Vector2(0.48,-width),Vector2(0.82,-width),
-		Vector2(0.66,0),Vector2(0.82,width),Vector2(0.48,width),Vector2(root,width*0.58),
+		Vector2(root,0),Vector2(0.63,-width),Vector2(0.92,0),Vector2(0.63,width),
 	]
-	var shape: Array = []
-	for branch in folds:
-		shape.append(_rotate(arm,orientation+TAU*branch/folds))
-	var hub := [Vector2(-0.15,-0.15),Vector2(0.15,-0.15),Vector2(0.15,0.15),Vector2(-0.15,0.15)]
-	shape.append(_rotate(hub,orientation+PI/4))
+	match bytes[4]%3:
+		1:
+			arm = [
+				Vector2(root,-width),Vector2(0.72,-width),Vector2(0.92,0),
+				Vector2(0.72,width),Vector2(root,width),Vector2(root+0.12,0),
+			]
+		2:
+			arm = [
+				Vector2(root,0),Vector2(0.52,-width),Vector2(0.86,-width*0.64),
+				Vector2(0.92,0),Vector2(0.86,width*0.64),Vector2(0.52,width),
+			]
+	var shape := _radial_copies(arm,folds,orientation)
+	if bytes[5]%2 == 0:
+		var hub: Array[Vector2] = []
+		var corners := maxi(folds,4) if folds != 3 else 3
+		for corner in corners:
+			hub.append(Vector2.from_angle(orientation+TAU*corner/corners)*0.16)
+		shape.append(PackedVector2Array(hub))
 	return shape
 
 static func _enemy_outline(key: String) -> PackedVector2Array:
-	var bytes := key.sha256_buffer()
-	var outline: Array = ENEMY_OUTLINES.get(key,[int(bytes[0]%5)+5,float(bytes[1]%80)*0.01,0.80,0.90])
+	var bytes := ("SIFT/crest/v1/enemy\n%s" % key).sha256_buffer()
+	var sides: int = ENEMY_SIDES.get(key,3+bytes[0]%6)
+	var direction := -PI/2 + TAU/sides*float(bytes[1]%4)*0.25
 	var points := PackedVector2Array()
-	for index in int(outline[0]):
-		var angle := float(outline[1]) + TAU*index/int(outline[0])
-		var radius := 0.68 if key == "inheritance" and index%2 == 1 else 1.0
-		points.append(Vector2(cos(angle)*float(outline[2]),sin(angle)*float(outline[3]))*radius)
 	if key == "inheritance":
+		for index in 10:
+			var radius := 0.68 if index%2 == 1 else 0.92
+			points.append(Vector2.from_angle(PI/10+TAU*index/10)*radius)
 		return points
-	var shell := PackedVector2Array()
-	var slot := int(bytes[0]) % points.size()
-	for index in points.size():
-		var point := points[index]
-		shell.append(point)
-		if index == slot:
-			var next := points[(index+1) % points.size()]
-			var left := point.lerp(next,0.25)
-			var right := point.lerp(next,0.75)
-			shell.append_array(PackedVector2Array([left,left*0.58,right*0.58,right]))
-	return shell
+	# 各辺に同じ刻みを反復し、外周がつながった敵の紋を作る。
+	var cut := 0.18 + float(bytes[2]%4)*0.05
+	var depth := 0.70 + float(bytes[3]%4)*0.06
+	var corner := Vector2(0.95,0)
+	var next := corner.rotated(TAU/sides)
+	var left := corner.lerp(next,cut)
+	var right := corner.lerp(next,1.0-cut)
+	var step := [corner,left,left*depth,right*depth,right]
+	for segment: PackedVector2Array in _radial_copies(step,sides,direction):
+		points.append_array(segment)
+	return points
 
 static func _glitch_mark() -> Array:
-	# 巴の太い部分は塗らず、回転する細い抜き形だけを描く。
-	var sweep := [
-		Vector2(-0.13,-0.97),Vector2(0.09,-0.935),Vector2(0.28,-0.825),
-		Vector2(0.43,-0.67),Vector2(0.55,-0.46),Vector2(0.59,-0.24),
-		Vector2(0.59,-0.113),Vector2(0.46,-0.152),Vector2(0.32,-0.133),
-		Vector2(0.19,-0.064),Vector2(0.093,0.065),Vector2(0.036,-0.018),
-		Vector2(0.012,-0.058),Vector2(0.14,-0.109),Vector2(0.252,-0.183),
-		Vector2(0.338,-0.29),Vector2(0.386,-0.414),Vector2(0.399,-0.537),
-		Vector2(0.379,-0.657),Vector2(0.3,-0.747),Vector2(0.205,-0.844),
-		Vector2(0.069,-0.915),
-	]
-	return [_rotate(sweep,0.0),_rotate(sweep,TAU/3.0),_rotate(sweep,TAU*2.0/3.0)]
+	# 半径に応じて角度と幅を変え、先細りの抜き形だけを描く。
+	const SAMPLE_COUNT := 24
+	var sweep: Array[Vector2] = []
+	for step in range(SAMPLE_COUNT+1):
+		sweep.append(_tomoe_point(float(step)/SAMPLE_COUNT,1.0))
+	for step in range(SAMPLE_COUNT-1,0,-1):
+		sweep.append(_tomoe_point(float(step)/SAMPLE_COUNT,-1.0))
+	# 15度の向きで外接範囲の縦横を揃え、個々の図形は変形しない。
+	return _radial_copies(sweep,3,PI/12)
+
+static func _tomoe_point(progress: float, side: float) -> Vector2:
+	var radius := 0.14+0.83*progress
+	var angle := -1.67+1.56*pow(1.0-progress,1.25)
+	var taper := 0.29*pow(sin(PI*progress),1.17)*(1.20-0.40*progress)
+	return Vector2.from_angle(angle+side*taper)*radius
+
+static func _radial_copies(points: Array, folds: int, orientation: float) -> Array:
+	var copies: Array = []
+	for branch in folds:
+		copies.append(_rotate(points,orientation+TAU*branch/folds))
+	return copies
 
 static func _rotate(points: Array, angle: float) -> PackedVector2Array:
 	var transformed := PackedVector2Array()
@@ -112,6 +126,8 @@ static func _rotate(points: Array, angle: float) -> PackedVector2Array:
 func _draw() -> void:
 	var center := size * 0.5
 	var radius := minf(center.x,center.y) - 1.5
+	if radius <= 0.0:
+		return
 	for polygon: PackedVector2Array in polygons:
 		var path := PackedVector2Array()
 		for point in polygon:

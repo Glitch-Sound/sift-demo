@@ -1109,12 +1109,14 @@ func _check_condition_catalog() -> void:
 func _check_crest_families() -> void:
 	var allies := []
 	for key: String in screen.game.data.characters:
-		allies.append(Crest.shape_for(key,Crest.Kind.UNIT))
+		var shape := Crest.shape_for(key,Crest.Kind.UNIT)
+		_expect(not allies.has(shape) and _crest_is_rotational(shape),"味方の紋は重複しない回転対称図形: "+key)
+		allies.append(shape)
 	var foes := []
 	for key: String in screen.game.data.enemies:
 		var shape := Crest.shape_for(key,Crest.Kind.ENEMY)
-		_expect(shape.size() == 1 and not allies.has(shape) and not foes.has(shape),
-			"敵種の紋は別々の一体型輪郭とし、味方と重ならない: "+key)
+		_expect(shape.size() == 1 and not allies.has(shape) and not foes.has(shape) and _crest_is_rotational(shape),
+			"敵種の紋は回転対称の一体型輪郭とし、味方と重ならない: "+key)
 		foes.append(shape)
 	var tomoe := Crest.shape_for("sift",Crest.Kind.UNIT)
 	if _expect(tomoe.size() == 3,"GLITCHは3つの同形で紋を作る"):
@@ -1124,6 +1126,11 @@ func _check_crest_families() -> void:
 				consistent = consistent and tomoe[part][index].distance_to(tomoe[0][index].rotated(TAU*part/3.0)) < 0.001
 		_expect(consistent,"GLITCHの3つの図形は120度ごとに同形である")
 		_expect(tomoe.all(func(shape): return not Geometry2D.triangulate_polygon(shape).is_empty()),"三つ巴の全ての輪郭を欠けずに描画できる")
+		var limits := Rect2(tomoe[0][0],Vector2.ZERO)
+		for polygon: PackedVector2Array in tomoe:
+			for point in polygon:
+				limits = limits.expand(point)
+		_expect(absf(limits.size.x/limits.size.y-1.0) < 0.015,"三つ巴の描画範囲は縦横同程度")
 		var ink_area := 0.0
 		for shape: PackedVector2Array in tomoe:
 			var area := 0.0
@@ -1136,6 +1143,30 @@ func _check_crest_families() -> void:
 		var color := Crest.unit_color(key)
 		var gray_white := minf(color.r,minf(color.g,color.b)) >= 0.72 and maxf(color.r,maxf(color.g,color.b))-minf(color.r,minf(color.g,color.b)) <= 0.02
 		_expect(gray_white == (key == "sift"),"味方でGLITCHだけが灰白色: "+key)
+
+func _crest_is_rotational(shape: Array) -> bool:
+	var points := PackedVector2Array()
+	for polygon: PackedVector2Array in shape:
+		if Geometry2D.triangulate_polygon(polygon).is_empty():
+			return false
+		points.append_array(polygon)
+	if points.is_empty():
+		return false
+	for folds in range(2,11):
+		var matches := true
+		for point in points:
+			var rotated := point.rotated(TAU/folds)
+			var found := false
+			for candidate in points:
+				if rotated.distance_to(candidate) < 0.001:
+					found = true
+					break
+			if not found:
+				matches = false
+				break
+		if matches:
+			return true
+	return false
 
 func _check_unit_catalog() -> void:
 	var game := screen.game
