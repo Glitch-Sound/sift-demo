@@ -1055,6 +1055,10 @@ func _check_module_catalog() -> void:
 				and rate.text == "%d%%" % game.data.combat_modules.weapon_rates.blade and effect.text == "なし" and cost.text == str(base.cost)
 				and note != null and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
 				"個体の合成値は使わず、固有の補足は小さく分けて表示する")
+			_expect(note != null and note.get_parent() == cutter
+				and is_equal_approx(note.size.x,cutter.size.x) and note.global_position.y >= attack.get_global_rect().end.y
+				and note.autowrap_mode == TextServer.AUTOWRAP_OFF and note.get_line_count() == 1,
+				"補足はパラメータの下で一覧の全幅を使い1行で表示する")
 			_expect(not locked.get_meta("collected") and locked.find_child("CatalogAttack",true,false) == null
 				and locked.find_child("CatalogSuccess",true,false) == null and locked.find_child("CatalogModuleNote",true,false) == null,"未取得は個別の値と補足を出さない")
 		await _capture("module-catalog")

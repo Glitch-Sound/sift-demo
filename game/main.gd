@@ -1118,30 +1118,30 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, shar
 	divider.add_theme_stylebox_override("separator",rule)
 	entry.add_child(divider)
 	var line := _row(entry,10)
-	var name_cell := _module_name_cell(line,row.title,TEXT if row.collected else Color("#727981"))
+	_module_name_cell(line,row.title,TEXT if row.collected else Color("#727981"))
 	if not row.collected:
 		return
 	var item: Dictionary = game.data.items[row.key]
-	var note: String = MODULE_ITEM_NOTES.get(row.key,"" if shared_weapon else _module_fixed_note(item))
-	if not note.is_empty():
-		var caption := _wrap(name_cell,note,13,MUTED)
-		caption.name = "CatalogModuleNote"
-		_fit_orientation_control(caption,16,23,13,18)
 	if weapon:
 		_module_comparison_cell(line,"CatalogAttack","%+d" % int(item.value),76,TEXT)
 		_module_comparison_cell(line,"CatalogSuccess","%d%%" % game.weapon_rate(item),95,TEXT)
 	var effect := _weapon_effect_value(item) if weapon else _effect_note(item,"",true)
 	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon else 255,TEXT)
 	_module_comparison_cell(line,"CatalogCost",str(item.cost),98,TEXT)
+	var note: String = MODULE_ITEM_NOTES.get(row.key,"" if shared_weapon else _module_fixed_note(item))
+	if not note.is_empty():
+		var caption := _label(entry,note,13,MUTED)
+		caption.name = "CatalogModuleNote"
+		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_fit_orientation_control(caption,16,23,13,18)
 
-func _module_name_cell(row: Control, title: String, color: Color, heading := false) -> VBoxContainer:
+func _module_name_cell(row: Control, title: String, color: Color, heading := false) -> void:
 	var name_cell := _column(row,0)
 	name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var label := _wrap(name_cell,title,16,color)
 	label.name = "CatalogModuleName"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fit_orientation_control(label,27,40,14 if heading else 17,21 if heading else 26)
-	return name_cell
 
 func _module_comparison_cell(row: Control, identifier: String, value: String, width: float, color: Color,
 		heading := false) -> void:
