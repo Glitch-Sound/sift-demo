@@ -3146,12 +3146,14 @@ func _check_compute_hud() -> void:
 	_expect(_label("ComputeIntakeResult") == "取込 75 / 目標 150　予備 −1","取込結果も最小画面で表示する")
 	# REQ-032-S06
 	_check_visible_controls(["ComputeIntakeStory","ComputeIntakeTitle"])
-	_expect(_label("ComputeIntakeTitle") == "演算資源回収中…" and screen.find_child("ComputeIntakeNextGoal",true,false) == null,
+	_expect(_label("ComputeIntakeTitle") == "演算資源回収中…" and screen.find_child("ComputeIntakeReport",true,false) == null,
 		"取込の直後は回収中の演出を表示する")
 	await create_timer(1.0).timeout
-	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeNextGoal","CloseComputeIntake"])
-	_expect(_label("ComputeIntakeNextGoal") == "次の目標  %d" % int(game.data.compute.initial_goal),
-		"枠なしの演出で次の目標を表示する")
+	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeReport","CloseComputeIntake"])
+	var intake_report := screen.find_child("ComputeIntakeReport",true,false) as Label
+	_expect(intake_report != null and intake_report.text == "取込 75  /  目標 150  /  次の目標 %d" % int(game.data.compute.initial_goal)
+		and intake_report.get_line_count() == 1,
+		"取込・目標・次の目標を同じ行に並べて表示する")
 	await _click("CloseComputeIntake")
 	_expect(screen.find_child("ComputeIntakeStory",true,false) == null,
 		"確認後は同じ取込の演出を繰り返さない")

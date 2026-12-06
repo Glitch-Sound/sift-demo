@@ -612,13 +612,9 @@ func _show_compute_intake() -> void:
 	pause.tween_callback(func():
 		title.hide()
 		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"
-		var report := DemoLocale.text("取込 %d / 目標 %d") % [result.invested,result.goal]
-		if result.get("waived",false):
-			report += DemoLocale.text("　喪失免除")
-		elif not result.lost.is_empty():
-			report += DemoLocale.text("　予備 −%d") % result.lost.size()
-		_story_copy(body,report,18,34,AMBER if result.invested < result.goal and not result.get("waived",false) else MUTED)
-		_story_copy(body,DemoLocale.text("次の目標  %d") % game.compute_goal(),22,39,ACCENT).name = "ComputeIntakeNextGoal"
+		var report := DemoLocale.text("取込 %d  /  目標 %d  /  次の目標 %d") % [result.invested,result.goal,game.compute_goal()]
+		var tint := AMBER if result.invested < result.goal and not result.get("waived",false) else TEXT
+		_story_copy(body,report,19,32,tint,true).name = "ComputeIntakeReport"
 		_story_continue(body,func():
 			_seen_compute_intake_cycle = int(result.cycle)
 			_render(),"CloseComputeIntake").grab_focus())
@@ -670,8 +666,8 @@ func _story_layer(identifier: String, width: float) -> VBoxContainer:
 	fit_band.call()
 	return body
 
-func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color) -> Label:
-	var label := _wrap(parent,value,desktop_size,color)
+func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color, single_line := false) -> Label:
+	var label := _label(parent,value,desktop_size,color) if single_line else _wrap(parent,value,desktop_size,color)
 	var screen := _screen
 	var resize := func():
 		label.add_theme_font_size_override("font_size",portrait_size if screen.size.x < screen.size.y else desktop_size)
