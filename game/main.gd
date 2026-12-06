@@ -23,12 +23,39 @@ const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const COLLECTION_TOOLS := {
-	"modules":["モジュール","package","系統を選び、取得済みのモジュールのドロップ値を確認"],
+	"modules":["モジュール","package","分類を選び、取得済みのモジュールの基礎値を比較する"],
 	"protocols":["プロトコル","list-ordered","取得した対象条件を確認"],
 	"triggers":["トリガー","zap","編成管理で設定した発動条件を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
 	"units":["ユニット","radar","加入した味方と撃破した敵の情報を確認"],
 }
+const MODULE_FAMILY_NOTES := {
+	"blade":"一太刀で単体を狙う切断武器",
+	"dual_blade":"二枚の刃で同じ敵を連続攻撃する",
+	"rotor_blade":"回転する刃で単体を連続攻撃する",
+	"pole_blade":"長柄の刃で横一列を薙ぐ",
+	"striker":"打撃を一点に集中させる",
+	"pummel":"同じ敵に打撃を繰り返す",
+	"stake":"杭の衝撃が縦一列に届く",
+	"resonator":"振動を横一列に広げる",
+	"projector":"狙いを絞り、単体を貫く",
+	"scattergun":"散弾で横一列を攻撃する",
+	"repeater":"連射で単体に弾を集中させる",
+	"piercer":"縦一列の敵を貫く",
+	"intruder":"単体の制御系に干渉する",
+	"echo_driver":"同じ敵の制御系に繰り返し干渉する",
+	"serial_node":"縦一列の敵の制御系に干渉する",
+	"wide_node":"横一列の敵の制御系にまとめて干渉する",
+	"armor":"被ダメージを抑え、特定の属性や状態に備える",
+	"drive":"駆動系を調整し、ユニットの性能を補う",
+	"reinforcement":"ユニットが耐えられるダメージを増やす",
+	"power":"探索に使えるエネルギーを増やす",
+	"control_memory":"プロトコルやトリガーの設定枠を増やす",
+	"repair_code":"味方の回復・状態解除・再起動に使う",
+	"amplifier":"戦闘中に味方の性能を一時的に高める",
+	"interference":"戦闘中に敵の性能を一時的に下げる",
+}
+const MODULE_ITEM_NOTES := {"cutter":"少ない容量で採用しやすい初期武器"}
 const COLLECTION_DIVIDER_MARGIN := 8
 const COLLECTION_DIVIDER := Color("#353535")
 const DEVELOPER_OPTIONS := {
@@ -952,9 +979,19 @@ func _collection_panel() -> void:
 		var class_box := _card(panes,PANEL,EDGE,10)
 		class_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		class_box.get_parent().name = "CollectionClassification"
-		class_box.get_parent().size_flags_stretch_ratio = 0.73 if is_unit else 0.83
+		class_box.get_parent().size_flags_stretch_ratio = 0.30 if is_module else (0.73 if is_unit else 0.83)
 		_collection_column_title(class_box,"分類")
 		classifications = _scroll(class_box,0,is_unit)
+	if is_module:
+		_module_collection(panes,classifications,rows)
+	else:
+		_collection_content(panes,classifications,rows,is_condition,is_unit,obtained)
+	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
+	_fit_orientation_control(close,40,72,17,30)
+	close.grab_focus()
+
+func _collection_content(panes: Control, classifications: Control, rows: Array[Dictionary],
+		is_condition: bool, is_unit: bool, obtained: int) -> void:
 	var list_box := _card(panes,PANEL,EDGE,10)
 	list_box.get_parent().name = "CollectionList"
 	list_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -963,42 +1000,20 @@ func _collection_panel() -> void:
 	elif is_unit:
 		list_box.get_parent().size_flags_stretch_ratio = 0.92
 	if classifications != null:
-		_collection_column_title(list_box,"モジュール名" if is_module else ("名称" if is_unit else "条件"))
+		_collection_column_title(list_box,"名称" if is_unit else "条件")
 	var list := _scroll(list_box,0,is_unit)
 	if is_condition:
 		_classified_collection(classifications,list,rows,"ConditionCategory_",_condition_catalog_entry)
 	else:
-		var detail_box := _card(panes,PANEL,EDGE,10 if classifications != null else 14)
+		var detail_box := _card(panes,PANEL,EDGE,10 if is_unit else 14)
 		detail_box.get_parent().name = "CollectionDetail"
 		detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		detail_box.get_parent().size_flags_stretch_ratio = 1.65 if is_unit else 1.25
 		if is_unit:
 			_collection_column_title(detail_box,"情報")
-		elif is_module:
-			_collection_column_title(detail_box,"パラメータ")
 		var detail := _scroll(detail_box,0,is_unit)
 		if is_unit:
 			_unit_collection(classifications,list,detail,rows)
-		elif is_module:
-			var fixed := _wrap(detail,"",14,MUTED)
-			fixed.name = "CollectionModuleFixed"
-			fixed.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			_fit_collection_row(fixed,14,22)
-			var values_list := _column(detail,5)
-			values_list.name = "CollectionParameterRows"
-			var parameter := PanelContainer.new()
-			parameter.add_theme_stylebox_override("panel",_style(BUTTON_FILL,BUTTON_EDGE,5,1,9))
-			values_list.add_child(parameter)
-			var values := _wrap(parameter,"",17,TEXT)
-			values.name = "CollectionParameterText"
-			values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			values.autowrap_mode = TextServer.AUTOWRAP_OFF
-			values.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			values.resized.connect(_fit_module_value_line.bind(values))
-			_fit_collection_row(parameter,17,27)
-			_fit_orientation_control(values,20,32,17,23)
-			parameter.hide()
-			_module_collection(classifications,list,parameter,values,fixed,rows)
 		else:
 			var detail_title := _wrap(detail,"",21,TEXT)
 			detail_title.name = "CollectionDetailTitle"
@@ -1011,9 +1026,6 @@ func _collection_panel() -> void:
 				_collection_entry(list,entries,row,_show_collection_detail.bind(detail_title,detail_body,row))
 	if rows.is_empty():
 		_wrap(list,"この区画に記録はない",16,MUTED)
-	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
-	_fit_orientation_control(close,40,72,17,30)
-	close.grab_focus()
 
 func _collection_column_title(parent: Control, title: String) -> void:
 	_fit_orientation_control(_label(parent,title,16,MUTED),26,43,16,26)
@@ -1033,17 +1045,111 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	_fit_collection_row(button,17,27)
 	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
 
-func _module_collection(classifications: Control, list: Control, parameter: Control, values: Label, fixed: Label, rows: Array[Dictionary]) -> void:
-	var entries := ButtonGroup.new()
-	var add := func(group: Control, row: Dictionary):
-		_collection_entry(group,entries,row,_show_module_parameters.bind(parameter,values,fixed,row))
-	var reset := func():
-		var selected := entries.get_pressed_button()
-		if selected != null:
-			selected.set_pressed_no_signal(false)
-		parameter.hide()
-		fixed.text = ""
-	_classified_collection(classifications,list,rows,"ModuleCategory_",add,reset)
+func _module_collection(panes: Control, classifications: Control, rows: Array[Dictionary]) -> void:
+	var pane := _card(panes,PANEL,EDGE,14)
+	pane.get_parent().name = "ModuleComparisonPane"
+	pane.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := _wrap(pane,"",24,TEXT)
+	title.name = "ModuleFamilyTitle"
+	_fit_orientation_control(title,31,45,24,34)
+	var intro := _wrap(pane,"",16,MUTED)
+	intro.name = "ModuleFamilyIntro"
+	_fit_orientation_control(intro,24,35,16,23)
+	var profile := _wrap(pane,"",16,ACCENT)
+	profile.name = "ModuleFamilyProfile"
+	profile.hide()
+	_fit_orientation_control(profile,24,35,16,23)
+	var list := _scroll(pane,0,true,"ModuleComparisonInset")
+	list.name = "ModuleComparisonRows"
+	var grouped := {}
+	for row in rows:
+		var family: String = row.family
+		if not grouped.has(family):
+			grouped[family] = []
+		grouped[family].append(row)
+	var choices := ButtonGroup.new()
+	for family: String in grouped:
+		var entries: Array = grouped[family]
+		var choose := _show_module_family.bind(family,entries,title,intro,profile,list)
+		var button := _button(classifications,entries[0].family_label,choose,"ModuleCategory_" + family)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.toggle_mode = true
+		button.button_group = choices
+		_fit_orientation_control(button,37,66,17,26)
+		if choices.get_pressed_button() == null:
+			button.set_pressed_no_signal(true)
+			choose.call()
+	if rows.is_empty():
+		_wrap(list,"この区画に記録はない",16,MUTED)
+
+func _show_module_family(family: String, entries: Array, title: Label, intro: Label, profile: Label, list: Control) -> void:
+	if title.has_meta("family") and title.get_meta("family") == family:
+		return
+	title.set_meta("family",family)
+	title.text = entries[0].family_label
+	intro.text = MODULE_FAMILY_NOTES.get(family,"同じ系統のモジュールを比較する")
+	var shared_weapon: bool = game.data.get("weapon_families",{}).has(family)
+	var base: Dictionary = game.data.items[entries[0].key]
+	var weapon: bool = base.has("weapon")
+	profile.visible = shared_weapon
+	profile.text = "%s · 成功率 %d%%" % [_module_fixed_note(base),game.weapon_rate(base)] if shared_weapon else ""
+	for child in list.get_children():
+		list.remove_child(child)
+		child.queue_free()
+	_collection_scroller(list).set_deferred("scroll_vertical",0)
+	var header := _row(list,10)
+	header.name = "ModuleComparisonColumns"
+	_module_name_cell(header,"モジュール",MUTED,true)
+	if weapon:
+		_module_comparison_cell(header,"CatalogAttackHeading","攻撃",90,MUTED,true)
+	_module_comparison_cell(header,"CatalogEffectHeading","効果",126 if weapon else 255,MUTED,true)
+	_module_comparison_cell(header,"CatalogCostHeading","コスト",98,MUTED,true)
+	for row: Dictionary in entries:
+		_module_comparison_entry(list,row,weapon,shared_weapon)
+
+func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, shared_weapon: bool) -> void:
+	var entry := _column(list,4)
+	entry.name = "CollectionItem_" + str(row.key).validate_node_name()
+	entry.set_meta("collected",row.collected)
+	var divider := HSeparator.new()
+	var rule := StyleBoxLine.new()
+	rule.color = COLLECTION_DIVIDER
+	divider.add_theme_stylebox_override("separator",rule)
+	entry.add_child(divider)
+	var line := _row(entry,10)
+	var name_cell := _module_name_cell(line,row.title,TEXT if row.collected else Color("#727981"))
+	if not row.collected:
+		return
+	var item: Dictionary = game.data.items[row.key]
+	var note: String = MODULE_ITEM_NOTES.get(row.key,"" if shared_weapon else _module_fixed_note(item))
+	if not note.is_empty():
+		var caption := _wrap(name_cell,note,13,MUTED)
+		caption.name = "CatalogModuleNote"
+		_fit_orientation_control(caption,16,23,13,18)
+	if weapon:
+		_module_comparison_cell(line,"CatalogAttack","%+d" % int(item.value),90,TEXT)
+	var effect := _weapon_effect_value(item) if weapon else _effect_note(item,"",true)
+	_module_comparison_cell(line,"CatalogEffect",effect,126 if weapon else 255,TEXT)
+	_module_comparison_cell(line,"CatalogCost",str(item.cost),98,TEXT)
+
+func _module_name_cell(row: Control, title: String, color: Color, heading := false) -> VBoxContainer:
+	var name_cell := _column(row,0)
+	name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var label := _wrap(name_cell,title,16,color)
+	label.name = "CatalogModuleName"
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fit_orientation_control(label,27,40,14 if heading else 17,21 if heading else 26)
+	return name_cell
+
+func _module_comparison_cell(row: Control, identifier: String, value: String, width: float, color: Color,
+		heading := false) -> void:
+	var label := _wrap(row,value,16,color)
+	label.name = identifier
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.custom_minimum_size.x = width
+	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_fit_orientation_control(label,27,40,14 if heading else 17,21 if heading else 24)
 
 func _condition_catalog_entry(list: Control, row: Dictionary) -> void:
 	var item := PanelContainer.new()
@@ -1095,30 +1201,6 @@ func _select_collection_category(family: String, lists: Dictionary, scroll: Scro
 	scroll.set_deferred("scroll_vertical",0)
 	if reset.is_valid():
 		reset.call()
-
-func _show_module_parameters(parameter: Control, values: Label, fixed: Label, row: Dictionary) -> void:
-	if not row.collected:
-		return
-	# ドロップが固定値の間は、定義の組だけを1行にする。
-	var item: Dictionary = game.data.items[row.key]
-	fixed.text = _module_fixed_note(item)
-	if item.has("weapon"):
-		values.text = "攻撃 %+d · 成功率 %d%% · 効果 %s · コスト %d" % [
-			item.value,game.weapon_rate(item),_weapon_effect_value(item),item.cost]
-	else:
-		values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
-	parameter.show()
-	_fit_module_value_line.call_deferred(values)
-
-func _fit_module_value_line(label: Label) -> void:
-	if not is_instance_valid(label) or label.size.x <= 0.0 or label.text.is_empty():
-		return
-	var font := label.get_theme_font("font")
-	var target := 23 if _screen.size.x < _screen.size.y else 17
-	while target > 10 and font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,target).x > label.size.x:
-		target -= 1
-	if label.get_theme_font_size("font_size") != target:
-		label.add_theme_font_size_override("font_size",target)
 
 func _unit_collection(classifications: Control, list: Control, detail: Control, rows: Array[Dictionary]) -> void:
 	var entries := ButtonGroup.new()
@@ -3911,7 +3993,7 @@ func _theme_button_role(palette: Theme, role: ButtonRole, fill: Color, rim: Colo
 	palette.set_stylebox("hover",variant,_style(fill.lightened(0.025),rim.lightened(0.04),5,1,9))
 	palette.set_stylebox("pressed",variant,_style(fill.darkened(0.12),rim,5,1,9))
 
-func _scroll(parent: Control, initial := 0, unit_catalog := false) -> VBoxContainer:
+func _scroll(parent: Control, initial := 0, card_inset := false, inset_name := "UnitCatalogScrollInset") -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3921,9 +4003,9 @@ func _scroll(parent: Control, initial := 0, unit_catalog := false) -> VBoxContai
 	if initial > 0:
 		scroll.set_deferred("scroll_vertical",initial)
 	var content: Control = scroll
-	if unit_catalog:
+	if card_inset:
 		var margin := MarginContainer.new()
-		margin.name = "UnitCatalogScrollInset"
+		margin.name = inset_name
 		margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for side: String in ["left","top","right","bottom"]:
 			margin.add_theme_constant_override("margin_"+side,10 if side == "right" else 5)

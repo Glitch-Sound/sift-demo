@@ -948,11 +948,19 @@ func _check_collection_menu() -> void:
 		var close := screen.find_child("CloseCollection",true,false) as Button
 		_expect(title != null and title.text == expected_title and close != null
 			and not screen._map_area.can_process(),"アイコンで該当一覧を表示して探索操作を止める")
-		var list := screen.find_child("CollectionList",true,false) as PanelContainer
-		var secondary := "CollectionClassification" if category in ["protocols","triggers"] else "CollectionDetail"
-		var detail := screen.find_child(secondary,true,false) as PanelContainer
-		_expect(list != null and detail != null and list.size.x > 220 and detail.size.x > 220,
-			"一覧と内容の両方に文言が読める幅を確保する")
+		if category == "modules":
+			var classifications := screen.find_child("CollectionClassification",true,false) as PanelContainer
+			var comparison := screen.find_child("ModuleComparisonPane",true,false) as PanelContainer
+			_expect(classifications != null and comparison != null and classifications.size.x >= 160
+				and comparison.size.x > 510 and comparison.global_position.x > classifications.global_position.x
+				and screen.find_child("CollectionDetail",true,false) == null,
+				"分類と比較部分の2ペインにし、比較側に列の幅を取る")
+		else:
+			var list := screen.find_child("CollectionList",true,false) as PanelContainer
+			var secondary := "CollectionClassification" if category in ["protocols","triggers"] else "CollectionDetail"
+			var detail := screen.find_child(secondary,true,false) as PanelContainer
+			_expect(list != null and detail != null and list.size.x > 220 and detail.size.x > 220,
+				"一覧と内容の両方に文言が読める幅を確保する")
 		if category == "triggers":
 			var missing := screen.find_child("CollectionItem_ally_hp_cross_below",true,false) as PanelContainer
 			_expect(missing != null and not missing.get_meta("collected"),"まだ使っていないトリガーは未収集")
@@ -986,11 +994,11 @@ func _check_collection_history() -> void:
 		await _frames()
 		match category:
 			"modules":
-				var kept := screen.find_child("CollectionItem_force",true,false) as Button
-				var started := screen.find_child("CollectionItem_cutter",true,false) as Button
-				var missing := screen.find_child("CollectionItem_phase_lance",true,false) as Button
-				_expect(kept != null and not kept.disabled and started != null and not started.disabled
-					and missing != null and missing.disabled,"初期品と破棄済みの種類は有効で未取得は無効")
+				var started := screen.find_child("CollectionItem_cutter",true,false) as VBoxContainer
+				var missing := screen.find_child("CollectionItem_blade_2",true,false) as VBoxContainer
+				_expect(started != null and started.get_meta("collected") and missing != null
+					and not missing.get_meta("collected") and missing.find_child("CatalogAttack",true,false) == null,
+					"取得済みは初期値を見られ、未取得は名前だけを表示する")
 			"protocols":
 				await _check_condition_catalog()
 			"triggers":
@@ -1024,85 +1032,66 @@ func _check_module_catalog() -> void:
 	weapon["fusion_count"] = 1
 	(screen.find_child("CollectionTool_modules",true,false) as Button).pressed.emit()
 	await _frames()
-	var blades := screen.find_child("ModuleCategory_blade",true,false) as Button
+	var blade := screen.find_child("ModuleCategory_blade",true,false) as Button
 	var drive := screen.find_child("ModuleCategory_drive",true,false) as Button
-	if _expect(blades != null and drive != null,"世界観上の系統を選べる"):
-		var cutter := screen.find_child("CollectionItem_cutter",true,false) as Button
-		var force := screen.find_child("CollectionItem_force",true,false) as Button
-		var precision := screen.find_child("CollectionItem_blade_2",true,false) as Button
-		var scatter := screen.find_child("CollectionItem_scatter",true,false) as Button
-		var mesh := screen.find_child("CollectionItem_mesh",true,false) as Button
-		_expect(blades.text == "刀" and blades.button_pressed and cutter.is_visible_in_tree()
-			and precision.is_visible_in_tree() and precision.disabled and not scatter.is_visible_in_tree()
-			and not mesh.is_visible_in_tree() and not force.is_visible_in_tree(),"同じギアでも刃と投射器、装甲を別の系統にする")
-		_expect(screen.find_child("ModuleCategory_unclassified",true,false) == null,
-			"配信する全モジュールに系統がある")
-		cutter.pressed.emit()
-		await _frames()
-		var list := screen.find_child("CollectionParameterRows",true,false) as VBoxContainer
+	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
+	if _expect(blade != null and drive != null and list != null,"分類を選ぶだけで比較表を表示する"):
+		var fixed := screen.find_child("ModuleFamilyProfile",true,false) as Label
+		var intro := screen.find_child("ModuleFamilyIntro",true,false) as Label
+		var cutter := list.get_node_or_null("CollectionItem_cutter") as VBoxContainer
+		var locked := list.get_node_or_null("CollectionItem_blade_2") as VBoxContainer
 		var base: Dictionary = game.data.items.cutter
-		if _expect(list != null and list.get_child_count() == 1,"ドロップ時の固定値を一覧の1行にする"):
-			var row := list.get_child(0) as PanelContainer
-			var values := row.get_node_or_null("CollectionParameterText") as Label
-			var expected := "攻撃 +%d · 成功率 %d%% · 効果 なし · コスト %d" % [base.value,game.data.combat_modules.weapon_rates.blade,base.cost]
-			var fixed := screen.find_child("CollectionModuleFixed",true,false) as Label
-			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d" % base.weapon.hits,
-				"武器固有の属性、範囲、回数をパラメータの行と分ける")
-			_expect(row.is_visible_in_tree() and values != null and values.text == expected,
-				"説明はなく、ドロップ時の初期パラメータの組だけを表示する")
-			_expect(is_equal_approx(cutter.global_position.y,fixed.global_position.y),"固有情報をモジュール名の1段目に揃える")
-			_expect(is_equal_approx(precision.global_position.y,row.global_position.y),"パラメータの先頭をモジュール名の2段目に揃える: %s" % str([cutter.global_position.y,cutter.size.y,fixed.global_position.y,fixed.size.y,precision.global_position.y,row.global_position.y]))
-			await _capture("module-catalog")
-			drive.pressed.emit()
-			await _frames()
-			var missing := screen.find_child("CollectionItem_clock",true,false) as Button
-			_expect(force.is_visible_in_tree() and not cutter.is_visible_in_tree() and missing.is_visible_in_tree()
-				and missing.disabled and not row.is_visible_in_tree(),"分類を切り替えると前の値を残さない")
-			force.pressed.emit()
-			await _frames()
-			_expect(fixed.text.is_empty() and not values.text.contains("成功率") and not values.text.contains("コスト") and is_equal_approx(missing.global_position.y,row.global_position.y),
-				"固有情報がないモジュールも1段目を空けて、パラメータは2段目に揃える")
+		_expect(blade.text == "刀" and blade.button_pressed and list.get_child_count() == 11
+			and intro != null and not intro.text.is_empty() and fixed != null
+			and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d · 成功率 %d%%" % [base.weapon.hits,game.data.combat_modules.weapon_rates.blade],
+			"分類の説明と共通値の下に同系統だけを並べる")
+		if _expect(cutter != null and locked != null,"名前とパラメータを同じ行に並べる"):
+			var attack := cutter.find_child("CatalogAttack",true,false) as Label
+			var effect := cutter.find_child("CatalogEffect",true,false) as Label
+			var cost := cutter.find_child("CatalogCost",true,false) as Label
+			var note := cutter.find_child("CatalogModuleNote",true,false) as Label
+			_expect(attack != null and attack.text == "%+d" % base.value and effect.text == "なし" and cost.text == str(base.cost)
+				and note != null and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
+				"個体の合成値は使わず、固有の補足は小さく分けて表示する")
+			_expect(not locked.get_meta("collected") and locked.find_child("CatalogAttack",true,false) == null
+				and locked.find_child("CatalogModuleNote",true,false) == null,"未取得は個別の値と補足を出さない")
+		await _capture("module-catalog")
+		drive.pressed.emit()
+		await _frames()
+		var force := list.get_node_or_null("CollectionItem_force") as VBoxContainer
+		var clock := list.get_node_or_null("CollectionItem_clock") as VBoxContainer
+		_expect(force != null and force.get_meta("collected") and clock != null and not clock.get_meta("collected")
+			and list.get_node_or_null("CollectionItem_cutter") == null and not fixed.is_visible_in_tree(),
+			"分類を切り替えても破棄済みの取得履歴を保持し、前の分類の行や共通値を残さない")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
-	# 本番の収集表示で、武器の属性名を確認する。
-	var known: bool = game._collected_modules.has("scatter")
-	game._collected_modules["scatter"] = true
-	screen._render()
-	await _frames()
-	(screen.find_child("ModuleCategory_scattergun",true,false) as Button).pressed.emit()
-	(screen.find_child("CollectionItem_scatter",true,false) as Button).pressed.emit()
-	await _frames()
-	var piercing := screen.find_child("CollectionModuleFixed",true,false) as Label
-	var setup: Dictionary = game.data.items.scatter.weapon
-	_expect(piercing != null and piercing.text == "属性 貫通 · 範囲 横一列 · 回数 %d" % setup.hits,
-		"散弾投射器の属性は貫通と表示する")
-	await _capture("piercing-attribute")
-	if not known:
-		game._collected_modules.erase("scatter")
-	# REQ-061-S01
 	var preview_before: bool = game.developer.show_collections
+	var catalog_before := game.collection_entries("modules")
 	game.developer.show_collections = true
 	screen._render()
 	await _frames()
 	var category := screen.find_child("ModuleCategory_wide_node",true,false) as Button
-	if _expect(category != null and category.text == "広域端末","全件表示でも分類名は名称だけを出す"):
+	if category != null:
 		category.pressed.emit()
 		await _frames()
-		var terminal := screen.find_child("CollectionItem_wide_node_10",true,false) as Button
-		if _expect(terminal != null and terminal.text == "広域端末#10" and not terminal.disabled
-				and terminal.get_parent().get_child_count() == 10,"分類に武器が10点あり武器を選べる"):
-			terminal.pressed.emit()
-			await _frames()
-			var profile := screen.find_child("CollectionModuleFixed",true,false) as Label
-			_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1","武器表示に射程を出さない")
-			var more_power := screen.find_child("CollectionItem_wide_node_9",true,false) as Button
-			more_power.pressed.emit()
-			await _frames()
-			var values := screen.find_child("CollectionParameterText",true,false) as Label
-			_expect(values.text == "攻撃 +%d · 成功率 %d%% · 効果 ウイルス · コスト %d" % [game.data.items.wide_node_9.value,game.data.combat_modules.weapon_rates.wide_node,game.data.items.wide_node_9.cost],"武器を攻撃、成功率、効果、コストの順に表示する")
-			var displayed_width := values.get_theme_font("font").get_string_size(values.text,HORIZONTAL_ALIGNMENT_LEFT,-1,values.get_theme_font_size("font_size")).x
-			_expect(values.get_line_count() == 1 and displayed_width <= values.size.x,"2桁の攻撃と容量も図鑑で1行に収める")
+	var shown := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
+	if _expect(shown != null and shown.get_child_count() == 11,"全件表示で10点の武器を並べる"):
+		var profile := screen.find_child("ModuleFamilyProfile",true,false) as Label
+		_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1 · 成功率 %d%%" % game.data.combat_modules.weapon_rates.wide_node,
+			"属性と範囲、回数、成功率をまとめ、射程は表示しない")
+		var more := shown.get_node("CollectionItem_wide_node_9") as VBoxContainer
+		var last := shown.get_node("CollectionItem_wide_node_10") as VBoxContainer
+		var left := more.find_child("CatalogAttack",true,false) as Label
+		var right := last.find_child("CatalogAttack",true,false) as Label
+		_expect(more.get_meta("collected") and last.get_meta("collected") and left.text == "%+d" % game.data.items.wide_node_9.value
+			and is_equal_approx(left.global_position.x,right.global_position.x)
+			and not is_equal_approx(left.global_position.y,right.global_position.y),"取得済みと全件表示の行では攻撃の列を揃える")
+		(screen.find_child("ModuleCategory_scattergun",true,false) as Button).pressed.emit()
+		await _frames()
+		_expect(profile.text.begins_with("属性 貫通 · 範囲 横一列"),"投射器の属性は貫通と表示する")
+		await _capture("piercing-attribute")
 	game.developer.show_collections = preview_before
+	_expect(game.collection_entries("modules") == catalog_before,"全件表示を切り替えても収集履歴は変わらない")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
 
