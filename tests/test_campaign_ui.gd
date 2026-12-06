@@ -1044,7 +1044,7 @@ func _check_module_catalog() -> void:
 		if _expect(list != null and list.get_child_count() == 1,"ドロップ時の固定値を一覧の1行にする"):
 			var row := list.get_child(0) as PanelContainer
 			var values := row.get_node_or_null("CollectionParameterText") as Label
-			var expected := "命中率 %d%% · 攻撃 +%d · 効果 なし  ·  容量 %d" % [game.data.combat_modules.weapon_rates.blade,base.value,base.cost]
+			var expected := "攻撃 +%d · 成功率 %d%% · 効果 なし · コスト %d" % [base.value,game.data.combat_modules.weapon_rates.blade,base.cost]
 			var fixed := screen.find_child("CollectionModuleFixed",true,false) as Label
 			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d" % base.weapon.hits,
 				"武器固有の属性、範囲、回数をパラメータの行と分ける")
@@ -1060,7 +1060,7 @@ func _check_module_catalog() -> void:
 				and missing.disabled and not row.is_visible_in_tree(),"分類を切り替えると前の値を残さない")
 			force.pressed.emit()
 			await _frames()
-			_expect(fixed.text.is_empty() and not values.text.contains("命中率") and is_equal_approx(missing.global_position.y,row.global_position.y),
+			_expect(fixed.text.is_empty() and not values.text.contains("成功率") and not values.text.contains("コスト") and is_equal_approx(missing.global_position.y,row.global_position.y),
 				"固有情報がないモジュールも1段目を空けて、パラメータは2段目に揃える")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
@@ -1099,7 +1099,7 @@ func _check_module_catalog() -> void:
 			more_power.pressed.emit()
 			await _frames()
 			var values := screen.find_child("CollectionParameterText",true,false) as Label
-			_expect(values.text.begins_with("命中率 %d%% · 攻撃" % int(game.data.combat_modules.weapon_rates.wide_node)),"実戦の基礎命中率を武器パラメータの先頭に出す")
+			_expect(values.text == "攻撃 +%d · 成功率 %d%% · 効果 ウイルス · コスト %d" % [game.data.items.wide_node_9.value,game.data.combat_modules.weapon_rates.wide_node,game.data.items.wide_node_9.cost],"武器を攻撃、成功率、効果、コストの順に表示する")
 			var displayed_width := values.get_theme_font("font").get_string_size(values.text,HORIZONTAL_ALIGNMENT_LEFT,-1,values.get_theme_font_size("font_size")).x
 			_expect(values.get_line_count() == 1 and displayed_width <= values.size.x,"2桁の攻撃と容量も図鑑で1行に収める")
 	game.developer.show_collections = preview_before

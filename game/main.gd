@@ -1102,8 +1102,11 @@ func _show_module_parameters(parameter: Control, values: Label, fixed: Label, ro
 	# ドロップが固定値の間は、定義の組だけを1行にする。
 	var item: Dictionary = game.data.items[row.key]
 	fixed.text = _module_fixed_note(item)
-	var base_accuracy := "命中率 %d%% · " % game.weapon_rate(item) if item.has("weapon") else ""
-	values.text = "%s%s  ·  容量 %d" % [base_accuracy,_effect_note(item,"",true),item.cost]
+	if item.has("weapon"):
+		values.text = "攻撃 %+d · 成功率 %d%% · 効果 %s · コスト %d" % [
+			item.value,game.weapon_rate(item),_weapon_effect_value(item),item.cost]
+	else:
+		values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
 	parameter.show()
 	_fit_module_value_line.call_deferred(values)
 
@@ -2320,6 +2323,12 @@ func _module_kind(item: Dictionary) -> String:
 		return "防具"
 	return "サポート" if item.has("support") else KIND[item.kind]
 
+func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
+	var name := _effect_value(Modules.effect_name(str(item.get("effect",""))),"effect",highlighted)
+	if int(item.get("effect_bonus",0)) > 0:
+		name += _effect_value(" +%d" % item.effect_bonus,"effect_bonus",highlighted)
+	return name
+
 func _effect_note(item: Dictionary, highlighted := "", compact := false) -> String:
 	if item.has("support"):
 		return "効果量 %s" % _effect_value("%+d" % int(item.amount),"amount",highlighted)
@@ -2340,11 +2349,7 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 	var value := _effect_value("+%d" % int(item.value),"value",highlighted)
 	if item.kind == "gear":
 		if item.stat == "power":
-			var effect := str(item.get("effect",""))
-			var effect_name := _effect_value(Modules.effect_name(effect),"effect",highlighted)
-			if int(item.get("effect_bonus",0)) > 0:
-				effect_name += _effect_value(" +%d" % item.effect_bonus,"effect_bonus",highlighted)
-			return "攻撃 %s · 効果 %s" % [value,effect_name]
+			return "攻撃 %s · 効果 %s" % [value,_weapon_effect_value(item,highlighted)]
 		if item.stat == "armor":
 			var resistance := str(item.get("resistance",""))
 			return "防御 %s · 耐性 %s" % [value,Modules.effect_name(resistance)]
@@ -2992,7 +2997,7 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 		var stats := game.stats(owner_key)
 		var control: Dictionary = game.data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 		if item.stat == "power":
-			effect.tooltip_text += "\n命中率 %d%%" % game.weapon_rate(item)
+			effect.tooltip_text += "\n成功率 %d%%" % game.weapon_rate(item)
 			if not str(item.get("effect","")).is_empty():
 				effect.tooltip_text += "\n%sの追加効果発動率 %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):
