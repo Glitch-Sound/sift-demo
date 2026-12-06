@@ -157,7 +157,9 @@ func _check_protocol_options() -> void:
 	threshold.pressed.emit()
 	await _frames()
 	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
-	_expect(scroll.get_child(0).get_child_count() == 10 and game.protocols.sift == original,"10段階を表示し、開閉だけでは設定しない")
+	var ratios := scroll.get_child(0).get_children().map(func(item: Button): return item.text)
+	_expect(ratios == ["5%","10%","15%","20%","25%","30%","35%","40%","45%","50%","55%","60%","65%","70%","75%","80%","85%","90%","95%","100%"] and game.protocols.sift == original,
+		"味方のHP割合を5%刻みで表示し、開閉だけでは設定しない")
 	(screen.find_child("CloseProtocolPicker",true,false) as Button).pressed.emit()
 	test.queue_free()
 	await _frames()

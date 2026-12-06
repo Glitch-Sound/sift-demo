@@ -2242,7 +2242,7 @@ func _test_modern_module_combat() -> void:
 	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 10,"サポートは所定ラウンドで切れ、元の攻撃に戻る")
 
 
-# REQ-012-S02 / REQ-012-S03 / REQ-012-S04
+# REQ-012-S02 / REQ-012-S03 / REQ-012-S04 / REQ-012-S06
 func _test_protocol_expansion() -> void:
 	var config := _data()
 	var game = session_script.new(config,7419)
@@ -2263,7 +2263,12 @@ func _test_protocol_expansion() -> void:
 	battle = combat_script.new(config,[ally],[close],20)
 	_expect(battle.step().kind == "guard","初期のHP条件はちょうど50%では成立しない")
 	ally.lines[0].target = "low:60"
-	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","同じHP条件で設定したしきい値を使う")
+	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","従来のしきい値も引き続き使える")
+	ally.lines[0].target = "low:35"
+	ally.hp = 35
+	_expect(combat_script.new(config,[ally],[close],20).step().kind == "guard","HPが指定した35%と同じなら回復しない")
+	ally.hp = 34
+	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","HPが指定した35%を下回ると回復する")
 	ally.hp = 100
 	ally.lines = [{"target":"enemy_virus_on","action":"gear:1"}]
 	ally.weapon_profiles["gear:1"] = {"rate":100,"reach":3}
