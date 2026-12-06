@@ -1127,20 +1127,27 @@ func _check_crest_families() -> void:
 		_expect(consistent,"GLITCHの3つの図形は120度ごとに同形である")
 		_expect(tomoe.all(func(shape): return not Geometry2D.triangulate_polygon(shape).is_empty()),"三つ巴の全ての輪郭を欠けずに描画できる")
 		var ink_area := 0.0
-		var edge := 0.0
 		for shape: PackedVector2Array in tomoe:
 			var area := 0.0
 			for index in shape.size():
 				area += shape[index].cross(shape[(index+1)%shape.size()])
-				edge = maxf(edge,shape[index].length())
 			ink_area += absf(area)*0.5
 		_expect(ink_area > 1.2 and ink_area < 2.0 and Geometry2D.is_point_in_polygon(Vector2(0,-0.36),tomoe[0]),
 			"三つ巴は細い線でなく丸い頭と尾を持つ")
 		_expect(tomoe.all(func(shape): return not Geometry2D.is_point_in_polygon(Vector2.ZERO,shape))
-			and Geometry2D.intersect_polygons(tomoe[0],tomoe[1]).is_empty(),"巴の中央と巴の間は透明")
+			and Geometry2D.intersect_polygons(tomoe[0],tomoe[1]).is_empty(),"元の巴の形は中心や隣の巴に重ならない")
 		var mark := Crest.new("sift",Crest.Kind.UNIT,Crest.unit_color("sift"),34)
-		_expect(mark.rim_radius-Crest.TOMOE_RIM_WIDTH*0.5 > edge and mark.get("_ink") == Color("#c8c8c8"),
-			"GLITCHは巴から離れた灰白色の円を持つ")
+		var texture: Variant = mark.get("_knockout")
+		if _expect(texture is Texture2D and mark.get("_ink") == Color("#c8c8c8"),"GLITCHは灰白の円から巴を抜いて描く"):
+			var pixels: Image = texture.get_image()
+			var diameter := pixels.get_width()
+			var mid := Vector2.ONE*diameter*0.5
+			var origin := Vector2i(mid)
+			_expect(pixels.get_pixelv(origin).a > 0.99 and pixels.get_pixelv(Vector2i(0,origin.y)).a < 0.01,
+				"反転するのは円内だけで中央は塗る")
+			for lobe in 3:
+				var sample := Vector2(0,-0.36).rotated(TAU*lobe/3.0)
+				_expect(pixels.get_pixelv(Vector2i(mid+sample*diameter*0.5)).a < 0.01,"巴は黒を重ねず透明にする")
 		mark.free()
 	for key: String in screen.game.data.characters:
 		var color := Crest.unit_color(key)

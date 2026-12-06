@@ -20,20 +20,23 @@ const UNIT_COLORS := {
 }
 const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
+# 反転前の円環の内側を、塗りを入れ替える範囲とする。
+const TOMOE_FIELD_RADIUS := 0.88
+const TOMOE_MASK_EDGE := 256
+static var _tomoe_texture: ImageTexture
+
 var polygons: Array
 var _ink: Color
-const TOMOE_RIM_WIDTH := 0.12
-
-var rim_radius := 0.0
-var _outline_width := 1.0
+var _knockout: ImageTexture
 
 ## key は不変の識別子。kind はユニットまたは敵。
 func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	polygons = shape_for(key,kind)
 	_ink = ink
 	if kind == Kind.UNIT and key == "sift":
-		_outline_width = 0.65
-		rim_radius = 0.94
+		if _tomoe_texture == null:
+			_tomoe_texture = ImageTexture.create_from_image(_glitch_knockout_image(polygons))
+		_knockout = _tomoe_texture
 	custom_minimum_size = Vector2(edge,edge)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -118,6 +121,20 @@ static func _glitch_mark() -> Array:
 			lobe.append(start.bezier_interpolate(curve[1],curve[2],curve[3],float(step)/STEPS_PER_CURVE))
 	return _radial_copies(lobe,3,0.0)
 
+static func _glitch_knockout_image(lobes: Array) -> Image:
+	# 単位円に3つの閉じた穴を指定する。穴と円の外は透明のまま。
+	var r := TOMOE_FIELD_RADIUS
+	var path := "M %f 0 A %f %f 0 1 0 %f 0 A %f %f 0 1 0 %f 0 Z" % [r,r,r,-r,r,r,r]
+	for lobe: PackedVector2Array in lobes:
+		path += " M %f %f" % [lobe[0].x,lobe[0].y]
+		for index in range(1,lobe.size()):
+			path += " L %f %f" % [lobe[index].x,lobe[index].y]
+		path += " Z"
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="-1 -1 2 2"><path fill="#fff" fill-rule="evenodd" d="%s"/></svg>' % [TOMOE_MASK_EDGE,TOMOE_MASK_EDGE,path]
+	var mask := Image.new()
+	mask.load_svg_from_string(svg)
+	return mask
+
 static func _radial_copies(points: Array, folds: int, orientation: float) -> Array:
 	var copies: Array = []
 	for branch in folds:
@@ -135,12 +152,13 @@ func _draw() -> void:
 	var radius := minf(center.x,center.y) - 1.5
 	if radius <= 0.0:
 		return
-	if rim_radius > 0.0:
-		draw_arc(center,radius*rim_radius,0.0,TAU,96,_ink,radius*TOMOE_RIM_WIDTH,true)
+	if _knockout != null:
+		draw_texture_rect(_knockout,Rect2(center-Vector2.ONE*radius,Vector2.ONE*radius*2.0),false,_ink)
+		return
 	for polygon: PackedVector2Array in polygons:
 		var path := PackedVector2Array()
 		for point in polygon:
 			path.append(center+point*radius)
 		draw_colored_polygon(path,_ink)
 		path.append(path[0])
-		draw_polyline(path,_ink,_outline_width,true)
+		draw_polyline(path,_ink,1.0,true)
