@@ -29,11 +29,14 @@ const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
 var polygons: Array
 var _ink: Color
+var _outline_width := 1.0
 
 ## key は不変の識別子。kind はユニットまたは敵。
 func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	polygons = shape_for(key,kind)
 	_ink = ink
+	if kind == Kind.UNIT and key == "sift":
+		_outline_width = 0.7
 	custom_minimum_size = Vector2(edge,edge)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -87,20 +90,18 @@ static func _enemy_outline(key: String) -> PackedVector2Array:
 	return shell
 
 static func _glitch_mark() -> Array:
-	# 中央寄りの丸い頭から、右回りの細い尾へつながる輪郭。
-	var profile := [
-		Vector3(0.18,-60,0),Vector3(0.24,-59,23),Vector3(0.31,-54,36),
-		Vector3(0.41,-47,45),Vector3(0.52,-34,48),Vector3(0.62,-17,47),
-		Vector3(0.72,4,43),Vector3(0.81,23,37),Vector3(0.88,42,27),
-		Vector3(0.93,65,10),Vector3(0.96,78,0),
+	# 巴の太い部分は塗らず、回転する細い抜き形だけを描く。
+	var sweep := [
+		Vector2(-0.13,-0.97),Vector2(0.09,-0.935),Vector2(0.28,-0.825),
+		Vector2(0.43,-0.67),Vector2(0.55,-0.46),Vector2(0.59,-0.24),
+		Vector2(0.59,-0.113),Vector2(0.46,-0.152),Vector2(0.32,-0.133),
+		Vector2(0.19,-0.064),Vector2(0.093,0.065),Vector2(0.036,-0.018),
+		Vector2(0.012,-0.058),Vector2(0.14,-0.109),Vector2(0.252,-0.183),
+		Vector2(0.338,-0.29),Vector2(0.386,-0.414),Vector2(0.399,-0.537),
+		Vector2(0.379,-0.657),Vector2(0.3,-0.747),Vector2(0.205,-0.844),
+		Vector2(0.069,-0.915),
 	]
-	var lobe: Array = []
-	for ring: Vector3 in profile:
-		lobe.append(Vector2.from_angle(deg_to_rad(ring.y + ring.z))*ring.x)
-	for index in range(profile.size()-2,0,-1):
-		var ring: Vector3 = profile[index]
-		lobe.append(Vector2.from_angle(deg_to_rad(ring.y - ring.z))*ring.x)
-	return [_rotate(lobe,0.0),_rotate(lobe,TAU/3.0),_rotate(lobe,TAU*2.0/3.0)]
+	return [_rotate(sweep,0.0),_rotate(sweep,TAU/3.0),_rotate(sweep,TAU*2.0/3.0)]
 
 static func _rotate(points: Array, angle: float) -> PackedVector2Array:
 	var transformed := PackedVector2Array()
@@ -117,4 +118,4 @@ func _draw() -> void:
 			path.append(center+point*radius)
 		draw_colored_polygon(path,_ink)
 		path.append(path[0])
-		draw_polyline(path,_ink,1.0,true)
+		draw_polyline(path,_ink,_outline_width,true)

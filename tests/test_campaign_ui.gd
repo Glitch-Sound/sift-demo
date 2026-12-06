@@ -1124,6 +1124,14 @@ func _check_crest_families() -> void:
 				consistent = consistent and tomoe[part][index].distance_to(tomoe[0][index].rotated(TAU*part/3.0)) < 0.001
 		_expect(consistent,"GLITCHの3つの図形は120度ごとに同形である")
 		_expect(tomoe.all(func(shape): return not Geometry2D.triangulate_polygon(shape).is_empty()),"三つ巴の全ての輪郭を欠けずに描画できる")
+		var ink_area := 0.0
+		for shape: PackedVector2Array in tomoe:
+			var area := 0.0
+			for index in shape.size():
+				area += shape[index].cross(shape[(index+1)%shape.size()])
+			ink_area += absf(area)*0.5
+		_expect(ink_area > 0.3 and ink_area < 0.6 and tomoe.all(func(shape): return not Geometry2D.is_point_in_polygon(Vector2.ZERO,shape)),
+			"三つ巴は細い抜き形だけを塗り、中央と太い部分は透明にする")
 	for key: String in screen.game.data.characters:
 		var color := Crest.unit_color(key)
 		var gray_white := minf(color.r,minf(color.g,color.b)) >= 0.72 and maxf(color.r,maxf(color.g,color.b))-minf(color.r,minf(color.g,color.b)) <= 0.02
