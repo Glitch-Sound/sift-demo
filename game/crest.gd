@@ -103,7 +103,24 @@ static func _enemy_mark(key: String) -> Array:
 		EnemyForm.POINTED:
 			arm = [Vector2(root,-width*0.64),Vector2(0.70,-width),Vector2(0.94,0),
 				Vector2(0.70,width),Vector2(root,width*0.64)]
-	return _radial_copies(arm,folds,direction)
+	var mark := _radial_copies(arm,folds,direction)
+	match key:
+		"guard":
+			mark.append(_enemy_hub(folds,direction+PI/folds,0.19))
+		"ai":
+			# 外側の三角の間に菱形を置き、2層が重ならないようにする。
+			var diamond := [Vector2(0.135,0),Vector2(0.258,-0.075),
+				Vector2(0.39,0),Vector2(0.258,0.075)]
+			mark.append_array(_radial_copies(diamond,folds,direction+PI/folds))
+		"inheritance":
+			mark.append(_enemy_hub(folds,direction,0.22))
+	return mark
+
+static func _enemy_hub(folds: int, direction: float, radius: float) -> PackedVector2Array:
+	var hub := PackedVector2Array()
+	for corner in folds:
+		hub.append(Vector2.from_angle(direction+TAU*corner/folds)*radius)
+	return hub
 
 static func _glitch_mark() -> Array:
 	# 丸い頭から外周を回る細い尾まで、1つの閉じた曲線を反復する。

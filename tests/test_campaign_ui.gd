@@ -1113,12 +1113,29 @@ func _check_crest_families() -> void:
 		_expect(not allies.has(_crest_silhouette(shape)) and _crest_is_rotational(shape),"味方の紋は重複しない回転対称図形: "+key)
 		allies.append(_crest_silhouette(shape))
 	var foes := []
+	var simple := 0
+	var centered := 0
+	var layered := 0
 	for key: String in screen.game.data.enemies:
 		var shape := Crest.shape_for(key,Crest.Kind.ENEMY)
 		_expect(shape.size() >= 2 and not allies.has(_crest_silhouette(shape)) and not foes.has(_crest_silhouette(shape)) and _crest_is_rotational(shape)
 			and _crest_has_gaps(shape),
 			"敵種の紋はすき間のある回転対称図形で、味方と重ならない: "+key)
 		foes.append(_crest_silhouette(shape))
+		var inner := 0
+		var center := false
+		for part: PackedVector2Array in shape:
+			if Geometry2D.is_point_in_polygon(Vector2.ZERO,part):
+				center = true
+			elif Array(part).all(func(point: Vector2): return point.length() < 0.5):
+				inner += 1
+		if center:
+			centered += 1
+		elif inner > 1:
+			layered += 1
+		else:
+			simple += 1
+	_expect(centered > 0 and layered > 0 and simple > centered+layered,"敵の紋は簡素なものを多く残し、中心飾りと二重配置を混ぜる")
 	var tomoe := Crest.shape_for("sift",Crest.Kind.UNIT)
 	if _expect(tomoe.size() == 3,"GLITCHは3つの同形で紋を作る"):
 		var consistent := true
@@ -1175,7 +1192,7 @@ func _crest_silhouette(shape: Array) -> PackedByteArray:
 func _crest_has_gaps(shape: Array) -> bool:
 	for first in shape.size():
 		var outline := Geometry2D.offset_polygon(shape[first],0.02)
-		if outline.is_empty() or Geometry2D.is_point_in_polygon(Vector2.ZERO,outline[0]):
+		if outline.is_empty():
 			return false
 		for second in range(first+1,shape.size()):
 			if not Geometry2D.intersect_polygons(outline[0],shape[second]).is_empty():
