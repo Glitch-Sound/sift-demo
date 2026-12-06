@@ -732,7 +732,9 @@ func _show_coach() -> void:
 			target_names = ["RetreatBattle"]
 		else:
 			key = "battle"
-			message = DemoLocale.text("戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる") + "\n" + DemoLocale.text("装甲は有利属性の攻撃か感電・遅延で崩せる")
+			message = DemoLocale.text("戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる")
+			if not game.data.get("campaign",{}).get("field_protection",{}).is_empty():
+				message += "\n" + DemoLocale.text("装甲は有利属性の攻撃か感電・遅延で崩せる")
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or game.completed
