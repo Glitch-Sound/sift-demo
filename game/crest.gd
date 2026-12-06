@@ -3,9 +3,19 @@ extends Control
 
 enum Kind { UNIT, ENEMY }
 
-const NAMESPACE := {Kind.UNIT:"unit",Kind.ENEMY:"enemy"}
+const ENEMY_OUTLINES := {
+	"scout":[4,0.0,0.76,0.88],
+	"runner":[4,PI/4,1.28,0.70],
+	"drone":[6,0.0,0.92,0.73],
+	"guard":[8,PI/8,0.83,0.83],
+	"patrol":[5,PI/2,0.95,0.88],
+	"ai":[3,-PI/2,0.92,0.95],
+	"inheritance":[10,PI/10,0.92,0.92],
+	"sentinel":[5,-PI/2,0.86,0.94],
+	"warden":[6,PI/6,0.82,0.97],
+}
 const UNIT_COLORS := {
-	"sift":Color("#76b9b5"),
+	"sift":Color("#8ccdc7"),
 	"patch":Color("#cea774"),
 	"pulse":Color("#b2a0db"),
 	"prism":Color("#d6a671"),
@@ -34,7 +44,11 @@ static func unit_color(key: String) -> Color:
 
 ## 同じ識別子と種類から単位正方形内の図形を返す。
 static func shape_for(key: String, kind: Kind) -> Array:
-	var bytes := ("SIFT/crest/v1/%s\n%s" % [NAMESPACE[kind],key]).sha256_buffer()
+	if kind == Kind.ENEMY:
+		return [_enemy_outline(key)]
+	if key == "sift":
+		return _glitch_mark()
+	var bytes := ("SIFT/crest/v1/unit\n%s" % key).sha256_buffer()
 	var folds: int = [2,3,4,3,2][bytes[0]%5]
 	var orientation := -PI/2 + (TAU/folds) * float(bytes[1]%4) * 0.25
 	var width := 0.17 + float(bytes[2]%3)*0.04
@@ -49,6 +63,40 @@ static func shape_for(key: String, kind: Kind) -> Array:
 	var hub := [Vector2(-0.15,-0.15),Vector2(0.15,-0.15),Vector2(0.15,0.15),Vector2(-0.15,0.15)]
 	shape.append(_rotate(hub,orientation+PI/4))
 	return shape
+
+static func _enemy_outline(key: String) -> PackedVector2Array:
+	var bytes := key.sha256_buffer()
+	var outline: Array = ENEMY_OUTLINES.get(key,[int(bytes[0]%5)+5,float(bytes[1]%80)*0.01,0.80,0.90])
+	var points := PackedVector2Array()
+	for index in int(outline[0]):
+		var angle := float(outline[1]) + TAU*index/int(outline[0])
+		var radius := 0.68 if key == "inheritance" and index%2 == 1 else 1.0
+		points.append(Vector2(cos(angle)*float(outline[2]),sin(angle)*float(outline[3]))*radius)
+	if key == "inheritance":
+		return points
+	var shell := PackedVector2Array()
+	var slot := int(bytes[0]) % points.size()
+	for index in points.size():
+		var point := points[index]
+		shell.append(point)
+		if index == slot:
+			var next := points[(index+1) % points.size()]
+			var left := point.lerp(next,0.25)
+			var right := point.lerp(next,0.75)
+			shell.append_array(PackedVector2Array([left,left*0.58,right*0.58,right]))
+	return shell
+
+static func _glitch_mark() -> Array:
+	var wing := [Vector2(0.33,-0.09),Vector2(0.56,-0.24),Vector2(0.95,-0.24),
+		Vector2(0.71,-0.03),Vector2(0.85,0.10),Vector2(0.48,0.10)]
+	var mark := [
+		PackedVector2Array([Vector2(0,-0.26),Vector2(0.29,-0.01),Vector2(0.03,0.24),Vector2(-0.24,0.03)]),
+		PackedVector2Array([Vector2(-0.79,-0.67),Vector2(-0.62,-0.75),Vector2(-0.54,-0.57),Vector2(-0.71,-0.49)]),
+		PackedVector2Array([Vector2(0.79,0.67),Vector2(0.62,0.75),Vector2(0.54,0.57),Vector2(0.71,0.49)]),
+	]
+	for angle in [-PI/8,PI*3/8,PI*7/8,PI*11/8]:
+		mark.append(_rotate(wing,angle))
+	return mark
 
 static func _rotate(points: Array, angle: float) -> PackedVector2Array:
 	var transformed := PackedVector2Array()

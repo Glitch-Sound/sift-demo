@@ -629,7 +629,7 @@ func _check_battle_profiles(config: Dictionary) -> void:
 		_expect(role_stays_distinct,"加入からLv50までタイプに沿った基礎能力: "+key)
 		_expect(stat_keys.map(func(stat): return Combat.grown_unit_stat(definition,stat,cap)) == expected[2],
 			"Lv50は役割内で近い基本配分を保つ: "+key)
-	_expect(config.characters.sift.intro == "旧文明のAI技師、認証網が人々を締め出したとき、たまたま検証のため自分の端末の認証を切っており、難を逃れた",
+	_expect(config.characters.sift.intro == "旧文明のAI技師\n人々が締め出された日\nたまたま検証中で\n認証を切っており、\n難を逃れた",
 		"GLITCHの紹介に人間の経歴と偶然の生存を表示する")
 	var cap_fixture := config.duplicate(true)
 	cap_fixture.characters.bulwark.hp = 98

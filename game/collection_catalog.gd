@@ -108,7 +108,6 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 		if joined:
 			row.crest = key
 			row.intro = definition.get("intro",definition.call)
-			row.role = Combat.UNIT_ROLE_NAMES.get(definition.get("role",""),"")
 			row.level = 1
 			row.stats = _base_unit_stats(definition,row.level)
 			if preview:

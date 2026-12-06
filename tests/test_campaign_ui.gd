@@ -1,6 +1,7 @@
 extends SceneTree
 ## 4ブロック版の画面が起動し、表示範囲の地図と進行通知を操作できることを確認する。
 
+const Crest := preload("res://game/crest.gd")
 const Main := preload("res://game/main.gd")
 const Scene := preload("res://game/main.tscn")
 var screen: Main
@@ -37,6 +38,7 @@ func _run() -> void:
 	await _check_collection_preview()
 	await _check_protocol_options()
 	await _check_ally_trigger_options()
+	_check_crest_families()
 	await _check_unit_catalog()
 	await _check_collection_history()
 	await _check_module_catalog()
@@ -1103,6 +1105,19 @@ func _check_condition_catalog() -> void:
 
 # REQ-058-S05
 # REQ-058-S06
+# REQ-024-S04
+func _check_crest_families() -> void:
+	var allies := []
+	for key: String in screen.game.data.characters:
+		allies.append(Crest.shape_for(key,Crest.Kind.UNIT))
+	var foes := []
+	for key: String in screen.game.data.enemies:
+		var shape := Crest.shape_for(key,Crest.Kind.ENEMY)
+		_expect(shape.size() == 1 and not allies.has(shape) and not foes.has(shape),
+			"敵種の紋は別々の一体型輪郭とし、味方と重ならない: "+key)
+		foes.append(shape)
+	_expect(Crest.shape_for("sift",Crest.Kind.UNIT).size() > 5,"GLITCHは多層の専用紋を使う")
+
 func _check_unit_catalog() -> void:
 	var game := screen.game
 	var rows := game.collection_entries("units")
@@ -1129,7 +1144,13 @@ func _check_unit_catalog() -> void:
 		await _frames()
 		_expect(screen.find_child("UnitCatalogCrest",true,false) != null
 			and _text_present("初期ステータス") and _text_present("固有スキル")
-			and _text_present("バランス") and _text_present("旧文明のAI技師"),"味方の図柄、タイプ、人間としての紹介、初期能力とスキルを表示する")
+			and not _text_present("バランス") and _text_present("旧文明のAI技師"),"タイプ名は出さず人間としての紹介を表示する")
+		var intro := screen.find_child("UnitCatalogIntro",true,false) as Label
+		var inset := screen.find_child("UnitCatalogScrollInset",true,false) as MarginContainer
+		_expect(intro != null and intro.text.contains("\n") and intro.get_line_count() == intro.text.split("\n").size()
+			and not intro.text.ends_with("。"),"紹介は意味で区切った行だけを表示する")
+		_expect(inset != null and inset.get_theme_constant("margin_right") >= 8 and inset.get_theme_constant("margin_top") > 0,
+			"スクロールする内容に縦と横の余白を設ける")
 		var stats := screen.find_child("UnitStats",true,false) as VBoxContainer
 		if _expect(stats != null and stats.get_child_count() == 5,"図鑑には5能力の棒グラフを縦に並べる"):
 			for axis: Array in Main.UNIT_STAT_AXES:
@@ -1139,6 +1160,10 @@ func _check_unit_catalog() -> void:
 				_expect(bar != null and bar.value == initial and bar.max_value == 100 and fill != null and fill.bg_color == axis[2],
 					"編成と同じ色の棒に加入時の値を表示する")
 		await _capture("unit-catalog")
+		var resize_handlers: int = screen._screen.resized.get_connections().size()
+		trace.pressed.emit()
+		await _frames()
+		_expect(screen._screen.resized.get_connections().size() == resize_handlers,"紹介を選び直しても消えた詳細のリサイズ処理を残さない")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
 	var fixture = preload("res://game/session.gd").new(game.data,int(game.seed))

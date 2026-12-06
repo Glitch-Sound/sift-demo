@@ -949,29 +949,31 @@ func _collection_panel() -> void:
 		var class_box := _card(panes,PANEL,EDGE,10)
 		class_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		class_box.get_parent().name = "CollectionClassification"
-		class_box.get_parent().size_flags_stretch_ratio = 0.83
+		class_box.get_parent().size_flags_stretch_ratio = 0.73 if is_unit else 0.83
 		_collection_column_title(class_box,"分類")
-		classifications = _scroll(class_box)
+		classifications = _scroll(class_box,0,is_unit)
 	var list_box := _card(panes,PANEL,EDGE,10)
 	list_box.get_parent().name = "CollectionList"
 	list_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if is_condition:
 		list_box.get_parent().size_flags_stretch_ratio = 1.35
+	elif is_unit:
+		list_box.get_parent().size_flags_stretch_ratio = 0.92
 	if classifications != null:
 		_collection_column_title(list_box,"モジュール名" if is_module else ("名称" if is_unit else "条件"))
-	var list := _scroll(list_box)
+	var list := _scroll(list_box,0,is_unit)
 	if is_condition:
 		_classified_collection(classifications,list,rows,"ConditionCategory_",_condition_catalog_entry)
 	else:
 		var detail_box := _card(panes,PANEL,EDGE,10 if classifications != null else 14)
 		detail_box.get_parent().name = "CollectionDetail"
 		detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		detail_box.get_parent().size_flags_stretch_ratio = 1.25
+		detail_box.get_parent().size_flags_stretch_ratio = 1.65 if is_unit else 1.25
 		if is_unit:
 			_collection_column_title(detail_box,"情報")
 		elif is_module:
 			_collection_column_title(detail_box,"パラメータ")
-		var detail := _scroll(detail_box)
+		var detail := _scroll(detail_box,0,is_unit)
 		if is_unit:
 			_unit_collection(classifications,list,detail,rows)
 		elif is_module:
@@ -1065,7 +1067,7 @@ func _classified_collection(classifications: Control, list: Control, rows: Array
 	var categories := ButtonGroup.new()
 	for family: String in lists:
 		var label: String = labels[family]
-		var activate := _select_collection_category.bind(family,lists,list.get_parent(),reset)
+		var activate := _select_collection_category.bind(family,lists,_collection_scroller(list),reset)
 		var button := _button(classifications,label,activate,prefix + family)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.toggle_mode = true
@@ -1074,6 +1076,10 @@ func _classified_collection(classifications: Control, list: Control, rows: Array
 		if categories.get_pressed_button() == null:
 			button.set_pressed_no_signal(true)
 			activate.call()
+
+func _collection_scroller(body: Control) -> ScrollContainer:
+	var parent := body.get_parent()
+	return (parent.get_parent() if parent is MarginContainer else parent) as ScrollContainer
 
 func _select_collection_category(family: String, lists: Dictionary, scroll: ScrollContainer, reset: Callable) -> void:
 	if lists[family].visible:
@@ -1108,7 +1114,7 @@ func _clear_unit_collection(detail: Control) -> void:
 	for child in detail.get_children():
 		detail.remove_child(child)
 		child.queue_free()
-	detail.get_parent().set_deferred("scroll_vertical",0)
+	_collection_scroller(detail).set_deferred("scroll_vertical",0)
 
 func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	if not row.collected:
@@ -1121,9 +1127,7 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fit_orientation_control(title,38,56,19,28)
-	if ally and not str(row.role).is_empty():
-		_unit_collection_text(detail,row.role,false).name = "UnitCatalogRole"
-	_unit_collection_text(detail,row.intro,false)
+	_unit_collection_text(detail,row.intro,false).name = "UnitCatalogIntro"
 	if ally:
 		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
 		_unit_stat_bars(detail,row.stats,true)
@@ -3847,7 +3851,7 @@ func _theme_button_role(palette: Theme, role: ButtonRole, fill: Color, rim: Colo
 	palette.set_stylebox("hover",variant,_style(fill.lightened(0.025),rim.lightened(0.04),5,1,9))
 	palette.set_stylebox("pressed",variant,_style(fill.darkened(0.12),rim,5,1,9))
 
-func _scroll(parent: Control, initial := 0) -> VBoxContainer:
+func _scroll(parent: Control, initial := 0, unit_catalog := false) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3856,7 +3860,16 @@ func _scroll(parent: Control, initial := 0) -> VBoxContainer:
 	parent.add_child(scroll)
 	if initial > 0:
 		scroll.set_deferred("scroll_vertical",initial)
-	var body := _column(scroll,7)
+	var content: Control = scroll
+	if unit_catalog:
+		var margin := MarginContainer.new()
+		margin.name = "UnitCatalogScrollInset"
+		margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for side: String in ["left","top","right","bottom"]:
+			margin.add_theme_constant_override("margin_"+side,10 if side == "right" else 5)
+		scroll.add_child(margin)
+		content = margin
+	var body := _column(content,7)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return body
 
@@ -3974,6 +3987,9 @@ func _fit_orientation_control(control: Control, height: float, tall_height: floa
 		control.custom_minimum_size.y = tall_height if portrait else height
 		control.add_theme_font_size_override("font_size",tall_font if portrait else font)
 	screen.resized.connect(resize)
+	control.tree_exiting.connect(func():
+		if is_instance_valid(screen) and screen.resized.is_connected(resize):
+			screen.resized.disconnect(resize),CONNECT_ONE_SHOT)
 	resize.call()
 
 func _warp_to(point: Vector2i) -> void:

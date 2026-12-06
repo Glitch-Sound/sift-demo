@@ -16,7 +16,6 @@ const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
 const UNIT_STAT_MAX := 100
-const UNIT_ROLE_NAMES := {"balanced":"バランス","tank":"タンク","support":"サポート","attacker":"アタッカー"}
 const DEFAULT_CYB_RULES := {"status_base":78,"support_base":80,"effect_gain":22,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05}
 const UNIT_STAT_KEYS := ["hp","attack","armor","speed","cyb"]
 

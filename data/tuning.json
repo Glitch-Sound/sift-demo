@@ -89,9 +89,9 @@
     "19,2": ["patch_kit"]
   },
   "characters": {
-    "sift":{"name":"GLITCH","call":"AI技師","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"cyb":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"cyb":0.5},"skill":"","intro":"旧文明のAI技師、認証網が人々を締め出したとき、たまたま検証のため自分の端末の認証を切っており、難を逃れた","role":"balanced"},
-    "pulse":{"name":"BURST","call":"生産作業員","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"cyb":3,"growth":{"hp":1.5,"attack":1.5,"armor":0.5,"speed":0.75,"cyb":1},"skill":"surge","intro":"生産ラインの作業員、仕事を早く終えるたび、浮いた時間ではなく次の仕事を与えられた","role":"attacker"},
-    "patch":{"name":"TRIAGE","call":"救急医","starting_weapon":"cutter","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"cyb":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"cyb":1},"skill":"mend","intro":"救急医、助かる見込みの低い患者を受け入れなくなった年に、病院の救命率は過去最高になった","role":"support"}
+    "sift":{"name":"GLITCH","call":"AI技師","cost":4,"skill_cost":0,"hp":24,"attack":2,"armor":1,"speed":7,"cyb":2,"growth":{"hp":2,"attack":1,"armor":0.5,"speed":0.5,"cyb":0.5},"skill":"","intro":"旧文明のAI技師\n人々が締め出された日\nたまたま検証中で\n認証を切っており、\n難を逃れた","role":"balanced"},
+    "pulse":{"name":"BURST","call":"生産作業員","cost":3,"skill_cost":1,"hp":19,"attack":3,"armor":1,"speed":9,"cyb":3,"growth":{"hp":1.5,"attack":1.5,"armor":0.5,"speed":0.75,"cyb":1},"skill":"surge","intro":"生産ラインの作業員\n早く終えるたび、\n空いた時間に\n次の仕事が差し込まれた","role":"attacker"},
+    "patch":{"name":"TRIAGE","call":"救急医","starting_weapon":"cutter","cost":3,"skill_cost":1,"hp":21,"attack":1,"armor":2,"speed":6,"cyb":4,"growth":{"hp":2,"attack":0.5,"armor":1,"speed":0.5,"cyb":1},"skill":"mend","intro":"旧文明の救急医\n救えそうにない患者を\n断り始めた年、\n救命率は過去最高に","role":"support"}
   },
   "skills": {
     "surge": {"name":"過負荷","effect":"attack","power":8,"cost":0},
