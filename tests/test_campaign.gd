@@ -1197,7 +1197,9 @@ func _check_weapon_families(config: Dictionary) -> void:
 	var weapons: Array = config.items.values().filter(func(item): return item.has("weapon"))
 	_expect(families.size() == 16 and weapons.size() == 160,"4属性16分類の武器を10点ずつ定義する")
 	var by_cost := {}
+	var accuracy: Array = []
 	for key: String in families:
+		accuracy.append(int(config.combat_modules.weapon_rates[key]))
 		var definition: Dictionary = families[key]
 		var variants := weapons.filter(func(item): return item.catalog_family == key)
 		_expect(variants.size() == 10 and variants.all(func(item):
@@ -1221,6 +1223,8 @@ func _check_weapon_families(config: Dictionary) -> void:
 			var capacity := int(rates.base)+ceili(expected/float(rates.damage_per_capacity))+effect_cost
 			_expect(int(item.cost) == capacity,"分類の命中率と見込み対象数を含めた基礎容量: "+String(item.name))
 			by_cost.get_or_add(capacity,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
+	if not accuracy.is_empty():
+		_expect(int(accuracy.max())-int(accuracy.min()) >= 20,"安定型と低命中型の基礎命中率を20ポイント以上離す")
 	if not by_cost.is_empty():
 		for capacity in by_cost:
 			var equivalent: Array = by_cost[capacity]

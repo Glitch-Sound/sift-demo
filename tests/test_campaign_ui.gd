@@ -1032,7 +1032,7 @@ func _check_module_catalog() -> void:
 		var precision := screen.find_child("CollectionItem_blade_2",true,false) as Button
 		var scatter := screen.find_child("CollectionItem_scatter",true,false) as Button
 		var mesh := screen.find_child("CollectionItem_mesh",true,false) as Button
-		_expect(blades.text == "刀" and blades.button_pressed and cutter.is_visible_in_tree()
+		_expect(blades.text == "刀 98%" and blades.button_pressed and cutter.is_visible_in_tree()
 			and precision.is_visible_in_tree() and precision.disabled and not scatter.is_visible_in_tree()
 			and not mesh.is_visible_in_tree() and not force.is_visible_in_tree(),"同じギアでも刃と投射器、装甲を別の系統にする")
 		_expect(screen.find_child("ModuleCategory_unclassified",true,false) == null,
@@ -1085,7 +1085,7 @@ func _check_module_catalog() -> void:
 	screen._render()
 	await _frames()
 	var category := screen.find_child("ModuleCategory_wide_node",true,false) as Button
-	if _expect(category != null,"全件表示で最後の武器分類まで選べる"):
+	if _expect(category != null and category.text == "広域端末 79%","全件表示で最後の武器分類まで命中率を比べられる"):
 		category.pressed.emit()
 		await _frames()
 		var terminal := screen.find_child("CollectionItem_wide_node_10",true,false) as Button
