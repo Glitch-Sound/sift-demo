@@ -1191,16 +1191,41 @@ func _check_unit_passives(config: Dictionary) -> void:
 
 
 # REQ-061-S01
+# REQ-061-S04
 func _check_weapon_families(config: Dictionary) -> void:
 	var families: Dictionary = config.get("weapon_families",{})
 	var weapons: Array = config.items.values().filter(func(item): return item.has("weapon"))
-	_expect(families.size() == 16 and weapons.size() == 80,"4属性16分類の武器を5点ずつ定義する")
+	_expect(families.size() == 16 and weapons.size() == 160,"4属性16分類の武器を10点ずつ定義する")
+	var by_cost := {}
 	for key: String in families:
 		var definition: Dictionary = families[key]
 		var variants := weapons.filter(func(item): return item.catalog_family == key)
-		_expect(variants.size() == 5 and variants.all(func(item):
+		_expect(variants.size() == 10 and variants.all(func(item):
 			return not item.weapon.has("reach") and item.weapon.attribute == definition.attribute and item.weapon.pattern == definition.pattern and item.weapon.hits == definition.hits),
 			"分類の属性、範囲と回数が共通し射程を使わない: "+key)
+		var rates: Dictionary = config.campaign.get("weapon_capacity_basis",{})
+		if not _expect(rates.has("damage_per_capacity"),"武器の期待ダメージの換算係数を定義する"):
+			continue
+		for effect: String in ["","burn","shock","virus","delay"]:
+			var pair := variants.filter(func(item): return item.effect == effect)
+			if _expect(pair.size() == 2,"各分類で同じ効果の武器を2点にする: "+key+" "+effect):
+				_expect(absi(int(pair[0].value)-int(pair[1].value)) >= 5
+					and (int(pair[0].value)-int(pair[1].value))*(int(pair[0].cost)-int(pair[1].cost)) > 0,
+					"同じ効果の武器で威力と容量に差がある: "+key+" "+effect)
+		for item: Dictionary in variants:
+			var on_hit := maxf(0.0,float(item.value)+float(rates.attack_margin))*float(definition.hits)
+			var likelihood := float(config.combat_modules.weapon_rates[key])/100.0
+			var targets := 1.0 if definition.pattern.is_empty() else float(rates.strip_targets)
+			var expected := on_hit*likelihood*targets
+			var effect_cost := 0 if String(item.effect).is_empty() else int(rates.effect)
+			var capacity := int(rates.base)+ceili(expected/float(rates.damage_per_capacity))+effect_cost
+			_expect(int(item.cost) == capacity,"分類の命中率と見込み対象数を含めた基礎容量: "+String(item.name))
+			by_cost.get_or_add(capacity,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
+	if not by_cost.is_empty():
+		for capacity in by_cost:
+			var equivalent: Array = by_cost[capacity]
+			_expect(float(equivalent.max())-float(equivalent.min()) <= float(config.campaign.weapon_capacity_basis.damage_per_capacity),
+				"同じ容量の期待性能は容量1段階の幅に収まる: "+str(capacity))
 
 
 # REQ-061-S02

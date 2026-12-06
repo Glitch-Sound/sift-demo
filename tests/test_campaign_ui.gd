@@ -1088,13 +1088,19 @@ func _check_module_catalog() -> void:
 	if _expect(category != null,"全件表示で最後の武器分類まで選べる"):
 		category.pressed.emit()
 		await _frames()
-		var terminal := screen.find_child("CollectionItem_wide_node_5",true,false) as Button
-		if _expect(terminal != null and terminal.text == "広域端末#5" and not terminal.disabled
-				and terminal.get_parent().get_child_count() == 5,"分類に武器が5点あり武器を選べる"):
+		var terminal := screen.find_child("CollectionItem_wide_node_10",true,false) as Button
+		if _expect(terminal != null and terminal.text == "広域端末#10" and not terminal.disabled
+				and terminal.get_parent().get_child_count() == 10,"分類に武器が10点あり武器を選べる"):
 			terminal.pressed.emit()
 			await _frames()
 			var profile := screen.find_child("CollectionModuleFixed",true,false) as Label
 			_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1","武器表示に射程を出さない")
+			var more_power := screen.find_child("CollectionItem_wide_node_9",true,false) as Button
+			more_power.pressed.emit()
+			await _frames()
+			var values := screen.find_child("CollectionParameterText",true,false) as Label
+			var displayed_width := values.get_theme_font("font").get_string_size(values.text,HORIZONTAL_ALIGNMENT_LEFT,-1,values.get_theme_font_size("font_size")).x
+			_expect(values.get_line_count() == 1 and displayed_width <= values.size.x,"2桁の攻撃と容量も図鑑で1行に収める")
 	game.developer.show_collections = preview_before
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()

@@ -990,6 +990,9 @@ func _collection_panel() -> void:
 			var values := _wrap(parameter,"",17,TEXT)
 			values.name = "CollectionParameterText"
 			values.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			values.autowrap_mode = TextServer.AUTOWRAP_OFF
+			values.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			values.resized.connect(_fit_module_value_line.bind(values))
 			_fit_collection_row(parameter,17,27)
 			_fit_orientation_control(values,20,32,17,23)
 			parameter.hide()
@@ -1099,6 +1102,17 @@ func _show_module_parameters(parameter: Control, values: Label, fixed: Label, ro
 	fixed.text = _module_fixed_note(item)
 	values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
 	parameter.show()
+	_fit_module_value_line.call_deferred(values)
+
+func _fit_module_value_line(label: Label) -> void:
+	if not is_instance_valid(label) or label.size.x <= 0.0 or label.text.is_empty():
+		return
+	var font := label.get_theme_font("font")
+	var target := 23 if _screen.size.x < _screen.size.y else 17
+	while target > 10 and font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,target).x > label.size.x:
+		target -= 1
+	if label.get_theme_font_size("font_size") != target:
+		label.add_theme_font_size_override("font_size",target)
 
 func _unit_collection(classifications: Control, list: Control, detail: Control, rows: Array[Dictionary]) -> void:
 	var entries := ButtonGroup.new()
