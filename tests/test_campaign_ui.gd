@@ -633,14 +633,50 @@ func _check_map_coach_rebuild() -> void:
 	await _frames()
 
 
+func _open_developer_from_gauge(touch := false) -> void:
+	var gauge := screen.find_child("CapacityGauge",true,false) as Control
+	var press: InputEvent
+	if touch:
+		press = InputEventScreenTouch.new()
+	else:
+		press = InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+	press.position = gauge.get_global_rect().get_center()
+	press.pressed = true
+	root.push_input(press,true)
+	screen._update_developer_hold(Main.DEVELOPER_HOLD_SECONDS)
+	press.pressed = false
+	root.push_input(press,true)
+	await _frames()
+
 # REQ-054-S01, REQ-054-S02
 func _check_developer_controls() -> void:
-	var icon := screen.find_child("DeveloperTools",true,false) as Button
-	var back := screen.find_child("Return",true,false) as Button
-	if not _expect(icon != null and icon.get_global_rect().position.y > back.get_global_rect().position.y,"探索の左下に管理者アイコンを表示する"):
+	var gauge := screen.find_child("CapacityGauge",true,false) as Control
+	if not _expect(gauge != null and screen.find_child("DeveloperTools",true,false) == null,"総容量グラフを表示し管理者アイコンは置かない"):
 		return
-	icon.pressed.emit()
-	await _frames()
+	var point := gauge.get_global_rect().get_center()
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.position = point
+	mouse.pressed = true
+	root.push_input(mouse,true)
+	screen._update_developer_hold(Main.DEVELOPER_HOLD_SECONDS*0.5)
+	mouse.pressed = false
+	root.push_input(mouse,true)
+	screen._update_developer_hold(Main.DEVELOPER_HOLD_SECONDS)
+	_expect(not screen._developer_open,"短いクリックでは開かない")
+	var finger := InputEventScreenTouch.new()
+	finger.position = point
+	finger.pressed = true
+	root.push_input(finger,true)
+	var drag := InputEventScreenDrag.new()
+	drag.position = point+Vector2(20,0)
+	root.push_input(drag,true)
+	screen._update_developer_hold(Main.DEVELOPER_HOLD_SECONDS)
+	_expect(not screen._developer_open,"指を動かすと長押しを取り消す")
+	finger.pressed = false
+	root.push_input(finger,true)
+	await _open_developer_from_gauge(true)
 	var keys := ["reveal_map","warp","skip_battle","free_energy","protect_reserves","show_collections"]
 	for key in keys:
 		var toggle := screen.find_child("DeveloperToggle_" + key,true,false) as CheckButton
@@ -658,9 +694,7 @@ func _check_developer_controls() -> void:
 		"未踏表示を有効にしても専用の全体図は出さない")
 	_expect(screen.game.map_visible(Vector2i(30,20)) and not screen.game.discovered.has(Vector2i(30,20)),
 		"通常の探索地図で未踏を一時表示し、探索済みにはしない")
-	icon = screen.find_child("DeveloperTools",true,false) as Button
-	icon.pressed.emit()
-	await _frames()
+	await _open_developer_from_gauge()
 	reveal = screen.find_child("DeveloperToggle_reveal_map",true,false) as CheckButton
 	_expect(reveal.button_pressed,"開き直してもプレイ中の設定を保つ")
 	var warp := screen.find_child("DeveloperToggle_warp",true,false) as CheckButton
@@ -935,13 +969,12 @@ func _check_collection_menu() -> void:
 	var power := game.maintenance
 	var menu := screen.find_child("CollectionTools",true,false) as Control
 	var line := screen.find_child("CollectionDivider",true,false) as Control
-	var admin := screen.find_child("DeveloperTools",true,false) as Button
-	if not _expect(menu != null and line != null and admin != null,"収集メニューと区切りがあり管理者アイコンも残る"):
+	var manual := screen.find_child("DemoManual",true,false) as Button
+	if not _expect(menu != null and line != null and manual != null,"収集メニューと区切りを表示する"):
 		return
 	_expect(is_equal_approx(line.size.x,menu.size.x*0.7)
 		and line.get_global_rect().end.y <= menu.global_position.y
-		and menu.get_global_rect().end.y <= admin.global_position.y
-		and admin.get_index() == admin.get_parent().get_child_count()-3,"区切りは70%で収集と管理者を上下に並べる")
+		and menu.get_global_rect().end.y <= manual.global_position.y,"区切りは70%で収集とマニュアルを上下に並べる")
 	for category in ["modules","protocols","triggers","logs","units"]:
 		var entry := screen.find_child("CollectionTool_" + category,true,false) as Button
 		if not _expect(entry != null and not entry.disabled and entry.icon != null,"対応する収集アイコンに到達できる"):
@@ -1461,8 +1494,7 @@ func _check_collection_preview() -> void:
 	var categories := ["units","modules","protocols","triggers","logs"]
 	for category in categories:
 		before[category] = game.collection_entries(category)
-	(screen.find_child("DeveloperTools",true,false) as Button).pressed.emit()
-	await _frames()
+	await _open_developer_from_gauge()
 	var toggle := screen.find_child("DeveloperToggle_show_collections",true,false) as CheckButton
 	if not _expect(toggle != null and not toggle.button_pressed,"図鑑の全表示は初期オフで個別に変更できる"):
 		(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
@@ -1510,8 +1542,7 @@ func _check_collection_preview() -> void:
 		(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 		await _frames()
 		_expect(game.collection_entries(category) == known,"図鑑の取得状況を変えない: "+category)
-	(screen.find_child("DeveloperTools",true,false) as Button).pressed.emit()
-	await _frames()
+	await _open_developer_from_gauge()
 	(screen.find_child("DeveloperToggle_show_collections",true,false) as CheckButton).button_pressed = false
 	(screen.find_child("CloseDeveloperTools",true,false) as Button).pressed.emit()
 	await _frames()

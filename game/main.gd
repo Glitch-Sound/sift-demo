@@ -169,6 +169,10 @@ const TILE_SYMBOL_EDGE := 22
 const FIELD_SIDEBAR_WIDTH := 250.0
 const FIELD_SIDEBAR_MAX_WIDTH := 320.0
 const FIELD_TOOLS_WIDTH := 50.0
+const DEVELOPER_HOLD_SECONDS := 0.65
+const DEVELOPER_HOLD_SLOP := 10.0
+const DEVELOPER_MOUSE_POINTER := -1
+const DEVELOPER_NO_POINTER := -2
 const SILENT_TOOL_FOCUS := &"silent_tool_focus"
 const FIELD_FOOTER_HEIGHT := 38.0
 const COMPUTE_LABEL_GAP := 24.0
@@ -224,6 +228,10 @@ var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
 var _developer_open := false
+var _capacity_gauge: Control
+var _developer_pointer := DEVELOPER_NO_POINTER
+var _developer_press_origin := Vector2.ZERO
+var _developer_hold_elapsed := 0.0
 var _collection_open := ""
 var _block_intro := {}
 var _roster_scroll := 0
@@ -283,6 +291,7 @@ func _ready() -> void:
 
 func _configure_window() -> void:
 	var window := get_window()
+	window.focus_exited.connect(_cancel_developer_hold)
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	if DisplayServer.get_name() == "headless" or window.is_embedded():
 		return
@@ -297,6 +306,7 @@ func _enter_fullscreen() -> void:
 	get_window().mode = Window.MODE_FULLSCREEN
 
 func _process(delta: float) -> void:
+	_update_developer_hold(delta)
 	if is_instance_valid(_coach_overlay):
 		return
 	if game == null or game.combat == null or _paused:
@@ -313,7 +323,8 @@ func _input(event: InputEvent) -> void:
 	if _handle_protocol_picker(event):
 		get_viewport().set_input_as_handled()
 		return
-	if _handle_map_input(event):
+	var map_handled := _handle_map_input(event)
+	if _handle_developer_hold(event) or map_handled:
 		get_viewport().set_input_as_handled()
 		return
 	if not event is InputEventKey or not event.pressed or event.echo or game == null:
@@ -492,6 +503,8 @@ func _step_battle() -> void:
 	_render()
 
 func _render() -> void:
+	_cancel_developer_hold()
+	_capacity_gauge = null
 	if game != null and game.data.has("campaign"):
 		_metrics.observe(game.campaign_stage,game.completed and not game.ending.is_empty(),_metrics_enabled,game._metrics_assisted)
 	_close_protocol_picker(false)
@@ -947,11 +960,6 @@ func _field_tools(parent: Control) -> void:
 	var space := Control.new()
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sidebar.add_child(space)
-	var developer := _field_tool(sidebar,"DeveloperTools",DemoLocale.text("開発者モード"),"construction",func():
-		_developer_open = true
-		_render(),finished)
-	if game.developer.values().has(true):
-		developer.add_theme_color_override("icon_normal_color",LIME)
 	_field_tool(sidebar,"DemoManual",_settings_text("マニュアル","Manual"),"",_open_manual,"")
 	_field_tool(sidebar,"DemoSettings",_settings_text("設定","Settings"),"settings-2",_open_settings,"")
 
@@ -1405,6 +1413,7 @@ func _resource_readings(parent: Control) -> void:
 	var storage := [game.reserve_count(),game.reserve_limit()]
 	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage)
 	ring.name = "CapacityGauge"
+	_capacity_gauge = ring
 	parent.add_child(ring)
 	_capacity_legend(parent,budget,amounts,energy)
 	_compute_readings(parent)
@@ -4383,12 +4392,70 @@ func _commit_load() -> void:
 		restored.notice = _settings_text("一部の再開情報を現在のデモに合わせて調整した","Some resume details were adjusted for this version")
 	_start(restored)
 
+func _can_hold_capacity_gauge() -> bool:
+	return game != null and not game.completed and is_instance_valid(_capacity_gauge) and _capacity_gauge.can_process() and not is_instance_valid(_coach_overlay)
+
+func _capacity_gauge_contains(point: Vector2) -> bool:
+	var bounds := _capacity_gauge.get_global_rect()
+	return point.distance_to(bounds.get_center()) <= minf(bounds.size.x,bounds.size.y)*0.46
+
+func _cancel_developer_hold() -> void:
+	_developer_pointer = DEVELOPER_NO_POINTER
+	_developer_hold_elapsed = 0.0
+
+func _handle_developer_hold(event: InputEvent) -> bool:
+	if not _can_hold_capacity_gauge():
+		_cancel_developer_hold()
+		return false
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			if _active_touches.size() != 1 or _developer_pointer != DEVELOPER_NO_POINTER:
+				_cancel_developer_hold()
+				return false
+			return _begin_developer_hold(event.index,event.position)
+		if _developer_pointer == event.index:
+			_cancel_developer_hold()
+			return true
+	elif event is InputEventScreenDrag and _developer_pointer == event.index:
+		_check_developer_hold_motion(event.position)
+		return true
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and _active_touches.is_empty():
+			return _begin_developer_hold(DEVELOPER_MOUSE_POINTER,event.position)
+		if not event.pressed and _developer_pointer == DEVELOPER_MOUSE_POINTER:
+			_cancel_developer_hold()
+			return true
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and _developer_pointer == DEVELOPER_MOUSE_POINTER:
+		_check_developer_hold_motion(event.position)
+	# A hidden input must not change normal clicks or gestures away from the graph.
+	return false
+
+func _begin_developer_hold(pointer: int, point: Vector2) -> bool:
+	if _developer_pointer != DEVELOPER_NO_POINTER or not _capacity_gauge_contains(point):
+		return false
+	_developer_pointer = pointer
+	_developer_press_origin = point
+	_developer_hold_elapsed = 0.0
+	return true
+
+func _check_developer_hold_motion(point: Vector2) -> void:
+	if point.distance_to(_developer_press_origin) > DEVELOPER_HOLD_SLOP or not _capacity_gauge_contains(point):
+		_cancel_developer_hold()
+
+func _update_developer_hold(delta: float) -> void:
+	if _developer_pointer == DEVELOPER_NO_POINTER:
+		return
+	if not _can_hold_capacity_gauge():
+		_cancel_developer_hold()
+		return
+	_developer_hold_elapsed += delta
+	if _developer_hold_elapsed >= DEVELOPER_HOLD_SECONDS:
+		_developer_open = true
+		_render()
+
 func _close_developer_layer() -> void:
 	_developer_open = false
 	_render()
-	var button := _screen.find_child("DeveloperTools",true,false) as Button
-	if button != null and not button.disabled:
-		button.grab_focus()
 
 func _developer_panel() -> void:
 	var panel := _overlay(460,0)

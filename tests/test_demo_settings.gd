@@ -54,12 +54,11 @@ func _run() -> void:
 		return
 	# REQ-064-S02
 	var settings := _button("DemoSettings")
-	var developer := _button("DeveloperTools")
 	var manual := _button("DemoManual")
-	_expect(settings != null and developer != null and manual != null and manual.icon != null
-		and settings.get_parent() == manual.get_parent() and manual.get_parent() == developer.get_parent()
-		and manual.get_index() == developer.get_index()+1 and settings.get_index() == manual.get_index()+1
-		and settings.get_index() == settings.get_parent().get_child_count()-1,"管理者、マニュアル、設定の順に並ぶ")
+	_expect(settings != null and manual != null and manual.icon != null
+		and _button("DeveloperTools") == null and settings.get_parent() == manual.get_parent()
+		and settings.get_index() == manual.get_index()+1
+		and settings.get_index() == settings.get_parent().get_child_count()-1,"マニュアル、設定の順に並び管理者アイコンは置かない")
 	var game := screen.game
 	var before := Saves.signature(game)
 	var opened: Array[bool] = []
