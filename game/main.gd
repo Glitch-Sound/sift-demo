@@ -37,7 +37,7 @@ const DEVELOPER_OPTIONS := {
 	"skip_battle":["戦闘スキップ","演出を省略し、報酬と進行は通常どおり確認"],
 	"free_energy":["エネルギー消費なし","移動・回復・合成・復元の消費を免除"],
 	"protect_reserves":["演算資源の不足ペナルティなし","取込と残周期は維持し、予備品の喪失を免除"],
-	"show_collections":["収集図鑑をすべて表示","取得の記録を変えずに未取得の情報も確認"],
+	"show_collections":["収集図鑑をすべて表示","取得の記録を変えず、編成でも全条件を選べる"],
 }
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const STORY_EDGE_ALPHA := 0.68
@@ -908,6 +908,8 @@ func _collection_panel() -> void:
 	var preview: bool = game.developer.show_collections
 	var actual := game.collection_entries(_collection_open)
 	var rows := game.collection_entries(_collection_open,true) if preview else actual
+	if _collection_open == "protocols" and not preview:
+		rows = actual.filter(func(row): return row.collected)
 	var panel := _overlay(890,600)
 	panel.get_parent().name = "CollectionPanel"
 	var heading := _row(panel,12)
@@ -919,7 +921,7 @@ func _collection_panel() -> void:
 	var obtained := actual.filter(func(row): return row.collected).size()
 	if preview:
 		_fit_orientation_control(_label(heading,"全件表示",14,AMBER),36,68,14,24)
-	var count := _label(heading,"%d / %d" % [obtained,rows.size()],18,LIME)
+	var count := _label(heading,"%d / %d" % [obtained,actual.size()],18,LIME)
 	count.name = "CollectionCount"
 	_fit_orientation_control(count,36,68,18,34)
 	var guidance := _wrap(panel,info[2],16,MUTED)
@@ -3047,12 +3049,9 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, action_keys: Array, action_labels: Array) -> void:
 	var row := _row(parent,6)
 	_label(row,"%02d" % (index+1),14,ACCENT)
-	var unlocked := {}
-	for entry: Dictionary in game.collection_entries("protocols"):
-		unlocked[entry.key] = bool(entry.collected)
 	var current_key := Targets.key_for(line.target)
 	var targets := Targets.START + Targets.definitions().keys().filter(func(key):
-		return key not in Targets.START and (unlocked[key] or Targets.SPECIAL.has(key) or key == current_key))
+		return key not in Targets.START and game.protocol_target_visible(key))
 	var unavailable_targets := []
 	var names := []
 	for key: String in targets:
@@ -3063,7 +3062,7 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 			if not required.is_empty():
 				name += "（%sモジュールが必要）" % required
 			else:
-				name += "（対応モジュールなし）" if unlocked[key] else "（未取得）"
+				name += "（対応モジュールなし）"
 		names.append(name)
 	var unavailable: String = "" if action_keys.has(line.action) else line.action
 	if not unavailable.is_empty():
@@ -3087,7 +3086,7 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 			var skill: Dictionary = game.data.skills.get(str(key).trim_prefix("skill:"),{}) if str(key).begins_with("skill:") else {}
 			if skill.get("effect","") == "revive":
 				next = "ally_down"
-			elif (Targets.SPECIAL.has(current_key) or current_key == "weapon_weak") and game.protocol_action_for(_member,next,key) != key:
+			elif not game.protocol_target_visible(next) or (not game.developer.show_collections and (Targets.SPECIAL.has(current_key) or current_key == "weapon_weak") and game.protocol_action_for(_member,next,key) != key):
 				var is_heal: bool = key == "heal" or (str(key).begins_with("skill:") and game.data.skills.get(str(key).trim_prefix("skill:"),{}).get("effect") in ["heal","revive"])
 				next = "low" if is_heal else ("self" if key == "guard" else "enemy")
 			_act(game.set_line.bind(_member,index,next,key)),
@@ -3109,6 +3108,8 @@ func _option(parent: Control, keys: Array, names: Array, selected: String, actio
 	field.select(selected_index)
 	if selected_index >= 0:
 		field.tooltip_text = names[selected_index]
+	elif identifier.begins_with("Target_"):
+		field.text = "対象を選ぶ"
 	field.item_selected.connect(func(index: int): action.call(keys[index]))
 	parent.add_child(field)
 

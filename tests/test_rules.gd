@@ -89,6 +89,7 @@ func _run() -> void:
 	_test_action_miss()
 	_test_action_effect()
 	_test_protocol_expansion()
+	_test_protocol_preview_mode()
 	_test_modern_module_combat()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
@@ -2314,3 +2315,22 @@ func _test_protocol_expansion() -> void:
 	var row_action: String = starter.protocol_action_for("sift","enemy_row","gear:1")
 	_expect(not row_action.is_empty() and starter.set_line("sift",0,"enemy_row",row_action)
 		and not starter.set_line("sift",0,"enemy_column",row_action),"採用した列の向きに合う条件だけ使える")
+
+
+# REQ-012-S05
+func _test_protocol_preview_mode() -> void:
+	var game = _session()
+	var before: Array = game.collection_entries("protocols")
+	game.developer.show_collections = true
+	_expect(game.set_line("sift",0,"enemy_row","gear:1")
+		and game.set_line("sift",0,"enemy_column","gear:1")
+		and game.set_line("sift",0,"ally_down","gear:1")
+		and game.collection_entries("protocols") == before,"管理者は未取得の列攻撃や蘇生を設定でき、取得数を変えない")
+	game.start_battle(["scout"],false)
+	_expect(game.combat.step().kind == "pass","対応モジュールは管理者でも必要")
+	game.combat = null
+	_expect(game.set_line("sift",0,"enemy_far","gear:1"),"管理者は未取得の通常条件も設定できる")
+	game.developer.show_collections = false
+	game.start_battle(["scout"],false)
+	_expect(game.combat.step().kind == "pass" and game.protocols.sift[0].target == "enemy_far",
+		"全件表示を止めると未取得の行を飛ばすが試験設定は残す")

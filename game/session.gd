@@ -834,8 +834,8 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 		return _reject("プロトコルの行数上限に達した")
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
 	var target_key := Targets.key_for(target)
-	if not _collected_protocols.has(target_key) or (not unchanged_action and not actions_from_stats(values).has(action)) \
-			or not _target_action_valid(target,action,values):
+	if not protocol_target_visible(target_key) or (not unchanged_action and not actions_from_stats(values).has(action)) \
+			or (not developer.show_collections and not _target_action_valid(target,action,values)):
 		return _reject("対象または行動を設定できない")
 	var line := {"target":target,"action":action}
 	if index == lines.size():
@@ -845,10 +845,15 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 	notice = ""
 	return true
 
+## 取得済みか、全件表示で有効な対象条件を判定する。
+func protocol_target_visible(target: String) -> bool:
+	var key := Targets.key_for(target)
+	return Targets.definitions().has(key) and (developer.show_collections or _collected_protocols.has(key))
+
 ## 取得と採用状態を考慮し、対象を使える行動を選ぶ。
 func protocol_action_for(character: String, target: String, preferred: String) -> String:
 	var key := Targets.key_for(target)
-	if not _collected_protocols.has(key):
+	if not protocol_target_visible(key):
 		return ""
 	if not Targets.SPECIAL.has(key) and key != "weapon_weak":
 		return preferred
@@ -858,7 +863,7 @@ func protocol_action_for(character: String, target: String, preferred: String) -
 	for action: String in actions_from_stats(values):
 		if _target_action_valid(target,action,values):
 			return action
-	return ""
+	return preferred if developer.show_collections else ""
 
 func _target_action_valid(target: String, action: String, values: Dictionary) -> bool:
 	var key := Targets.key_for(target)
@@ -1223,7 +1228,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"key":character,"name":values.name,"hp":hp[character],"max_hp":values.hp,"row":index,
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
-			"skills":values.skills,"lines":protocols[character],"triggers":triggers[character],
+			"skills":values.skills,"lines":_combat_protocols(character),"triggers":triggers[character],
 			"cyb":values.cyb,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
 			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
@@ -1278,6 +1283,11 @@ func step_battle() -> Dictionary:
 	if not combat.result.is_empty():
 		_settle_battle()
 	return event
+
+func _combat_protocols(character: String) -> Array:
+	# 行番号を変えず、管理者用の未取得行だけを不成立にする。
+	return protocols[character].map(func(line: Dictionary) -> Dictionary:
+		return line if protocol_target_visible(line.target) else {"target":"","action":line.action})
 
 func _init_character(character: String) -> void:
 	_levels[character] = 1

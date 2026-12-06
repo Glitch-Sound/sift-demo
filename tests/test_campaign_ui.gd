@@ -126,7 +126,7 @@ func _check_failed_support_log() -> void:
 	_expect(result != null and result.text == "失敗","サポートの不発も効果量のない失敗として表示する")
 	container.queue_free()
 
-# REQ-012-S04
+# REQ-012-S04 / REQ-012-S05
 func _check_protocol_options() -> void:
 	var test := VBoxContainer.new()
 	screen.add_child(test)
@@ -140,9 +140,24 @@ func _check_protocol_options() -> void:
 		for index in targets.item_count:
 			if not targets.is_item_disabled(index):
 				enabled.append(targets.get_item_text(index))
-		_expect(enabled == ["最も近い敵","HP 50% 未満の味方","自身"] and targets.item_count == 6 and threshold.item_count == 10 and threshold.get_item_text(threshold.selected) == "50%",
-			"最初の有効な対象は3種類のみ、列攻撃と蘇生は非活性")
+		_expect(enabled == ["最も近い敵","HP 50% 未満の味方","自身"] and targets.item_count == 3 and threshold.item_count == 10 and threshold.get_item_text(threshold.selected) == "50%",
+			"最初の有効な対象は3種類のみ、未取得は表示しない")
 	test.queue_free()
+	await _frames()
+	game.developer.show_collections = true
+	var preview := VBoxContainer.new()
+	screen.add_child(preview)
+	screen._protocol_row(preview,0,{"target":"enemy_row","action":"gear:1"},1,actions,actions)
+	targets = preview.find_child("Target_0",true,false) as OptionButton
+	if _expect(targets != null and targets.item_count == game.collection_entries("protocols").size(),
+			"管理者の編成に全条件が並ぶ"):
+		var disabled := false
+		for index in targets.item_count:
+			disabled = disabled or targets.is_item_disabled(index)
+		_expect(not disabled and targets.get_item_text(targets.selected) == "横に並んだ敵",
+			"対応モジュールがない未取得条件も管理者の編成で選べる")
+	game.developer.show_collections = false
+	preview.queue_free()
 	await _frames()
 
 # REQ-048-S02
@@ -975,7 +990,7 @@ func _check_condition_catalog() -> void:
 	var ally := screen.find_child("CollectionItem_low",true,false) as PanelContainer
 	_expect(enemy.text == "敵：配置" and nearest.get_child(0).text == "最も近い" and nearest.get_meta("collected")
 		and nearest.is_visible_in_tree() and not mode.is_visible_in_tree()
-		and ally.get_meta("collected") and screen.find_child("CollectionDetail",true,false) == null,
+		and ally.get_meta("collected") and screen.find_child("CollectionItem_enemy_row",true,false) == null and screen.find_child("CollectionDetail",true,false) == null,
 		"敵の距離と条件だけを表示する")
 	own.pressed.emit()
 	await _frames()
