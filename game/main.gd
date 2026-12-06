@@ -2692,7 +2692,7 @@ func _unit_formation() -> void:
 	var shell := panel.get_parent() as PanelContainer
 	shell.name = "UnitFormationPanel"
 	if portrait:
-		shell.custom_minimum_size = Vector2(1040,1250)
+		shell.custom_minimum_size = Vector2(1040,1080)
 		shell.add_theme_stylebox_override("panel",_style(LIFT,DIALOG_EDGE,14,1,48))
 		panel.add_theme_constant_override("separation",28)
 	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
@@ -2700,11 +2700,18 @@ func _unit_formation() -> void:
 	var hint := _label(panel,DemoLocale.text("ユニットを選んで配置を変更") if _formation_selected.is_empty() else DemoLocale.text("光るマスへ移動／別のユニットと入れ替え"),(14 if portrait else 16) * zoom,MUTED)
 	hint.name = "FormationHint"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if game.data.has("weapon_families"):
+		var ranks := _wrap(panel,DemoLocale.text("後衛：左寄せ　前衛：右寄せ") + "\n"
+			+ DemoLocale.text("後衛の武器ダメージ −%d%%") % Formation.ALLY_REAR_WEAPON_PENALTY + "\n"
+			+ DemoLocale.text("前衛が生存中、後衛への単体攻撃ダメージ −%d%%") % Formation.ALLY_REAR_COVER_REDUCTION,
+			13 * zoom,MUTED)
+		ranks.name = "FormationRankHint"
+		ranks.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var stage := CenterContainer.new()
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(stage)
 	var board := _card(stage,PANEL,EDGE,8)
-	var edge := EDIT_FORMATION_EDGE * zoom
+	var edge := 110 if portrait else EDIT_FORMATION_EDGE
 	var grid := _formation_grid(board,Formation.ALLY_SIZE,edge,"UnitFormationGrid")
 	var field := grid.get_parent() as Control
 	var pitch := edge + BATTLE_CELL_GAP

@@ -569,10 +569,10 @@
   ],
   "sites": [
     {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":98,"attack":39,"armor":44,"speed":49,"cyb":23},"xp_bonus":18},
-    {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":87,"attack":51,"armor":60,"speed":21,"cyb":67},"xp_bonus":32},
+    {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":82,"attack":51,"armor":60,"speed":21,"cyb":67},"xp_bonus":32},
     {"at":[50,76],"name":"配給統制AI","kind":"relay","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":102,"attack":67,"armor":69,"speed":61,"cyb":26},"xp_bonus":40},
-    {"at":[24,74],"name":"文明維持AI","kind":"probe","attack_attribute":"bullet","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":99,"attack":73,"armor":64,"speed":67,"cyb":77},"xp_bonus":620},
-    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":150,"attack":83,"armor":85,"speed":47,"cyb":86},"xp_bonus":0},
+    {"at":[24,74],"name":"文明維持AI","kind":"probe","attack_attribute":"bullet","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":93,"attack":73,"armor":64,"speed":67,"cyb":77},"xp_bonus":620},
+    {"at":[8,90],"name":"継承システム","kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":144,"attack":83,"armor":85,"speed":47,"cyb":86},"xp_bonus":0},
     {"at":[4,21],"name":"生活電力監視AI","kind":"optional","intro":"居住区に残る電力の利用を監視する","stage":0,"group":["sentinel"],"enemy_scale":1.11,"reward":["mesh","focus_lens"],"xp_bonus":23},
     {"at":[17,17],"name":"生活路封鎖AI","kind":"optional","intro":"旧居住区の生活路を封鎖する","stage":0,"group":["warden"],"enemy_scale":1.14,"reward":["coil"],"xp_bonus":25},
     {"at":[46,40],"name":"居住外縁巡回AI","kind":"optional","intro":"居住圏の境目を無人で巡回する","stage":0,"group":["patrol"],"enemy_scale":1.10,"reward":["repair_cache"],"xp_bonus":27},
@@ -671,6 +671,6 @@
     {"name":"居住認証AI・再起動","group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":98,"attack":51,"armor":79,"speed":88,"cyb":38},"xp_bonus":950,"reward":["phase_lance"]},
     {"name":"生産配分AI・再起動","group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":92,"attack":47,"armor":74,"speed":51,"cyb":73},"xp_bonus":850,"reward":["flux_core"]},
     {"name":"配給統制AI・再起動","group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":95,"attack":44,"armor":69,"speed":72,"cyb":38},"xp_bonus":750,"reward":["reinforced_mesh"]},
-    {"name":"高出力警備AI・リミッター解除","group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":150,"attack":91,"armor":85,"speed":84,"cyb":44},"xp_bonus":1000,"reward":["phase_lance","flux_core"]}
+    {"name":"高出力警備AI・リミッター解除","group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":144,"attack":91,"armor":85,"speed":84,"cyb":44},"xp_bonus":1000,"reward":["phase_lance","flux_core"]}
   ]
 }

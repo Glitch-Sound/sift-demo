@@ -910,6 +910,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 		target_state.erase("vault_cover")
 		power *= 0.85
 		_mark_passive(event,"vault_cover")
+	power *= _formation_damage_factor(actor,target,effect)
 	var per_hit := roundi(power)
 	var first := per_hit
 	var bonus := 0
@@ -936,6 +937,19 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 	event.affinity = Locale.text("有利") if ratio > 1.0 else (Locale.text("不利") if ratio < 1.0 else "")
 	event.guarded = reduction > 0
 	_damage(actor,target,first+per_hit*(hits-1)+bonus,event)
+
+func _formation_damage_factor(actor: Dictionary, target: Dictionary, effect: Dictionary) -> float:
+	if not data.has("weapon_families"):
+		return 1.0
+	if actor.team == "ally" and effect.get("rate_key","") == "weapon" and actor.has("formation_cell"):
+		if not Formation.ally_is_front(actor.formation_cell):
+			return 1.0 - Formation.ALLY_REAR_WEAPON_PENALTY / 100.0
+	if actor.team == "enemy" and target.team == "ally" and target.has("formation_cell") \
+			and not Formation.ally_is_front(target.formation_cell) and effect.get("pattern","") in ["","single"]:
+		for member: Dictionary in allies:
+			if member.hp > 0 and member.has("formation_cell") and Formation.ally_is_front(member.formation_cell):
+				return 1.0 - Formation.ALLY_REAR_COVER_REDUCTION / 100.0
+	return 1.0
 
 func _vault_guard(actor: Dictionary, event: Dictionary) -> void:
 	if not _has_passive(actor,"vault_cover") or actor.passive_state.get("cover_used",false):

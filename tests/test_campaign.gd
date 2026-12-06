@@ -30,6 +30,7 @@ func _run() -> void:
 	_check_reward_sampling(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_board_distance(config)
+	_check_ally_ranks(config)
 	_check_weapon_success(config)
 	_check_paid_weapon_accuracy(config)
 	_check_defense_and_support(config)
@@ -1685,6 +1686,52 @@ func _check_board_distance(config: Dictionary) -> void:
 	b.formation_cell = Vector2i(0,2)
 	_expect(Combat.new(config,[a,b],[attacker],10).step().target == "a",
 		"味方の位置を入れ替えると敵の通常攻撃の対象も入れ替わる")
+
+
+# REQ-037-S03
+func _check_ally_ranks(config: Dictionary) -> void:
+	var front := _passive_actor("front")
+	front.formation_cell = Vector2i(1,0)
+	var rear := _passive_actor("rear")
+	rear.formation_cell = Vector2i(0,2)
+	var enemy := _passive_actor("enemy")
+	enemy.formation_cell = Vector2i.ZERO
+	var battle := Combat.new(config,[front,rear],[enemy],10)
+	var weapon := {"effect":"attack","rate_key":"weapon","power":30,"rate":100}
+	var enemy_attack := {"effect":"attack","rate_key":"enemy","power":30,"rate":100}
+	var hit := {}
+	battle._apply(battle.allies[0],battle.enemies[0],weapon,hit)
+	_expect(hit.damage == 40,"前衛の武器ダメージは補正しない")
+	hit = {}
+	battle._apply(battle.allies[1],battle.enemies[0],weapon,hit)
+	_expect(hit.damage == 38 and hit.success_percent == 100,"後衛の武器ダメージだけを5%下げる")
+	hit = {}
+	battle._apply(battle.enemies[0],battle.allies[0],enemy_attack,hit)
+	_expect(hit.damage == 40,"前衛の被ダメージは補正しない")
+	hit = {}
+	battle._apply(battle.enemies[0],battle.allies[1],enemy_attack,hit)
+	_expect(hit.damage == 34,"生存する前衛がいれば後衛の単体被ダメージを15%下げる")
+	hit = {}
+	battle.allies[0].hp = 0
+	battle.allies[1].hp = 100
+	battle._apply(battle.enemies[0],battle.allies[1],enemy_attack,hit)
+	_expect(hit.damage == 40,"前衛が戦闘不能になると軽減は即座に消える")
+	hit = {}
+	battle.enemies[0].hp = 100
+	battle._apply(battle.allies[1],battle.enemies[0],weapon,hit)
+	_expect(hit.damage == 38,"前衛がいなくても後衛の武器ダメージは変わらない")
+	hit = {}
+	battle.allies[0].hp = 40
+	battle.allies[1].hp = 100
+	battle._apply(battle.enemies[0],battle.allies[1],enemy_attack.merged({"pattern":"row"}),hit)
+	_expect(hit.damage == 40,"列攻撃には単体被ダメージ軽減を適用しない")
+	hit = {}
+	battle._apply(battle.enemies[0],battle.allies[1],enemy_attack,hit)
+	_expect(hit.damage == 34,"前衛が復帰したら後衛の軽減も再開する")
+	hit = {}
+	battle.enemies[0].hp = 100
+	battle._apply(battle.allies[1],battle.enemies[0],weapon.merged({"hits":2}),hit)
+	_expect(hit.damage == 76,"連撃は各ヒットに後衛の補正を適用する")
 
 
 # REQ-061-S02

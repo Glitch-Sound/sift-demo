@@ -4,9 +4,15 @@ extends RefCounted
 const ALLY_SIZE := Vector2i(3,6)
 const ENEMY_SIZE := Vector2i(8,6)
 const UNIT_SIZE := Vector2i(2,2)
+const ALLY_REAR_WEAPON_PENALTY := 5
+const ALLY_REAR_COVER_REDUCTION := 15
 const ENEMY_LIMIT := int(ENEMY_SIZE.x / float(UNIT_SIZE.x)) * int(ENEMY_SIZE.y / float(UNIT_SIZE.y))
 const ALLY_LIMIT := int(ALLY_SIZE.y / float(UNIT_SIZE.y))
 const _ALLY_DEFAULTS := [Vector2i(1,2),Vector2i(0,0),Vector2i(0,4)]
+
+## 味方の枠が敵に近い右寄せの位置かを返す。
+static func ally_is_front(cell: Vector2i) -> bool:
+	return cell.x == ALLY_SIZE.x - UNIT_SIZE.x
 
 ## 出撃中のキーに対応する2×2枠を返す。既存の枠を保持し、入らないときだけ上下順のまま詰め直す。
 static func ally_layout(active: Array, previous: Dictionary) -> Dictionary:
