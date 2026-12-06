@@ -27,6 +27,12 @@ func _run() -> void:
 		and toggle.get_theme_stylebox("pressed") is StyleBoxEmpty,"トグルを左にして枠と背景を描かない")
 	_expect(toggle.get_theme_icon("checked_mirrored") == toggle.get_theme_icon("checked")
 		and toggle.get_theme_icon("unchecked_mirrored") == toggle.get_theme_icon("unchecked"),"左側でもON/OFFの見た目は共通にする")
+	var landscape_switch_width := toggle.get_theme_icon("checked").get_width()
+	toggle.theme_type_variation = menu.PORTRAIT_TOGGLE
+	_expect(toggle.get_theme_icon("checked_mirrored") == toggle.get_theme_icon("checked")
+		and toggle.get_theme_icon("unchecked_mirrored") == toggle.get_theme_icon("unchecked")
+		and toggle.get_theme_icon("checked").get_width() > landscape_switch_width,
+		"縦画面でも左右で同じ大きいスイッチを使う")
 	toggle.button_pressed = false
 	menu.find_child("StartNewGame",true,false).pressed.emit()
 	_expect(sent.is_empty(),"プロローグでは記録しない")

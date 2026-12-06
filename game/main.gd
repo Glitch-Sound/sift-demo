@@ -27,7 +27,7 @@ const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
 const SIFT_LOGO := preload("res://assets/branding/sift-sunburst.svg")
 const FIELD_LOGO_HEIGHT := 28.0
 const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
-const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
+const PORTRAIT_TOGGLE := &"PortraitToggle"
 const COLLECTION_TOOLS := {
 	"modules":["モジュール","package","分類を選び、取得済みのモジュールの基礎値を比較する"],
 	"protocols":["プロトコル","list-ordered","取得した対象条件を確認"],
@@ -4168,15 +4168,21 @@ func _switch_icon(selected: bool, scale := 1.0) -> ImageTexture:
 				mark.set_pixel(x,y,knob)
 	return ImageTexture.create_from_image(mark)
 
+func _set_switch_icons(palette: Theme, type: StringName, scale_factor: float) -> void:
+	var checked := _switch_icon(true,scale_factor)
+	var unchecked := _switch_icon(false,scale_factor)
+	palette.set_icon("checked",type,checked)
+	palette.set_icon("unchecked",type,unchecked)
+	# 左側に寄せてもONを示すつまみの向きを変えない。
+	palette.set_icon("checked_mirrored",type,checked)
+	palette.set_icon("unchecked_mirrored",type,unchecked)
+
 func _game_theme() -> Theme:
 	var palette := Theme.new()
 	palette.default_font_size = 14
-	palette.set_icon("checked","CheckButton",_switch_icon(true))
-	palette.set_icon("unchecked","CheckButton",_switch_icon(false))
-	var ratio := float(DEVELOPER_TOGGLE_FONTS.y)/DEVELOPER_TOGGLE_FONTS.x
-	palette.set_type_variation(DEVELOPER_PORTRAIT_TOGGLE,&"CheckButton")
-	palette.set_icon("checked",DEVELOPER_PORTRAIT_TOGGLE,_switch_icon(true,ratio))
-	palette.set_icon("unchecked",DEVELOPER_PORTRAIT_TOGGLE,_switch_icon(false,ratio))
+	palette.set_type_variation(PORTRAIT_TOGGLE,&"CheckButton")
+	_set_switch_icons(palette,&"CheckButton",1.0)
+	_set_switch_icons(palette,PORTRAIT_TOGGLE,float(DEVELOPER_TOGGLE_FONTS.y)/DEVELOPER_TOGGLE_FONTS.x)
 	if OS.has_feature("web"):
 		palette.default_font = WEB_FONT
 	for node_type in ["Button","OptionButton"]:
@@ -4279,9 +4285,7 @@ func _entry_metrics(panel: VBoxContainer) -> void:
 	var fit := func():
 		var portrait := screen.size.x < screen.size.y
 		spacer.custom_minimum_size.y = 26 if portrait else 15
-		choice.theme_type_variation = DEVELOPER_PORTRAIT_TOGGLE if portrait else &""
-		choice.add_theme_icon_override("checked_mirrored",choice.get_theme_icon("checked"))
-		choice.add_theme_icon_override("unchecked_mirrored",choice.get_theme_icon("unchecked"))
+		choice.theme_type_variation = PORTRAIT_TOGGLE if portrait else &""
 	screen.resized.connect(fit)
 	fit.call()
 	choice.toggled.connect(func(on: bool): _metrics_enabled = on)
@@ -4495,7 +4499,7 @@ func _developer_panel() -> void:
 		_fit_orientation_control(toggle,34,92,DEVELOPER_TOGGLE_FONTS.x,DEVELOPER_TOGGLE_FONTS.y)
 		var viewport := _screen
 		var fit_switch := func():
-			toggle.theme_type_variation = DEVELOPER_PORTRAIT_TOGGLE if viewport.size.x < viewport.size.y else &""
+			toggle.theme_type_variation = PORTRAIT_TOGGLE if viewport.size.x < viewport.size.y else &""
 		viewport.resized.connect(fit_switch)
 		fit_switch.call()
 		toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
