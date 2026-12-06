@@ -8,7 +8,7 @@ const DemoLocale := preload("res://game/localization.gd")
 const LANGUAGE_MODES := ["system","ja","en"]
 const SETTINGS_ICON := preload("res://assets/branding/settings-gear.svg")
 const MANUAL_ICON := preload("res://assets/branding/manual-book.svg")
-const MANUAL_URL := "https://glitch-sound.github.io/sift-demo/manual/"
+const MANUAL_URL := "https://glitch-sound.github.io/sift-demo/manual/?from=game"
 const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
@@ -994,8 +994,8 @@ func _open_manual() -> void:
 
 func _launch_manual() -> void:
 	if OS.has_feature("web"):
-		# Navigate in a new tab without giving it access back to the running game.
-		JavaScriptBridge.eval("window.open(new URL('./manual/', window.location.href).href, '_blank', 'noopener,noreferrer')",true)
+		# Keep the current expedition open. Mobile browsers can present the popup as a tab.
+		JavaScriptBridge.eval("window.open(new URL('./manual/?from=game', window.location.href).href, '_blank', 'popup=yes,width=1024,height=820,noopener,noreferrer')",true)
 	elif DisplayServer.get_name() != "headless":
 		OS.shell_open(MANUAL_URL)
 

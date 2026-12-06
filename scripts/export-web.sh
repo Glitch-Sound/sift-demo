@@ -22,6 +22,6 @@ cp "$project/assets/godot/LICENSE.txt" "$project/assets/godot/COPYRIGHT.txt" "$p
 cp "$project/assets/fonts/OFL.txt" "$project/assets/fonts/NOTICE.md" "$output/licenses/fonts/"
 cp "$project/assets/lucide/LICENSE" "$project/assets/lucide/NOTICE.md" "$output/licenses/lucide/"
 mkdir -p "$output/manual"
-cp "$project/manual/index.html" "$project/manual/guide.css" "$output/manual/"
+cp "$project/manual/index.html" "$project/manual/guide.css" "$project/manual/guide.js" "$output/manual/"
 cp -R "$project/manual/media" "$output/manual/"
 touch "$output/.nojekyll"

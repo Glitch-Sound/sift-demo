@@ -20,7 +20,10 @@ test('chapter anchors, images, and relative Pages links resolve',()=>{
     else if(to.startsWith('../licenses/lucide/')) assert(existsSync(new URL(to.replace('../licenses/','../assets/'),home)),to);
     else assert(existsSync(new URL(to,home)),to);
   }
-  assert(targets.includes('../'));
+  assert(!targets.includes('../'), 'guide cannot start a new game');
+  assert.doesNotMatch(html,/ゲームを開く|SIFTのデモを遊ぶ/);
+  assert.match(html, /id="close-guide"/);
+  assert(targets.includes('guide.js'));
   assert.match(html,/<html lang="ja">/);
   assert.match(readFileSync(new URL('scripts/export-web.sh',root),'utf8'),/cp -R "\$project\/manual\/media" "\$output\/manual\/"/);
 });
