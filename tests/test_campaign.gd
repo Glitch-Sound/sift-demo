@@ -29,6 +29,7 @@ func _run() -> void:
 	_check_repeatable_archives(config)
 	_check_reward_sampling(config)
 	_check_weapon_scope_and_fusion(config)
+	_check_board_distance(config)
 	_check_weapon_success(config)
 	_check_paid_weapon_accuracy(config)
 	_check_defense_and_support(config)
@@ -1640,6 +1641,50 @@ func _check_module_copy(config: Dictionary) -> void:
 		descriptions[description] = true
 	_expect(config.items.cutter.name == "継鞘刀" and config.items.purge_virus.name == "腐符封じ札",
 		"初期武器と専用解除で和風の固有名を使う")
+
+
+# REQ-012-S08
+func _check_board_distance(config: Dictionary) -> void:
+	var shooter := _passive_actor("sift")
+	shooter.formation_cell = Vector2i.ZERO
+	shooter.weapon_profiles = {"gear:1":{"rate":100,"attribute":"bullet","reach":1}}
+	shooter.lines = [{"target":"enemy","action":"gear:1"}]
+	var lower := _passive_actor("lower",[],1)
+	lower.formation_cell = Vector2i(0,4)
+	var upper := _passive_actor("upper",[],1)
+	upper.formation_cell = Vector2i(2,0)
+	_expect(Combat.new(config,[shooter],[lower,upper],10).step().target == "upper",
+		"近い敵は出現順ではなく盤面上の距離で選ぶ")
+	shooter.lines[0].target = "enemy_far"
+	_expect(Combat.new(config,[shooter],[lower,upper],10).step().target == "lower",
+		"遠い敵も盤面上の距離で選び、射程で除外しない")
+	shooter.lines[0].target = "enemy"
+	shooter.formation_cell = Vector2i(0,4)
+	_expect(Combat.new(config,[shooter],[lower,upper],10).step().target == "lower",
+		"味方の配置を動かすと近い敵が入れ替わる")
+	shooter.formation_cell = Vector2i.ZERO
+	lower.formation_cell = Vector2i(0,2)
+	lower.formation_size = Vector2i(6,2)
+	_expect(Combat.new(config,[shooter],[upper,lower],10).step().target == "lower",
+		"大型の敵は中心でなく一番近い占有マスを使う")
+	lower.formation_cell = Vector2i(0,3)
+	_expect(Combat.new(config,[shooter],[upper,lower],10).step().target == "upper",
+		"同じ距離では既存の並び順を優先する")
+
+	var attacker := _passive_actor("attacker",[],80)
+	attacker.lines = [{"target":"enemy","action":Combat.ENEMY_ATTACK}]
+	attacker.attack_power = 4
+	attacker.formation_cell = Vector2i.ZERO
+	var a := _passive_actor("a")
+	a.formation_cell = Vector2i(0,2)
+	var b := _passive_actor("b")
+	b.formation_cell = Vector2i(1,0)
+	_expect(Combat.new(config,[a,b],[attacker],10).step().target == "b",
+		"敵の通常攻撃も両盤面を並べた距離で味方を選ぶ")
+	a.formation_cell = Vector2i(1,0)
+	b.formation_cell = Vector2i(0,2)
+	_expect(Combat.new(config,[a,b],[attacker],10).step().target == "a",
+		"味方の位置を入れ替えると敵の通常攻撃の対象も入れ替わる")
 
 
 # REQ-061-S02

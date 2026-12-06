@@ -4,6 +4,7 @@ extends RefCounted
 const Locale := preload("res://game/localization.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 const Modules := preload("res://game/combat_modules.gd")
+const Formation := preload("res://game/battle_formation.gd")
 
 const SUPPORT_PREFIX := "support:"
 const ACTIONS := {"guard":"防御", "heal":"回復"}
@@ -305,6 +306,24 @@ func _living(side: Array) -> Array:
 func _distance(a: Dictionary, b: Dictionary) -> int:
 	return absi(int(a.row) - int(b.row)) + 1
 
+func _target_distance(a: Dictionary, b: Dictionary) -> int:
+	if not data.has("weapon_families") or not a.has("formation_cell") or not b.has("formation_cell"):
+		return _distance(a,b)
+	var first := _board_footprint(a)
+	var second := _board_footprint(b)
+	return _cell_gap(first.position.x,first.end.x,second.position.x,second.end.x) \
+		+ _cell_gap(first.position.y,first.end.y,second.position.y,second.end.y)
+
+func _board_footprint(actor: Dictionary) -> Rect2i:
+	var cell: Vector2i = actor.formation_cell
+	if actor.team == "enemy":
+		cell.x += Formation.ALLY_SIZE.x
+	return Rect2i(cell,actor.get("formation_size",Formation.UNIT_SIZE))
+
+# Rect2i の終端は範囲外なので、隣り合う占有マス間は1とする。
+func _cell_gap(a_start: int, a_end: int, b_start: int, b_end: int) -> int:
+	return maxi(0,maxi(a_start-b_end+1,b_start-a_end+1))
+
 func _choose_targets(actor: Dictionary, rule: String, effect: Dictionary, action: String) -> Dictionary:
 	var key := Targets.key_for(rule)
 	var info: Dictionary = Targets.definitions().get(key,{})
@@ -361,7 +380,7 @@ func _matches_target(actor: Dictionary, target: Dictionary, rule: String, info: 
 func _rank_target(actor: Dictionary, target: Dictionary, info: Dictionary) -> float:
 	match info.op:
 		"distance":
-			return float(_distance(actor,target) * (-1 if info.arg == "max" else 1))
+			return float(_target_distance(actor,target) * (-1 if info.arg == "max" else 1))
 		"size":
 			var size: Vector2i = target.get("formation_size",Vector2i(2,2))
 			return float(size.x * size.y * (-1 if info.arg == "max" else 1))
