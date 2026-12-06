@@ -180,6 +180,7 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),Locale.text("なし"))
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait",Locale.text("標準個体"))))
 		var rules: Dictionary = definition.get("field_tactics",{}) if site.is_empty() else FieldEncounters.named(site,_site_block(site))
+		row.actions_per_round = Combat.actions_per_round({"tactics":rules})
 		var tactics := FieldEncounters.traits(rules)
 		if not tactics.is_empty():
 			row.trait = Locale.text(row.trait) + " · " + tactics

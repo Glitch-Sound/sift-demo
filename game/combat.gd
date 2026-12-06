@@ -38,6 +38,7 @@ var triggered := {}
 var _gear_names: Dictionary
 var _order: Array = []
 var _cursor := 0
+var _action_wave := 0
 var _due_action := {}
 var _pending_triggers: Array[Dictionary] = []
 var _triggered_this_round := {}
@@ -124,7 +125,7 @@ func step() -> Dictionary:
 		if _living(allies).is_empty():
 			result = "wipe"
 			break
-		if _cursor >= _order.size() and _due_action.is_empty():
+		if _cursor >= _order.size() and _due_action.is_empty() and not _start_enemy_follow_up():
 			_dry_rounds = 0 if _round_changed else _dry_rounds + 1
 			if not _round_changed and (not _retryable_stall or _dry_rounds >= int(data.reliability.dry_round_limit)):
 				result = "escape"
@@ -137,7 +138,7 @@ func step() -> Dictionary:
 			_cursor += 1
 			if actor.hp <= 0:
 				continue
-			var tick := _tick_damage(actor)
+			var tick := _tick_damage(actor) if _action_wave == 0 else {}
 			if not tick.is_empty():
 				if actor.hp > 0:
 					_due_action = actor
@@ -148,9 +149,11 @@ func step() -> Dictionary:
 			_due_action = {}
 			if actor.hp <= 0:
 				continue
-		actor.guard = false
+		if _action_wave == 0:
+			actor.guard = false
 		var event := _attempt(actor)
-		_expire_status_turn(actor)
+		if _action_wave + 1 >= actions_per_round(actor):
+			_expire_status_turn(actor)
 		history.append(event)
 		if event.kind == "pass" and actor.team == "ally":
 			_record_pass(actor.key, event.skips)
@@ -255,6 +258,7 @@ func _prepare_side(side: Array, team: String) -> void:
 		actor.passive_state = {}
 
 func _start_round() -> void:
+	_action_wave = 0
 	_order = _living(allies) + _living(enemies)
 	_order.sort_custom(_acts_before)
 	for actor in _order:
@@ -265,6 +269,21 @@ func _start_round() -> void:
 	_round_changed = _has_pending_damage()
 	_retryable_stall = false
 	_triggered_this_round.clear()
+
+## 追加行動は通常の行動順が終わってから第2・第3波に分ける。
+static func actions_per_round(actor: Dictionary) -> int:
+	return clampi(int(actor.get("tactics",{}).get("actions",1)),1,3) if actor.get("team","enemy") == "enemy" else 1
+
+func _start_enemy_follow_up() -> bool:
+	var next := _action_wave + 1
+	var eligible := _living(enemies).filter(func(actor): return actions_per_round(actor) > next)
+	if eligible.is_empty():
+		return false
+	_action_wave = next
+	_order = eligible
+	_order.sort_custom(_acts_before)
+	_cursor = 0
+	return true
 
 func _acts_before(a: Dictionary,b: Dictionary) -> bool:
 	var a_speed := _stat(a,"speed")
@@ -443,8 +462,14 @@ func _enemy_tactic(actor: Dictionary) -> Dictionary:
 	if actor.team != "enemy" or plan.is_empty():
 		return {}
 	var moves: Array = plan.moves
-	var mode: String = moves[int(actor.enemy_turn)%moves.size()]
-	actor.enemy_turn += 1
+	var extra := _action_wave > 0
+	var follow_ups: Array = plan.get("extras",[])
+	var mode: String
+	if extra:
+		mode = str(follow_ups[_action_wave-1]) if _action_wave-1 < follow_ups.size() else "guard"
+	else:
+		mode = str(moves[int(actor.enemy_turn)%moves.size()])
+		actor.enemy_turn += 1
 	var list: Array = actor.lines
 	if mode == "guard":
 		list = [{"target":"self","action":"guard"}]
@@ -454,7 +479,7 @@ func _enemy_tactic(actor: Dictionary) -> Dictionary:
 			list = [{"target":"self" if self_only else "low:60","action":"field_repair"}]+actor.lines
 	elif mode == "pressure":
 		list = [{"target":"enemy_hp_min","action":ENEMY_ATTACK}]
-	return {"mode":mode,"lines":list,"effects":plan.effects,"chance":int(plan.chance)}
+	return {"mode":mode,"lines":list,"effects":plan.effects,"chance":int(plan.chance),"extra":extra}
 
 func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
 	var mode: String = tactic.mode
@@ -470,6 +495,9 @@ func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
 		effect.field_effects = effects
 		effect.field_damage = 0.82
 	effect.field_chance = tactic.chance
+	if tactic.extra:
+		effect.field_damage = float(effect.get("field_damage",1.0))*0.55
+		effect.field_chance = roundi(float(effect.field_chance)*0.75)
 
 func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	var event := {"kind":"pass","actor":actor.name,"actor_key":actor.key,"team":actor.team,"round":round_number,
@@ -502,6 +530,8 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 			event.field_action = Locale.text("修復")
 		elif not tactic.is_empty() and not effect.get("field_effects",[]).is_empty():
 			event.field_action = Locale.text({"dual":"複合攻撃","pressure":"追い打ち"}.get(tactic.mode,"状態攻撃"))
+		if not tactic.is_empty() and tactic.extra:
+			event.follow_up = _action_wave + 1
 		if targets.size() > 1:
 			_apply_strip(actor,targets,effect,event)
 		else:

@@ -33,24 +33,25 @@ static func configure(data: Dictionary, options: Variant) -> bool:
 		var pool := []
 		var largest := Vector2i.ZERO
 		for row: Variant in entries:
-			if not row is Array or row.size() != 7:
+			if not row is Array or row.size() != 8:
 				return false
 			var key: Variant = row[0]
 			var name: Variant = row[1]
 			var base: Variant = row[2]
 			var effects: Variant = row[5]
 			var attack_bonus: Variant = row[6]
+			var actions: Variant = row[7]
 			if not key is String or not key.begins_with("field_") or data.enemies.has(key) \
 					or not name is String or name.is_empty() or base not in BASES[tier] or not data.enemies.has(base) \
 					or not Modules.ATTRIBUTES.has(row[3]) or not Modules.ATTRIBUTES.has(row[4]) \
 					or not effects is Array or effects.size() > 2 or not effects.all(func(value): return Modules.EFFECTS.has(value)) \
 					or effects.size() != ([0,1,2,2][TIERS.find(tier)]) or (effects.size() == 2 and effects[0] == effects[1]) \
-					or not _integer(attack_bonus,-4,4):
+					or not _integer(attack_bonus,-4,4) or not _integer(actions,1,([1,2,3,3][TIERS.find(tier)])):
 				return false
 			var enemy: Dictionary = data.enemies[base].duplicate(true)
 			enemy.merge({"name":name,"field_base":base,"field_tier":tier,"attack_attribute":row[3],
 				"armor_attribute":row[4],"attack":maxi(1,int(enemy.attack)+int(attack_bonus)),
-				"field_tactics":_tactics(tier,effects),"intro":Locale.text("廃墟をうろつく敵対個体"),
+				"field_tactics":_tactics(tier,effects,int(actions),int(attack_bonus)),"intro":Locale.text("廃墟をうろつく敵対個体"),
 				"trait":Locale.text(TITLES[tier])},true)
 			if tier == "extreme":
 				enemy.footprint = [6,5]
@@ -98,14 +99,16 @@ static func draw(index: Dictionary, rng: RandomNumberGenerator, weights := []) -
 		group.append(options[rng.randi_range(0,options.size()-1)])
 	return {"tier":tier,"group":group}
 
-static func _tactics(tier: String, effects: Array) -> Dictionary:
+static func _tactics(tier: String, effects: Array, actions: int, attack_bonus: int) -> Dictionary:
 	var moves: Array = {
 		"weak":["strike"],
 		"middle":["strike","status"],
 		"strong":["strike","status","pressure","guard"],
 		"extreme":["dual","pressure","status","dual","guard"],
 	}[tier]
-	return {"moves":moves,"effects":effects.duplicate(),"chance":int(STATUS_RATES[tier]),"repairs":0}
+	var extras := ["status" if tier == "middle" or attack_bonus < 0 else "pressure","guard" if attack_bonus <= 0 else "status"]
+	return {"moves":moves,"effects":effects.duplicate(),"chance":int(STATUS_RATES[tier]),"repairs":0,
+		"actions":actions,"extras":extras}
 
 ## 名前付きAIは1〜2回だけ回復を選べる。継承システムは既存の専用戦を維持する。
 static func named(site: Dictionary, block: int) -> Dictionary:
@@ -120,7 +123,8 @@ static func named(site: Dictionary, block: int) -> Dictionary:
 		return {"moves":["strike","status","strike","repair","strike"],"effects":[primary],"chance":22,
 			"repairs":1,"repair_self":true,"repair_power":4}
 	return {"moves":["strike","status","repair","pressure","dual","repair","guard"] if late else ["strike","status","repair","pressure","guard"],
-		"effects":[primary,secondary],"chance":38 if late else 28,"repairs":2 if late else 1}
+		"effects":[primary,secondary],"chance":38 if late else 28,"repairs":2 if late else 1,
+		"actions":2 if site.kind in ["rematch","capstone"] else 1,"extras":["guard"]}
 
 static func traits(tactics: Dictionary) -> String:
 	var effects: Array = tactics.get("effects",[])

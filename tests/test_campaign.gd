@@ -52,6 +52,7 @@ func _run() -> void:
 	_check_progression_and_drop_floor(config)
 	_check_field_protection(config)
 	_check_field_patterns(config)
+	_check_enemy_follow_ups(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
 	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
@@ -974,7 +975,7 @@ func _check_field_patterns(config: Dictionary) -> void:
 			for key in row.group:
 				sizes.append(Formation.enemy_size(config.enemies[key]))
 			layouts_ok = layouts_ok and not Formation.enemy_layout(sizes).is_empty()
-	_expect(layouts_ok and seen.size() == 32,"32個体すべてを抽選でき、サンプル編成が盤面に収まる")
+	_expect(layouts_ok and seen.size() == 44,"44個体すべてを抽選でき、サンプル編成が盤面に収まる")
 	for index in FieldEncounters.TIERS.size():
 		var tier: String = FieldEncounters.TIERS[index]
 		_expect(absi(int(counts[tier])-100*int(config.field_encounters.weights[index])) <= 180,
@@ -1015,6 +1016,55 @@ func _check_field_patterns(config: Dictionary) -> void:
 			repairs += 1
 	_expect(repairs == 1 and battle.maintenance == energy and int(enemy.hp) == 34,
 		"居住認証AIの修復は1回で味方のエネルギーを使わない")
+
+
+# REQ-051-S10
+func _check_enemy_follow_ups(config: Dictionary) -> void:
+	var tuned := config.duplicate(true)
+	tuned.reliability.enemy = 100
+	var game := Session.new(tuned,7419)
+	game.position = Vector2i(41,2)
+	_expect(game.start_battle(["field_strong_16","field_middle_11","field_weak_01"],false),"行動数が異なる3種類を配置する")
+	var battle := game.combat
+	battle.allies[0].hp = 10000
+	var strong: Dictionary = battle.enemies[0]
+	for enemy: Dictionary in battle.enemies:
+		enemy.hp = 10000
+	battle._apply_status(battle.allies[0],strong,"burn",0,{})
+	var events: Array = []
+	for _step in 20:
+		if battle.round_number != 1 or not battle.result.is_empty():
+			break
+		var event := battle.step()
+		if event.get("round") == 1:
+			events.append(event)
+	var counts := {}
+	var ordered := true
+	var reached_follow_up := false
+	var burn_ticks := 0
+	for event: Dictionary in events:
+		if event.kind == "status":
+			burn_ticks += int(event.actor_key == strong.key)
+			continue
+		counts[event.actor_key] = int(counts.get(event.actor_key,0))+1
+		if event.has("follow_up"):
+			reached_follow_up = true
+			ordered = ordered and int(event.follow_up) == int(counts[event.actor_key])
+		elif reached_follow_up:
+			ordered = false
+	_expect(counts.get("sift") == 1 and counts.get("field_weak_01") == 1
+		and counts.get("field_middle_11") == 2 and counts.get("field_strong_16") == 3 and ordered,
+		"通常組の初回行動後に敵だけが第2・第3行動を行う")
+	_expect(burn_ticks == 1 and int(strong.statuses.burn[0].turns) == 2,
+		"行動が3回でも炎症のダメージと残りターンの消費はラウンドに1回ずつ")
+	battle.enemies[0].hp = 0
+	var start: int = battle.history.size()
+	for _step in 15:
+		if not battle.result.is_empty():
+			break
+		battle.step()
+	_expect(not battle.history.slice(start).any(func(event): return event.actor_key == strong.key),
+		"戦闘不能になった敵は予約されていた追加行動も行わない")
 
 
 # REQ-054-S02, REQ-054-S03, REQ-054-S04, REQ-054-S05

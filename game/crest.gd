@@ -18,6 +18,7 @@ const ENEMY_RECIPES := {
 	"warden":Vector2i(2,EnemyForm.POINTED),
 	"field_strong_08":Vector2i(5,EnemyForm.OUTWARD),
 	"field_strong_09":Vector2i(5,EnemyForm.POINTED),
+	"field_strong_13":Vector2i(5,EnemyForm.INWARD),
 	"field_extreme_02":Vector2i(6,EnemyForm.INWARD),
 }
 const UNIT_COLORS := {

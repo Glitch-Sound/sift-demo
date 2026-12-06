@@ -275,11 +275,7 @@ var _protocol_picker: Control
 var _protocol_picker_scroll: ScrollContainer
 var _protocol_picker_rows: VBoxContainer
 var _protocol_picker_opener: Button
-var _protocol_picker_touch := -1
-var _protocol_picker_start := Vector2.ZERO
-var _protocol_picker_anchor := 0
-var _protocol_picker_drag := false
-var _protocol_picker_emulated := false
+var _list_touch_scroll := preload("res://game/list_touch_scroll.gd").new()
 var _draft_budget := {}
 var _drag_budget := {}
 
@@ -321,7 +317,7 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
-	if _handle_protocol_picker(event):
+	if _handle_protocol_picker(event) or _handle_list_touch(event):
 		get_viewport().set_input_as_handled()
 		return
 	var map_handled := _handle_map_input(event)
@@ -1395,6 +1391,8 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 		_unit_collection_attributes(detail,row)
 		_unit_collection_text(detail,DemoLocale.text("特性"),true)
 		_unit_collection_text(detail,row.trait,false)
+		if int(row.get("actions_per_round",1)) > 1:
+			_unit_collection_text(detail,DemoLocale.text("1ラウンドに%d回行動") % int(row.actions_per_round),false)
 
 func _unit_collection_attributes(parent: Control, row: Dictionary) -> void:
 	var grid := GridContainer.new()
@@ -1806,7 +1804,8 @@ func _handle_map_input(event: InputEvent) -> bool:
 			_active_touches[event.index] = true
 		else:
 			_active_touches.erase(event.index)
-	var enabled := is_instance_valid(_map_area) and _map_area.can_process() and not is_instance_valid(_coach_overlay)
+	var enabled := is_instance_valid(_map_area) and _map_area.can_process() and not is_instance_valid(_coach_overlay) \
+		and not is_instance_valid(_protocol_picker)
 	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_map_emulated_press = enabled and _map_accepts_pointer(event.position)
@@ -3530,50 +3529,24 @@ func _close_protocol_picker(restore_focus := true) -> void:
 	_protocol_picker = null
 	_protocol_picker_scroll = null
 	_protocol_picker_rows = null
-	_protocol_picker_touch = -1
 	if restore_focus and is_instance_valid(_protocol_picker_opener):
 		_protocol_picker_opener.grab_focus()
 	_protocol_picker_opener = null
 
 func _handle_protocol_picker(event: InputEvent) -> bool:
-	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
-		if not event.pressed and _protocol_picker_emulated:
-			_protocol_picker_emulated = false
-			return true
-		if event.pressed and is_instance_valid(_protocol_picker_scroll) and _protocol_picker_scroll.get_global_rect().has_point(event.position):
-			_protocol_picker_emulated = true
-			return true
-	if not is_instance_valid(_protocol_picker):
-		return false
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if is_instance_valid(_protocol_picker) and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		_close_protocol_picker()
 		return true
-	var area := _protocol_picker_scroll.get_global_rect()
-	if event is InputEventScreenTouch:
-		if event.pressed and not event.canceled and area.has_point(event.position):
-			if _protocol_picker_touch == -1:
-				_protocol_picker_touch = event.index
-				_protocol_picker_start = event.position
-				_protocol_picker_anchor = _protocol_picker_scroll.scroll_vertical
-				_protocol_picker_drag = false
-			else:
-				_protocol_picker_drag = true
-			return true
-		if event.index == _protocol_picker_touch and not event.pressed:
-			_protocol_picker_touch = -1
-			if not event.canceled and not _protocol_picker_drag and area.has_point(event.position):
-				for item: Button in _protocol_picker_rows.get_children():
-					if not item.disabled and item.get_global_rect().has_point(_protocol_picker_start) and item.get_global_rect().has_point(event.position):
-						item.pressed.emit()
-						break
-			return true
-	elif event is InputEventScreenDrag and event.index == _protocol_picker_touch:
-		var delta: Vector2 = event.position-_protocol_picker_start
-		if _protocol_picker_drag or delta.length() >= 12.0:
-			_protocol_picker_drag = true
-			_protocol_picker_scroll.scroll_vertical = _protocol_picker_anchor-roundi(delta.y)
-		return true
 	return false
+
+func _handle_list_touch(event: InputEvent) -> bool:
+	if not (event is InputEventScreenTouch or event is InputEventScreenDrag
+			or (event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION)):
+		return false
+	var layer: Control
+	if is_instance_valid(_screen) and _screen.get_child_count() > 0 and not is_instance_valid(_coach_overlay):
+		layer = _screen.get_child(-1) as Control
+	return _list_touch_scroll.handle(event,layer,get_viewport())
 
 func _battle() -> void:
 	var battle := game.combat
@@ -3748,6 +3721,9 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 				attribute_text += " · " + DemoLocale.text("装甲")
 			if actor.get("field_tier","") == "extreme":
 				attribute_text += " · " + DemoLocale.text("極大")
+			var actions := Combat.actions_per_round(actor)
+			if actions > 1:
+				attribute_text += " · " + (DemoLocale.text("%d行動") % actions)
 			_label(list,attribute_text,BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
 		_meter(list,actor.hp,actor.max_hp,color)
 
@@ -3811,6 +3787,9 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 			elif state.has("status_name"):
 				details.append(state.status_name + (" ×%d" % int(state.status_count) if int(state.status_count) > 1 else "") + (DemoLocale.text("軽減") if state.get("resisted",false) else ""))
 		extra = " · ".join(details)
+	if event.has("follow_up"):
+		var mark := DemoLocale.text("%d回目") % int(event.follow_up)
+		extra = mark if extra.is_empty() else extra + " · " + mark
 	if event.has("passive_names"):
 		extra = " · ".join([extra,DemoLocale.text("・").join(event.passive_names)].filter(func(value): return not value.is_empty()))
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"

@@ -87,6 +87,10 @@ func _play() -> void:
 			return
 	elif OS.get_name() == "macOS" and DisplayServer.get_name() != "headless":
 		_expect(await _wait_for_display(Window.MODE_FULLSCREEN),"ゲーム入力の前に全画面の切替を待つ")
+	await _check_touch_scroll()
+	if OS.get_cmdline_user_args().has("--probe-touch-scroll"):
+		quit(int(failed))
+		return
 	await _check_exploration_map()
 	await _check_map_zoom()
 	_check_field_layout()
@@ -1971,6 +1975,74 @@ func _check_map_zoom() -> void:
 	_expect(screen.find_child("FacilityPanel",true,false) != null,"ピンチの直後も1本指タップで現在地を調べられる")
 	if screen.find_child("CloseFacilities",true,false) != null:
 		await _click("CloseFacilities")
+
+# REQ-021-S02
+func _check_touch_scroll() -> void:
+	screen._screen.get_child(1).process_mode = Node.PROCESS_MODE_DISABLED
+	var panel: VBoxContainer = screen._overlay(370,265,true)
+	var rows: VBoxContainer = screen._scroll(panel)
+	var scroll := rows.get_parent() as ScrollContainer
+	var selections: Array[int] = []
+	for index in 20:
+		screen._button(rows,"項目 %d" % index,func(): selections.append(index))
+	await _frames()
+	var point := (rows.get_child(2) as Button).get_global_rect().get_center()
+	var finish := point-Vector2(0,92)
+	_list_emulated_mouse(point,true)
+	_map_touch(0,point,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = finish
+	drag.relative = finish-point
+	root.push_input(drag,true)
+	_list_emulated_mouse(finish,false)
+	_map_touch(0,finish,false)
+	await _frames()
+	_expect(scroll.scroll_vertical > 0 and selections.is_empty(),"一覧を指でドラッグしても選択しない")
+	scroll.scroll_vertical = 0
+	await _frames()
+	_map_touch(0,point,true)
+	_list_emulated_mouse(point,true)
+	_map_touch(0,point,false)
+	_list_emulated_mouse(point,false)
+	await _frames()
+	_expect(selections == [2],"一覧の指タップは一度だけ選択する")
+	await _mouse(point)
+	_expect(selections == [2,2],"PCのマウスクリックでも同じ行を選択できる")
+	_map_wheel(point,MOUSE_BUTTON_WHEEL_DOWN)
+	await _frames()
+	_expect(scroll.scroll_vertical > 0,"PCのマウスホイールでも同じ一覧が動く")
+	scroll.scroll_vertical = 0
+	await _frames()
+	_map_touch(0,point,true)
+	_map_touch(1,point+Vector2(10,0),true)
+	_map_touch(1,point+Vector2(10,0),false)
+	_map_touch(0,point,false)
+	_map_touch(0,point,true)
+	_map_touch(0,Vector2(2,2),false)
+	await _frames()
+	_expect(selections == [2,2],"指2本や一覧の外で離す操作は選択しない")
+	_map_touch(0,point,true)
+	var blocker: VBoxContainer = screen._overlay(270,0,true)
+	_map_touch(0,point,false)
+	await _frames()
+	_map_touch(0,point,true)
+	_map_touch(0,point,false)
+	await _frames()
+	_expect(selections == [2,2] and scroll.scroll_vertical == 0 and blocker.is_visible_in_tree(),
+		"確認画面が手前にある間は背後の一覧を操作しない")
+	screen._render()
+	await _frames()
+
+func _list_emulated_mouse(point: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.device = InputEvent.DEVICE_ID_EMULATION
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	event.pressed = pressed
+	event.position = point
+	event.global_position = point
+	root.push_input(event,true)
 
 func _map_wheel(point: Vector2, button: MouseButton) -> void:
 	var event := InputEventMouseButton.new()
