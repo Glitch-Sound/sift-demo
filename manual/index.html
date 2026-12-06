@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="SIFTデモの図解プレイガイド。探索、ノード、編成、戦闘、セーブの基本。">
+<title>SIFT — プレイガイド</title>
+<link rel="icon" href="media/sift-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body id="top">
+<a class="skip" href="#main">本文へ</a>
+<header class="top">
+  <a class="brand" href="#top"><img src="media/sift-mark.svg" alt="" width="24" height="24">SIFT<span> / プレイガイド</span></a>
+  <a class="button" href="../">ゲームを開く <span aria-hidden="true">↗</span></a>
+</header>
+<main id="main">
+  <section class="hero" aria-labelledby="intro">
+    <div class="hero-copy"><p class="kicker">FIELD GUIDE / DEMO</p>
+    <h1 id="intro">SIFT プレイガイド</h1>
+    <p class="lead">限られた容量で、何を持ち、何を手放すか<br>帰還と編成を繰り返し、信号の発信源を探す</p></div>
+    <img class="hero-mark" src="media/sift-mark.svg" alt="" width="196" height="196">
+  </section>
+  <nav class="contents" aria-label="目次">
+    <a href="#explore"><span>01</span> 探索</a><a href="#node"><span>02</span> ノードと資源</a>
+    <a href="#combat"><span>03</span> 編成と戦闘</a><a href="#save"><span>04</span> セーブと収集</a>
+  </nav>
+
+  <article id="explore" class="chapter">
+    <div class="section-head"><b>01</b><div><p class="kicker">EXPLORE</p><h2>まずは隣のマスへ</h2></div></div>
+    <ol class="flow" aria-label="最初の探索の流れ">
+      <li><b>はじめから</b><span>プロローグと案内を読む</span></li>
+      <li><b>探索</b><span>明るい枠のマスへ進む</span></li>
+      <li><b>確保・回収</b><span>ノードやアーカイブを探す</span></li>
+      <li><b>帰還</b><span>エネルギーを補充する</span></li>
+    </ol>
+    <figure>
+      <a class="map figure-link" href="media/explore.png" aria-label="探索の画面を原寸で見る">
+        <img src="media/explore.png" width="1200" height="800" alt="探索画面。左に操作メニュー、中央に地図、右に総容量と演算資源">
+        <span class="pin p-menu" aria-hidden="true">1</span><span class="pin p-map" aria-hidden="true">2</span>
+        <span class="pin p-energy" aria-hidden="true">3</span><span class="pin p-compute" aria-hidden="true">4</span>
+      </a>
+      <figcaption>実際の探索画面 · タップで拡大</figcaption>
+    </figure>
+    <dl class="callouts">
+      <div><dt><b>1</b> 左メニュー</dt><dd>配分、編成、ノード管理、帰還</dd></div>
+      <div><dt><b>2</b> 現在地</dt><dd>上下左右へ1マスずつ移動</dd></div>
+      <div><dt><b>3</b> 総容量とエネルギー</dt><dd>配分と、あとどれだけ動けるかを見る</dd></div>
+      <div><dt><b>4</b> 演算資源</dt><dd>保有／目標と取込までの残周期</dd></div>
+    </dl>
+    <div class="controls"><div><b>移動</b><span>スマホ：タップ　PC：クリック／矢印キー</span></div><div><b>地図を見る</b><span>ドラッグで表示移動、ピンチ／ホイールで倍率変更</span></div></div>
+  <dl class="legend" aria-label="地図の目印">
+    <div><dt><img src="media/circle-dot.svg" alt="">現在地</dt><dd>明るい枠が進めるマス</dd></div>
+    <div><dt><img src="media/package.svg" alt="">アーカイブ</dt><dd>モジュールや演算資源</dd></div>
+    <div><dt><img src="media/file-text.svg" alt="">探索ログ</dt><dd>踏むと読めて総容量が増える</dd></div>
+    <div><dt><img src="media/link-2.svg" alt="">ノード</dt><dd>接続して帰還先にできる</dd></div>
+  </dl>
+</article>
+
+<article id="node" class="chapter">
+    <div class="section-head"><b>02</b><div><p class="kicker">NODES &amp; RESOURCES</p><h2>帰れる場所をつくる</h2></div></div>
+    <ol class="flow">
+      <li><b>ノードに入る</b><span>自動で確保</span></li>
+      <li><b>現地で接続</b><span>ネットワーク容量を使う</span></li>
+      <li><b>帰還先に登録</b><span>ノード管理でトグルをON</span></li>
+      <li><b>帰還する</b><span>登録先に戻り、1周期進む</span></li>
+    </ol>
+    <p class="hint"><strong>接続しただけでは帰還先は変わらない</strong><span>エネルギーが尽きると、登録した帰還先に自動で戻る</span></p>
+    <div class="two">
+      <section class="panel">
+        <h3>総容量を分ける</h3>
+        <div class="capacity" role="img" aria-label="図例。総容量の中をHWとSWで分け、さらに用途別へ配分。量の比率は例"><span>HW</span><span>SW</span></div>
+        <table><caption class="sr">総容量の用途</caption><tbody>
+          <tr><th scope="row">HW</th><td>エネルギー・コンポーネント<br>ストレージ・ネットワーク</td></tr>
+          <tr><th scope="row">SW</th><td>スキル・タクティカル<br><small>タクティカル＝プロトコル／トリガー</small></td></tr>
+        </tbody></table>
+        <p class="small">配分を変えるには、接続済みノードで「リソース管理」</p>
+      </section>
+      <section class="panel">
+        <h3>演算資源を期限までに集める</h3>
+        <div class="meter" role="img" aria-label="例：演算資源は目標100に対して80、残り3周期"><div><i></i></div><span><b>80 / 100</b><small>残周期 3 · 表示例</small></span></div>
+        <table><caption class="sr">演算資源の扱い</caption><tbody>
+          <tr><th scope="row">集める</th><td>撃破した敵やアーカイブから</td></tr>
+          <tr><th scope="row">取込</th><td>期限の帰還で全量投入<br>不足すると未採用の予備品を失う</td></tr>
+          <tr><th scope="row">全滅</th><td>保有していた演算資源は0に</td></tr>
+        </tbody></table>
+        <p class="small">接続ノードを増やすと目標量も増える</p>
+      </section>
+    </div>
+    <p class="hint"><strong>遠いノードに届かないとき</strong><span>出発前にエネルギーへの配分を増やす</span></p>
+  </article>
+
+  <article id="combat" class="chapter">
+    <div class="section-head"><b>03</b><div><p class="kicker">LOADOUT &amp; COMBAT</p><h2>負けたら、編成を変える</h2></div></div>
+    <ol class="flow">
+      <li><b>稼働にする</b><span>使うユニットを選ぶ</span></li>
+      <li><b>モジュールを採用</b><span>武器、防具、サポート</span></li>
+      <li><b>タクティカルを設定</b><span>誰に何をするか決める</span></li>
+      <li><b>自動戦闘</b><span>ログを見て次の編成へ</span></li>
+    </ol>
+    <div class="two">
+      <section class="panel">
+        <h3>プロトコル <em>自分の手番</em></h3>
+        <div class="rule-card"><b>1</b><span>HPの減った味方</span><i>→</i><strong>回復</strong></div>
+        <div class="rule-card"><b>2</b><span>最も近い敵</span><i>→</i><strong>武器で攻撃</strong></div>
+        <p class="small">上から見て、実行できる最初の行を使う<br>条件は入手済みのものから選ぶ</p>
+      </section>
+      <section class="panel">
+        <h3>トリガー <em>手番を待たない</em></h3>
+        <div class="rule-card"><b>↯</b><span>設定した味方の条件</span><i>→</i><strong>対応行動</strong></div>
+        <p class="small">条件を満たすと即時発動<br>プロトコルより設定のコストが大きい</p>
+      </section>
+    </div>
+<figure class="battle-panel">
+  <div class="battle-head"><span>交戦 / ROUND 01</span><small>図解</small></div>
+  <div class="battle-field">
+    <div><b>味方情報</b><i style="--hp:76%"></i><small>残りHP</small></div>
+    <div class="battle-board allies" aria-hidden="true"><span>◈</span><span>◇</span></div>
+    <div class="battle-board foes" aria-hidden="true"><span>◫</span></div>
+    <div><b>敵情報</b><i style="--hp:58%"></i><small>残りHP</small></div>
+  </div>
+  <div class="battle-log"><span>戦闘ログ</span><span>行動者 <i>→</i> 対象 <i>·</i> 行動 <i>·</i> 結果</span></div>
+  <div class="battle-head battle-buttons"><b>逃走</b><span>高速　　一時停止　　1行動進める</span></div>
+  <figcaption>戦闘の図解 · 上はユニットと配置、下は何が起きたか</figcaption>
+</figure>
+<table class="where"><caption>どこで変えられる？</caption><tbody>
+      <tr><th scope="row">探索中も可</th><td>稼働開始、配置、プロトコル、稼働中ユニットのトリガー設定</td></tr>
+      <tr><th scope="row">接続済みノード</th><td>モジュールの採用・解除、待機への切替、容量の再配分</td></tr>
+    </tbody></table>
+    <div class="hint"><strong>戦闘中は「逃走」も選べる</strong><span>失敗することがあり、成功しても受けたダメージはそのまま</span></div>
+  </article>
+
+  <article id="save" class="chapter">
+    <div class="section-head"><b>04</b><div><p class="kicker">SAVE &amp; DISCOVER</p><h2>中断するときは手動セーブ</h2></div></div>
+    <div class="save-grid">
+      <figure>
+        <a class="figure-link settings-shot" href="media/settings.png" aria-label="設定画面を原寸で見る"><img src="media/settings.png" width="1200" height="800" loading="lazy" alt="設定画面にセーブ、ロード、言語の選択肢"></a>
+        <figcaption>実際の設定画面 · タップで拡大</figcaption>
+      </figure>
+      <section class="panel">
+        <h3><img class="menu-icon" src="media/gear.svg" alt="" width="22" height="22"> 左下の歯車</h3>
+        <table><caption class="sr">設定画面の機能</caption><tbody>
+          <tr><th scope="row">セーブ</th><td>報酬などを確定した探索中に手動で1枠</td></tr>
+          <tr><th scope="row">ロード</th><td>起動画面または設定から</td></tr>
+          <tr><th scope="row">言語</th><td>システム設定／日本語／英語</td></tr>
+        </tbody></table>
+        <p class="small">同じ端末・ブラウザに保存<br>開発中のため更新後の動作は保証されない</p>
+      </section>
+    </div>
+    <div class="collections" aria-label="収集要素">
+      <b>左メニューから収集結果を確認</b>
+      <span>モジュール</span><span>プロトコル</span><span>トリガー</span><span>探索ログ</span><span>ユニット</span>
+    </div>
+  </article>
+
+  <aside class="quick-use" aria-labelledby="quick">
+    <p class="kicker">QUICK REFERENCE</p><h2 id="quick">困ったときの3つ</h2>
+    <ul><li><b>すぐ帰還になる</b><span>エネルギー配分を増やす</span></li><li><b>武器を使わない</b><span>採用済みか、プロトコルに設定したか確認</span></li><li><b>演算資源が足りない</b><span>残周期を見て敵とも交戦する</span></li></ul>
+  </aside>
+</main>
+<footer><a href="#top">先頭へ ↑</a><a href="../">SIFTのデモを遊ぶ ↗</a><small>操作アイコン：<a href="../licenses/lucide/LICENSE">Lucide</a> / <a href="../licenses/lucide/NOTICE.md">NOTICE</a></small></footer>
+</body>
+</html>
