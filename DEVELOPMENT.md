@@ -26,7 +26,7 @@ PowerShell 5.1で配列引数を渡せない場合は、`npx --no-install opensp
 | 本編の配置、育成、モジュール、敵、報酬と進行 | [campaign.json](data/campaign.json) |
 | プレイ中の操作 | [プレイガイドのソース](manual/index.html) |
 
-本編は共通データに `campaign.json` を重ねる。共通データだけの値を本編の値として扱わない。開始地点付近の通常敵は `campaign.json` の `early_progression.opening_enemies` で調整する。
+本編は共通データに `campaign.json` を重ねる。共通データだけの値を本編の値として扱わない。開始地点付近の通常敵は `early_progression.opening_enemies`、その後の道中はブロックごとの HP と攻撃補正で調整する。専用戦の主敵には個別の能力を指定できる。
 
 同じ設定版、シード、操作順で再現できる。開始シードを変えるには `godot --path . -- --seed=12345` を使う。
 
@@ -39,7 +39,7 @@ PowerShell 5.1で配列引数を渡せない場合は、`npx --no-install opensp
 | 固定シードで本編を通常ルールで試走する | `godot --headless --path . --script res://tests/playtest_campaign.gd -- 7419 7420 7421 7422 7423 7424 7425 7426 7427 7428` |
 | 必須戦のレベル・装備別の勝数を比較する | `godot --headless --path . --script res://tests/test_boss_balance.gd -- --scan` |
 
-期待値と指定ルートの結果は、プレイヤー全体の勝率ではない。試走は未走破もJSONで出すため、終了コードだけでクリアと判定しない。維持を選ぶ試走は `playtest_campaign.gd` の引数に `--preserve` を加える。期待値の新旧比較には `--baseline-tuning` と `--baseline-campaign` を使う。
+期待値と指定ルートの結果は、プレイヤー全体の勝率ではない。試走は未走破もJSONで出すため、終了コードだけでクリアと判定しない。接続ノードで、取得したモジュールだけを使って居住認証AIに備える試走は `--fit-first-relay` を加える。通常戦のラウンド合計・戦闘不能・全滅・回復エネルギーは `field_combat_by_block` を参照する。維持を選ぶ試走は `playtest_campaign.gd` の引数に `--preserve` を加える。期待値の新旧比較には `--baseline-tuning` と `--baseline-campaign` を使う。
 
 ## Web書き出しと公開
 

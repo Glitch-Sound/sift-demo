@@ -172,6 +172,7 @@ function phaseStats(source, archives, tuning, steps, path) {
   const patrolChance = number(phase.patrol_chance ?? 0, `${path}.patrol_chance`, 0, 1);
   const enemyScale = number(phase.enemy_scale ?? 1, `${path}.enemy_scale`, Number.MIN_VALUE);
   const enemyAttackBonus = number(phase.enemy_attack_bonus ?? 0, `${path}.enemy_attack_bonus`, 0, 10000, true);
+  const enemyHpBonus = number(phase.enemy_hp_bonus ?? 0, `${path}.enemy_hp_bonus`, 0, 10000, true);
   const groups = list(phase.groups, `${path}.groups`, normalChance > 0 ? 1 : 0)
     .map((group, index) => refs(group, tuning.enemies, `${path}.groups[${index}]`, 1));
   const patrolGroup = refs(phase.patrol_group ?? [], tuning.enemies, `${path}.patrol_group`, patrolChance > 0 ? 1 : 0);
@@ -187,7 +188,7 @@ function phaseStats(source, archives, tuning, steps, path) {
   const compute = phaseCompute(phase.compute, tuning.compute, `${path}.compute`);
   const computePerDefeated = compute.enemy_amount * compute.enemy_drop_percent / 100;
   return {
-    enemyScale, enemyAttackBonus, normalChance, patrolChanceAfterMiss: patrolChance, patrolPerStep, encounterPerStep,
+    enemyScale, enemyAttackBonus, enemyHpBonus, normalChance, patrolChanceAfterMiss: patrolChance, patrolPerStep, encounterPerStep,
     regularGroups: groups,
     patrolGroup,
     dropPool,

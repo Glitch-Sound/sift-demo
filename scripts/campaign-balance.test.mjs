@@ -97,14 +97,17 @@ test('不正なID、範囲、XP不足を拒否する', () => {
   assert.throws(() => inspectCampaign(tuning, invalid), /xp_after_10/);
 });
 
-test('本編の序盤XPと区画の攻撃補正を集計する', () => {
+test('本編の序盤XPと区画の攻撃・HP補正を集計する', () => {
   const config = structuredClone(campaign);
   config.early_progression = { xp_before_10: [4,5,6,7,9,13,25,30,36], legacy_xp_per_win: 3 };
-  config.blocks[1].normal = { ...config.blocks[1].normal, enemy_attack_bonus: 13 };
+  config.blocks[1].normal = { ...config.blocks[1].normal, enemy_attack_bonus: 13, enemy_hp_bonus: 9 };
   const data = inspectCampaign(tuning, config);
   assert.equal(data.progression.thresholds[6].xpFromPrevious, 25);
   assert.equal(data.blocks[0].normal.xpPerWin, 3);
   assert.equal(data.blocks[1].normal.enemyAttackBonus, 13);
+  assert.equal(data.blocks[1].normal.enemyHpBonus, 9);
+  config.blocks[1].normal.enemy_hp_bonus = -1;
+  assert.throws(() => inspectCampaign(tuning, config), /enemy_hp_bonus/);
 });
 
 test('実設定とCLIの既定値・比較・異常終了を確認する', () => {

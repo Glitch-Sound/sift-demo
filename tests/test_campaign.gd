@@ -701,8 +701,8 @@ func _check_enemy_stat_scale(base: Dictionary) -> void:
 		"名前付きの敵の能力を100に丸めない")
 	game.combat = null
 	game.region_at(position).enemy_scale = 1.2
-	_expect(game.start_battle(["scout"],false) and game.combat.enemies[0].max_hp == 150,
-		"通常敵の地域倍率をかけた後も100に丸めない")
+	_expect(game.start_battle(["scout"],false) and game.combat.enemies[0].max_hp == 150 + int(game.region_at(position).enemy_hp_bonus),
+		"通常敵の地域倍率と地域補正をかけた後も100に丸めない")
 
 # REQ-051-S01 / REQ-051-S03
 func _check_level_and_rematches(config: Dictionary) -> void:
@@ -795,7 +795,7 @@ func _check_first_encounters(config: Dictionary) -> void:
 			min_hp = mini(min_hp,remaining)
 			max_hp = maxi(max_hp,remaining)
 		_expect(single_hits == 0,"GLITCHの初期装備は開始地点付近の通常敵を一撃で倒さない: "+str(group))
-		_expect(wins == 60 and min_hp >= 12,"満HPから始めた序盤戦では初期編成が勝ち、半分以上のHPが残る: "+str(group))
+		_expect(wins == 60 and min_hp >= 6 and (group.size() == 1 or min_hp < 12),"満HPなら初期編成で勝てるが、複数相手では半分を超える消耗が起きる: "+str(group))
 		outcomes.append({"group":group,"wins":wins,"one_hit_kills":single_hits,"end_hp":[min_hp,max_hp]})
 	var outside := Session.new(config,7419)
 	outside.position = Vector2i(5,1)
@@ -813,26 +813,29 @@ func _check_first_encounters(config: Dictionary) -> void:
 		var region := game.region_at(game.position)
 		var expected := Combat.enemy_stats(config.enemies[key],{},region.get("enemy_scale",1.0),true)
 		if _expect(game.start_battle([key],false,{},mode == "guard"),"補正対象外の戦闘を開始する: "+mode):
-			_expect(game.combat.enemies[0].max_hp == expected.hp,"外周区用のHP補正を使わない: "+mode)
+			_expect(game.combat.enemies[0].max_hp == int(expected.hp)+int(region.get("enemy_hp_bonus",0)),"外周区用のHP補正を使わない: "+mode)
 	print("外周区の初期戦闘: "+JSON.stringify(outcomes))
 
 
 # REQ-051-S04
 func _check_regional_pressure(config: Dictionary) -> void:
-	var points := [Vector2i(3,1),Vector2i(58,8),Vector2i(76,58),Vector2i(24,76)]
+	var points := [Vector2i(41,2),Vector2i(58,8),Vector2i(76,58),Vector2i(24,76)]
 	var previous := 0
+	var previous_hp := 0
 	for index in points.size():
 		var game := Session.new(config,7419)
 		game.position = points[index]
 		game.campaign_stage = index
 		var region := game.region_at(game.position)
 		var bonus := int(region.get("enemy_attack_bonus",0))
+		var hp_bonus := int(region.get("enemy_hp_bonus",0))
 		var base := Combat.enemy_stats(config.enemies.warden,{},region.get("enemy_scale",1.0),true)
 		_expect(game.start_battle(["warden"],false) and game.combat.enemies[0].attack == base.attack+bonus
-			and game.combat.enemies[0].max_hp == base.hp and game.combat.enemies[0].armor == base.armor,
-			"通常敵の火力だけに地域の攻撃加算を適用する: %d" % (index+1))
-		_expect(bonus == 0 if index == 0 else bonus > previous,"第2〜4ブロックで火力補正を段階的に増やす")
+			and game.combat.enemies[0].max_hp == int(base.hp)+hp_bonus and game.combat.enemies[0].armor == base.armor,
+			"通常敵のHPと攻撃だけに地域補正を適用する: %d" % (index+1))
+		_expect(bonus > previous and hp_bonus > previous_hp,"通常敵のHPと火力補正を段階的に増やす")
 		previous = bonus
+		previous_hp = hp_bonus
 
 
 # REQ-051-S01

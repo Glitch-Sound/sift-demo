@@ -22,7 +22,7 @@ func _run() -> void:
 	var scan := OS.get_cmdline_user_args().has("--scan")
 	for index in sites.size():
 		var site: Dictionary = sites[index]
-		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,31,32,33,34,35,36,37,38],[35,36,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[6,7,10],[16,17,20],[26,27,30],[30,32,35,36],[36,37,39,40,44,45,46]])[index]
+		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,31,32,33,34,35,36,37,38],[35,36,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[6,7,10],[16,17,20],[26,27,30],[30,32,35,36],[38,40,45,50]])[index]
 		var matches := {}
 		var mismatches := {}
 		for level in levels:
@@ -38,8 +38,8 @@ func _run() -> void:
 				push_error("文明維持AIは対策ありLv32付近、なしLv36付近が目安")
 				failures += 1
 		elif index == 4:
-			if int(matches[40]) < TRIALS / 2 or int(mismatches[44]) > TRIALS / 5 or maxi(int(mismatches[45]),int(mismatches[46])) < TRIALS / 2:
-				push_error("最終戦のLv40とLv45付近の難易度差で想定を外れた")
+			if int(matches[38]) >= TRIALS / 2 or int(matches[40]) < TRIALS / 2 or int(mismatches[50]) > TRIALS / 5:
+				push_error("最終戦は対策ありLv40で勝機があり、初期武器寄りではLv50でも厳しい")
 				failures += 1
 		print(JSON.stringify({"boss":site.name,"fit":matches,"poor":mismatches}))
 	var guard := [_guard_wins(config,1,false),_guard_wins(config,3,false),_guard_wins(config,4,false),_guard_wins(config,1,true)]

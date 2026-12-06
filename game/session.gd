@@ -1289,8 +1289,10 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	var opponents: Array = []
 	var region := region_at(position)
 	var scale := float(site.get("enemy_scale",region.get("enemy_scale",1.0)))
-	# 道中の脅威だけを上げ、敵のHPと防御や既存の専用戦の閾値に波及させない。
-	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if site.is_empty() and not is_guard else 0
+	# 道中のHPと攻撃の地域補正は、専用戦や高出力警備AIには適用しない。
+	var field_encounter := site.is_empty() and not is_guard
+	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if field_encounter else 0
+	var hp_bonus := int(region.get("enemy_hp_bonus",0)) if field_encounter else 0
 	var opening: Dictionary = {}
 	if data.has("campaign") and campaign_stage < 4 and site.is_empty() and not is_guard and region == data.regions[0]:
 		opening = data.campaign.early_progression.get("opening_enemies",{})
@@ -1305,7 +1307,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
 		var values := Combat.enemy_stats(def,primary,scale,data.has("campaign"))
 		var opening_enemy: Dictionary = opening.get(key,{})
-		var maximum := int(opening_enemy.get("hp",values.hp))
+		var maximum := int(opening_enemy.get("hp",int(values.hp)+hp_bonus))
 		var attack_attribute: String = def.get("attack_attribute","")
 		if index == 0:
 			attack_attribute = site.get("attack_attribute",attack_attribute)

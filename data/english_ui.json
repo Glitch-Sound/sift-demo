@@ -679,7 +679,7 @@
   "遭遇率、敵の強さ、編成、ドロップ候補が必要": "Specify encounter rate, strength, groups, and drops",
   "遭遇グループに不明な敵がいる": "Unknown enemy in an encounter group",
   "巡回機の編成または確率が不正": "Invalid patrol group or probability",
-  "地域の敵攻撃補正は正数または0": "Regional enemy attack modifier must be zero or positive",
+  "地域の敵能力補正は正数または0": "Regional enemy stat modifiers must be zero or positive",
   "経験値と移動費には正の整数が必要": "XP and movement cost must be positive integers",
   "モジュールドロップ率の合計は100以下": "Module drop rates must add up to no more than 100",
   "演算資源の調整値が不正": "Invalid compute settings",

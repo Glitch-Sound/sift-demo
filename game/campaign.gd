@@ -539,8 +539,9 @@ static func _profile_error(profile: Variant, data: Dictionary) -> String:
 			return Locale.text("遭遇グループに不明な敵がいる")
 	if profile.has("patrol_group") and (not _group_fits(profile.patrol_group,data.enemies) or not _decimal_between(profile.get("patrol_chance"),0.0,1.0)):
 		return Locale.text("巡回機の編成または確率が不正")
-	if not _int_between(profile.get("enemy_attack_bonus",0),0,ENEMY_STAT_INPUT_MAX):
-		return Locale.text("地域の敵攻撃補正は正数または0")
+	for key in ["enemy_attack_bonus","enemy_hp_bonus"]:
+		if not _int_between(profile.get(key,0),0,ENEMY_STAT_INPUT_MAX):
+			return Locale.text("地域の敵能力補正は正数または0")
 	for key in ["xp_per_win","move_cost"]:
 		if profile.has(key) and not _int_between(profile[key],1,999):
 			return Locale.text("経験値と移動費には正の整数が必要")

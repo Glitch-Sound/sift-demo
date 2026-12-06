@@ -23,7 +23,9 @@ class Route extends Expedition:
 	var collected_compute := 0
 	var intake_history := []
 	var sites := []
+	var field_combat := [{},{},{},{}]
 	var preserve := false
+	var fit_relay := false
 
 	func _init(config: Dictionary, seed: int) -> void:
 		super(seed)
@@ -36,7 +38,7 @@ class Route extends Expedition:
 			return false
 		_fit_first_relay()
 		var first := _site_position(1)
-		if not _prepare(first,7) or not _take_boss_route(first) or not _fight_site():
+		if not _prepare(first,7) or (fit_relay and not _fit_owned_relay()) or not _take_boss_route(first) or not _fight_site():
 			return false
 		# 最初の認証後、次の中継地点まで余力がなければ手動で補充する。
 		if game.position != game.registered_base and game.maintenance < _path(MAIN_PATH[0][0]).size()*game.move_cost() + 30:
@@ -110,6 +112,49 @@ class Route extends Expedition:
 		_upgrade("patch","power",1)
 		if game.available_actions("patch").has("skill:restore"):
 			game.set_line("patch",0,"low","skill:restore")
+
+	func _fit_owned_relay() -> bool:
+		if game.underway and not _return():
+			return false
+		# ノードで、実際に拾った衝突武器を攻撃役に、切断対属性の防具を先頭に回す。
+		var weapons := game.inventory.filter(func(item): return game.data.items[item.key].get("weapon",{}).get("attribute") == "impact")
+		var armor := game.inventory.filter(func(item): return game.data.items[item.key].get("armor_attribute","") == "cut")
+		weapons.sort_custom(func(a,b): return int(game.data.items[a.key].value) > int(game.data.items[b.key].value))
+		armor.sort_custom(func(a,b): return int(game.data.items[a.key].value) > int(game.data.items[b.key].value))
+		var reserve := game.capacity_budget()
+		var shift_needed := 2
+		for member in ["sift","pulse"]:
+			shift_needed += game.inventory.filter(func(item): return item.owner == member).size()
+		var storage_shift := maxi(0,shift_needed-game.reserve_free())
+		reserve.maintenance -= storage_shift
+		reserve.storage += storage_shift
+		if storage_shift > 0 and not game.apply_capacity_plan(reserve):
+			return _fail("組み替え用の保管枠を確保できない")
+		var changing := ["sift","pulse"]
+		var adopted := game.inventory.filter(func(item): return item.owner in changing and game.data.items[item.key].get("stat","") not in ["power","armor"]).map(func(item): return [item.id,item.owner])
+		for member in changing:
+			if not game.set_active(member,false) or not game.set_active(member,true):
+				return _fail("先頭の役割を変更できない")
+		for item in adopted:
+			if not game.equip(item[0],item[1]):
+				return _fail("補助モジュールを戻せない")
+		for index in mini(2,weapons.size()):
+			var item: Dictionary = weapons[index]
+			var member: String = ["pulse","sift"][index]
+			if item.owner != member:
+				if not item.owner.is_empty() and not game.unequip(item.id):
+					return _fail("対策武器を取り外せない")
+				if not game.equip(item.id,member):
+					_remove_redundant_weapon(member)
+					var previous := game.inventory.filter(func(row): return row.owner == member and game.data.items[row.key].has("weapon"))
+					if previous.is_empty() or not game.unequip(previous[0].id) or not game.equip(item.id,member):
+						return _fail("対策武器を採用できない")
+			if not game.set_line(member,0,"enemy","gear:%d" % item.id):
+				return _fail("対策プロトコルを設定できない")
+		if not armor.is_empty() and armor[0].owner != "patch":
+			if (not armor[0].owner.is_empty() and not game.unequip(armor[0].id)) or not game.equip(armor[0].id,"patch"):
+				return _fail("対策防具を採用できない")
+		return true
 
 	func _adjacent_floor() -> Vector2i:
 		for direction: Vector2i in DIRS:
@@ -215,6 +260,7 @@ class Route extends Expedition:
 		var current_battle := game.combat
 		var stage_before := game.campaign_stage
 		if current_battle != null:
+			var is_field := game.encounter_site(at).is_empty() and game.guard_post(at).is_empty()
 			encounters += 1
 			var elite := current_battle.opening_seconds > 0.0
 			var before := _party_state()
@@ -226,6 +272,8 @@ class Route extends Expedition:
 			wipes += int(result == "wipe")
 			for actor: Dictionary in current_battle.allies:
 				deaths += int(actor.hp <= 0)
+			if is_field:
+				_record_field_battle(at,current_battle,game.summary)
 			fights.append({"position":str(at),"result":result,"enemies":current_battle.enemies.map(func(actor): return actor.key),
 				"before":before,"after":_party_state(),"rounds":current_battle.round_number,"remaining_enemies":current_battle.enemies.map(func(actor): return [actor.hp,actor.max_hp]),"spend":game.summary.get("total_spend",0)})
 		if not game.loot.is_empty() or not game.summary.is_empty() or game.compute_pending > 0:
@@ -236,7 +284,7 @@ class Route extends Expedition:
 			for key in game.loot:
 				var maximum := 3 if key in ["force","cells","flux_core","reinforced_mesh","coil","phase_lance","actions"] else 1
 				var existing := game.inventory.filter(func(instance): return instance.key == key).size() + int(acquired.get(key,0))
-				var take: bool = remaining > 0 and key in KEEP and existing < maximum
+				var take: bool = remaining > 0 and (key in KEEP or (fit_relay and _relay_pick(key))) and existing < maximum
 				decisions.append(take)
 				if take:
 					acquired[key] = int(acquired.get(key,0)) + 1
@@ -257,6 +305,21 @@ class Route extends Expedition:
 				return true
 			return _fail("%s %s" % [at,reason])
 		return current_battle == null or fights.back().result != "wipe" or _fail("全滅 %s" % at)
+
+	func _record_field_battle(point: Vector2i, battle: Variant, summary: Dictionary) -> void:
+		var block := game.sector_number(point)
+		if block < 1 or block > field_combat.size():
+			return
+		var result: Dictionary = field_combat[block-1]
+		for pair in [
+			["fights",1],["rounds",battle.round_number],["downs",battle.allies.filter(func(actor): return int(actor.hp) <= 0).size()],
+			["wipes",int(battle.result == "wipe")],["recovery_energy",int(summary.get("after_spend",0))],
+		]:
+			result[pair[0]] = int(result.get(pair[0],0))+int(pair[1])
+
+	func _relay_pick(key: String) -> bool:
+		var item: Dictionary = game.data.items[key]
+		return item.get("weapon",{}).get("attribute","") == "impact" or item.get("armor_attribute","") == "cut"
 
 	func _improve_equipment() -> void:
 		if game.active.size() != 3:
@@ -308,7 +371,7 @@ class Route extends Expedition:
 		return {"cleared":game.completed,"ending":game.ending,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
 			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,"field_logs_by_block":logs_by_block,
 			"modules":claimed,"compute":collected_compute,"intakes":intake_history,
-			"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
+			"field_combat_by_block":field_combat,"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -321,7 +384,7 @@ func _run() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	var preserve := args.has("--preserve")
-	var seeds := Array(args).filter(func(arg): return arg != "--preserve")
+	var seeds := Array(args).filter(func(arg): return arg not in ["--preserve","--fit-first-relay"])
 	if seeds.is_empty():
 		seeds.append(str(int(loaded.data.seed)))
 	var failed := false
@@ -333,6 +396,7 @@ func _run() -> void:
 		var seed := int(configured_seed)
 		var route := Route.new(loaded.data.duplicate(true),seed)
 		route.preserve = preserve
+		route.fit_relay = args.has("--fit-first-relay")
 		failed = not route.run() or failed
 		print(JSON.stringify({"seed":seed,"result":route.metrics()}))
 	quit(int(failed))
