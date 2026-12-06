@@ -1110,14 +1110,15 @@ func _check_crest_families() -> void:
 	var allies := []
 	for key: String in screen.game.data.characters:
 		var shape := Crest.shape_for(key,Crest.Kind.UNIT)
-		_expect(not allies.has(shape) and _crest_is_rotational(shape),"味方の紋は重複しない回転対称図形: "+key)
-		allies.append(shape)
+		_expect(not allies.has(_crest_silhouette(shape)) and _crest_is_rotational(shape),"味方の紋は重複しない回転対称図形: "+key)
+		allies.append(_crest_silhouette(shape))
 	var foes := []
 	for key: String in screen.game.data.enemies:
 		var shape := Crest.shape_for(key,Crest.Kind.ENEMY)
-		_expect(shape.size() == 1 and not allies.has(shape) and not foes.has(shape) and _crest_is_rotational(shape),
-			"敵種の紋は回転対称の一体型輪郭とし、味方と重ならない: "+key)
-		foes.append(shape)
+		_expect(shape.size() >= 2 and not allies.has(_crest_silhouette(shape)) and not foes.has(_crest_silhouette(shape)) and _crest_is_rotational(shape)
+			and _crest_has_gaps(shape),
+			"敵種の紋はすき間のある回転対称図形で、味方と重ならない: "+key)
+		foes.append(_crest_silhouette(shape))
 	var tomoe := Crest.shape_for("sift",Crest.Kind.UNIT)
 	if _expect(tomoe.size() == 3,"GLITCHは3つの同形で紋を作る"):
 		var consistent := true
@@ -1161,6 +1162,25 @@ func _check_crest_families() -> void:
 		var color := Crest.unit_color(key)
 		var gray_white := minf(color.r,minf(color.g,color.b)) >= 0.72 and maxf(color.r,maxf(color.g,color.b))-minf(color.r,minf(color.g,color.b)) <= 0.02
 		_expect(gray_white == (key == "sift"),"味方でGLITCHだけが灰白色: "+key)
+
+func _crest_silhouette(shape: Array) -> PackedByteArray:
+	var pixels := PackedByteArray()
+	# 頂点の順序や、同じ形の別の分割方法では区別しない。
+	for y in range(-12,13):
+		for x in range(-12,13):
+			var sample := Vector2(x,y)/12.0
+			pixels.append(int(shape.any(func(polygon): return Geometry2D.is_point_in_polygon(sample,polygon))))
+	return pixels
+
+func _crest_has_gaps(shape: Array) -> bool:
+	for first in shape.size():
+		var outline := Geometry2D.offset_polygon(shape[first],0.02)
+		if outline.is_empty() or Geometry2D.is_point_in_polygon(Vector2.ZERO,outline[0]):
+			return false
+		for second in range(first+1,shape.size()):
+			if not Geometry2D.intersect_polygons(outline[0],shape[second]).is_empty():
+				return false
+	return true
 
 func _crest_is_rotational(shape: Array) -> bool:
 	var points := PackedVector2Array()

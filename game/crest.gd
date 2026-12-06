@@ -3,9 +3,19 @@ extends Control
 
 enum Kind { UNIT, ENEMY }
 
-const ENEMY_SIDES := {
-	"scout":4, "runner":4, "drone":6, "guard":8, "patrol":5,
-	"ai":3, "sentinel":5, "warden":6,
+enum EnemyForm { OUTWARD, INWARD, POINTED }
+
+# 同じ部品と回転数の組を使わず、敵種ごとに異なる紋にする。
+const ENEMY_RECIPES := {
+	"scout":Vector2i(2,EnemyForm.OUTWARD),
+	"runner":Vector2i(2,EnemyForm.INWARD),
+	"drone":Vector2i(3,EnemyForm.OUTWARD),
+	"guard":Vector2i(4,EnemyForm.POINTED),
+	"patrol":Vector2i(3,EnemyForm.POINTED),
+	"ai":Vector2i(4,EnemyForm.OUTWARD),
+	"inheritance":Vector2i(5,EnemyForm.POINTED),
+	"sentinel":Vector2i(4,EnemyForm.INWARD),
+	"warden":Vector2i(2,EnemyForm.POINTED),
 }
 const UNIT_COLORS := {
 	"sift":Color("#c8c8c8"),
@@ -48,7 +58,7 @@ static func unit_color(key: String) -> Color:
 ## 同じ識別子と種類から単位正方形内の図形を返す。
 static func shape_for(key: String, kind: Kind) -> Array:
 	if kind == Kind.ENEMY:
-		return [_enemy_outline(key)]
+		return _enemy_mark(key)
 	if key == "sift":
 		return _glitch_mark()
 	var bytes := ("SIFT/crest/v1/unit\n%s" % key).sha256_buffer()
@@ -79,27 +89,21 @@ static func shape_for(key: String, kind: Kind) -> Array:
 		shape.append(PackedVector2Array(hub))
 	return shape
 
-static func _enemy_outline(key: String) -> PackedVector2Array:
+static func _enemy_mark(key: String) -> Array:
 	var bytes := ("SIFT/crest/v1/enemy\n%s" % key).sha256_buffer()
-	var sides: int = ENEMY_SIDES.get(key,3+bytes[0]%6)
-	var direction := -PI/2 + TAU/sides*float(bytes[1]%4)*0.25
-	var points := PackedVector2Array()
-	if key == "inheritance":
-		for index in 10:
-			var radius := 0.68 if index%2 == 1 else 0.92
-			points.append(Vector2.from_angle(PI/10+TAU*index/10)*radius)
-		return points
-	# 各辺に同じ刻みを反復し、外周がつながった敵の紋を作る。
-	var cut := 0.18 + float(bytes[2]%4)*0.05
-	var depth := 0.70 + float(bytes[3]%4)*0.06
-	var corner := Vector2(0.95,0)
-	var next := corner.rotated(TAU/sides)
-	var left := corner.lerp(next,cut)
-	var right := corner.lerp(next,1.0-cut)
-	var step := [corner,left,left*depth,right*depth,right]
-	for segment: PackedVector2Array in _radial_copies(step,sides,direction):
-		points.append_array(segment)
-	return points
+	var recipe: Vector2i = ENEMY_RECIPES.get(key,Vector2i(2+bytes[0]%3,bytes[1]%3))
+	var folds := recipe.x
+	var direction := -PI/2 + (TAU/folds)*float(bytes[2]%4)*0.25
+	var width := 0.145 + float(bytes[3]%4)*0.024
+	var root := 0.34 + float(bytes[4]%3)*0.04
+	var arm: Array[Vector2] = [Vector2(root,-width),Vector2(0.93,0),Vector2(root,width)]
+	match recipe.y:
+		EnemyForm.INWARD:
+			arm = [Vector2(root,0),Vector2(0.88,-width),Vector2(0.88,width)]
+		EnemyForm.POINTED:
+			arm = [Vector2(root,-width*0.64),Vector2(0.70,-width),Vector2(0.94,0),
+				Vector2(0.70,width),Vector2(root,width*0.64)]
+	return _radial_copies(arm,folds,direction)
 
 static func _glitch_mark() -> Array:
 	# 丸い頭から外周を回る細い尾まで、1つの閉じた曲線を反復する。
