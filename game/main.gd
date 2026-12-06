@@ -46,12 +46,17 @@ const MODULE_FAMILY_NOTES := {
 	"echo_driver":"同じ敵の制御系に繰り返し干渉する",
 	"serial_node":"縦一列の敵の制御系に干渉する",
 	"wide_node":"横一列の敵の制御系にまとめて干渉する",
+	"armor_cut":"切断に備える繊維系の装甲",
+	"armor_impact":"衝撃を吸収する緩衝材を使った装甲",
+	"armor_bullet":"貫通に備える積層材の装甲",
+	"armor_cyber":"電脳干渉に備える遮断材の装甲",
 	"armor":"被ダメージを抑え、特定の属性や状態に備える",
 	"drive":"駆動系を調整し、ユニットの性能を補う",
 	"reinforcement":"ユニットが耐えられるダメージを増やす",
 	"power":"探索に使えるエネルギーを増やす",
 	"control_memory":"プロトコルやトリガーの設定枠を増やす",
-	"repair_code":"味方の回復・状態解除・再起動に使う",
+	"repair_code":"味方の回復・再起動に使う",
+	"cleanse":"対応する状態が付いた味方をトリガーで解除する",
 	"amplifier":"戦闘中に味方の性能を一時的に高める",
 	"interference":"戦闘中に敵の性能を一時的に下げる",
 }
@@ -1091,8 +1096,9 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	var shared_weapon: bool = game.data.get("weapon_families",{}).has(family)
 	var base: Dictionary = game.data.items[entries[0].key]
 	var weapon: bool = base.has("weapon")
-	profile.visible = shared_weapon
-	profile.text = _module_fixed_note(base) if shared_weapon else ""
+	var armor: bool = base.has("armor_attribute")
+	profile.visible = shared_weapon or armor
+	profile.text = _module_fixed_note(base) if profile.visible else ""
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
@@ -1103,12 +1109,14 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	if weapon:
 		_module_comparison_cell(header,"CatalogAttackHeading","攻撃",76,MUTED,true)
 		_module_comparison_cell(header,"CatalogSuccessHeading","成功率",95,MUTED,true)
-	_module_comparison_cell(header,"CatalogEffectHeading","効果",116 if weapon else 255,MUTED,true)
+	if armor:
+		_module_comparison_cell(header,"CatalogDefenseHeading","防御",76,MUTED,true)
+	_module_comparison_cell(header,"CatalogEffectHeading","耐性" if armor else "効果",116 if weapon or armor else 255,MUTED,true)
 	_module_comparison_cell(header,"CatalogCostHeading","コスト",98,MUTED,true)
 	for row: Dictionary in entries:
-		_module_comparison_entry(list,row,weapon,shared_weapon)
+		_module_comparison_entry(list,row,weapon,armor,shared_weapon)
 
-func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, shared_weapon: bool) -> void:
+func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armor: bool, shared_weapon: bool) -> void:
 	var entry := _column(list,4)
 	entry.name = "CollectionItem_" + str(row.key).validate_node_name()
 	entry.set_meta("collected",row.collected)
@@ -1126,9 +1134,12 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, shar
 		_module_comparison_cell(line,"CatalogAttack","%+d" % int(item.value),76,TEXT)
 		_module_comparison_cell(line,"CatalogSuccess","%d%%" % game.weapon_rate(item),95,TEXT)
 	var effect := _weapon_effect_value(item) if weapon else _effect_note(item,"",true)
-	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon else 255,TEXT)
-	_module_comparison_cell(line,"CatalogCost",str(item.cost),98,TEXT)
-	var note: String = MODULE_ITEM_NOTES.get(row.key,"" if shared_weapon else _module_fixed_note(item))
+	if armor:
+		_module_comparison_cell(line,"CatalogDefense","%+d" % int(item.value),76,TEXT)
+		effect = Modules.STATUS_NAMES.get(item.get("resistance",""),"なし")
+	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon or armor else 255,TEXT)
+	_module_comparison_cell(line,"CatalogCost",str(int(item.cost)),98,TEXT)
+	var note: String = MODULE_ITEM_NOTES.get(row.key,"" if shared_weapon or armor else _module_fixed_note(item))
 	if not note.is_empty():
 		var caption := _label(entry,note,13,MUTED)
 		caption.name = "CatalogModuleNote"
@@ -2398,7 +2409,9 @@ func _module_fixed_note(item: Dictionary) -> String:
 		return "属性 %s · 範囲 %s · 回数 %d" % [Modules.ATTRIBUTES[weapon.attribute],scope,weapon.hits]
 	if item.has("armor_attribute"):
 		return "対属性 %s" % Modules.ATTRIBUTES[item.armor_attribute]
-	return str(item.get("support",{}).get("label",""))
+	if item.has("support"):
+		return "%s · %dラウンド" % [item.support.label,item.support.duration]
+	return ""
 
 func _module_kind(item: Dictionary) -> String:
 	if item.kind == "gear" and item.stat == "power":
@@ -2422,7 +2435,8 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 		var power_label := _effect_value(str(power),"skill_power_bonus",highlighted)
 		var effect := "威力 %s" % power_label
 		if skill.effect == "cleanse":
-			effect = "状態解除 · エネルギー %d" % skill.cost
+			var status: String = Modules.STATUS_NAMES.get(skill.get("status",""),"状態")
+			effect = "%s解除 · エネルギー %d" % [status,Combat.trigger_cost(game.data,"skill:"+str(item.value))]
 		elif skill.effect in ["heal","revive"]:
 			effect = "%s %s · エネルギー %d" % ["蘇生" if skill.effect == "revive" else "回復",power_label,skill.cost]
 		if not compact:

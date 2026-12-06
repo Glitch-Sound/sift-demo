@@ -25,6 +25,7 @@ func _run() -> void:
 	_check_weapon_families(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_weapon_success(config)
+	_check_defense_and_support(config)
 	_check_unit_passives(config)
 	_check_log_locations(config)
 	_check_read_log(config)
@@ -1321,3 +1322,67 @@ func _check_weapon_success(config: Dictionary) -> void:
 			differing = true
 			break
 	_expect(differing,"同じ乱数でも安定型は当たり低成功率型は失敗する場合がある")
+
+
+# REQ-059-S06
+# REQ-059-S07
+# REQ-059-S08
+func _check_defense_and_support(config: Dictionary) -> void:
+	var families := {"cut":"armor_cut","impact":"armor_impact","bullet":"armor_bullet","cyber":"armor_cyber"}
+	for attribute: String in families:
+		var armors: Array = config.items.values().filter(func(item): return item.get("catalog_family","") == families[attribute])
+		_expect(armors.size() == 3 and armors.all(func(item): return item.armor_attribute == attribute),
+			"4対属性に防具が3点ずつある: "+attribute)
+	var pools := []
+	for block: Dictionary in config.campaign.blocks:
+		pools.append_array(block.normal.drops)
+		pools.append_array(block.released.drops)
+	for key: String in ["armor_cut_heavy","armor_cut_shock","armor_impact_light","armor_impact_delay","armor_bullet_light",
+		"armor_bullet_heavy","armor_bullet_burn","armor_cyber_heavy","armor_cyber_virus",
+		"spd_uplink","spd_disruptor","cyb_uplink","cyb_disruptor","purge_burn","purge_shock","purge_virus","purge_delay"]:
+		_expect(config.items.has(key) and key in pools,"追加モジュールが通常の報酬候補に入る: "+key)
+	for key: String in ["spd_uplink","spd_disruptor","cyb_uplink","cyb_disruptor"]:
+		if not _expect(config.items.has(key),"SPD/CYBのサポートを採用できる: "+key):
+			continue
+		var item: Dictionary = config.items[key]
+		var actor := _passive_actor("operator",[],25)
+		var ally := _passive_actor("ally",[],15)
+		var enemy := _passive_actor("enemy",[],17)
+		var battle := Combat.new(config,[actor,ally],[enemy],8)
+		var effect: Dictionary = item.support.duplicate()
+		effect.merge({"effect":"support","amount":item.amount})
+		var gain: bool = item.amount > 0
+		var target: Dictionary = battle.allies[1] if gain else battle.enemies[0]
+		var other: Dictionary = battle.enemies[0] if gain else battle.allies[1]
+		target.cyb = 20
+		var stat: String = effect.stat
+		var base := battle._stat(target,stat)
+		var chance_before := battle._status_chance(target,other,"burn")
+		_expect(not battle._cannot_act(battle.allies[0],other,"","support:1",effect).is_empty(),"逆陣営に同じサポートを使えない")
+		battle._apply(battle.allies[0],target,effect,{},true)
+		_expect(battle._stat(target,stat) == base+item.amount,"対象の能力を一時的に変える")
+		if stat == "speed":
+			_expect(battle._order.find(battle.allies[1]) < battle._order.find(battle.enemies[0]),"SPD変更を直後の行動順に反映する")
+		else:
+			_expect((battle._status_chance(target,other,"burn")-chance_before)*item.amount > 0,"CYB補正は状態付与率に反映する")
+		battle.round_number += int(effect.duration)
+		_expect(battle._stat(target,stat) == base,"期間終了で基礎値に戻る")
+	for kind: String in ["burn","shock","virus","delay"]:
+		var skill := "purge_"+kind
+		if not _expect(config.skills.has(skill),"状態専用の解除を用意する: "+kind):
+			continue
+		var condition := "ally_status_"+kind
+		var other := "shock" if kind == "burn" else "burn"
+		_expect(Combat.trigger_actions_for(config,[skill,"purge_"+other,"sanitize"],condition) == ["skill:"+skill,"skill:sanitize"],
+			"対応する専用品と汎用品だけを選べる")
+		var healer := _passive_actor("healer")
+		healer.skills = [skill]
+		healer.triggers = [{"condition":condition,"action":"skill:"+skill}]
+		var battle := Combat.new(config,[healer,_passive_actor("ally")],[_passive_actor("enemy")],8)
+		var target: Dictionary = battle.allies[1]
+		battle._apply_status(battle.enemies[0],target,other,0,{})
+		for count in 2:
+			battle._apply_status(battle.enemies[0],target,kind,0,{})
+		var event := battle.step()
+		_expect(event.get("source") == "trigger" and event.get("spend") == 2 and not target.statuses.has(kind)
+			and target.statuses.has(other),"選んだ状態の全層だけを即時解除する: "+kind)

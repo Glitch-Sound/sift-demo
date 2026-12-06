@@ -216,6 +216,8 @@ static func _validate(data: Dictionary) -> String:
 	for skill in data.skills.values():
 		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal","revive","cleanse"] or not _numeric_fields(skill, {"power":1,"cost":0}):
 			return "スキルの定義を確認する"
+		if skill.has("status") and (skill.effect != "cleanse" or not Modules.STATUS_NAMES.has(skill.status)):
+			return "専用の状態解除は対応する状態を指定する"
 		if (skill.effect in ["heal","revive","cleanse"] and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
 			return "回復、状態解除、蘇生のエネルギー消費を確認する"
 	var blocks: Array = data.get("campaign",{}).get("blocks",[])

@@ -33,8 +33,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var narrative: Variant = config.get("narrative")
 	if not narrative is Dictionary or ["inheritance","preserved","destroyed"].any(func(key): return not _story_text(narrative.get(key))):
 		return _error("継承システムと2つの結末の本文を指定する")
-	for pair in [["new_units","characters"],["new_items","items"]]:
-		var section: Variant = config.get(pair[0])
+	for pair in [["new_units","characters"],["new_items","items"],["new_skills","skills"]]:
+		var section: Variant = config.get(pair[0],{} if pair[0] == "new_skills" else null)
 		if not section is Dictionary:
 			return _error("追加ユニットとモジュールの定義を指定する")
 		for key in section:
@@ -61,7 +61,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			return _error("ブロック%dのレベル上限が不正" % (index+1))
 		cap = int(block.level_cap)
 		for phase in ["normal","released"]:
-			var issue := _profile_error(block.get(phase),base)
+			var issue := _profile_error(block.get(phase),data)
 			if not issue.is_empty():
 				return _error("ブロック%d %s: %s" % [index+1,phase,issue])
 			block[phase]["name"] = block.name

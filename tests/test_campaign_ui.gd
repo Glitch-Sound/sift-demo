@@ -1106,10 +1106,41 @@ func _check_module_catalog() -> void:
 		await _frames()
 		_expect(profile.text.begins_with("属性 貫通 · 範囲 横一列"),"投射器の属性は貫通と表示する")
 		await _capture("piercing-attribute")
+	await _check_armor_support_catalog()
 	game.developer.show_collections = preview_before
 	_expect(game.collection_entries("modules") == catalog_before,"全件表示を切り替えても収集履歴は変わらない")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
+
+
+# REQ-059-S06
+# REQ-059-S07
+# REQ-059-S08
+func _check_armor_support_catalog() -> void:
+	var armor := screen.find_child("ModuleCategory_armor_cut",true,false) as Button
+	if not _expect(armor != null,"防具を対属性別の系統で開ける"):
+		return
+	armor.pressed.emit()
+	await _frames()
+	var profile := screen.find_child("ModuleFamilyProfile",true,false) as Label
+	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
+	var row := list.get_node("CollectionItem_armor_cut_shock")
+	_expect(list.get_child_count() == 4 and profile.text == "対属性 切断"
+		and row.find_child("CatalogDefense",true,false).text == "+2" and row.find_child("CatalogEffect",true,false).text == "感電"
+		and row.find_child("CatalogCost",true,false).text == "4",
+		"防具3点の対属性、防御、耐性を比較できる")
+	await _capture("catalog-armor")
+	(screen.find_child("ModuleCategory_amplifier",true,false) as Button).pressed.emit()
+	await _frames()
+	row = list.get_node("CollectionItem_spd_uplink")
+	_expect(row.find_child("CatalogModuleNote",true,false).text == "味方のSPD上昇 · 2ラウンド"
+		and row.find_child("CatalogEffect",true,false).text == "効果量 +7","SPD補助の対象、量と期間を確認できる")
+	(screen.find_child("ModuleCategory_cleanse",true,false) as Button).pressed.emit()
+	await _frames()
+	row = list.get_node("CollectionItem_purge_virus")
+	_expect(list.get_child_count() == 6 and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2",
+		"状態別の専用品と汎用品を並べ、実際のトリガー消費を表示する")
+	await _capture("catalog-cleanse")
 
 
 # REQ-058-S04

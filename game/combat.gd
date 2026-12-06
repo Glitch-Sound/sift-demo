@@ -201,7 +201,11 @@ static func trigger_actions_for(config: Dictionary, skills: Array, condition: St
 	var effect := "revive" if family == DOWN_TRIGGER else ("cleanse" if TRIGGER_STATUSES.has(family) else "")
 	if effect.is_empty():
 		return []
-	return skills.filter(func(key): return config.skills.get(key,{}).get("effect","") == effect).map(func(key): return "skill:" + key)
+	var status: String = TRIGGER_STATUSES.get(family,"")
+	return skills.filter(func(key):
+		var skill: Dictionary = config.skills.get(key,{})
+		return skill.get("effect","") == effect and (not skill.has("status") or skill.status == status)
+	).map(func(key): return "skill:" + key)
 
 static func trigger_cost(config: Dictionary, action: String) -> int:
 	var base: int = int(config.field_heal.cost) if action == "heal" else int(config.skills.get(action.trim_prefix("skill:"),{}).get("cost",0))
@@ -723,6 +727,8 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			target.modifiers[_modifier_key(effect)] = {"stat":effect.stat,"amount":effect.amount,"expires":round_number+int(effect.duration)}
 			event.amount = effect.amount
 			event.stat = effect.stat
+			if effect.stat == "speed":
+				_refresh_pending_order()
 			_retryable_stall = true
 		"guard":
 			actor.guard = true
