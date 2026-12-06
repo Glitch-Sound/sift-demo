@@ -25,6 +25,8 @@ func _run() -> void:
 	_expect(toggle.layout_direction == Control.LAYOUT_DIRECTION_RTL
 		and toggle.get_theme_stylebox("normal") is StyleBoxEmpty and toggle.get_theme_stylebox("hover") is StyleBoxEmpty
 		and toggle.get_theme_stylebox("pressed") is StyleBoxEmpty,"トグルを左にして枠と背景を描かない")
+	_expect(toggle.get_theme_icon("checked_mirrored") == toggle.get_theme_icon("checked")
+		and toggle.get_theme_icon("unchecked_mirrored") == toggle.get_theme_icon("unchecked"),"左側でもON/OFFの見た目は共通にする")
 	toggle.button_pressed = false
 	menu.find_child("StartNewGame",true,false).pressed.emit()
 	_expect(sent.is_empty(),"プロローグでは記録しない")

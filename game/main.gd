@@ -4280,6 +4280,8 @@ func _entry_metrics(panel: VBoxContainer) -> void:
 		var portrait := screen.size.x < screen.size.y
 		spacer.custom_minimum_size.y = 26 if portrait else 15
 		choice.theme_type_variation = DEVELOPER_PORTRAIT_TOGGLE if portrait else &""
+		choice.add_theme_icon_override("checked_mirrored",choice.get_theme_icon("checked"))
+		choice.add_theme_icon_override("unchecked_mirrored",choice.get_theme_icon("unchecked"))
 	screen.resized.connect(fit)
 	fit.call()
 	choice.toggled.connect(func(on: bool): _metrics_enabled = on)
