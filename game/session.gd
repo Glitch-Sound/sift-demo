@@ -3,6 +3,7 @@ extends RefCounted
 
 const Locale := preload("res://game/localization.gd")
 const Combat := preload("res://game/combat.gd")
+const FieldEncounters := preload("res://game/field_encounters.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const Modules := preload("res://game/combat_modules.gd")
@@ -75,6 +76,7 @@ var _boss_battle := false
 var _battle_pool := 0
 var _finish_pending := false
 var _encounter_rng := RandomNumberGenerator.new()
+var _field_enemy_rng := RandomNumberGenerator.new()
 var _patrol_rng := RandomNumberGenerator.new()
 var _retreat_rng := RandomNumberGenerator.new()
 var _formation_rng := RandomNumberGenerator.new()
@@ -93,6 +95,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 		_collected_protocols[key] = true
 	seed = run_seed
 	_encounter_rng.seed = seed
+	_field_enemy_rng.seed = seed ^ 0xE13D
 	_patrol_rng.seed = seed ^ 0x7061
 	_retreat_rng.seed = seed ^ 0x3E71
 	_formation_rng.seed = seed ^ 0xF04D
@@ -1310,6 +1313,9 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			title = "%s %02d" % [title,index+1]
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
 		var values := Combat.enemy_stats(def,primary,scale,data.has("campaign"))
+		var tactics: Dictionary = def.get("field_tactics",{}) if site.is_empty() else {}
+		if index == 0 and not site.is_empty() and data.has("field_encounters"):
+			tactics = FieldEncounters.named(site,sector_number(position))
 		var opening_enemy: Dictionary = opening.get(key,{})
 		var maximum := int(opening_enemy.get("hp",int(values.hp)+hp_bonus))
 		var attack_attribute: String = def.get("attack_attribute","")
@@ -1322,7 +1328,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),
-			"field_protection":float(protection.get(key,1.0)) if opening_enemy.is_empty() else 1.0,
+			"field_protection":float(protection.get(def.get("field_base",key),1.0)) if opening_enemy.is_empty() else 1.0,
+			"field_tier":def.get("field_tier",""),"tactics":tactics,"repairs_left":int(tactics.get("repairs",0)),"enemy_turn":0,
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
@@ -1422,10 +1429,21 @@ func _roll_encounter() -> void:
 	var region := region_at(position)
 	if _encounter_rng.randf() < float(region.chance):
 		var groups: Array = region.groups
-		start_battle(groups[_encounter_rng.randi_range(0,groups.size()-1)],false)
+		_start_field_battle(groups[_encounter_rng.randi_range(0,groups.size()-1)],region,false)
 	elif float(region.chance) > 0 and region.has("patrol_group") and _patrol_rng.randf() < float(region.patrol_chance):
-		if start_battle(region.patrol_group,false):
+		_start_field_battle(region.patrol_group,region,true)
+
+func _start_field_battle(fallback: Array, region: Dictionary, patrol: bool) -> void:
+	var variants: Dictionary = data.get("field_encounters",{})
+	if variants.is_empty() or (campaign_stage < 4 and region == data.regions[0]):
+		if start_battle(fallback,false) and patrol:
 			combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
+		return
+	# 加入前に極大との逃走を強制しない。3体揃うと基準の分布へ移る。
+	var starter_weights := [50,45,5,0] if campaign_stage == 0 and active.size() < 3 else []
+	var sampled := FieldEncounters.draw(variants,_field_enemy_rng,starter_weights)
+	if start_battle(sampled.group,false) and sampled.tier in ["strong","extreme"]:
+		combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
 
 func _auto_return(reason: String, needed := 0) -> void:
 	return_alert = {"reason":reason,"destination":registered_base,"needed":needed,"available":maintenance}

@@ -22,7 +22,7 @@ const _OPTIONAL := ["position","registered_base","underway","maintenance","compu
 	"_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
 	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted"]
 
-const _RNGS := ["_encounter_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
+const _RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng"]
 
 ## 保存可能な探索中か返す。画面だけのモーダルは呼び出し元で扱う。

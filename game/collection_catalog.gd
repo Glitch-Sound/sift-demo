@@ -28,6 +28,8 @@ const MODULE_FAMILIES := {
 	"unclassified":"未分類",
 }
 
+const FieldEncounters := preload("res://game/field_encounters.gd")
+
 ## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
 static func modules(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var names := {}
@@ -177,4 +179,17 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),Locale.text("なし"))
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),Locale.text("なし"))
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait",Locale.text("標準個体"))))
+		var rules: Dictionary = definition.get("field_tactics",{}) if site.is_empty() else FieldEncounters.named(site,_site_block(site))
+		var tactics := FieldEncounters.traits(rules)
+		if not tactics.is_empty():
+			row.trait = Locale.text(row.trait) + " · " + tactics
 	return row
+
+
+static func _site_block(site: Dictionary) -> int:
+	var point: Array = site.get("at",[])
+	if point.size() != 2:
+		return 4
+	if int(point[1]) < 50:
+		return 1 if int(point[0]) < 50 else 2
+	return 4 if int(point[0]) < 50 else 3

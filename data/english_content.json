@@ -1,4 +1,67 @@
 {
+  "風待ち回収兵": "Windwatch Salvager",
+
+  "壁伝い回収兵": "Wallrunner Salvager",
+
+  "刃持ち回収兵": "Bladed Salvager",
+
+  "符盗り回収兵": "Sign Thief",
+
+  "先回り追跡兵": "Forward Tracker",
+
+  "砕道追跡兵": "Roadbreaker Tracker",
+
+  "抜け道追跡兵": "Shortcut Tracker",
+
+  "識別追跡兵": "Signal Tracker",
+
+  "火の粉監視機": "Ember Watcher",
+
+  "電弧巡視機": "Arc Patrol",
+
+  "封符監視機": "Seal Watcher",
+
+  "遅報巡視機": "Lag Patrol",
+
+  "熱刃偵察機": "Hotblade Scout",
+
+  "雷打巡視機": "Thunder Patrol",
+
+  "感染追尾機": "Infection Drone",
+
+  "拍乱偵察機": "Tempo Scout",
+
+  "焼線追尾機": "Heattrace Drone",
+
+  "雷鳴識別機": "Thunder ID Drone",
+
+  "焼印監視機": "Brand Watcher",
+
+  "雷網監視機": "Thunder Grid Watcher",
+
+  "腐線監視機": "Corrupt Line Watcher",
+
+  "拍止め警備機": "Tempo Warden",
+
+  "黒炉警備機": "Black Furnace Warden",
+
+  "鳴鎖警備機": "Chain Warden",
+
+  "隔離警備機": "Isolation Warden",
+
+  "灼熱巡回機": "Scorch Patrol",
+
+  "断線巡回機": "Linebreak Patrol",
+
+  "重砕巡回機": "Crusher Patrol",
+
+  "極大機・灰炉": "Extreme \u00b7 Ash Furnace",
+
+  "極大機・鳴神": "Extreme \u00b7 Thunder",
+
+  "極大機・鉄砂": "Extreme \u00b7 Iron Sand",
+
+  "極大機・封網": "Extreme \u00b7 Locknet",
   "照準継ぎ板": "Sight Link",
   "精度合わせ核": "Calibration Core",
   "旧検査器の補正回路で武器の成功率を上げる": "A salvaged inspection circuit improves weapon reliability",

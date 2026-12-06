@@ -166,6 +166,28 @@ function average(groups, test) {
   return groups.length === 0 ? 0 : groups.reduce((sum, group) => sum + test(group), 0) / groups.length;
 }
 
+function fieldMix(value) {
+  if (value === undefined) return null;
+  const field = object(value, 'campaign.field_encounters');
+  const bands = ['weak', 'middle', 'strong', 'extreme'];
+  const weights = list(field.weights, 'campaign.field_encounters.weights', bands.length);
+  if (weights.length !== 4 || weights.reduce((sum, weight) => sum + number(weight, 'field weight', 1, 100, true), 0) !== 100) {
+    fail('campaign.field_encounters.weights', '4分類で合計100%にする');
+  }
+  const patterns = object(field.patterns, 'campaign.field_encounters.patterns');
+  const tiers = bands.map((band, index) => {
+    const groups = list(patterns[band], `field group ${band}`, 1);
+    for (const group of groups) {
+      if (!Array.isArray(group) || !group.includes(band) || group.length > (band === 'extreme' ? 1 : 2)
+          || group.some(slot => !bands.includes(slot) || bands.indexOf(slot) > index)) fail(`field group ${band}`, '強さに合う組み方が必要');
+    }
+    const percent = weights[index];
+    return { band, percent, avgGroup: average(groups, group => group.length), multi: average(groups, group => Number(group.length > 1)) };
+  });
+  return { tiers, avgGroup: tiers.reduce((sum, row) => sum + row.avgGroup * row.percent / 100, 0),
+    multi: tiers.reduce((sum, row) => sum + row.multi * row.percent / 100, 0) };
+}
+
 function phaseStats(source, archives, tuning, steps, path) {
   const phase = object(source, path);
   const normalChance = number(phase.chance, `${path}.chance`, 0, 1);
@@ -179,9 +201,11 @@ function phaseStats(source, archives, tuning, steps, path) {
   const dropPool = refs(phase.drops, tuning.items, `${path}.drops`, normalChance > 0 ? 1 : 0);
   const patrolPerStep = normalChance > 0 ? (1 - normalChance) * patrolChance : 0;
   const encounterPerStep = normalChance + patrolPerStep;
-  const multiEnemyEncounterPerStep = normalChance * average(groups, group => Number(group.length >= 2))
+  const multiEnemyEncounterPerStep = tuning.fieldMix ? encounterPerStep * tuning.fieldMix.multi
+    : normalChance * average(groups, group => Number(group.length >= 2))
     + patrolPerStep * Number(patrolGroup.length >= 2);
-  const opponentsPerStep = normalChance * average(groups, group => group.length) + patrolPerStep * patrolGroup.length;
+  const opponentsPerStep = tuning.fieldMix ? encounterPerStep * tuning.fieldMix.avgGroup
+    : normalChance * average(groups, group => group.length) + patrolPerStep * patrolGroup.length;
   const xpPerWin = number(phase.xp_per_win ?? tuning.win, `${path}.xp_per_win`, 1, Infinity, true);
   const moveCost = number(phase.move_cost ?? tuning.moveCost, `${path}.move_cost`, 1, Infinity, true);
   const chances = phase.module_drops === undefined ? tuning : moduleOdds(phase.module_drops, `${path}.module_drops`);
@@ -190,6 +214,7 @@ function phaseStats(source, archives, tuning, steps, path) {
   return {
     enemyScale, enemyAttackBonus, enemyHpBonus, normalChance, patrolChanceAfterMiss: patrolChance, patrolPerStep, encounterPerStep,
     regularGroups: groups,
+    fieldTiers: tuning.fieldMix?.tiers ?? null,
     patrolGroup,
     dropPool,
     moveCost, xpPerWin, compute, oneModulePercent: Math.round(chances.one * 100), twoModulePercent: Math.round(chances.two * 100),
@@ -240,6 +265,7 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
       Object.assign(settings, moduleOdds(early.module_drops, 'campaign.early_progression.module_drops'));
     }
   }
+  settings.fieldMix = fieldMix(config.field_encounters);
   const entries = list(config.blocks, 'campaign.blocks', 4);
   if (entries.length !== 4) fail('campaign.blocks', '4件が必要');
   let previousCap = settings.cap;

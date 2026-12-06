@@ -16,6 +16,9 @@ const ENEMY_RECIPES := {
 	"inheritance":Vector2i(5,EnemyForm.POINTED),
 	"sentinel":Vector2i(4,EnemyForm.INWARD),
 	"warden":Vector2i(2,EnemyForm.POINTED),
+	"field_strong_08":Vector2i(5,EnemyForm.OUTWARD),
+	"field_strong_09":Vector2i(5,EnemyForm.POINTED),
+	"field_extreme_02":Vector2i(6,EnemyForm.INWARD),
 }
 const UNIT_COLORS := {
 	"sift":Color("#c8c8c8"),

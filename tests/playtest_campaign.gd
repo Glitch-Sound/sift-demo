@@ -398,9 +398,10 @@ class Route extends Expedition:
 			var is_field := game.encounter_site(at).is_empty() and game.guard_post(at).is_empty()
 			encounters += 1
 			var elite := current_battle.opening_seconds > 0.0
+			var extreme := current_battle.enemies.any(func(enemy): return enemy.get("field_tier") == "extreme")
 			var before := _party_state()
 			while game.combat != null:
-				if elite and game.active.size() < 3 and game.try_retreat():
+				if (extreme or (elite and game.active.size() < 3)) and game.try_retreat():
 					break
 				var seconds := float(game.data.normal_battle_seconds)
 				battle_seconds += maxf(seconds,current_battle.opening_seconds) if current_battle.history.is_empty() else seconds

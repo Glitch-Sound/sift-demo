@@ -380,6 +380,8 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 			return {"effect":"guard","power":0,"cost":0}
 		"heal":
 			return {"effect":"heal","power":data.field_heal.power,"cost":data.field_heal.cost}
+		"field_repair":
+			return {"effect":"heal","power":int(actor.tactics.get("repair_power",clampi(roundi(float(actor.max_hp)*0.10),4,12))),"cost":0}
 	if action.begins_with(GEAR_PREFIX) and actor.gear_attacks.has(action):
 		var profile: Dictionary = actor.get("weapon_profiles",{}).get(action,{})
 		var effect := {"effect":"attack","power":actor.gear_attacks[action],"cost":0,"rate_key":"weapon"}
@@ -436,14 +438,51 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 				return Locale.text("エネルギー不足")
 	return ""
 
+func _enemy_tactic(actor: Dictionary) -> Dictionary:
+	var plan: Dictionary = actor.get("tactics",{})
+	if actor.team != "enemy" or plan.is_empty():
+		return {}
+	var moves: Array = plan.moves
+	var mode: String = moves[int(actor.enemy_turn)%moves.size()]
+	actor.enemy_turn += 1
+	var list: Array = actor.lines
+	if mode == "guard":
+		list = [{"target":"self","action":"guard"}]
+	elif mode == "repair" and int(actor.get("repairs_left",0)) > 0:
+		var self_only: bool = plan.get("repair_self",false)
+		if not self_only or int(actor.hp)*2 < int(actor.max_hp):
+			list = [{"target":"self" if self_only else "low:60","action":"field_repair"}]+actor.lines
+	elif mode == "pressure":
+		list = [{"target":"enemy_hp_min","action":ENEMY_ATTACK}]
+	return {"mode":mode,"lines":list,"effects":plan.effects,"chance":int(plan.chance)}
+
+func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
+	var mode: String = tactic.mode
+	var effects: Array = tactic.effects
+	effect.status = ""
+	if mode == "status" and not effects.is_empty():
+		effect.field_effects = [effects[0]]
+		effect.field_damage = 0.90
+	elif mode == "pressure" and not effects.is_empty():
+		effect.field_effects = [effects.back()]
+		effect.field_damage = 0.83
+	elif mode == "dual":
+		effect.field_effects = effects
+		effect.field_damage = 0.82
+	effect.field_chance = tactic.chance
+
 func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	var event := {"kind":"pass","actor":actor.name,"actor_key":actor.key,"team":actor.team,"round":round_number,
 		"target":"","line":0,"action":"","damage":0,"heal":0,"spend":0,"skips":[]}
-	if actor.lines.is_empty():
+	var tactic := _enemy_tactic(actor) if not opening else {}
+	var options: Array = tactic.get("lines",actor.lines)
+	if options.is_empty():
 		_add_skip(event, 0, {}, "", "", Locale.text("設定行なし"))
-	for index in actor.lines.size():
-		var line: Dictionary = actor.lines[index]
-		var effect := _effect(actor, line.action)
+	for index in options.size():
+		var line: Dictionary = options[index]
+		var effect := _effect(actor,line.action)
+		if not tactic.is_empty() and effect.get("effect","") == "attack":
+			_field_attack(effect,tactic)
 		if opening and effect.get("effect","") != "attack":
 			continue
 		if not effect.is_empty():
@@ -458,6 +497,11 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 		event.target = "、".join(targets.map(func(target): return target.name))
 		event.line = index + 1
 		event.action = line.action
+		if line.action == "field_repair":
+			actor.repairs_left -= 1
+			event.field_action = Locale.text("修復")
+		elif not tactic.is_empty() and not effect.get("field_effects",[]).is_empty():
+			event.field_action = Locale.text({"dual":"複合攻撃","pressure":"追い打ち"}.get(tactic.mode,"状態攻撃"))
 		if targets.size() > 1:
 			_apply_strip(actor,targets,effect,event)
 		else:
@@ -727,6 +771,8 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 				var chance := _status_chance(actor,target,status)
 				if _roll(chance):
 					_apply_status(actor,target,status,int(effect.get("status_bonus",0)),event)
+			if target.hp > 0 and effect.has("field_effects"):
+				_apply_field_statuses(actor,target,effect,event)
 		"support":
 			target.modifiers[_modifier_key(effect)] = {"stat":effect.stat,"amount":effect.amount,"expires":round_number+int(effect.duration)}
 			event.amount = effect.amount
@@ -759,6 +805,19 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			if actor.team == "ally":
 				metrics[actor.key].healing += healed
 
+func _apply_field_statuses(actor: Dictionary,target: Dictionary,effect: Dictionary,event: Dictionary) -> void:
+	var applied: Array[Dictionary] = []
+	for status: String in effect.field_effects:
+		if not _roll(mini(int(effect.field_chance),_status_chance(actor,target,status))):
+			continue
+		var detail := {}
+		_apply_status(actor,target,status,0,detail)
+		if detail.has("status_name") or detail.has("resisted_status"):
+			applied.append(detail)
+		if detail.has("passive_names"):
+			event.get_or_add("passive_names",[]).append_array(detail.passive_names)
+	event.field_statuses = applied
+
 func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary,
 		control: Dictionary, cyb: float) -> void:
 	var state: Dictionary = actor.passive_state
@@ -780,7 +839,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 	if protection < 1.0 and ratio <= 1.0 and not target.statuses.has("shock") and not target.statuses.has("delay"):
 		affinity *= protection
 		event.field_protected = true
-	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))
+	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
 	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
 		power *= 1.25
 		_mark_passive(event,"rush_full")

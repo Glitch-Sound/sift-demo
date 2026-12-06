@@ -4,7 +4,7 @@ const Save := preload("res://game/save_slot.gd")
 const Session := preload("res://game/session.gd")
 const Tuning := preload("res://game/tuning.gd")
 const SLOT := "user://test-save-slot-%s.dat"
-const RNGS := ["_encounter_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
+const RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng"]
 
 var failures := 0

@@ -568,7 +568,7 @@
     {"at":[15,90],"stage":4}
   ],
   "sites": [
-    {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":98,"attack":39,"armor":45,"speed":49,"cyb":23},"xp_bonus":18},
+    {"at":[49,2],"name":"居住認証AI","kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":98,"attack":39,"armor":44,"speed":49,"cyb":23},"xp_bonus":18},
     {"at":[76,49],"name":"生産配分AI","kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":87,"attack":51,"armor":60,"speed":21,"cyb":67},"xp_bonus":32},
     {"at":[50,76],"name":"配給統制AI","kind":"relay","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":102,"attack":67,"armor":69,"speed":61,"cyb":26},"xp_bonus":40},
     {"at":[24,74],"name":"文明維持AI","kind":"probe","attack_attribute":"bullet","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":99,"attack":73,"armor":64,"speed":67,"cyb":77},"xp_bonus":620},
@@ -593,6 +593,57 @@
     {"at":[5,84],"name":"侵入排除AI","kind":"optional","intro":"中枢の奥へ入ろうとする者を排除する","stage":0,"group":["patrol","drone"],"enemy_scale":2.20,"reward":["repair_cache"],"min_stage":4,"xp_bonus":395},
     {"at":[23,93],"name":"最終隔離AI","kind":"optional","intro":"中枢深部を外部から切り離す","stage":0,"group":["patrol","warden"],"enemy_scale":2.24,"reward":["capacitor"],"min_stage":4,"xp_bonus":400}
   ],
+  "field_encounters": {
+    "weights":[15,50,30,5],
+    "patterns":{
+      "weak":[["weak"],["weak"],["weak"],["weak","weak"]],
+      "middle":[["middle"],["middle"],["middle"],["middle","weak"],["middle","middle"]],
+      "strong":[["strong"],["strong"],["strong"],["strong","weak"],["strong","middle"]],
+      "extreme":[["extreme"]]
+    },
+    "enemies": {
+      "weak": [
+        ["field_weak_01","風待ち回収兵","scout","bullet","cut",[],0],
+        ["field_weak_02","壁伝い回収兵","scout","impact","bullet",[],1],
+        ["field_weak_03","刃持ち回収兵","scout","cut","cyber",[],-1],
+        ["field_weak_04","符盗り回収兵","scout","cyber","impact",[],0],
+        ["field_weak_05","先回り追跡兵","runner","cut","cut",[],0],
+        ["field_weak_06","砕道追跡兵","runner","impact","impact",[],-2],
+        ["field_weak_07","抜け道追跡兵","runner","bullet","bullet",[],0],
+        ["field_weak_08","識別追跡兵","runner","cyber","cyber",[],-1]
+      ],
+      "middle": [
+        ["field_middle_01","火の粉監視機","drone","bullet","impact",["burn"],1],
+        ["field_middle_02","電弧巡視機","drone","cyber","bullet",["shock"],0],
+        ["field_middle_03","封符監視機","drone","cyber","cut",["virus"],0],
+        ["field_middle_04","遅報巡視機","drone","impact","cyber",["delay"],0],
+        ["field_middle_05","熱刃偵察機","drone","cut","bullet",["burn"],-1],
+        ["field_middle_06","雷打巡視機","drone","impact","cut",["shock"],1],
+        ["field_middle_07","感染追尾機","drone","bullet","cyber",["virus"],-1],
+        ["field_middle_08","拍乱偵察機","drone","cut","impact",["delay"],1],
+        ["field_middle_09","焼線追尾機","drone","cyber","cyber",["burn"],0],
+        ["field_middle_10","雷鳴識別機","drone","bullet","bullet",["shock"],1]
+      ],
+      "strong": [
+        ["field_strong_01","焼印監視機","sentinel","bullet","bullet",["burn","delay"],0],
+        ["field_strong_02","雷網監視機","sentinel","cyber","cut",["shock","virus"],-2],
+        ["field_strong_03","腐線監視機","sentinel","impact","cyber",["virus","delay"],1],
+        ["field_strong_04","拍止め警備機","warden","cyber","impact",["delay","shock"],0],
+        ["field_strong_05","黒炉警備機","warden","impact","bullet",["burn","virus"],-2],
+        ["field_strong_06","鳴鎖警備機","warden","cut","cut",["shock","burn"],0],
+        ["field_strong_07","隔離警備機","warden","bullet","cyber",["virus","burn"],0],
+        ["field_strong_08","灼熱巡回機","patrol","cut","impact",["burn","shock"],-1],
+        ["field_strong_09","断線巡回機","patrol","cyber","bullet",["delay","virus"],-1],
+        ["field_strong_10","重砕巡回機","patrol","impact","cut",["shock","delay"],1]
+      ],
+      "extreme": [
+        ["field_extreme_01","極大機・灰炉","patrol","cut","cyber",["burn","virus"],0],
+        ["field_extreme_02","極大機・鳴神","patrol","impact","cut",["shock","delay"],0],
+        ["field_extreme_03","極大機・鉄砂","patrol","bullet","impact",["burn","shock"],0],
+        ["field_extreme_04","極大機・封網","patrol","cyber","bullet",["virus","delay"],0]
+      ]
+    }
+  },
   "field_protection":{"runner":0.85,"drone":0.72,"patrol":0.76,"sentinel":0.68,"warden":0.74},
   "early_progression": {
     "xp_before_10":[14,23,35,50,64,78,96,114,132],

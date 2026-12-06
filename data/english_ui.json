@@ -1,4 +1,13 @@
 {
+  "通常遭遇の強さ、割合と個体設定を確認する": "Check field encounter tiers, weights and enemy profiles",
+  "廃墟をうろつく敵対個体": "A hostile unit roaming the ruins",
+  "弱": "Light",
+  "中": "Medium",
+  "強": "Heavy",
+  "極大": "Extreme",
+  "複合攻撃": "Compound strike",
+  "追い打ち": "Follow-up",
+  "状態攻撃": "Status strike",
   "モジュール": "Modules",
   "分類を選び、取得済みのモジュールの基礎値を比較する": "Choose a category to compare the base stats of acquired modules",
   "プロトコル": "Protocols",

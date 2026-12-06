@@ -3746,11 +3746,13 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 			var attribute_text := DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[armor_attribute])
 			if float(actor.get("field_protection",1.0)) < 1.0:
 				attribute_text += " · " + DemoLocale.text("装甲")
+			if actor.get("field_tier","") == "extreme":
+				attribute_text += " · " + DemoLocale.text("極大")
 			_label(list,attribute_text,BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
 		_meter(list,actor.hp,actor.max_hp,color)
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
-	var action := game.action_name(event.action)
+	var action: String = event.get("field_action",game.action_name(event.action))
 	var outcome := ""
 	var extra := ""
 	match event.kind:
@@ -3803,6 +3805,11 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 		elif event.has("status_name"):
 			var count: int = event.get("status_count",1)
 			details.append(event.status_name + (" ×%d" % count if count > 1 else "") + (DemoLocale.text("軽減") if event.get("resisted",false) else ""))
+		for state: Dictionary in event.get("field_statuses",[]):
+			if state.has("resisted_status"):
+				details.append(DemoLocale.text("%sを防いだ") % state.resisted_status)
+			elif state.has("status_name"):
+				details.append(state.status_name + (" ×%d" % int(state.status_count) if int(state.status_count) > 1 else "") + (DemoLocale.text("軽減") if state.get("resisted",false) else ""))
 		extra = " · ".join(details)
 	if event.has("passive_names"):
 		extra = " · ".join([extra,DemoLocale.text("・").join(event.passive_names)].filter(func(value): return not value.is_empty()))

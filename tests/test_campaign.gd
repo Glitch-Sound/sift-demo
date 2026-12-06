@@ -3,6 +3,8 @@ extends SceneTree
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
 const Campaign := preload("res://game/campaign.gd")
+const FieldEncounters := preload("res://game/field_encounters.gd")
+const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
 const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 const STORY_KINDS := ["relay","relay","relay","probe","final"]
@@ -49,6 +51,7 @@ func _run() -> void:
 	_check_reference_xp(config)
 	_check_progression_and_drop_floor(config)
 	_check_field_protection(config)
+	_check_field_patterns(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
 	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
@@ -665,11 +668,13 @@ func _check_battle_profiles(config: Dictionary) -> void:
 	var vit_enemies := 0
 	for key: String in config.enemies:
 		var row: Dictionary = config.enemies[key]
+		if row.has("field_base"):
+			continue
 		var signature := str(stat_keys.map(func(stat): return int(row[stat])))
 		_expect(not bases.has(signature),"通常敵の能力配分が重複しない: " + key)
 		bases[signature] = true
 		vit_enemies += int(stat_keys.all(func(stat): return int(row.hp) >= int(row[stat])))
-	_expect(vit_enemies < config.enemies.size(),"敵にもVIT以外が最高の個体がいる")
+	_expect(vit_enemies < bases.size(),"敵にもVIT以外が最高の個体がいる")
 	game.campaign_stage = 4
 	for unit in ["patch","pulse"]:
 		game.recruited.append(unit)
@@ -950,6 +955,66 @@ func _check_field_protection(config: Dictionary) -> void:
 	_expect(named.start_battle(site.group,false,site) and named.combat.enemies[0].field_protection == 1.0,
 		"専用戦には通常遭遇の装甲を追加しない")
 	print("通常戦の装甲比較: "+JSON.stringify(result))
+
+
+# REQ-051-S08, REQ-051-S09
+func _check_field_patterns(config: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7419
+	var counts := {"weak":0,"middle":0,"strong":0,"extreme":0}
+	var seen := {}
+	var layouts_ok := true
+	for trial in 10000:
+		var row := FieldEncounters.draw(config.field_encounters,rng)
+		counts[row.tier] += 1
+		for key: String in row.group:
+			seen[key] = true
+		if trial < 400:
+			var sizes: Array[Vector2i] = []
+			for key in row.group:
+				sizes.append(Formation.enemy_size(config.enemies[key]))
+			layouts_ok = layouts_ok and not Formation.enemy_layout(sizes).is_empty()
+	_expect(layouts_ok and seen.size() == 32,"32個体すべてを抽選でき、サンプル編成が盤面に収まる")
+	for index in FieldEncounters.TIERS.size():
+		var tier: String = FieldEncounters.TIERS[index]
+		_expect(absi(int(counts[tier])-100*int(config.field_encounters.weights[index])) <= 180,
+			"出現割合を遭遇単位で守る: "+tier)
+	var first_game := Session.new(config,7419)
+	first_game.position = Vector2i(2,1)
+	first_game._start_field_battle(["scout"],first_game.region_at(first_game.position),false)
+	_expect(first_game.combat.enemies[0].key == "scout","開始地点付近の既存の弱敵は変えない")
+	print("通常遭遇抽選: "+JSON.stringify(counts))
+
+	var tuned := config.duplicate(true)
+	tuned.reliability.enemy = 100
+	var game := Session.new(tuned,7419)
+	game.position = Vector2i(58,8)
+	game.start_battle(["field_extreme_04"],false)
+	var battle := game.combat
+	var enemy: Dictionary = battle.enemies[0]
+	enemy.tactics.chance = 100
+	battle.allies[0].hp = 999
+	var results := []
+	for _turn in 5:
+		results.append(battle._attempt(enemy))
+	_expect(results[0].field_statuses.size() == 2 and results[0].field_action == "複合攻撃"
+		and results[4].kind == "guard","極大は複合状態攻撃、狙い分け、防御を使う")
+	game.combat = null
+	game.position = Vector2i(49,2)
+	var entry := game.encounter_site(game.position)
+	game.start_battle(entry.group,false,entry)
+	battle = game.combat
+	enemy = battle.enemies[0]
+	battle.allies[0].hp = 999
+	enemy.hp = 30
+	var energy: int = battle.maintenance
+	var repairs := 0
+	for _turn in 12:
+		var event := battle._attempt(enemy)
+		if event.kind == "heal":
+			repairs += 1
+	_expect(repairs == 1 and battle.maintenance == energy and int(enemy.hp) == 34,
+		"居住認証AIの修復は1回で味方のエネルギーを使わない")
 
 
 # REQ-054-S02, REQ-054-S03, REQ-054-S04, REQ-054-S05

@@ -2,6 +2,7 @@ extends RefCounted
 ## 調整データに4ブロックの地形、経路と進行条件を重ねる。
 
 const Locale := preload("res://game/localization.gd")
+const FieldEncounters := preload("res://game/field_encounters.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
 const Modules := preload("res://game/combat_modules.gd")
@@ -85,6 +86,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var profile_issue := _battle_profiles(data,config.get("battle_profiles"))
 	if not profile_issue.is_empty():
 		return _error(profile_issue)
+	if config.has("field_encounters") and not FieldEncounters.configure(data,config.field_encounters):
+		return _error(Locale.text("通常遭遇の強さ、割合と個体設定を確認する"))
 	var release_archives := {}
 	var counts := [0,0,0,0]
 	var cap := int(base.progression.level_cap)

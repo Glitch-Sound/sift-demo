@@ -116,6 +116,8 @@ test('実設定とCLIの既定値・比較・異常終了を確認する', () =>
   const actual = name => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), 'utf8'));
   const report = inspectCampaign(actual('tuning'), actual('campaign'), { steps: 42 });
   assert.equal(report.blocks.length, 4);
+  assert.deepEqual(report.blocks[1].normal.fieldTiers.map(row => row.percent), [15,50,30,5]);
+  assert.ok(report.blocks[1].normal.expectedOpponents > report.blocks[1].normal.expectedEncounters);
   assert.equal(report.unlocks.units, 9);
   assert.deepEqual(report.unlocks.nodesByBlock, [7, 9, 8, 8]);
   assert.equal(report.unlocks.exteriorBosses.length, 9);
