@@ -2699,14 +2699,14 @@ func _unit_formation() -> void:
 	_label(panel,DemoLocale.text("ユニット配置"),20 * zoom if portrait else 26,TEXT)
 	var hint := _label(panel,DemoLocale.text("ユニットを選んで配置を変更") if _formation_selected.is_empty() else DemoLocale.text("光るマスへ移動／別のユニットと入れ替え"),(14 if portrait else 16) * zoom,MUTED)
 	hint.name = "FormationHint"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if game.data.has("weapon_families"):
 		var ranks := _wrap(panel,DemoLocale.text("後衛：左寄せ　前衛：右寄せ") + "\n"
 			+ DemoLocale.text("後衛の武器ダメージ −%d%%") % Formation.ALLY_REAR_WEAPON_PENALTY + "\n"
 			+ DemoLocale.text("前衛が生存中、後衛への単体攻撃ダメージ −%d%%") % Formation.ALLY_REAR_COVER_REDUCTION,
 			13 * zoom,MUTED)
 		ranks.name = "FormationRankHint"
-		ranks.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ranks.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var stage := CenterContainer.new()
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(stage)
