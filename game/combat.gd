@@ -311,7 +311,13 @@ func _choose_targets(actor: Dictionary, rule: String, effect: Dictionary, action
 		var left := _rank_target(actor,a,info)
 		var right := _rank_target(actor,b,info)
 		return left < right if left != right else a.seat < b.seat)
-	return {"targets":[candidates[0]],"reason":""}
+	var selected: Dictionary = candidates[0]
+	var pattern: String = effect.get("pattern","")
+	if data.has("weapon_families") and pattern in ["row","column"]:
+		var strip := _best_strip(_living(side),pattern,selected)
+		if not strip.is_empty():
+			return {"targets":strip,"reason":""}
+	return {"targets":[selected],"reason":""}
 
 func _matches_target(actor: Dictionary, target: Dictionary, rule: String, info: Dictionary, effect: Dictionary) -> bool:
 	match info.op:
@@ -341,7 +347,7 @@ func _rank_target(actor: Dictionary, target: Dictionary, info: Dictionary) -> fl
 			return float(-value if info.op == "stat_max" else value)
 	return 0.0
 
-func _best_strip(candidates: Array, direction: String) -> Array:
+func _best_strip(candidates: Array, direction: String, anchor := {}) -> Array:
 	var lines := {}
 	for target: Dictionary in candidates:
 		var point: Vector2i = target.get("formation_cell",Vector2i(0,int(target.row)*2))
@@ -356,7 +362,7 @@ func _best_strip(candidates: Array, direction: String) -> Array:
 	lanes.sort()
 	var best := []
 	for lane in lanes:
-		if lines[lane].size() >= 2 and lines[lane].size() > best.size():
+		if (anchor.is_empty() or lines[lane].has(anchor)) and lines[lane].size() >= 2 and lines[lane].size() > best.size():
 			best = lines[lane]
 	return best
 
@@ -388,7 +394,7 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 
 func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, action: String, effect: Dictionary) -> String:
 	if target.is_empty():
-		return "範囲内に敵なし" if target_rule == "enemy" and int(effect.get("reach",0)) > 0 else ("瀕死の味方なし" if target_rule == "low" else "対象なし")
+		return "範囲内に敵なし" if not data.has("weapon_families") and target_rule == "enemy" and int(effect.get("reach",0)) > 0 else ("瀕死の味方なし" if target_rule == "low" else "対象なし")
 	if effect.is_empty():
 		if action.begins_with(GEAR_PREFIX):
 			return "攻撃ギア未設定" if action == GEAR_PREFIX else "攻撃ギア未採用"
@@ -397,7 +403,7 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 		"attack":
 			if target.team == actor.team:
 				return "攻撃は敵のみ"
-			if int(effect.get("reach",0)) > 0 and _distance(actor,target) > int(effect.reach):
+			if not data.has("weapon_families") and int(effect.get("reach",0)) > 0 and _distance(actor,target) > int(effect.reach):
 				return "範囲内に敵なし"
 		"support":
 			if (int(effect.amount) > 0) != (actor.team == target.team):

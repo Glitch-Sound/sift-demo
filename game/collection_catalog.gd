@@ -23,20 +23,28 @@ const MODULE_FAMILIES := {
 
 ## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
 static func modules(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
+	var names := {}
+	var weapons: Dictionary = data.get("weapon_families",{})
+	for family: String in weapons:
+		names[family] = weapons[family].label
+	names.merge(MODULE_FAMILIES)
 	var groups := {}
-	for family: String in MODULE_FAMILIES:
+	for family: String in names:
 		groups[family] = []
 	for key: String in data.items:
 		var item: Dictionary = data.items[key]
 		var family: String = str(item.get("catalog_family",""))
-		if not MODULE_FAMILIES.has(family):
+		if not names.has(family):
 			family = "unclassified"
 		var row := _entry(key,item.name,preview or collected.has(key))
 		row["family"] = family
-		row["family_label"] = MODULE_FAMILIES[family]
+		row["family_label"] = names[family]
+		row["variant_index"] = int(item.get("variant_index",0))
 		groups[family].append(row)
 	var rows: Array[Dictionary] = []
 	for family: String in groups:
+		if weapons.has(family):
+			groups[family].sort_custom(func(a: Dictionary,b: Dictionary): return a.variant_index < b.variant_index)
 		rows.append_array(groups[family])
 	return rows
 

@@ -41,6 +41,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			if data[pair[1]].has(key):
 				return _error("追加定義の名前が重複: " + String(key))
 			data[pair[1]][key] = section[key]
+	var weapon_issue := _compose_weapons(data,config.get("weapon_families"))
+	if not weapon_issue.is_empty():
+		return _error(weapon_issue)
 	var profile_issue := _battle_profiles(data,config.get("battle_profiles"))
 	if not profile_issue.is_empty():
 		return _error(profile_issue)
@@ -632,3 +635,49 @@ static func _decimal_between(value: Variant, minimum: float, maximum: float) -> 
 
 static func _int_between(value: Variant, minimum: int, maximum: int) -> bool:
 	return _decimal_between(value,minimum,maximum) and floorf(float(value)) == float(value)
+
+
+## 分類と個別品の設定を、本編のアイテム定義にまとめる。
+static func _compose_weapons(data: Dictionary, families: Variant) -> String:
+	if not families is Dictionary or families.size() != 16:
+		return "武器は16分類にする"
+	var profiles := {}
+	var registered := {}
+	var labels := {}
+	var attributes := {}
+	var rates: Dictionary = data.combat_modules.weapon_rates
+	for key: String in families:
+		var entry: Variant = families[key]
+		if not entry is Dictionary or not entry.get("label") is String or String(entry.label).is_empty() or labels.has(entry.label) \
+				or not Modules.ATTRIBUTES.has(entry.get("attribute")) or entry.get("pattern") not in ["","row","column"] \
+				or not _int_between(entry.get("hits"),1,3) or not _int_between(entry.get("rate"),0,100) \
+				or not entry.get("variants") is Array or entry.variants.size() != 5 \
+				or not entry.get("fusion_effects") is Array or entry.fusion_effects.is_empty() \
+				or not entry.fusion_effects.all(func(effect): return Modules.EFFECTS.has(effect)):
+			return "武器の分類、属性、対象、回数と効果候補を確認する: " + key
+		labels[entry.label] = true
+		attributes[entry.attribute] = int(attributes.get(entry.attribute,0))+1
+		profiles[key] = {"label":entry.label,"attribute":entry.attribute,"pattern":entry.pattern,
+			"hits":int(entry.hits),"fusion_effects":entry.fusion_effects.duplicate()}
+		rates[key] = int(entry.rate)
+		for index in entry.variants.size():
+			var variant: Variant = entry.variants[index]
+			if not variant is Dictionary or not variant.get("key") is String or String(variant.key).is_empty() \
+					or registered.has(variant.key) or not _int_between(variant.get("attack"),1,99) \
+					or not _int_between(variant.get("cost"),1,99) \
+					or (variant.get("effect") != "" and not Modules.EFFECTS.has(variant.get("effect"))):
+				return "分類ごとに5つの武器の名称、攻撃、効果と容量を指定する: " + key
+			if data.items.has(variant.key) and not data.items[variant.key].has("weapon"):
+				return "既存の武器以外と名前が重複: " + String(variant.key)
+			registered[variant.key] = true
+			data.items[variant.key] = {"name":"%s#%d" % [entry.label,index+1],"catalog_family":key,"kind":"gear","stat":"power",
+				"variant_index":index+1,"cost":int(variant.cost),"value":int(variant.attack),"effect":variant.effect,
+				"weapon":{"attribute":entry.attribute,"pattern":entry.pattern,"hits":int(entry.hits)}}
+	for key in Modules.ATTRIBUTES:
+		if attributes.get(key,0) != 4:
+			return "各属性に武器を4分類ずつ指定する"
+	for key in data.items:
+		if data.items[key].has("weapon") and not registered.has(key):
+			return "既存の武器に対応する試作武器を指定する: " + String(key)
+	data["weapon_families"] = profiles
+	return ""

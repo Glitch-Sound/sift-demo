@@ -1029,10 +1029,10 @@ func _check_module_catalog() -> void:
 	if _expect(blades != null and drive != null,"世界観上の系統を選べる"):
 		var cutter := screen.find_child("CollectionItem_cutter",true,false) as Button
 		var force := screen.find_child("CollectionItem_force",true,false) as Button
-		var precision := screen.find_child("CollectionItem_precision_edge",true,false) as Button
+		var precision := screen.find_child("CollectionItem_blade_2",true,false) as Button
 		var scatter := screen.find_child("CollectionItem_scatter",true,false) as Button
 		var mesh := screen.find_child("CollectionItem_mesh",true,false) as Button
-		_expect(blades.text == "切断刃" and blades.button_pressed and cutter.is_visible_in_tree()
+		_expect(blades.text == "刀" and blades.button_pressed and cutter.is_visible_in_tree()
 			and precision.is_visible_in_tree() and precision.disabled and not scatter.is_visible_in_tree()
 			and not mesh.is_visible_in_tree() and not force.is_visible_in_tree(),"同じギアでも刃と投射器、装甲を別の系統にする")
 		_expect(screen.find_child("ModuleCategory_unclassified",true,false) == null,
@@ -1046,7 +1046,7 @@ func _check_module_catalog() -> void:
 			var values := row.get_node_or_null("CollectionParameterText") as Label
 			var expected := "攻撃 +%d · 効果 なし  ·  容量 %d" % [base.value,base.cost]
 			var fixed := screen.find_child("CollectionModuleFixed",true,false) as Label
-			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 %d · 回数 %d" % [base.weapon.reach,base.weapon.hits],
+			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d" % base.weapon.hits,
 				"武器固有の属性、範囲、回数をパラメータの行と分ける")
 			_expect(row.is_visible_in_tree() and values != null and values.text == expected,
 				"説明はなく、ドロップ時の初期パラメータの組だけを表示する")
@@ -1074,11 +1074,28 @@ func _check_module_catalog() -> void:
 	await _frames()
 	var piercing := screen.find_child("CollectionModuleFixed",true,false) as Label
 	var setup: Dictionary = game.data.items.scatter.weapon
-	_expect(piercing != null and piercing.text == "属性 貫通 · 範囲 %d · 回数 %d" % [setup.reach,setup.hits],
+	_expect(piercing != null and piercing.text == "属性 貫通 · 範囲 横一列 · 回数 %d" % setup.hits,
 		"散弾投射器の属性は貫通と表示する")
 	await _capture("piercing-attribute")
 	if not known:
 		game._collected_modules.erase("scatter")
+	# REQ-061-S01
+	var preview_before: bool = game.developer.show_collections
+	game.developer.show_collections = true
+	screen._render()
+	await _frames()
+	var category := screen.find_child("ModuleCategory_wide_node",true,false) as Button
+	if _expect(category != null,"全件表示で最後の武器分類まで選べる"):
+		category.pressed.emit()
+		await _frames()
+		var terminal := screen.find_child("CollectionItem_wide_node_5",true,false) as Button
+		if _expect(terminal != null and terminal.text == "広域端末#5" and not terminal.disabled
+				and terminal.get_parent().get_child_count() == 5,"分類に武器が5点あり武器を選べる"):
+			terminal.pressed.emit()
+			await _frames()
+			var profile := screen.find_child("CollectionModuleFixed",true,false) as Label
+			_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1","武器表示に射程を出さない")
+	game.developer.show_collections = preview_before
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
 

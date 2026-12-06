@@ -289,7 +289,7 @@ static func _validate(data: Dictionary) -> String:
 		if item.has("weapon"):
 			var weapon: Variant = item.weapon
 			if kind != "gear" or item.stat != "power" or not weapon is Dictionary or weapon.get("attribute") not in Modules.ATTRIBUTES \
-					or not _numeric_fields(weapon,{"reach":1,"hits":1}) or weapon.reach > 12 or weapon.hits > 8 \
+					or not _numeric_fields(weapon,{"hits":1}) or not _integer(weapon.get("reach",0),0) or int(weapon.get("reach",0)) > 12 or weapon.hits > 8 \
 					or weapon.get("pattern","") not in ["","row","column"] \
 					or not module_rules.get("weapon_rates",{}).has(item.get("catalog_family")) \
 					or (item.get("effect","") != "" and item.effect not in Modules.EFFECTS):

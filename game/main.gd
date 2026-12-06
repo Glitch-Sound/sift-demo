@@ -2290,8 +2290,8 @@ func _effect_value(value: String, field: String, highlighted: String) -> String:
 func _module_fixed_note(item: Dictionary) -> String:
 	if item.has("weapon"):
 		var weapon: Dictionary = item.weapon
-		var scope: String = {"row":" · 横列","column":" · 縦列"}.get(weapon.get("pattern",""),"")
-		return "属性 %s · 範囲 %d · 回数 %d%s" % [Modules.ATTRIBUTES[weapon.attribute],weapon.reach,weapon.hits,scope]
+		var scope: String = {"row":"横一列","column":"縦一列"}.get(weapon.get("pattern",""),"単体")
+		return "属性 %s · 範囲 %s · 回数 %d" % [Modules.ATTRIBUTES[weapon.attribute],scope,weapon.hits]
 	if item.has("armor_attribute"):
 		return "対属性 %s" % Modules.ATTRIBUTES[item.armor_attribute]
 	return str(item.get("support",{}).get("label",""))
@@ -2324,7 +2324,7 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 	if item.kind == "gear":
 		if item.stat == "power":
 			var effect := str(item.get("effect",""))
-			var effect_name := Modules.effect_name(effect)
+			var effect_name := _effect_value(Modules.effect_name(effect),"effect",highlighted)
 			if int(item.get("effect_bonus",0)) > 0:
 				effect_name += _effect_value(" +%d" % item.effect_bonus,"effect_bonus",highlighted)
 			return "攻撃 %s · 効果 %s" % [value,effect_name]
@@ -2899,7 +2899,10 @@ func _fusion_reading(grid: GridContainer, heading: String, id: String, value: St
 func _confirm_fusion() -> void:
 	var parent := game.module_instance(_fusion_parent)
 	var before: Dictionary = parent.get("fusion_gains",{}).duplicate()
+	var old_effect: String = parent.get("fusion_effect","")
 	if game.fuse_module(_fusion_parent,_fusion_material):
+		if String(parent.get("fusion_effect","")) != old_effect:
+			_fusion_highlight = {"id":_fusion_parent,"field":"effect"}
 		for field in parent.fusion_gains:
 			if parent.fusion_gains[field] != before.get(field,0):
 				_fusion_highlight = {"id":_fusion_parent,"field":field}

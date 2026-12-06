@@ -22,6 +22,8 @@ func _run() -> void:
 		return
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
+	_check_weapon_families(config)
+	_check_weapon_scope_and_fusion(config)
 	_check_unit_passives(config)
 	_check_log_locations(config)
 	_check_read_log(config)
@@ -1186,3 +1188,61 @@ func _check_unit_passives(config: Dictionary) -> void:
 	for index in range(10,22):
 		game._count_walk(Vector2i(300+index,0),2)
 	_expect(game.maintenance == 12,"迂回経路は未踏10歩で2回復し、1周期に1回")
+
+
+# REQ-061-S01
+func _check_weapon_families(config: Dictionary) -> void:
+	var families: Dictionary = config.get("weapon_families",{})
+	var weapons: Array = config.items.values().filter(func(item): return item.has("weapon"))
+	_expect(families.size() == 16 and weapons.size() == 80,"4属性16分類の武器を5点ずつ定義する")
+	for key: String in families:
+		var definition: Dictionary = families[key]
+		var variants := weapons.filter(func(item): return item.catalog_family == key)
+		_expect(variants.size() == 5 and variants.all(func(item):
+			return not item.weapon.has("reach") and item.weapon.attribute == definition.attribute and item.weapon.pattern == definition.pattern and item.weapon.hits == definition.hits),
+			"分類の属性、範囲と回数が共通し射程を使わない: "+key)
+
+
+# REQ-061-S02
+# REQ-061-S03
+func _check_weapon_scope_and_fusion(config: Dictionary) -> void:
+	var shooter := _passive_actor("sift")
+	shooter.weapon_profiles = {"gear:1":{"rate":100,"attribute":"bullet","pattern":"row","hits":1,"reach":1}}
+	shooter.lines = [{"target":"enemy_hp_min","action":"gear:1"}]
+	var far := _passive_actor("far",[],1,30)
+	var paired := _passive_actor("paired",[],1,80)
+	var separate := _passive_actor("separate",[],1,50)
+	far.row = 3
+	far.formation_cell = Vector2i(4,0)
+	paired.formation_cell = Vector2i(0,0)
+	separate.formation_cell = Vector2i(4,3)
+	var battle := Combat.new(config,[shooter],[far,paired,separate],10)
+	var strike := battle.step()
+	_expect(int(strike.get("target_count",0)) == 2 and battle.enemies[0].hp < 30
+		and battle.enemies[1].hp < 80 and battle.enemies[2].hp == 50,
+		"本編の横列武器は距離で除外せず、選んだ敵の列だけに命中する")
+	shooter.weapon_profiles["gear:1"].pattern = ""
+	battle = Combat.new(config,[shooter],[far,paired,separate],10)
+	_expect(battle.step().target == "far" and battle.enemies[1].hp == 80,"射程なしでも単体武器は相手を1体だけ選ぶ")
+	var game := Session.new(config,7419)
+	game.campaign_stage = 1
+	game.maintenance = 100
+	var parent := game.module_instance(1)
+	for count in 3:
+		var before := game.module_values(parent).duplicate()
+		var cost := game.fusion_cost(parent)
+		var reserve := game.maintenance
+		var id := game.grant("cutter")
+		_expect(game.fuse_module(parent.id,id) and game.maintenance == reserve-cost,"最終合成も同種の素材とエネルギーを消費する")
+		var after := game.module_values(parent)
+		if count == 2:
+			_expect(after.effect in config.weapon_families.blade.fusion_effects and after.value == before.value
+				and after.cost == before.cost,"効果なし武器の+3は攻撃と容量を変えず効果を付与する")
+		else:
+			_expect(after.effect == "" and after.value > before.value,"+1と+2では通常の強化のみ")
+	var with_effect := game.module_instance(game.grant("precision_edge"))
+	with_effect["fusion_count"] = 2
+	_expect(game.fusion_effect_options(with_effect).is_empty(),"既存の効果付き武器の効果は上書きしない")
+	var defense := game.module_instance(game.grant("mesh"))
+	defense["fusion_count"] = 2
+	_expect(game.fusion_effect_options(defense).is_empty(),"防具に武器の効果は付与しない")

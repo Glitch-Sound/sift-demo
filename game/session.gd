@@ -639,7 +639,9 @@ func action_name(action: String, tactical := false) -> String:
 
 ## モジュール個体の番号と合成回数を含む表示名を返す。
 func module_name(instance: Dictionary) -> String:
-	var name := "%s #%02d" % [data.items[instance.key].name,instance.id]
+	var definition: Dictionary = data.items[instance.key]
+	var format := "%s · %02d" if definition.has("variant_index") else "%s #%02d"
+	var name := format % [definition.name,instance.id]
 	var count := int(instance.get("fusion_count",0))
 	return name if count == 0 else "%s +%d" % [name,count]
 
@@ -647,11 +649,13 @@ func module_name(instance: Dictionary) -> String:
 func module_values(instance: Dictionary) -> Dictionary:
 	var base: Dictionary = data.items[instance.key]
 	var gains: Dictionary = instance.get("fusion_gains",{})
-	if gains.is_empty():
+	if gains.is_empty() and not instance.has("fusion_effect"):
 		return base
 	var result := base.duplicate()
 	for field in gains:
 		result[field] = int(result.get(field,0)) + int(gains[field])
+	if instance.has("fusion_effect"):
+		result["effect"] = instance.fusion_effect
 	result["fusion_count"] = int(instance.fusion_count)
 	return result
 
@@ -698,6 +702,15 @@ func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
 		return "エネルギーが%d不足" % (fusion_cost(parent)-maintenance)
 	return ""
 
+## 最終合成で効果を付与する武器なら、候補を返す。
+func fusion_effect_options(parent: Dictionary) -> Array:
+	if parent.is_empty() or int(parent.get("fusion_count",0))+1 != data.get("fusion",{}).get("energy_costs",[]).size():
+		return []
+	var item := module_values(parent)
+	if not item.has("weapon") or not String(item.get("effect","")).is_empty():
+		return []
+	return data.get("weapon_families",{}).get(item.catalog_family,{}).get("fusion_effects",[])
+
 ## 調整済みの同種2個体を合成し、消費と親の強化を同時に確定する。
 func fuse_module(parent_id: int, material_id: int) -> bool:
 	var parent := module_instance(parent_id)
@@ -714,12 +727,16 @@ func fuse_module(parent_id: int, material_id: int) -> bool:
 			amount = -amount
 	elif item.stat == "power" and item.get("effect","") in ["burn","virus","shock"]:
 		fields.append("effect_bonus")
-	var field := fields[_fusion_rng.randi_range(0,fields.size()-1)]
+	var effects := fusion_effect_options(parent)
 	var gains: Dictionary = parent.get("fusion_gains",{})
 	maintenance -= energy_cost(fusion_cost(parent))
 	underway = true
 	inventory.erase(material)
-	gains[field] = int(gains.get(field,0)) + amount
+	if effects.is_empty():
+		var field := fields[_fusion_rng.randi_range(0,fields.size()-1)]
+		gains[field] = int(gains.get(field,0)) + amount
+	else:
+		parent["fusion_effect"] = effects[_fusion_rng.randi_range(0,effects.size()-1)]
 	parent["fusion_gains"] = gains
 	parent["fusion_count"] = int(parent.get("fusion_count",0)) + 1
 	_log("%s に合成" % module_name(parent))
