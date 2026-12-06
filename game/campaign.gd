@@ -69,6 +69,13 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 				or not _int_between(row.get("hp"),1,ENEMY_STAT_INPUT_MAX) \
 				or not _int_between(row.get("attack_bonus"),0,ENEMY_STAT_INPUT_MAX):
 			return _error(Locale.text("外周区の通常敵に有効なHPと攻撃加算を指定する"))
+	var protection: Variant = config.get("field_protection",{})
+	if not protection is Dictionary:
+		return _error(Locale.text("通常敵の装甲倍率の定義が不正"))
+	for enemy in protection:
+		if not data.enemies.has(enemy) or not Modules.ATTRIBUTES.has(data.enemies[enemy].get("armor_attribute","")) \
+				or not _decimal_between(protection[enemy],0.25,1.0):
+			return _error(Locale.text("通常敵の装甲倍率の定義が不正"))
 	var weapon_issue := _compose_weapons(data,config.get("weapon_families"),config.get("weapon_capacity_basis"))
 	if not weapon_issue.is_empty():
 		return _error(weapon_issue)

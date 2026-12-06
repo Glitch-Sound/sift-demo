@@ -26,6 +26,37 @@ class Route extends Expedition:
 	var field_combat := [{},{},{},{}]
 	var preserve := false
 	var fit_relay := false
+	# 通常速度の戦闘は実行ステップで数え、操作時間のみ下記の同じ前提で見積もる。
+	const MOVE_SECONDS := 1.5
+	const REWARD_SECONDS := 4.0
+	const RETURN_SECONDS := 12.0
+	const NODE_SECONDS := 30.0
+	const PREP_SECONDS := 45.0
+	var battle_seconds := 0.0
+	var walk_steps := 0
+	var rewards := 0
+	var prep_visits := 0
+	var level_marks := {"1":0.0}
+	var pace_level := 1
+	var scouting := {}
+	var train_to_cap := false
+	var recovery_attempts := []
+
+	func _elapsed_seconds() -> float:
+		return battle_seconds + walk_steps*MOVE_SECONDS + rewards*REWARD_SECONDS + game.cycles*RETURN_SECONDS + relays*NODE_SECONDS + prep_visits*PREP_SECONDS
+
+	func _walk(points: Array) -> bool:
+		for point: Vector2i in points:
+			if game.tile_at(point) in ["X","D"] and not game.opened.has(point):
+				if not game.clear_tile(point) or not settle():
+					return _fail("開通 %s" % point)
+			if not game.move(point-game.position):
+				return _fail("移動 %s" % point)
+			walk_steps += 1
+			scouting[point] = int(scouting.get(point,0))+1
+			if not settle() or game.position != point:
+				return _fail("到達 %s" % point)
+		return true
 
 	func _init(config: Dictionary, seed: int) -> void:
 		super(seed)
@@ -52,11 +83,15 @@ class Route extends Expedition:
 				_improve_equipment()
 				var energy_target := 144 if index >= 1 else 0
 				if game.freight_passage_cost() > 0:
-					energy_target = game.freight_passage_cost() + 46
+					energy_target = game.freight_passage_cost() + (105 if fit_relay else 46)
 				if game.maintenance_limit() < energy_target:
-					if not _fit_energy(energy_target) or not _navigate(_adjacent_floor()) or not _return():
+					if not _fit_energy(energy_target,game.freight_passage_cost()+75 if fit_relay and game.freight_passage_cost() > 0 else 0) or not _navigate(_adjacent_floor()) or not _return():
 						return false
 			var target := _site_position(index+2)
+			if index == 3 and train_to_cap and not _scout_for_level(50,180):
+				return false
+			if index == 3 and fit_relay and not preserve and not _fit_final_site():
+				return false
 			if not (index == MAIN_PATH.size()-1 and preserve) and not _prepare(target,LEVEL_TARGETS[index]):
 				return false
 			if not _take_boss_route(target):
@@ -75,7 +110,7 @@ class Route extends Expedition:
 				return Vector2i(int(site.at[0]),int(site.at[1]))
 		return Vector2i(-1,-1)
 
-	func _fit_energy(target: int) -> bool:
+	func _fit_energy(target: int, minimum_target := 0) -> bool:
 		var budget := game.capacity_budget()
 		var minimum := game.budget_minimum()
 		var shortfall := ceili(float(target-game.maintenance_limit())/int(game.data.maintenance_per_capacity))
@@ -88,7 +123,9 @@ class Route extends Expedition:
 				budget.software -= extra
 				budget.hardware += extra
 			shortfall -= extra
-		return (shortfall == 0 and game.apply_capacity_plan(budget)) or _fail("移動に必要なエネルギー容量 %d を配分できない" % target)
+		var planned := game.maintenance_limit(budget)
+		return ((shortfall == 0 or (minimum_target > 0 and planned >= minimum_target)) and game.apply_capacity_plan(budget)) \
+			or _fail("移動に必要なエネルギー容量 %d を配分できない" % target)
 
 	func _fit_first_relay() -> void:
 		# 認証戦は前のユニットが集中攻撃を受けるため、防具と貫通用の武器を攻撃役へ回す。
@@ -114,6 +151,7 @@ class Route extends Expedition:
 			game.set_line("patch",0,"low","skill:restore")
 
 	func _fit_owned_relay() -> bool:
+		prep_visits += 1
 		if game.underway and not _return():
 			return false
 		# ノードで、実際に拾った衝突武器を攻撃役に、切断対属性の防具を先頭に回す。
@@ -179,12 +217,84 @@ class Route extends Expedition:
 				break
 			# 既知の固定戦だけを一度ずつ訪ね、同じ通路での経験値稼ぎはしない。
 			var goal: Vector2i = options[0].goal
-			if game.maintenance < int(options[0].cost)+28 and game.underway and not _return():
+			if fit_relay and int(options[0].cost)*1.5+48 > game.maintenance_limit():
+				break
+			if game.maintenance < int(options[0].cost)+38 and game.underway and not _return():
 				return false
 			if not _navigate(goal) or not _fight_site():
 				return false
 			_improve_equipment()
+		return not fit_relay or _scout_for_level(level,20)
+
+	func _scout_for_level(level: int, max_trips: int) -> bool:
+		for _trip in max_trips:
+			if game.active.all(func(member): return int(game.stats(member).level) >= level):
+				return true
+			if game.underway and not _return():
+				return false
+			var training_origin := game.position
+			while game.maintenance >= 50:
+				var candidates := []
+				for direction: Vector2i in DIRS:
+					var target := game.position+direction
+					if game.tile_at(target) not in [".","A","C"] or game.sector_number(target) != game.sector_number(training_origin):
+						continue
+					if not game.encounter_site(target).is_empty() or not game.guard_post(target).is_empty():
+						continue
+					candidates.append(target)
+				if candidates.is_empty():
+					break
+				candidates.sort_custom(func(a,b): return int(scouting.get(a,0)) < int(scouting.get(b,0)))
+				var next: Vector2i = candidates[0]
+				if not game.move(next-game.position):
+					return _fail("調査移動")
+				walk_steps += 1
+				scouting[next] = int(scouting.get(next,0))+1
+				var failure_start := errors.size()
+				if not settle():
+					if not _can_retry(failure_start):
+						return false
+					_improve_equipment()
+					break
+				if game.position == game.registered_base and not game.underway:
+					break
+				if game.active.all(func(member): return int(game.stats(member).level) >= level):
+					break
 		return true
+
+	func _fit_final_site() -> bool:
+		if game.underway and not _return():
+			return false
+		prep_visits += 1
+		for member in ["pulse","sift"]:
+			var values := game.stats(member)
+			var current := ""
+			for action in values.weapon_profiles:
+				if values.weapon_profiles[action].attribute == "cyber":
+					current = action
+					break
+			if not current.is_empty():
+				game.set_line(member,0,"enemy",current)
+				continue
+			var options := game.inventory.filter(func(item): return item.owner.is_empty() and game.data.items[item.key].get("weapon",{}).get("attribute","") == "cyber")
+			options.sort_custom(func(a,b): return _weapon_score(a) > _weapon_score(b))
+			if options.is_empty():
+				continue
+			if _put_counter_weapon(member,options[0]):
+				game.set_line(member,0,"enemy","gear:%d" % options[0].id)
+		return true
+
+	func _put_counter_weapon(member: String, item: Dictionary) -> bool:
+		if game.equip(item.id,member):
+			return true
+		for prior in game.inventory:
+			if prior.owner != member or not game.data.items[prior.key].has("weapon"):
+				continue
+			if game.unequip(prior.id):
+				if game.equip(item.id,member):
+					return true
+				game.equip(prior.id,member)
+		return false
 
 	func _take_boss_route(target: Vector2i) -> bool:
 		if game.maintenance < _travel_cost(target)+38 and game.underway:
@@ -201,12 +311,23 @@ class Route extends Expedition:
 		return cost
 
 	func _navigate(target: Vector2i) -> bool:
-		var path := _path(target)
-		if path.is_empty() and target != game.position:
-			return _fail("経路なし %s" % target)
-		for point: Vector2i in path:
-			if not _walk([point]):
+		for attempt in (3 if fit_relay else 1):
+			var path := _path(target)
+			if path.is_empty() and target != game.position:
+				return _fail("経路なし %s" % target)
+			var failure_start := errors.size()
+			if _walk(path):
+				return true
+			if attempt >= 2 or not _can_retry(failure_start):
 				return false
+			_improve_equipment()
+		return false
+
+	func _can_retry(failure_start: int) -> bool:
+		if not fit_relay or game.position != game.registered_base or game.underway or errors.size() <= failure_start:
+			return false
+		recovery_attempts.append_array(errors.slice(failure_start))
+		errors.resize(failure_start)
 		return true
 
 	func _path(target: Vector2i) -> Array[Vector2i]:
@@ -230,6 +351,19 @@ class Route extends Expedition:
 		return out
 
 	func _fight_site() -> bool:
+		var at := game.position
+		for attempt in (2 if fit_relay else 1):
+			var failure_start := errors.size()
+			if _fight_site_once():
+				return true
+			if attempt > 0 or not _can_retry(failure_start):
+				return false
+			_improve_equipment()
+			if not _take_boss_route(at):
+				return false
+		return false
+
+	func _fight_site_once() -> bool:
 		var at := game.position
 		var previous_stage := game.campaign_stage
 		var site := game.encounter_site(at)
@@ -267,6 +401,8 @@ class Route extends Expedition:
 			while game.combat != null:
 				if elite and game.active.size() < 3 and game.try_retreat():
 					break
+				var seconds := float(game.data.normal_battle_seconds)
+				battle_seconds += maxf(seconds,current_battle.opening_seconds) if current_battle.history.is_empty() else seconds
 				game.step_battle()
 			var result: String = game.summary.get("result","")
 			wipes += int(result == "wipe")
@@ -277,6 +413,7 @@ class Route extends Expedition:
 			fights.append({"position":str(at),"result":result,"enemies":current_battle.enemies.map(func(actor): return actor.key),
 				"before":before,"after":_party_state(),"rounds":current_battle.round_number,"remaining_enemies":current_battle.enemies.map(func(actor): return [actor.hp,actor.max_hp]),"spend":game.summary.get("total_spend",0)})
 		if not game.loot.is_empty() or not game.summary.is_empty() or game.compute_pending > 0:
+			rewards += 1
 			archives += int(current_battle == null and not game.loot.is_empty())
 			var remaining := game.reserve_free()
 			var acquired: Dictionary = {}
@@ -296,6 +433,12 @@ class Route extends Expedition:
 				return _fail("獲得を確定できない")
 		game.dismiss_recruitment()
 		game.dismiss_story()
+		var level := int(game.stats("sift").level)
+		if level > pace_level:
+			# 同じ精算で複数レベル上がっても未到達時刻は補間しない。
+			for passed in range(pace_level+1,level+1):
+				level_marks[str(passed)] = _elapsed_seconds()
+			pace_level = level
 		if not game.compute_intake.is_empty() and (intake_history.is_empty() or intake_history.back().cycle != game.compute_intake.cycle):
 			intake_history.append(game.compute_intake.duplicate(true))
 		if not game.return_alert.is_empty():
@@ -319,11 +462,49 @@ class Route extends Expedition:
 
 	func _relay_pick(key: String) -> bool:
 		var item: Dictionary = game.data.items[key]
-		return item.get("weapon",{}).get("attribute","") == "impact" or item.get("armor_attribute","") == "cut"
+		return item.has("weapon") or item.has("armor_attribute")
+
+	func _weapon(key: String, owner: String, line: int) -> void:
+		if not fit_relay:
+			super(key,owner,line)
+			return
+		var attribute: String = game.data.items[key].get("weapon",{}).get("attribute","")
+		var candidates := game.inventory.filter(func(item): return item.owner.is_empty() and game.data.items[item.key].get("weapon",{}).get("attribute","") == attribute)
+		candidates.sort_custom(func(a,b): return _weapon_score(a) > _weapon_score(b))
+		for item in candidates:
+			if game.equip(item.id,owner):
+				game.set_line(owner,line,"enemy","gear:%d" % item.id)
+				return
+
+	func _weapon_score(item: Dictionary) -> float:
+		var def: Dictionary = game.module_values(item)
+		return float(def.value)*int(def.weapon.hits)*game.weapon_rate(def)/100.0
+
+	func _add_field_counter(member: String, attribute: String) -> void:
+		if not game.protocol_target_visible("weapon_weak"):
+			return
+		var values := game.stats(member)
+		if values.slots < 2:
+			return
+		var candidates := game.inventory.filter(func(item):
+			return game.data.items[item.key].get("weapon",{}).get("attribute","") == attribute and item.owner in ["",member])
+		candidates.sort_custom(func(a,b): return _weapon_score(a) > _weapon_score(b))
+		for item in candidates:
+			if not item.owner.is_empty() or game.equip(item.id,member):
+				var lines: Array = game.protocols[member]
+				var basic: Dictionary = lines.back() if not lines.is_empty() else {}
+				var counter := "gear:%d" % item.id
+				if basic.get("action") == counter:
+					return
+				if not basic.is_empty():
+					game.set_line(member,1,basic.target,basic.action)
+				game.set_line(member,0,"weapon_weak",counter)
+				return
 
 	func _improve_equipment() -> void:
 		if game.active.size() != 3:
 			return
+		prep_visits += int(game.can_edit("gear"))
 		_equip("capacitor","party")
 		_equip("repair_cache","patch")
 		for member: String in ["patch","sift","pulse"]:
@@ -337,6 +518,9 @@ class Route extends Expedition:
 		_upgrade("pulse","power",0)
 		if game.available_actions("patch").has("skill:restore"):
 			game.set_line("patch",0,"low","skill:restore")
+		if fit_relay and game.campaign_stage >= 1 and game.can_edit("gear"):
+			_add_field_counter("sift","bullet")
+			_add_field_counter("pulse","cyber")
 
 	func _remove_redundant_weapon(member: String) -> void:
 		var weapons: Array = game.inventory.filter(func(item): return item.owner == member and game.data.items[item.key].kind == "gear" and game.data.items[item.key].stat == "power")
@@ -371,7 +555,7 @@ class Route extends Expedition:
 		return {"cleared":game.completed,"ending":game.ending,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
 			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,"field_logs_by_block":logs_by_block,
 			"modules":claimed,"compute":collected_compute,"intakes":intake_history,
-			"field_combat_by_block":field_combat,"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
+			"field_combat_by_block":field_combat,"recovery_attempts":recovery_attempts,"pace":{"steps":walk_steps,"battle_seconds":battle_seconds,"estimated_seconds":_elapsed_seconds(),"levels":level_marks},"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -384,7 +568,7 @@ func _run() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	var preserve := args.has("--preserve")
-	var seeds := Array(args).filter(func(arg): return arg not in ["--preserve","--fit-first-relay"])
+	var seeds := Array(args).filter(func(arg): return arg not in ["--preserve","--fit-first-relay","--train-to-cap"])
 	if seeds.is_empty():
 		seeds.append(str(int(loaded.data.seed)))
 	var failed := false
@@ -397,6 +581,7 @@ func _run() -> void:
 		var route := Route.new(loaded.data.duplicate(true),seed)
 		route.preserve = preserve
 		route.fit_relay = args.has("--fit-first-relay")
+		route.train_to_cap = args.has("--train-to-cap")
 		failed = not route.run() or failed
 		print(JSON.stringify({"seed":seed,"result":route.metrics()}))
 	quit(int(failed))

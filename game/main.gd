@@ -732,7 +732,7 @@ func _show_coach() -> void:
 			target_names = ["RetreatBattle"]
 		else:
 			key = "battle"
-			message = DemoLocale.text("戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる")
+			message = DemoLocale.text("戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる") + "\n" + DemoLocale.text("装甲は有利属性の攻撃か感電・遅延で崩せる")
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or game.completed
@@ -3733,7 +3733,10 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var armor_attribute: String = actor.get("armor_attribute","")
 		if Modules.ATTRIBUTES.has(armor_attribute):
-			_label(list,DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[armor_attribute]),BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
+			var attribute_text := DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[armor_attribute])
+			if float(actor.get("field_protection",1.0)) < 1.0:
+				attribute_text += " · " + DemoLocale.text("装甲")
+			_label(list,attribute_text,BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
 		_meter(list,actor.hp,actor.max_hp,color)
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
@@ -3783,6 +3786,8 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 			details.append("%d HIT" % event.hits)
 		if not str(event.get("affinity","")).is_empty():
 			details.append(event.affinity)
+		if event.get("field_protected",false):
+			details.append(DemoLocale.text("装甲軽減"))
 		if event.has("resisted_status"):
 			details.append(DemoLocale.text("%sを防いだ") % event.resisted_status)
 		elif event.has("status_name"):

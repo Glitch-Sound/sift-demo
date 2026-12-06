@@ -2,6 +2,7 @@ extends SceneTree
 ## 4ブロック版の画面が起動し、表示範囲の地図と進行通知を操作できることを確認する。
 
 const Crest := preload("res://game/crest.gd")
+const Session := preload("res://game/session.gd")
 const Main := preload("res://game/main.gd")
 const Scene := preload("res://game/main.tscn")
 var screen: Main
@@ -116,8 +117,35 @@ func _run() -> void:
 	game.campaign_stage = 4
 	await _check_inheritance_marker()
 	await _check_inheritance_choices()
+	await _check_field_armor_screen()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
+
+# REQ-051-S07
+func _check_field_armor_screen() -> void:
+	var original := screen.game
+	var seen := screen._coach_seen.duplicate()
+	var pause := screen._paused
+	screen.game = Session.new(original.data,7419)
+	screen.game.position = Vector2i(7,1)
+	screen.game.start_battle(["drone"],false)
+	screen._coach_seen.merge({"battle":true,"retreat":true},true)
+	screen._paused = true
+	screen._render()
+	await _frames()
+	_expect(_text_present("衝突 · 装甲"),"通常敵の対属性の隣に装甲を表示する")
+	for _action in 4:
+		if screen.game.combat == null or _text_present("装甲軽減"):
+			break
+		screen._step_battle()
+		await _frames()
+	_expect(_text_present("装甲軽減"),"有利でない攻撃を軽減したことをログに表示する")
+	await _capture("field-armor")
+	screen.game = original
+	screen._coach_seen = seen
+	screen._paused = pause
+	screen._render()
+	await _frames()
 
 # REQ-040-S03
 func _check_failed_support_log() -> void:

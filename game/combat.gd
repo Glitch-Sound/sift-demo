@@ -773,6 +773,10 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 		elif _has_passive(actor,"proxy_relief"):
 			affinity += (1.0-affinity)*0.20
 			_mark_passive(event,"proxy_relief")
+	var protection := float(target.get("field_protection",1.0))
+	if protection < 1.0 and ratio <= 1.0 and not target.statuses.has("shock") and not target.statuses.has("delay"):
+		affinity *= protection
+		event.field_protected = true
 	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))
 	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
 		power *= 1.25

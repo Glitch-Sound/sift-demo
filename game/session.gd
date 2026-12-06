@@ -1294,6 +1294,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if field_encounter else 0
 	var hp_bonus := int(region.get("enemy_hp_bonus",0)) if field_encounter else 0
 	var opening: Dictionary = {}
+	var protection: Dictionary = data.get("campaign",{}).get("field_protection",{}) if field_encounter else {}
 	if data.has("campaign") and campaign_stage < 4 and site.is_empty() and not is_guard and region == data.regions[0]:
 		opening = data.campaign.early_progression.get("opening_enemies",{})
 	for index in group.size():
@@ -1318,6 +1319,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),
+			"field_protection":float(protection.get(key,1.0)) if opening_enemy.is_empty() else 1.0,
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})

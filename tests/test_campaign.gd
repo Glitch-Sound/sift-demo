@@ -47,6 +47,7 @@ func _run() -> void:
 	_check_regional_pressure(config)
 	_check_reference_xp(config)
 	_check_progression_and_drop_floor(config)
+	_check_field_protection(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
 	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
@@ -844,7 +845,7 @@ func _check_regional_pressure(config: Dictionary) -> void:
 # REQ-051-S05
 func _check_reference_xp(config: Dictionary) -> void:
 	var game := Session.new(config,7419)
-	var field_wins := [20,22,19,20]
+	var field_wins := [50,50,56,51]
 	var total := 0
 	for index in field_wins.size():
 		var ordinal := index+1
@@ -861,9 +862,12 @@ func _check_reference_xp(config: Dictionary) -> void:
 	_expect(total < game._xp_to_level("sift",50),"解除前の報酬だけでは上限50に届かない基準を維持する")
 	for row: Dictionary in config.campaign.rematch_index.values():
 		total += int(row.xp_bonus)
-	for index in 3:
-		total += 4*int(config.campaign.blocks[index].released.xp_per_win)
-	_expect(total >= game._xp_to_level("sift",50),"旧区画の再戦と通常戦を加えた4区画攻略で上限50に届く")
+	var capstone_xp := 0
+	for route in config.campaign.exterior:
+		# 解放前の4区画を一通り探索したXPから、再戦と隠し区画を上積みする。
+		capstone_xp += int(route.boss.xp_bonus)
+	_expect(total >= game._xp_to_level("sift",40) and total + capstone_xp < game._xp_to_level("sift",50),
+		"再戦で最終戦の育成目安に届き、Lv50は任意の長期目標に残す")
 
 
 # REQ-051-S06, REQ-007-S03
@@ -891,6 +895,60 @@ func _check_progression_and_drop_floor(config: Dictionary) -> void:
 		game.loot.clear()
 	_expect(drops[1]+drops[2] < 160 and drops[2] < drops[1],"開始位置周辺でドロップなしが大半を占める")
 	print("序盤の育成と戦闘ドロップ: "+JSON.stringify({"lv5_xp":game._xp_to_level("sift",5),"xp_per_win":normal_xp,"sample":drops}))
+
+
+# REQ-051-S07
+func _check_field_protection(config: Dictionary) -> void:
+	var result := []
+	for mode in ["cutter","archive_bullet","shock","delay"]:
+		var rounds := 0
+		var hp := 0
+		var wins := 0
+		var plated_hits := 0
+		for seed in range(7419,7479):
+			var game := Session.new(config,seed)
+			if mode == "archive_bullet":
+				var archive := Vector2i(5,5)
+				game._arrive(archive,game.tile_at(archive),false)
+				if not _expect(game.loot.size() == 1 and config.items[game.loot[0]].weapon.attribute == "bullet",
+						"序盤のアーカイブで貫通武器を確保できる"):
+					return
+				var options := game.inventory.size()
+				if not _expect(game.confirm_loot([true]) and game.return_to_base() and game.inventory.size() == options+1,
+						"候補から取得し、接続済みノードへ帰還する"):
+					return
+				var counter: int = game.inventory.back().id
+				var starting: Array = game.inventory.filter(func(item): return item.owner == "sift" and item.key == "cutter")
+				if not _expect(not starting.is_empty() and game.unequip(starting[0].id),"初期武器を外しギア枠を空ける"):
+					return
+				if not _expect(game.equip(counter,"sift") and game.set_line("sift",0,"enemy","gear:%d" % counter),
+						"通常取得した武器を採用しプロトコルに設定する"):
+					return
+			game.position = Vector2i(7,1)
+			game.start_battle(["drone"],false)
+			var match_battle := game.combat
+			if mode in ["shock","delay"]:
+				var target: Dictionary = match_battle.enemies[0]
+				match_battle._apply_status(match_battle.allies[0],target,mode,0,{})
+			for _step in 200:
+				if not match_battle.result.is_empty():
+					break
+				var event := match_battle.step()
+				plated_hits += int(event.get("field_protected",false))
+			rounds += match_battle.round_number
+			hp += int(match_battle.allies[0].hp)
+			wins += int(match_battle.result == "win")
+		result.append({"mode":mode,"rounds":rounds,"remaining_hp":hp,"wins":wins,"plated_hits":plated_hits})
+	_expect(result[0].plated_hits > 0 and result[1].plated_hits == 0 and result[1].rounds < result[0].rounds
+		and result[1].remaining_hp > result[0].remaining_hp and result[1].wins >= result[0].wins,"初期に入手できる貫通武器で通常敵の装甲を抜ける")
+	_expect(result[2].plated_hits < result[0].plated_hits and result[3].plated_hits < result[0].plated_hits,
+		"感電や遅延中は通常敵の装甲軽減を無効にする")
+	var named := Session.new(config,7419)
+	named.position = Vector2i(4,21)
+	var site := named.encounter_site(named.position)
+	_expect(named.start_battle(site.group,false,site) and named.combat.enemies[0].field_protection == 1.0,
+		"専用戦には通常遭遇の装甲を追加しない")
+	print("通常戦の装甲比較: "+JSON.stringify(result))
 
 
 # REQ-054-S02, REQ-054-S03, REQ-054-S04, REQ-054-S05
