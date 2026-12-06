@@ -236,6 +236,9 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
     settings.thresholds = levels.map((value, index) =>
       number(value, `campaign.early_progression.xp_before_10[${index}]`, 1, 10000, true));
     settings.win = number(early.legacy_xp_per_win, 'campaign.early_progression.legacy_xp_per_win', 1, 10000, true);
+    if (early.module_drops !== undefined) {
+      Object.assign(settings, moduleOdds(early.module_drops, 'campaign.early_progression.module_drops'));
+    }
   }
   const entries = list(config.blocks, 'campaign.blocks', 4);
   if (entries.length !== 4) fail('campaign.blocks', '4件が必要');

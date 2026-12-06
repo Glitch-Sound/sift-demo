@@ -1314,7 +1314,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":int(values.attack)+attack_bonus+int(opening_enemy.get("attack_bonus",0)),"armor":values.armor,"speed":values.speed,
+			"attack":int(values.attack)+int(opening_enemy.get("attack_bonus",attack_bonus)),"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),

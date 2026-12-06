@@ -50,6 +50,16 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			or not _int_between(early.get("legacy_xp_per_win"),1,10000) \
 			or not _int_between(early.get("sweep_gap"),1,int(base.progression.level_cap)-1):
 		return _error(Locale.text("本編序盤の経験値、報酬と区画攻略の到達目安を指定する"))
+	for field: String in ["enemy_hp_bonus","enemy_attack_bonus"]:
+		var key := "legacy_"+field
+		if not _int_between(early.get(key,0),0,ENEMY_STAT_INPUT_MAX):
+			return _error(Locale.text("地域の敵能力補正は正数または0"))
+		for region: Dictionary in data.regions:
+			region[field] = int(early.get(key,0))
+	if early.has("module_drops"):
+		if not _valid_module_drop_rates(early.module_drops):
+			return _error(Locale.text("モジュールドロップ率の合計は100以下"))
+		data.module_drops = early.module_drops.duplicate()
 	var opening: Variant = early.get("opening_enemies",{})
 	if not opening is Dictionary:
 		return _error(Locale.text("外周区の通常敵の調整は敵種別ごとに指定する"))
@@ -529,6 +539,10 @@ static func _exterior_point(value: Variant) -> Vector2i:
 			return point
 	return Vector2i(999,999)
 
+static func _valid_module_drop_rates(rule: Variant) -> bool:
+	return rule is Dictionary and _int_between(rule.get("one_percent"),0,100) \
+		and _int_between(rule.get("two_percent"),0,100) and rule.one_percent+rule.two_percent <= 100
+
 static func _profile_error(profile: Variant, data: Dictionary) -> String:
 	if not profile is Dictionary or not _decimal_between(profile.get("chance"),0.0,1.0) \
 			or not _scale(profile.get("enemy_scale",1.0)) or not _refs(profile.get("drops"),data.items) \
@@ -545,11 +559,8 @@ static func _profile_error(profile: Variant, data: Dictionary) -> String:
 	for key in ["xp_per_win","move_cost"]:
 		if profile.has(key) and not _int_between(profile[key],1,999):
 			return Locale.text("経験値と移動費には正の整数が必要")
-	if profile.has("module_drops"):
-		var rule: Variant = profile.module_drops
-		if not rule is Dictionary or not _int_between(rule.get("one_percent"),0,100) \
-				or not _int_between(rule.get("two_percent"),0,100) or rule.one_percent+rule.two_percent > 100:
-			return Locale.text("モジュールドロップ率の合計は100以下")
+	if profile.has("module_drops") and not _valid_module_drop_rates(profile.module_drops):
+		return Locale.text("モジュールドロップ率の合計は100以下")
 	if profile.has("compute"):
 		var rule: Variant = profile.compute
 		if not rule is Dictionary:

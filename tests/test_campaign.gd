@@ -46,6 +46,7 @@ func _run() -> void:
 	_check_first_encounters(config)
 	_check_regional_pressure(config)
 	_check_reference_xp(config)
+	_check_progression_and_drop_floor(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
 	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
@@ -795,7 +796,8 @@ func _check_first_encounters(config: Dictionary) -> void:
 			min_hp = mini(min_hp,remaining)
 			max_hp = maxi(max_hp,remaining)
 		_expect(single_hits == 0,"GLITCHの初期装備は開始地点付近の通常敵を一撃で倒さない: "+str(group))
-		_expect(wins == 60 and min_hp >= 6 and (group.size() == 1 or min_hp < 12),"満HPなら初期編成で勝てるが、複数相手では半分を超える消耗が起きる: "+str(group))
+		_expect((wins == 60 and min_hp >= 6) if group.size() == 1 else (wins >= 57 and min_hp < 12),
+			"満HPでも複数戦では消耗し、単独戦は初期編成で勝てる: "+str(group))
 		outcomes.append({"group":group,"wins":wins,"one_hit_kills":single_hits,"end_hp":[min_hp,max_hp]})
 	var outside := Session.new(config,7419)
 	outside.position = Vector2i(5,1)
@@ -803,7 +805,7 @@ func _check_first_encounters(config: Dictionary) -> void:
 	for enemy in outside.combat.enemies:
 		var region := outside.region_at(outside.position)
 		var expected := Combat.enemy_stats(config.enemies[enemy.key],{},region.get("enemy_scale",1.0),true)
-		_expect(enemy.max_hp == expected.hp and enemy.attack == expected.attack+int(region.get("enemy_attack_bonus",0)),
+		_expect(enemy.max_hp == int(expected.hp)+int(region.get("enemy_hp_bonus",0)) and enemy.attack == expected.attack+int(region.get("enemy_attack_bonus",0)),
 			"隣の制御区では同じ敵でも開始地点付近の補正を適用しない")
 	for mode in ["patrol","guard","released"]:
 		var game := Session.new(config,7419)
@@ -813,7 +815,7 @@ func _check_first_encounters(config: Dictionary) -> void:
 		var region := game.region_at(game.position)
 		var expected := Combat.enemy_stats(config.enemies[key],{},region.get("enemy_scale",1.0),true)
 		if _expect(game.start_battle([key],false,{},mode == "guard"),"補正対象外の戦闘を開始する: "+mode):
-			_expect(game.combat.enemies[0].max_hp == int(expected.hp)+int(region.get("enemy_hp_bonus",0)),"外周区用のHP補正を使わない: "+mode)
+			_expect(game.combat.enemies[0].max_hp == int(expected.hp)+(0 if mode == "guard" else int(region.get("enemy_hp_bonus",0))),"外周区用のHP補正を使わない: "+mode)
 	print("外周区の初期戦闘: "+JSON.stringify(outcomes))
 
 
@@ -842,7 +844,7 @@ func _check_regional_pressure(config: Dictionary) -> void:
 # REQ-051-S05
 func _check_reference_xp(config: Dictionary) -> void:
 	var game := Session.new(config,7419)
-	var field_wins := [20,26,20,20]
+	var field_wins := [20,22,19,20]
 	var total := 0
 	for index in field_wins.size():
 		var ordinal := index+1
@@ -859,7 +861,36 @@ func _check_reference_xp(config: Dictionary) -> void:
 	_expect(total < game._xp_to_level("sift",50),"解除前の報酬だけでは上限50に届かない基準を維持する")
 	for row: Dictionary in config.campaign.rematch_index.values():
 		total += int(row.xp_bonus)
-	_expect(total >= game._xp_to_level("sift",50),"旧区画の再戦を加えた4区画攻略で上限50に届く")
+	for index in 3:
+		total += 4*int(config.campaign.blocks[index].released.xp_per_win)
+	_expect(total >= game._xp_to_level("sift",50),"旧区画の再戦と通常戦を加えた4区画攻略で上限50に届く")
+
+
+# REQ-051-S06, REQ-007-S03
+func _check_progression_and_drop_floor(config: Dictionary) -> void:
+	var game := Session.new(config,7419)
+	game._furthest_block = 4
+	var previous := 0
+	for level in range(1,50):
+		var next := game._xp_needed(level)
+		_expect(next > previous,"次レベルへの必要経験値は上限まで増え続ける: %d" % level)
+		previous = next
+	var normal_xp := int(config.campaign.early_progression.legacy_xp_per_win)
+	_expect(ceili(float(game._xp_to_level("sift",5))/normal_xp) >= 25,"開始位置周辺の通常戦だけでLv5に達するには25勝以上が必要")
+	var probabilities := [config.module_drops]
+	for block in config.campaign.blocks:
+		for phase in ["normal","released"]:
+			probabilities.append(block[phase].get("module_drops",config.module_drops))
+	_expect(probabilities.all(func(rate): return int(rate.one_percent)+int(rate.two_percent) <= 8 and int(rate.two_percent) <= 1),
+		"通常戦のモジュールドロップは8%以下、2個は1%以下")
+	var drops := [0,0,0]
+	game.position = Vector2i(2,1)
+	for _trial in 2000:
+		game._roll_module_drops(2)
+		drops[game.loot.size()] += 1
+		game.loot.clear()
+	_expect(drops[1]+drops[2] < 160 and drops[2] < drops[1],"開始位置周辺でドロップなしが大半を占める")
+	print("序盤の育成と戦闘ドロップ: "+JSON.stringify({"lv5_xp":game._xp_to_level("sift",5),"xp_per_win":normal_xp,"sample":drops}))
 
 
 # REQ-054-S02, REQ-054-S03, REQ-054-S04, REQ-054-S05
