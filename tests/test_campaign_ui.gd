@@ -1107,6 +1107,7 @@ func _check_module_catalog() -> void:
 		_expect(profile.text.begins_with("属性 貫通 · 範囲 横一列"),"投射器の属性は貫通と表示する")
 		await _capture("piercing-attribute")
 	await _check_armor_support_catalog()
+	await _check_module_catalog_row_layout()
 	game.developer.show_collections = preview_before
 	_expect(game.collection_entries("modules") == catalog_before,"全件表示を切り替えても収集履歴は変わらない")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
@@ -1141,6 +1142,38 @@ func _check_armor_support_catalog() -> void:
 	_expect(list.get_child_count() == 6 and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2",
 		"状態別の専用品と汎用品を並べ、実際のトリガー消費を表示する")
 	await _capture("catalog-cleanse")
+
+
+# REQ-058-S03
+func _check_module_catalog_row_layout() -> void:
+	var previous := screen._screen.size
+	var normal_font := screen.theme.default_font
+	screen.theme.default_font = Main.WEB_FONT
+	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
+	var categories := screen.find_children("ModuleCategory_*","Button",true,false)
+	for size: Vector2 in [Vector2(1200,2597),Vector2(1200,2664),Vector2(1200,800)]:
+		screen._screen.size = size
+		await _frames()
+		for category: Button in categories:
+			category.pressed.emit()
+			await _frames()
+			var header: HBoxContainer = list.get_child(0)
+			var viewport := screen._collection_scroller(list).get_global_rect()
+			for row: Control in list.get_children():
+				for label: Label in row.find_children("Catalog*","Label",true,false):
+					var font := label.get_theme_font("font")
+					var natural := font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+					var inside := label.get_global_rect().position.x >= viewport.position.x and label.get_global_rect().end.x <= viewport.end.x
+					_expect(label.get_line_count() == 1 and natural <= label.size.x + 1.0 and inside,
+						"%s %s %s: 文字を欠かさず1行に収める (%.1f / %.1f)" % [size,category.text,label.text,natural,label.size.x])
+					if row != header and label.name != "CatalogModuleNote":
+						var heading := header.find_child(str(label.name)+"Heading",true,false) as Label
+						if heading != null:
+							_expect(is_equal_approx(heading.get_global_rect().end.x,label.get_global_rect().end.x),
+								"%s %s: 見出しと値の右端を揃える" % [size,category.text])
+	screen._screen.size = previous
+	screen.theme.default_font = normal_font
+	await _frames()
 
 
 # REQ-058-S04

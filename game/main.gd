@@ -60,6 +60,8 @@ const MODULE_FAMILY_NOTES := {
 	"amplifier":"戦闘中に味方の性能を一時的に高める",
 	"interference":"戦闘中に敵の性能を一時的に下げる",
 }
+const MODULE_PORTRAIT_HEADING_FONT := 21
+const MODULE_PORTRAIT_VALUE_FONT := 24
 const MODULE_ITEM_NOTES := {"cutter":"少ない容量で採用しやすい初期武器"}
 const COLLECTION_DIVIDER_MARGIN := 8
 const COLLECTION_DIVIDER := Color("#353535")
@@ -1113,10 +1115,28 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 		_module_comparison_cell(header,"CatalogDefenseHeading","防御",76,MUTED,true)
 	_module_comparison_cell(header,"CatalogEffectHeading","耐性" if armor else "効果",116 if weapon or armor else 255,MUTED,true)
 	_module_comparison_cell(header,"CatalogCostHeading","コスト",98,MUTED,true)
+	var lines: Array[HBoxContainer] = [header]
 	for row: Dictionary in entries:
-		_module_comparison_entry(list,row,weapon,armor,shared_weapon)
+		lines.append(_module_comparison_entry(list,row,weapon,armor,shared_weapon))
+	_fit_module_comparison_columns(lines)
 
-func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armor: bool, shared_weapon: bool) -> void:
+func _fit_module_comparison_columns(lines: Array[HBoxContainer]) -> void:
+	# 端末のフォントで最大幅を測り、回転後も全行で同じ列幅を使う。
+	var widths: Dictionary = {}
+	for line in lines:
+		for cell in line.get_children():
+			if cell is Label:
+				var key := str(cell.name).trim_suffix("Heading")
+				var font := (cell as Label).get_theme_font("font")
+				var portrait_font := MODULE_PORTRAIT_HEADING_FONT if line == lines[0] else MODULE_PORTRAIT_VALUE_FONT
+				var text_width := font.get_string_size(cell.text,HORIZONTAL_ALIGNMENT_LEFT,-1,portrait_font).x
+				widths[key] = maxf(widths.get(key,0.0),maxf(cell.custom_minimum_size.x,ceilf(text_width)+6.0))
+	for line in lines:
+		for cell in line.get_children():
+			if cell is Label:
+				cell.custom_minimum_size.x = widths[str(cell.name).trim_suffix("Heading")]
+
+func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armor: bool, shared_weapon: bool) -> HBoxContainer:
 	var entry := _column(list,4)
 	entry.name = "CollectionItem_" + str(row.key).validate_node_name()
 	entry.set_meta("collected",row.collected)
@@ -1128,7 +1148,7 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armo
 	var line := _row(entry,10)
 	_module_name_cell(line,row.title,TEXT if row.collected else Color("#727981"))
 	if not row.collected:
-		return
+		return line
 	var item: Dictionary = game.data.items[row.key]
 	if weapon:
 		_module_comparison_cell(line,"CatalogAttack","%+d" % int(item.value),76,TEXT)
@@ -1145,24 +1165,25 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armo
 		caption.name = "CatalogModuleNote"
 		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_fit_orientation_control(caption,16,23,13,18)
+	return line
 
 func _module_name_cell(row: Control, title: String, color: Color, heading := false) -> void:
 	var name_cell := _column(row,0)
 	name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var label := _wrap(name_cell,title,16,color)
+	var label := _label(name_cell,title,16,color)
 	label.name = "CatalogModuleName"
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fit_orientation_control(label,27,40,14 if heading else 17,21 if heading else 26)
 
 func _module_comparison_cell(row: Control, identifier: String, value: String, width: float, color: Color,
 		heading := false) -> void:
-	var label := _wrap(row,value,16,color)
+	var label := _label(row,value,16,color)
 	label.name = identifier
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.custom_minimum_size.x = width
 	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_fit_orientation_control(label,27,40,14 if heading else 17,21 if heading else 24)
+	_fit_orientation_control(label,27,40,14 if heading else 17,MODULE_PORTRAIT_HEADING_FONT if heading else MODULE_PORTRAIT_VALUE_FONT)
 
 func _condition_catalog_entry(list: Control, row: Dictionary) -> void:
 	var item := PanelContainer.new()
