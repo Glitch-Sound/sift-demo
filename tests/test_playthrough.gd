@@ -2320,7 +2320,7 @@ func _check_part_columns() -> void:
 	var armor: Dictionary = tuning.items.mesh
 	_expect(_label("PartKind_1") == "武器" and _label("PartKind_3") == "エネルギー"
 		and _label("PartEffect_1") == "攻撃 +%d · 効果 なし" % blade.value
-		and _label("PartEffect_2") == "防御 +%d · 耐性 延焼" % armor.value
+		and _label("PartEffect_2") == "防御 +%d · 耐性 炎症" % armor.value
 		and _label("PartOwner_1") == "TRACE" and _label("PartOwner_3").is_empty(),
 		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
 

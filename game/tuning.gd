@@ -270,8 +270,12 @@ static func _validate(data: Dictionary) -> String:
 			if not _integer(rate,0) or rate > 100:
 				return "武器分類の基礎発動率は0から100までにする"
 		for key in Modules.EFFECTS:
-			if not statuses.get(key) is Dictionary or not _numeric_fields(statuses[key],{"turns":1,"amount":1}):
-				return "各追加効果の期間と強さを確認する"
+			var status: Variant = statuses.get(key)
+			if not status is Dictionary or not _numeric_fields(status,{"amount":1,"maximum":1}) or status.amount > status.maximum or status.maximum > 99:
+				return "各状態の効果量と上限を確認する"
+			if key in ["virus","delay"] and (not _numeric_fields(status,{"secondary":1,"secondary_maximum":1}) \
+					or status.secondary > status.secondary_maximum or status.secondary_maximum > 100):
+				return "感染と遅延の追加補正と上限を確認する"
 	if not _integer(data.get("protocol_unlock_interval",2),1):
 		return "プロトコルの取得間隔は正の勝利数とする"
 	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb"],"stat":["hp","attack","armor","speed","cyb"],

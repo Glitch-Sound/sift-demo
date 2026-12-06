@@ -92,6 +92,7 @@ func _run() -> void:
 	_test_protocol_expansion()
 	_test_protocol_preview_mode()
 	_test_modern_module_combat()
+	_test_status_stacks()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
 	print("ルール検証: %d 件、失敗 %d 件" % [checks, failures])
@@ -2264,10 +2265,10 @@ func _test_modern_module_combat() -> void:
 	var battle = combat_script.new(config,[ally],[enemy],20)
 	var strike: Dictionary = battle.step()
 	_expect(strike.line == 2 and strike.damage == 18 and strike.get("hits",0) == 2
-		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、延焼は1回だけ付く")
+		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、炎症は1回だけ付く")
 	var tick: Dictionary = battle.step()
-	_expect(tick.kind == "status" and tick.damage == 2 and battle.enemies[0].get("statuses",{}).is_empty(),
-		"耐性は有利ダメージを変えず延焼を1手番に短縮する")
+	_expect(tick.kind == "status" and tick.damage == 1 and int(battle.enemies[0].statuses.get("burn",[]).size()) == 1,
+		"耐性は有利ダメージを変えず炎症の効果量だけを半減する")
 	ally.lines = [{"target":"self","action":"support:3"},{"target":"enemy","action":"gear:1"}]
 	ally.support_actions = {"support:3":{"stat":"attack","amount":3,"duration":2}}
 	battle = combat_script.new(config,[ally],[enemy],20)
@@ -2284,6 +2285,51 @@ func _test_modern_module_combat() -> void:
 	var normal: Dictionary = battle.step()
 	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 10,"サポートは所定ラウンドで切れ、元の攻撃に戻る")
 
+
+# REQ-059-S04 / REQ-059-S05
+func _test_status_stacks() -> void:
+	var data := _data()
+	data.field_heal.power = 10
+	var ally := _fighter("ally",100,20,3,0)
+	var enemy := _fighter("enemy",100,10,3,0,0,true)
+	ally.lines = [{"target":"self","action":"guard"}]
+	enemy.lines = [{"target":"self","action":"guard"}]
+	var battle = combat_script.new(data,[ally],[enemy],100)
+	var a: Dictionary = battle.allies[0]
+	var b: Dictionary = battle.enemies[0]
+	battle._apply_status(a,b,"burn",0,{})
+	var damages := []
+	for round_index in 4:
+		battle.step()
+		if round_index == 1:
+			battle._apply_status(a,b,"burn",0,{})
+		damages.append(battle.step().get("damage",0))
+		battle.step()
+	_expect(damages == [6,12,12,6] and b.statuses.is_empty(),"炎症は加算され、付与ごとに3手番で切れる")
+	battle = combat_script.new(data,[ally],[enemy],100)
+	a = battle.allies[0]
+	b = battle.enemies[0]
+	battle._apply_status(b,a,"shock",0,{})
+	battle._apply_status(b,a,"shock",0,{})
+	battle._apply_status(a,b,"delay",0,{})
+	var event := {}
+	battle._apply(a,b,{"effect":"attack","rate":80,"power":1},event,true)
+	_expect(event.get("success_percent") == 40 and battle._stat(b,"speed") == 8 and a.statuses.has("shock"),
+		"感電の成功率低下は重なり、遅延はSPDと相手からの成功率に影響する")
+	battle._apply_status(b,a,"virus",0,{})
+	battle._apply_status(b,a,"virus",0,{})
+	a.hp = 40
+	event = {}
+	battle._apply(a,a,battle._effect(a,"heal"),event,true)
+	_expect(event.get("heal") == 6 and a.hp == 46,"感染の重複で戦闘中の被回復量が低下する")
+	_expect(battle.has_method("_status_chance"),"感染の付与率補正を計算できる")
+	if battle.has_method("_status_chance"):
+		_expect(battle._status_chance(b,a,"burn") == 98 and battle._status_chance(b,a,"virus") == 78,
+			"感染はほかの状態の付与率だけを上げる")
+	a.hp = 0
+	event = {}
+	battle._apply(b,a,{"effect":"revive","rate":100,"power":10,"cost":0},event,true)
+	_expect(event.get("heal") == 10 and a.statuses.is_empty(),"感染は蘇生を妨げず、蘇生後には残らない")
 
 # REQ-012-S02 / REQ-012-S03 / REQ-012-S04 / REQ-012-S06
 func _test_protocol_expansion() -> void:
@@ -2316,7 +2362,7 @@ func _test_protocol_expansion() -> void:
 	ally.lines = [{"target":"enemy_virus_on","action":"gear:1"}]
 	ally.weapon_profiles["gear:1"] = {"rate":100,"reach":3}
 	battle = combat_script.new(config,[ally],[close,far],20)
-	battle.enemies[1].statuses.virus = {"turns":2,"amount":1}
+	battle.enemies[1].statuses.virus = [{"turns":2,"amount":20}]
 	_expect(battle.step().target == "far","感染の有無で対象を選ぶ")
 	ally.lines[0].target = "weapon_weak"
 	ally.weapon_profiles["gear:1"].attribute = "cut"

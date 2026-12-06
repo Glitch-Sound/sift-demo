@@ -10,8 +10,10 @@
     "weapon_rates": {"blade":98,"scattergun":92,"electromagnetic":97,"phase_lance":95},
     "advantage": 1.5, "disadvantage": 0.75,
     "statuses": {
-      "burn": {"turns":2,"amount":2}, "shock": {"turns":1,"amount":3},
-      "virus": {"turns":4,"amount":1}, "delay": {"turns":1,"amount":1}
+      "burn": {"amount":6,"maximum":30},
+      "shock": {"amount":25,"maximum":75},
+      "virus": {"amount":20,"maximum":80,"secondary":10,"secondary_maximum":30},
+      "delay": {"amount":20,"maximum":80,"secondary":10,"secondary_maximum":30}
     }
   },
   "fusion": {"energy_costs":[8,12,16],"power_step":1},

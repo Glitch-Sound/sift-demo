@@ -64,7 +64,7 @@ static func _build() -> Dictionary:
 				_add(rows,side+"_"+attribute+"_"+kind,side+"_traits",clan+"：特性",title,side,kind,attribute,title+clan)
 		if side == "enemy":
 			_add(rows,"weapon_weak","enemy_traits","敵：特性","この武器に弱い敵",side,"weak","weapon")
-		for entry: Array in [["burn","延焼"],["shock","感電"],["virus","感染"],["delay","遅延"]]:
+		for entry: Array in Modules.STATUS_NAMES.keys().map(func(key): return [key,Modules.STATUS_NAMES[key]]):
 			for present: bool in [true,false]:
 				var title: String = entry[1]+("中" if present else "していない")
 				_add(rows,side+"_"+entry[0]+("_on" if present else "_off"),side+"_states",clan+"：状態",title,side,"state_on" if present else "state_off",entry[0],title+clan)

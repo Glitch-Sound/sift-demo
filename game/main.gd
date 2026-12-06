@@ -3497,7 +3497,8 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 		if event.has("resisted_status"):
 			details.append("%sを防いだ" % event.resisted_status)
 		elif event.has("status_name"):
-			details.append(event.status_name + ("軽減" if event.get("resisted",false) else ""))
+			var count: int = event.get("status_count",1)
+			details.append(event.status_name + (" ×%d" % count if count > 1 else "") + ("軽減" if event.get("resisted",false) else ""))
 		extra = " · ".join(details)
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else ACCENT) if latest else Color.TRANSPARENT
