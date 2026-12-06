@@ -2,6 +2,8 @@
 
 廃域を探索し、限られた総容量を装備、戦術、探索に分けながら最終AIの停止を目指すサバイバルRPGのデモ。
 
+[SIFT プレイガイド](https://glitch-sound.github.io/sift-demo/manual/) · 探索、編成、戦闘、セーブを図で確認
+
 ## 遊ぶ
 
 [SIFT Web試遊版](https://glitch-sound.github.io/sift-demo/) を開く。WebAssemblyとWebGL 2に対応したブラウザが必要。
