@@ -27,12 +27,14 @@ func _run() -> void:
 		and toggle.get_theme_stylebox("pressed") is StyleBoxEmpty,"トグルを左にして枠と背景を描かない")
 	_expect(toggle.get_theme_icon("checked_mirrored") == toggle.get_theme_icon("checked")
 		and toggle.get_theme_icon("unchecked_mirrored") == toggle.get_theme_icon("unchecked"),"左側でもON/OFFの見た目は共通にする")
+	_expect(_has_smoothed_switch_edges(toggle),"通常サイズのON/OFFで輪郭を滑らかに描く")
 	var landscape_switch_width := toggle.get_theme_icon("checked").get_width()
 	toggle.theme_type_variation = menu.PORTRAIT_TOGGLE
 	_expect(toggle.get_theme_icon("checked_mirrored") == toggle.get_theme_icon("checked")
 		and toggle.get_theme_icon("unchecked_mirrored") == toggle.get_theme_icon("unchecked")
 		and toggle.get_theme_icon("checked").get_width() > landscape_switch_width,
 		"縦画面でも左右で同じ大きいスイッチを使う")
+	_expect(_has_smoothed_switch_edges(toggle),"縦画面サイズのON/OFFで輪郭を滑らかに描く")
 	toggle.button_pressed = false
 	menu.find_child("StartNewGame",true,false).pressed.emit()
 	_expect(sent.is_empty(),"プロローグでは記録しない")
@@ -71,6 +73,19 @@ func _run() -> void:
 	DirAccess.remove_absolute(path)
 	print("プレイ集計: 成功" if problems == 0 else "プレイ集計: 失敗")
 	quit(0 if problems == 0 else 1)
+
+func _has_smoothed_switch_edges(toggle: CheckButton) -> bool:
+	for state in ["checked","unchecked"]:
+		var pixels := toggle.get_theme_icon(state).get_image()
+		var has_partial := false
+		for y in pixels.get_height():
+			for x in pixels.get_width():
+				var alpha := pixels.get_pixel(x,y).a
+				if alpha > 0.0 and alpha < 1.0:
+					has_partial = true
+		if not has_partial:
+			return false
+	return true
 
 func _expect(condition: bool, message: String) -> void:
 	if not condition:

@@ -493,8 +493,8 @@ func _close_editor() -> void:
 	if not source.is_empty():
 		var entry := _screen.find_child("FieldUnit_" + source,true,false) as Button
 		if entry == null:
-			entry = _screen.find_child("Loadout",true,false) as Button
-		if entry != null and not entry.disabled:
+			_restore_field_tool_focus("Loadout")
+		elif not entry.disabled:
 			entry.grab_focus()
 
 func _step_battle() -> void:
@@ -964,9 +964,10 @@ func _field_tools(parent: Control) -> void:
 	_field_tool(sidebar,"DemoSettings",_settings_text("設定","Settings"),"settings-2",_open_settings,"")
 
 func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable, disabled_reason: String) -> Button:
-	var button := _button(parent,"",action,key)
+	var button := _button(parent,"",Callable(),key)
 	button.custom_minimum_size.y = 40
-	button.tooltip_text = DemoLocale.display(title if disabled_reason.is_empty() else title + "\n" + disabled_reason)
+	var tooltip := DemoLocale.display(title if disabled_reason.is_empty() else title + "\n" + disabled_reason)
+	button.tooltip_text = tooltip
 	button.accessibility_name = DemoLocale.display(title)
 	button.disabled = not disabled_reason.is_empty()
 	match key:
@@ -995,7 +996,30 @@ func _field_tool(parent: Control, key: String, title: String, icon: String, acti
 		button.remove_meta(SILENT_TOOL_FOCUS))
 	button.mouse_entered.connect(hint.hide)
 	button.mouse_exited.connect(func(): hint.visible = button.has_focus() and not button.has_meta(SILENT_TOOL_FOCUS))
+	button.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+			button.tooltip_text = tooltip)
+	button.pressed.connect(func():
+		_silence_field_tool(button)
+		action.call())
 	return button
+
+func _silence_field_tool(button: Button) -> void:
+	button.set_meta(SILENT_TOOL_FOCUS,true)
+	button.tooltip_text = ""
+	var hint := button.get_node_or_null("FocusHint") as Control
+	if hint != null:
+		hint.hide()
+
+func _restore_field_tool_focus(key: String) -> void:
+	if is_instance_valid(_coach_overlay) or not _block_intro.is_empty():
+		return
+	var entry := _screen.find_child(key,true,false) as Button
+	if entry != null and not entry.disabled and entry.can_process():
+		# 復帰時にキーボードの操作位置だけを戻し、説明は選び直すまで出さない。
+		_silence_field_tool(entry)
+		entry.grab_focus()
+
 
 func _open_manual() -> void:
 	_manual_opener.call()
@@ -1016,10 +1040,7 @@ func _close_collection() -> void:
 	var category := _collection_open
 	_collection_open = ""
 	_render()
-	var entry := _screen.find_child("CollectionTool_" + category,true,false) as Button
-	if entry != null:
-		entry.set_meta(SILENT_TOOL_FOCUS,true)
-		entry.grab_focus()
+	_restore_field_tool_focus("CollectionTool_" + category)
 
 func _collection_panel() -> void:
 	var preview: bool = game.developer.show_collections
@@ -2912,11 +2933,7 @@ func _close_resources() -> void:
 	_draft_budget.clear()
 	_drag_budget.clear()
 	_render()
-	if not is_instance_valid(_coach_overlay) and _block_intro.is_empty():
-		# 閉じる操作でフォーカスを戻しても、利用者がアイコンを選び直すまでは説明を出さない。
-		var entry := _screen.find_child("Resources",true,false) as Button
-		entry.set_meta(SILENT_TOOL_FOCUS,true)
-		entry.grab_focus()
+	_restore_field_tool_focus("Resources")
 
 func _resource_panel() -> void:
 	var panel := _overlay(1030,560)
@@ -4151,22 +4168,16 @@ func _style(fill: Color, border: Color, radius: int, thickness := 1, padding := 
 		style.set_content_margin(side,padding)
 	return style
 
-func _switch_icon(selected: bool, scale := 1.0) -> ImageTexture:
-	var mark := Image.create_empty(roundi(32.0*scale),roundi(18.0*scale),false,Image.FORMAT_RGBA8)
+func _switch_icon(selected: bool, scale := 1.0) -> DPITexture:
 	var edge := ACCENT if selected else FAINT
 	var track := Color("#353535") if selected else Color("#202020")
 	var knob := LIME if selected else MUTED
-	var knob_center := Vector2(23,9) if selected else Vector2(9,9)
-	for y in mark.get_height():
-		for x in mark.get_width():
-			var point := Vector2(x+0.5,y+0.5)/scale
-			var center := Vector2(clampf(point.x,9.0,23.0),9.0)
-			var radius := point.distance_to(center)
-			if radius <= 8.0:
-				mark.set_pixel(x,y,edge if radius >= 7.0 else track)
-			if point.distance_to(knob_center) <= 5.0:
-				mark.set_pixel(x,y,knob)
-	return ImageTexture.create_from_image(mark)
+	# 描画倍率で再ラスタライズし、縦画面でも拡大で縁を荒らさない。
+	var svg := ('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18">'
+		+ '<rect x="1.5" y="1.5" width="29" height="15" rx="7.5" fill="#%s" stroke="#%s"/>'
+		+ '<circle cx="%d" cy="9" r="5" fill="#%s"/></svg>')
+	return DPITexture.create_from_string(svg % [track.to_html(false),edge.to_html(false),
+		23 if selected else 9,knob.to_html(false)],scale)
 
 func _set_switch_icons(palette: Theme, type: StringName, scale_factor: float) -> void:
 	var checked := _switch_icon(true,scale_factor)
@@ -4314,9 +4325,7 @@ func _close_settings() -> void:
 	_settings_result = ""
 	_save_prompt = ""
 	_render()
-	var button := _screen.find_child("DemoSettings",true,false) as Button
-	if button != null:
-		button.grab_focus()
+	_restore_field_tool_focus("DemoSettings")
 
 func _settings_panel() -> void:
 	var panel := _overlay(520,0)
