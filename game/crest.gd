@@ -20,8 +20,8 @@ const UNIT_COLORS := {
 }
 const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
-# 反転前の円環の内側を、塗りを入れ替える範囲とする。
-const TOMOE_FIELD_RADIUS := 0.88
+# 巴の尾が境界を横切る半径を使い、抜き模様を背景へつなぐ。
+const TOMOE_FIELD_RADIUS := 0.78
 const TOMOE_MASK_EDGE := 256
 static var _tomoe_texture: ImageTexture
 
@@ -122,14 +122,29 @@ static func _glitch_mark() -> Array:
 	return _radial_copies(lobe,3,0.0)
 
 static func _glitch_knockout_image(lobes: Array) -> Image:
-	# 単位円に3つの閉じた穴を指定する。穴と円の外は透明のまま。
-	var r := TOMOE_FIELD_RADIUS
-	var path := "M %f 0 A %f %f 0 1 0 %f 0 A %f %f 0 1 0 %f 0 Z" % [r,r,r,-r,r,r,r]
+	var contour := PackedVector2Array()
+	for step in 120:
+		contour.append(Vector2.from_angle(TAU*step/120.0)*TOMOE_FIELD_RADIUS)
 	for lobe: PackedVector2Array in lobes:
-		path += " M %f %f" % [lobe[0].x,lobe[0].y]
-		for index in range(1,lobe.size()):
-			path += " L %f %f" % [lobe[index].x,lobe[index].y]
-		path += " Z"
+		# 外縁で切り離された細い破片は残さず、中央の輪郭だけを使う。
+		for piece: PackedVector2Array in Geometry2D.clip_polygons(contour,lobe):
+			if Geometry2D.is_point_in_polygon(Vector2.ZERO,piece):
+				contour = piece
+				break
+		# 外縁と尾の間にできる細い突起を落とす。
+	const TIP_ROUNDING := 0.014
+	var path := ""
+	for core: PackedVector2Array in Geometry2D.offset_polygon(contour,-TIP_ROUNDING,Geometry2D.JOIN_ROUND):
+		var area := 0.0
+		for index in core.size():
+			area += core[index].cross(core[(index+1)%core.size()])
+		if absf(area) < 0.003:
+			continue
+		for rounded: PackedVector2Array in Geometry2D.offset_polygon(core,TIP_ROUNDING,Geometry2D.JOIN_ROUND):
+			path += " M %f %f" % [rounded[0].x,rounded[0].y]
+			for index in range(1,rounded.size()):
+				path += " L %f %f" % [rounded[index].x,rounded[index].y]
+			path += " Z"
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="-1 -1 2 2"><path fill="#fff" fill-rule="evenodd" d="%s"/></svg>' % [TOMOE_MASK_EDGE,TOMOE_MASK_EDGE,path]
 	var mask := Image.new()
 	mask.load_svg_from_string(svg)

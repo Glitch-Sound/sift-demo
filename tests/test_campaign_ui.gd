@@ -1148,6 +1148,14 @@ func _check_crest_families() -> void:
 			for lobe in 3:
 				var sample := Vector2(0,-0.36).rotated(TAU*lobe/3.0)
 				_expect(pixels.get_pixelv(Vector2i(mid+sample*diameter*0.5)).a < 0.01,"巴は黒を重ねず透明にする")
+			for lobe in 3:
+				var turn := TAU*lobe/3.0
+				var gap := Vector2.from_angle(turn-0.9)
+				var ink := Vector2(0.44,-0.25).rotated(turn)
+				_expect(pixels.get_pixelv(Vector2i(mid+ink*diameter*0.5)).a > 0.95
+					and pixels.get_pixelv(Vector2i(mid+gap*0.85*diameter*0.5)).a < 0.05
+					and pixels.get_pixelv(Vector2i(mid+gap*0.75*diameter*0.5)).a < 0.05,
+					"各巴から外側まで透け、連続する円周がない")
 		mark.free()
 	for key: String in screen.game.data.characters:
 		var color := Crest.unit_color(key)
