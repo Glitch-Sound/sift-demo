@@ -40,8 +40,6 @@ static func modules(data: Dictionary, collected: Dictionary, preview := false) -
 		row["family"] = family
 		row["family_label"] = names[family]
 		row["variant_index"] = int(item.get("variant_index",0))
-		if weapons.has(family):
-			row["weapon_accuracy"] = int(data.combat_modules.weapon_rates[family])
 		groups[family].append(row)
 	var rows: Array[Dictionary] = []
 	for family: String in groups:

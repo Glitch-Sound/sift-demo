@@ -1032,7 +1032,7 @@ func _check_module_catalog() -> void:
 		var precision := screen.find_child("CollectionItem_blade_2",true,false) as Button
 		var scatter := screen.find_child("CollectionItem_scatter",true,false) as Button
 		var mesh := screen.find_child("CollectionItem_mesh",true,false) as Button
-		_expect(blades.text == "刀 98%" and blades.button_pressed and cutter.is_visible_in_tree()
+		_expect(blades.text == "刀" and blades.button_pressed and cutter.is_visible_in_tree()
 			and precision.is_visible_in_tree() and precision.disabled and not scatter.is_visible_in_tree()
 			and not mesh.is_visible_in_tree() and not force.is_visible_in_tree(),"同じギアでも刃と投射器、装甲を別の系統にする")
 		_expect(screen.find_child("ModuleCategory_unclassified",true,false) == null,
@@ -1044,7 +1044,7 @@ func _check_module_catalog() -> void:
 		if _expect(list != null and list.get_child_count() == 1,"ドロップ時の固定値を一覧の1行にする"):
 			var row := list.get_child(0) as PanelContainer
 			var values := row.get_node_or_null("CollectionParameterText") as Label
-			var expected := "攻撃 +%d · 効果 なし  ·  容量 %d" % [base.value,base.cost]
+			var expected := "命中率 %d%% · 攻撃 +%d · 効果 なし  ·  容量 %d" % [game.data.combat_modules.weapon_rates.blade,base.value,base.cost]
 			var fixed := screen.find_child("CollectionModuleFixed",true,false) as Label
 			_expect(fixed != null and fixed.is_visible_in_tree() and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d" % base.weapon.hits,
 				"武器固有の属性、範囲、回数をパラメータの行と分ける")
@@ -1060,7 +1060,7 @@ func _check_module_catalog() -> void:
 				and missing.disabled and not row.is_visible_in_tree(),"分類を切り替えると前の値を残さない")
 			force.pressed.emit()
 			await _frames()
-			_expect(fixed.text.is_empty() and is_equal_approx(missing.global_position.y,row.global_position.y),
+			_expect(fixed.text.is_empty() and not values.text.contains("命中率") and is_equal_approx(missing.global_position.y,row.global_position.y),
 				"固有情報がないモジュールも1段目を空けて、パラメータは2段目に揃える")
 	weapon.erase("fusion_gains")
 	weapon.erase("fusion_count")
@@ -1085,7 +1085,7 @@ func _check_module_catalog() -> void:
 	screen._render()
 	await _frames()
 	var category := screen.find_child("ModuleCategory_wide_node",true,false) as Button
-	if _expect(category != null and category.text == "広域端末 79%","全件表示で最後の武器分類まで命中率を比べられる"):
+	if _expect(category != null and category.text == "広域端末","全件表示でも分類名は名称だけを出す"):
 		category.pressed.emit()
 		await _frames()
 		var terminal := screen.find_child("CollectionItem_wide_node_10",true,false) as Button
@@ -1099,6 +1099,7 @@ func _check_module_catalog() -> void:
 			more_power.pressed.emit()
 			await _frames()
 			var values := screen.find_child("CollectionParameterText",true,false) as Label
+			_expect(values.text.begins_with("命中率 %d%% · 攻撃" % int(game.data.combat_modules.weapon_rates.wide_node)),"実戦の基礎命中率を武器パラメータの先頭に出す")
 			var displayed_width := values.get_theme_font("font").get_string_size(values.text,HORIZONTAL_ALIGNMENT_LEFT,-1,values.get_theme_font_size("font_size")).x
 			_expect(values.get_line_count() == 1 and displayed_width <= values.size.x,"2桁の攻撃と容量も図鑑で1行に収める")
 	game.developer.show_collections = preview_before

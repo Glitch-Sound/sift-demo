@@ -925,6 +925,8 @@ func _collection_panel() -> void:
 	if _collection_open == "protocols" and not preview:
 		rows = actual.filter(func(row): return row.collected)
 	var panel := _overlay(890,600)
+	if _collection_open == "modules":
+		_fit_portrait_panel_width(panel,890)
 	panel.get_parent().name = "CollectionPanel"
 	var heading := _row(panel,12)
 	var info: Array = COLLECTION_TOOLS[_collection_open]
@@ -938,8 +940,7 @@ func _collection_panel() -> void:
 	var count := _label(heading,"%d / %d" % [obtained,actual.size()],18,LIME)
 	count.name = "CollectionCount"
 	_fit_orientation_control(count,36,68,18,34)
-	var guidance_text: String = "武器分類の % は基礎命中率" if _collection_open == "modules" and game.data.has("weapon_families") else info[2]
-	var guidance := _wrap(panel,guidance_text,16,MUTED)
+	var guidance := _wrap(panel,info[2],16,MUTED)
 	_fit_orientation_control(guidance,25,50,16,28)
 	var panes := _row(panel,12)
 	panes.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1061,7 +1062,6 @@ func _classified_collection(classifications: Control, list: Control, rows: Array
 		add: Callable, reset := Callable()) -> void:
 	var lists := {}
 	var labels := {}
-	var accuracy := {}
 	for row in rows:
 		var family: String = row.family
 		if not lists.has(family):
@@ -1069,8 +1069,6 @@ func _classified_collection(classifications: Control, list: Control, rows: Array
 			group.hide()
 			lists[family] = group
 			labels[family] = row.family_label
-			if row.has("weapon_accuracy"):
-				accuracy[family] = int(row.weapon_accuracy)
 		add.call(lists[family],row)
 	var categories := ButtonGroup.new()
 	for family: String in lists:
@@ -1078,31 +1076,12 @@ func _classified_collection(classifications: Control, list: Control, rows: Array
 		var activate := _select_collection_category.bind(family,lists,_collection_scroller(list),reset)
 		var button := _button(classifications,label,activate,prefix + family)
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		if accuracy.has(family):
-			button.text = "%s %d%%" % [label,accuracy[family]]
-			button.accessibility_name = "%s、基礎命中率%dパーセント" % [label,accuracy[family]]
-			button.clip_text = true
 		button.toggle_mode = true
 		button.button_group = categories
 		_fit_orientation_control(button,37,66,17,26)
-		if accuracy.has(family):
-			button.resized.connect(_fit_weapon_category_line.bind(button))
-			_fit_weapon_category_line.call_deferred(button)
 		if categories.get_pressed_button() == null:
 			button.set_pressed_no_signal(true)
 			activate.call()
-
-func _fit_weapon_category_line(button: Button) -> void:
-	if not is_instance_valid(button) or button.size.x <= 0.0:
-		return
-	var font := button.get_theme_font("font")
-	var style := button.get_theme_stylebox("normal")
-	var available := button.size.x-style.get_margin(SIDE_LEFT)-style.get_margin(SIDE_RIGHT)
-	var size := 26 if _screen.size.x < _screen.size.y else 17
-	while size > 10 and font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x > available:
-		size -= 1
-	if button.get_theme_font_size("font_size") != size:
-		button.add_theme_font_size_override("font_size",size)
 
 func _collection_scroller(body: Control) -> ScrollContainer:
 	var parent := body.get_parent()
@@ -1123,7 +1102,8 @@ func _show_module_parameters(parameter: Control, values: Label, fixed: Label, ro
 	# ドロップが固定値の間は、定義の組だけを1行にする。
 	var item: Dictionary = game.data.items[row.key]
 	fixed.text = _module_fixed_note(item)
-	values.text = "%s  ·  容量 %d" % [_effect_note(item,"",true),item.cost]
+	var base_accuracy := "命中率 %d%% · " % game.weapon_rate(item) if item.has("weapon") else ""
+	values.text = "%s%s  ·  容量 %d" % [base_accuracy,_effect_note(item,"",true),item.cost]
 	parameter.show()
 	_fit_module_value_line.call_deferred(values)
 
@@ -4022,7 +4002,7 @@ func _close_developer_layer() -> void:
 func _developer_panel() -> void:
 	var panel := _overlay(460,0)
 	panel.get_parent().name = "DeveloperPanel"
-	_fit_developer_panel(panel,460)
+	_fit_portrait_panel_width(panel,460)
 	_story_copy(panel,"開発者モード",24,48,TEXT)
 	_story_copy(panel,"動作確認用の設定　このプレイ内だけで有効",14,30,MUTED)
 	for key: String in DEVELOPER_OPTIONS:
@@ -4047,7 +4027,7 @@ func _developer_panel() -> void:
 	_fit_orientation_control(close,38,96,15,40)
 	close.grab_focus()
 
-func _fit_developer_panel(panel: VBoxContainer, width: float) -> void:
+func _fit_portrait_panel_width(panel: VBoxContainer, width: float) -> void:
 	var box := panel.get_parent() as PanelContainer
 	var screen := _screen
 	var resize := func():
