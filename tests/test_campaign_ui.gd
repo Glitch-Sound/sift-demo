@@ -1277,6 +1277,8 @@ func _check_unit_catalog() -> void:
 		_expect(screen._screen.resized.get_connections().size() == resize_handlers,"紹介を選び直しても消えた詳細のリサイズ処理を残さない")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
+	var saved_skill_name: String = game.data.campaign.capstones.sift.name
+	game.data.campaign.capstones.sift.name = "長い名前の" + saved_skill_name
 	screen._editor = true
 	screen._member = "sift"
 	screen._render()
@@ -1284,6 +1286,14 @@ func _check_unit_catalog() -> void:
 	var roster_skill := screen.find_child("LoadoutSkillName_glitch_switch",true,false) as Label
 	_expect(roster_skill != null and roster_skill.text == "逐次検証" and roster_skill.has_theme_font_override("font"),
 		"編成管理でもパッシブ名を説明と分けて太字にする")
+	var paired_skill := screen.find_child("LoadoutSkillName_glitch_retry",true,false) as Label
+	if roster_skill != null and paired_skill != null:
+		var level_description := roster_skill.get_parent().get_child(2) as Label
+		var key_description := paired_skill.get_parent().get_child(2) as Label
+		_expect(level_description != null and key_description != null
+			and is_equal_approx(level_description.global_position.x,key_description.global_position.x),
+			"名前の長さが違っても編成管理の説明の左端を揃える")
+	game.data.campaign.capstones.sift.name = saved_skill_name
 	screen._close_editor()
 	await _frames()
 	var fixture = preload("res://game/session.gd").new(game.data,int(game.seed))

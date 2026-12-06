@@ -1174,11 +1174,14 @@ func _unit_collection_text(parent: Control, content: String, heading: bool) -> L
 	return text
 
 func _emphasize_skill_name(label: Label) -> void:
+	label.add_theme_font_override("font",_skill_bold_font())
+
+func _skill_bold_font() -> FontVariation:
 	if _skill_name_font == null:
 		_skill_name_font = FontVariation.new()
 		_skill_name_font.base_font = WEB_FONT.base_font
 		_skill_name_font.variation_opentype = {2003265652:700.0}
-	label.add_theme_font_override("font",_skill_name_font)
+	return _skill_name_font
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
@@ -2602,13 +2605,19 @@ func _editor_character(parent: Control) -> void:
 	heading.add_child(gap)
 	_unit_stat_bars(heading,stats)
 	var campaign: Dictionary = game.data.get("campaign",{})
+	const SKILL_FONT_SIZE := 14
+	var name_width := 0.0
+	for skill_tier in ["level_passives","capstones"]:
+		for passive: Dictionary in campaign.get(skill_tier,{}).values():
+			name_width = maxf(name_width,_skill_bold_font().get_string_size(passive.name,HORIZONTAL_ALIGNMENT_LEFT,-1,SKILL_FONT_SIZE).x)
 	for tier in [["Lv.20","level_passives",game.level_passive(_member)],["隠し区画","capstones",game.capstone(_member)]]:
 		var passive: Dictionary = campaign.get(tier[1],{}).get(_member,{})
 		if not passive.is_empty():
 			var skill_row := _row(body,10)
 			var condition := _label(skill_row,tier[0],14,MUTED)
 			condition.custom_minimum_size.x = 66
-			var skill_name := _label(skill_row,passive.name,14,TEXT if not tier[2].is_empty() else MUTED)
+			var skill_name := _label(skill_row,passive.name,SKILL_FONT_SIZE,TEXT if not tier[2].is_empty() else MUTED)
+			skill_name.custom_minimum_size.x = ceilf(name_width)
 			skill_name.name = "LoadoutSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
 			_wrap(skill_row,passive.detail,14,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
