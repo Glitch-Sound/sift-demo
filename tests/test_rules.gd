@@ -799,16 +799,16 @@ func _test_initial_protocols() -> void:
 	var game = _session()
 	var blade := _id(game,"cutter","sift")
 	_expect(game.protocols.sift == [{"target":"enemy","action":"gear:%d" % blade}]
-		and game.triggers.sift.is_empty(),"TRACEは武器攻撃1行だけで開始する")
+		and game.triggers.sift.is_empty(),"GLITCHは武器攻撃1行だけで開始する")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
 	_expect(game.protocols.pulse == [{"target":"self","action":"guard"}]
-		and game.triggers.pulse.is_empty(),"武器のないPULSEは防御1行だけで加入する")
+		and game.triggers.pulse.is_empty(),"武器のないBURSTは防御1行だけで加入する")
 	game.position = Vector2i(1,5)
 	game.move(Vector2i.RIGHT)
 	var patch_blade := _id(game,"cutter","patch")
 	_expect(game.protocols.patch == [{"target":"enemy","action":"gear:%d" % patch_blade}]
-		and game.triggers.patch.is_empty(),"PATCHは自身の武器攻撃1行だけで加入する")
+		and game.triggers.patch.is_empty(),"TRIAGEは自身の武器攻撃1行だけで加入する")
 	_expect(game.dismiss_recruitment() and game.set_line("patch",1,"low","skill:mend"),
 		"空き枠には回復プロトコルを追加できる")
 
@@ -825,7 +825,7 @@ func _test_recruit_starting_weapon() -> void:
 	_expect(not game.connected_facilities.has(node) and game.recruited.has("patch") and not game.active.has("patch"),
 		"未接続で加入し、稼働の手動設定は維持する")
 	_expect(weapons.size() == 1 and weapons[0].key == "cutter" and game.inventory[0] == initial_blade,
-		"加入時に別個体の切断ブレードをPATCHに採用する")
+		"加入時に別個体の切断ブレードをTRIAGEに採用する")
 	if weapons.size() == 1:
 		var id: int = weapons[0].id
 		var action := "gear:%d" % id
@@ -857,13 +857,13 @@ func _test_waiting_weapon_protocols() -> void:
 	var scatter: int = game.grant("scatter","patch")
 	var spare: int = game.grant("coil")
 	_expect(game.dismiss_recruitment() and not game.active.has("patch") and not game.connected_facilities.has(node),
-		"未接続で待機中のPATCHのプロトコルを確認する")
+		"未接続で待機中のTRIAGEのプロトコルを確認する")
 	var choices: Array = game.available_actions("patch").filter(func(action): return action.begins_with("gear:"))
 	_expect(choices == ["gear:%d" % cutter,"gear:%d" % scatter],"採用済み2本だけが攻撃候補に出る")
 	_expect(game.set_line("patch",1,"enemy",choices[0]) and game.set_line("patch",1,"enemy",choices[1]),
 		"加入直後は待機のまま採用済みの武器をすべて選べる")
 	_expect(not game.set_line("patch",1,"enemy","gear:%d" % spare) and not game.set_line("patch",1,"enemy","gear:1"),
-		"予備品とTRACEの武器は選択できない")
+		"予備品とGLITCHの武器は選択できない")
 	_expect(game.move_line("patch",1,-1) and game.remove_line("patch",1)
 		and game.set_line("patch",game.protocols.patch.size(),"enemy",choices[0]),"待機中も行の順序、削除、追加を設定できる")
 	_expect(game.connect_facility(node) and game.set_line("patch",0,"enemy",choices[0])
@@ -1825,7 +1825,7 @@ func _test_unit_growth() -> void:
 	_expect(values.level == 2 and values.hp == before.hp + 3 and game.hp.sift == 4
 		and values.attack == before.attack + 1 and game.stats("pulse").level == 1
 		and game.total_capacity() == capacity + int(game.data.progression.capacity_per_level)
-		and game.summary.level_ups[0].name == "TRACE","勝利に参加したユニットだけ成長する")
+		and game.summary.level_ups[0].name == "GLITCH","勝利に参加したユニットだけ成長する")
 	game.summary.clear()
 	game.data.progression.xp_per_win = 20
 	game.data.progression.level_cap = 4

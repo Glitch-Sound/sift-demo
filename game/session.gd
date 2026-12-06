@@ -1253,12 +1253,15 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
 		var values := Combat.enemy_stats(def,primary,scale,data.has("campaign"))
 		var maximum := int(values.hp)
+		var attack_attribute: String = def.get("attack_attribute","")
+		if index == 0:
+			attack_attribute = site.get("attack_attribute",attack_attribute)
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
-			"attack_attribute":def.get("attack_attribute",""),"attack_status":str(site.get("attack_status","")) if index == 0 else "",
+			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],

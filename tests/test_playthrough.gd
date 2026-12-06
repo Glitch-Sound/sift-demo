@@ -183,12 +183,12 @@ func _play() -> void:
 	await _tile(4,1)
 	await _tile(5,1)
 	_check_tile_mark("Tile_6_1","site","未確保")
-	await _facility_join("pulse",Vector2i(6,1),"PULSE","観測ノード","過負荷")
+	await _facility_join("pulse",Vector2i(6,1),"BURST","観測ノード","過負荷")
 	_check_tile_mark("Tile_1_1","base","接続済み")
 	await _click("Active_pulse")
 	var expected_recruit := start_used + int(tuning.items.force.cost + tuning.items.actions.cost
 		+ tuning.facilities["6,1"].connection_cost + tuning.characters.pulse.cost + tuning.characters.pulse.skill_cost)
-	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"筋力コアを残し、2ノードとPULSEに容量を配分する")
+	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"筋力コアを残し、2ノードとBURSTに容量を配分する")
 	_record_roster_marks()
 	if display_probe or window_probe:
 		await _capture_partial_capacity()
@@ -1277,13 +1277,13 @@ func _check_field_recruitment() -> void:
 	_check_roster_comparison()
 	await _check_roster_levels()
 	# REQ-042-S02
-	_check_roster_selection("sift","pulse","TRACE")
+	_check_roster_selection("sift","pulse","GLITCH")
 	await _click("Member_pulse")
-	_check_roster_selection("pulse","sift","PULSE")
+	_check_roster_selection("pulse","sift","BURST")
 	_expect(game.active == ["sift"],"待機ユニットを選んでも稼働は切り替わらない")
 	await _capture("roster-selected-waiting-unit")
 	await _click("Member_sift")
-	_check_roster_selection("sift","pulse","TRACE")
+	_check_roster_selection("sift","pulse","GLITCH")
 	_check_visible_controls(["Active_sift","Active_pulse","CloseLoadout"])
 	await _capture("field-enlist-1200x800")
 	var items: Array = game.inventory.duplicate(true)
@@ -1307,7 +1307,7 @@ func _check_field_recruitment() -> void:
 		return
 	await _click("PauseBattle")
 	_expect(game.combat.allies.map(func(ally): return ally.key) == ["sift","pulse"]
-		and _label("FighterName_ally_1").strip_edges() == "PULSE","次戦の味方欄で追加したユニットを確認できる")
+		and _label("FighterName_ally_1").strip_edges() == "BURST","次戦の味方欄で追加したユニットを確認できる")
 	await _capture("field-enlisted-battle-800x540")
 	screen._start()
 	NearRecruit.apply(screen.game.data)
@@ -1338,7 +1338,7 @@ func _reach_repair_facility() -> void:
 		await _tile(point.x,point.y)
 		if screen.game.combat != null:
 			await _battle(false)
-	await _facility_join("patch",Vector2i(2,5),"PATCH","修復ノード","修復パルス")
+	await _facility_join("patch",Vector2i(2,5),"TRIAGE","修復ノード","修復パルス")
 	await _click("CloseLoadout")
 
 # REQ-025-S01, REQ-022-S05
@@ -1535,7 +1535,7 @@ func _check_unconnected_recruit_weapon() -> void:
 	var blade: Array = game.inventory.filter(func(item): return item.key == "cutter" and item.owner == "patch")
 	if not _expect(not game.connected_facilities.has(Vector2i(2,5)) and not game.active.has("patch")
 			and blade.size() == 1 and game.inventory[0].owner == "sift",
-			"ノード未接続かつ待機中でもPATCHとTRACEはそれぞれ切断ブレードを採用済み"):
+			"ノード未接続かつ待機中でもTRIAGEとGLITCHはそれぞれ切断ブレードを採用済み"):
 		return
 	var option := screen.find_child("Action_0",true,false) as Button
 	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
@@ -1579,7 +1579,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("OpenJoinedLoadout")
 	var before: Dictionary = game.protocols.duplicate(true)
 	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #06"]
-		and game.inventory[0].owner == "sift","加入直後のPATCHは#06を使用し、#01はTRACEの武器のまま")
+		and game.inventory[0].owner == "sift","加入直後のTRIAGEは#06を使用し、#01はGLITCHの武器のまま")
 	# REQ-018-S02 / REQ-041-S02: 添付と同じ加入直後の装備と表示対象。
 	await _click("PartsTab")
 	var selected_heading := screen.find_child("SelectedPartsTitle",true,false) as Label
@@ -1587,15 +1587,15 @@ func _check_recruit_weapons_across_connection() -> void:
 	var selected_blade := screen.find_child("PartName_6",true,false) as Label
 	var other_blade := screen.find_child("PartName_1",true,false) as Label
 	_expect(selected_heading != null and other_heading != null and selected_blade != null and other_blade != null
-		and selected_heading.text == "採用中：PATCH" and other_heading.text == "ほかのユニットの採用中モジュール"
+		and selected_heading.text == "採用中：TRIAGE" and other_heading.text == "ほかのユニットの採用中モジュール"
 		and selected_heading.global_position.y < selected_blade.global_position.y
 		and selected_blade.global_position.y < other_heading.global_position.y
 		and other_heading.global_position.y < other_blade.global_position.y,
-		"加入直後の一覧ではPATCHの#06を先に示し、TRACEの#01を別の見出しに分ける")
+		"加入直後の一覧ではTRIAGEの#06を先に示し、GLITCHの#01を別の見出しに分ける")
 	var detail_name := screen.find_child("DetailUnitName",true,false) as Label
 	var detail_crest := screen.find_child("DetailCrest_patch",true,false) as Control
 	var detail_hp := screen.find_child("UnitReadout",true,false) as Control
-	_expect(detail_name != null and detail_crest != null and detail_hp != null and detail_name.text == "PATCH"
+	_expect(detail_name != null and detail_crest != null and detail_hp != null and detail_name.text == "TRIAGE"
 		and detail_crest.get_parent() == detail_name.get_parent() and detail_name.get_parent() == detail_hp.get_parent()
 		and detail_crest.get_index()+1 == detail_name.get_index() and detail_name.get_index()+1 == detail_hp.get_index(),
 		"詳細の紋のすぐ右に選択中のユニット名を表示する")
@@ -1612,7 +1612,7 @@ func _check_recruit_weapons_across_connection() -> void:
 		and game.protocols == before,"接続の前後で同じユニット、武器候補と設定を維持する")
 	await _click("Member_sift")
 	await _click("PartsTab")
-	_expect(_label("PartOwner_1") == "TRACE" and _label("PartOwner_6") == "PATCH",
+	_expect(_label("PartOwner_1") == "GLITCH" and _label("PartOwner_6") == "TRIAGE",
 		"採用一覧の2本は別々のユニットの所有である")
 	await _click("Remove_1")
 	await _click("Member_patch")
@@ -1620,7 +1620,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("Equip_1")
 	await _click("LinesTab")
 	_expect(_weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
-		and game.protocols.patch[0].action == "gear:6","PATCHに2本を採用すると同名の武器を個体別に選べる")
+		and game.protocols.patch[0].action == "gear:6","TRIAGEに2本を採用すると同名の武器を個体別に選べる")
 	await _select("Action_0",game.available_actions("patch").find("gear:1"))
 	await _click("CloseLoadout")
 	await _click("Facilities")
@@ -2321,7 +2321,7 @@ func _check_part_columns() -> void:
 	_expect(_label("PartKind_1") == "武器" and _label("PartKind_3") == "エネルギー"
 		and _label("PartEffect_1") == "攻撃 +%d · 効果 なし" % blade.value
 		and _label("PartEffect_2") == "防御 +%d · 耐性 炎症" % armor.value
-		and _label("PartOwner_1") == "TRACE" and _label("PartOwner_3").is_empty(),
+		and _label("PartOwner_1") == "GLITCH" and _label("PartOwner_3").is_empty(),
 		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
 
 # REQ-042-S02
@@ -2475,7 +2475,7 @@ func _check_wipe_details() -> void:
 			_check_initial_report_metrics()
 			await _capture("no-reward-%dx%d" % [dims.x,dims.y])
 	var cause := _label("OutcomeDetails")
-	_expect(cause.contains("味方が全滅したため帰還") and _label("LastHit").contains("回収兵 → TRACE"), "敗因、最後の被弾と帰還を詳細に表示する")
+	_expect(cause.contains("味方が全滅したため帰還") and _label("LastHit").contains("回収兵 → GLITCH"), "敗因、最後の被弾と帰還を詳細に表示する")
 	var enemy: Dictionary = game.data.enemies.scout
 	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
 	var initial_hp := int(game.data.characters.sift.hp)
@@ -2686,7 +2686,7 @@ func _check_enemy_identity() -> void:
 	await _frames()
 	_check_enemy_marks(screen.game.combat.enemies)
 	_check_battle_formation()
-	_expect(_label("FighterName_ally_0") == "TRACE" and _label("FighterName_enemy_0") == "追跡兵",
+	_expect(_label("FighterName_ally_0") == "GLITCH" and _label("FighterName_enemy_0") == "追跡兵",
 		"味方と敵が防御中でも情報欄はユニット名だけを表示する")
 	if display_probe:
 		for dims in [Vector2i(1200,800),Vector2i(800,540)]:
@@ -2786,7 +2786,7 @@ func _check_depleted_recruitment() -> void:
 		await _tile(1,y)
 	game.maintenance = game.move_cost()
 	await _tile(2,5)
-	_expect(game.maintenance == 0 and _label("JoinedMember").contains("PATCH") and game.return_alert.is_empty() and game.cycles == 0,
+	_expect(game.maintenance == 0 and _label("JoinedMember").contains("TRIAGE") and game.return_alert.is_empty() and game.cycles == 0,
 		"エネルギー0の歩でも加入通知を先に読む")
 	await _capture("arrival-depleted-recruitment")
 	await _click("DismissRecruitment")
@@ -3429,7 +3429,7 @@ func _check_party_hud() -> void:
 			_expect(highlight != null and highlight.get_border_width_min() > 0
 				and highlight.border_color.get_luminance() > 0.45,"ホバーとフォーカスの輪郭は明瞭")
 		if key == "sift":
-			_expect(button.text == "TRACE" and button.text != title.accessibility_name,"初期ユニットの表示名はTRACEとし、ゲームのタイトルと区別する")
+			_expect(button.text == "GLITCH" and button.text != title.accessibility_name,"初期ユニットの表示名はGLITCHとし、ゲームのタイトルと区別する")
 		_expect(button.text == game.stats(key).name and button.get_child_count() == 1
 			and _crest_shape("FieldCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),
 			"出撃中のユニットの家紋と名前だけを表示する: " + key)

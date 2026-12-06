@@ -3,6 +3,7 @@ extends RefCounted
 
 const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
+const Modules := preload("res://game/combat_modules.gd")
 
 const ENEMY_STAT_INPUT_MAX := 10000
 const SIDE := 100
@@ -328,6 +329,8 @@ static func _battle_profiles(data: Dictionary, profiles: Variant) -> String:
 
 static func _battle_adjustments_valid(site: Dictionary) -> bool:
 	var stats: Variant = site.get("primary",{})
+	if site.has("attack_attribute") and not Modules.ATTRIBUTES.has(site.attack_attribute):
+		return false
 	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000) or site.get("attack_status","") not in ["","burn","shock","virus","delay"]:
 		return false
 	for key in stats:

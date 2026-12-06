@@ -1121,6 +1121,8 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fit_orientation_control(title,38,56,19,28)
+	if ally and not str(row.role).is_empty():
+		_unit_collection_text(detail,row.role,false).name = "UnitCatalogRole"
 	_unit_collection_text(detail,row.intro,false)
 	if ally:
 		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
@@ -1152,9 +1154,10 @@ func _unit_collection_attributes(parent: Control, row: Dictionary) -> void:
 		_fit_orientation_control(caption,23,34,16,24)
 		_fit_orientation_control(value,23,34,16,24)
 
-func _unit_collection_text(parent: Control, content: String, heading: bool) -> void:
+func _unit_collection_text(parent: Control, content: String, heading: bool) -> Label:
 	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)
 	_fit_orientation_control(text,23,34,16,24)
+	return text
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
@@ -1735,7 +1738,8 @@ func _analysis_hint(site: Dictionary) -> String:
 		var armor := roundi(float(enemy.armor)*float(site.get("enemy_scale",1.0)))
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
 		strongest = maxi(strongest,int(primary.get("armor",armor)))
-	return "PULSE解析　敵の最大DEF %d" % strongest
+	var key: String = game.data.campaign.analysis.unit
+	return "%s解析　敵の最大DEF %d" % [game.data.characters[key].name,strongest]
 
 func _close_archive_restore() -> void:
 	_archive_restore_open = false

@@ -3,6 +3,7 @@ extends SceneTree
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
 const Campaign := preload("res://game/campaign.gd")
+const Combat := preload("res://game/combat.gd")
 const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 const STORY_KINDS := ["relay","relay","relay","probe","final"]
 
@@ -497,7 +498,7 @@ func _check_progression_features(config: Dictionary) -> void:
 	game.maintenance -= 10
 	game.compute_held = 45
 	var energy := game.maintenance
-	_expect(not game.analysis_ready(),"PULSEが未加入なら敵解析は使えない")
+	_expect(not game.analysis_ready(),"BURSTが未加入なら敵解析は使えない")
 	_expect(game.fast_travel(other) and game.position == other and game.maintenance == energy and game.cycles == 0
 		and game.compute_held == 45 and game.registered_base == home,"転送は無料で帰還、資源、周期を変えない")
 	game.position = Vector2i(10,30)
@@ -512,7 +513,7 @@ func _check_progression_features(config: Dictionary) -> void:
 	_expect(game.dismiss_return_alert(),"自動帰還の確認を閉じる")
 	game.position = Vector2i(51,25)
 	var before := game.total_capacity()
-	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPRISMが加入する")
+	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPROXYが加入する")
 	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 1,"追加加入の容量と加入時レベルを別々に反映する")
 	var entry := Vector2i(32,0)
 	var outside := Vector2i(32,-1)
@@ -526,9 +527,9 @@ func _check_progression_features(config: Dictionary) -> void:
 		game.recruited.append(unit)
 		game._init_character(unit)
 		game.active.append(unit)
-	_expect(not game.analysis_ready(),"PULSEが習得レベル未満なら敵解析は使えない")
+	_expect(not game.analysis_ready(),"BURSTが習得レベル未満なら敵解析は使えない")
 	game._levels.pulse = 7
-	_expect(game.analysis_ready(),"PULSEが習得後に稼働中なら敵解析を使える")
+	_expect(game.analysis_ready(),"BURSTが習得後に稼働中なら敵解析を使える")
 	var attack: int = game.stats("sift").attack
 	if not _expect(game.interact() and game.try_retreat() and _confirm(game) and game.capstone("sift").is_empty(),"逃走は最終パッシブを解放しない"):
 		return
@@ -562,6 +563,7 @@ func _check_roster_routes(config: Dictionary) -> void:
 	var game := Session.new(config,int(config.seed))
 	var stages := _staged(config.campaign.sites)
 	var entries := [Vector2i(1,1),Vector2i(51,2),Vector2i(76,51)]
+	var roles_by_block := [[],[],[]]
 	for block in range(1,4):
 		game.campaign_stage = block-1
 		var entrance: Vector2i = entries[block-1]
@@ -570,6 +572,8 @@ func _check_roster_routes(config: Dictionary) -> void:
 			var node := _parse(key)
 			if game.sector_number(node) != block or String(config.facilities[key].recruit).is_empty():
 				continue
+			var member: String = config.facilities[key].recruit
+			roles_by_block[block-1].append(config.characters[member].get("role",""))
 			var saved := game.position
 			game.position = entrance
 			var direct := _path(game,main).size()
@@ -579,6 +583,9 @@ func _check_roster_routes(config: Dictionary) -> void:
 			game.position = saved
 			if not _walk(game,node):
 				return
+	for roles: Array in roles_by_block:
+		roles.sort()
+	_expect(roles_by_block == [["attacker","support"],["attacker","balanced","tank"],["balanced","support","tank"]],"加入する役割はブロック内で重複しない")
 	_expect(game.recruited.size() == 9 and game.active == ["sift"],"実移動で9体を加入させても稼働編成は変えない")
 	for unit in game.recruited:
 		_expect(game.stats(unit).level == 1 and game.stats(unit).xp == 0,"全ユニットがLv1・経験値0で加入する: " + unit)
@@ -588,40 +595,42 @@ func _check_roster_routes(config: Dictionary) -> void:
 func _check_battle_profiles(config: Dictionary) -> void:
 	var game := Session.new(config,int(config.seed))
 	var stat_keys := ["hp","attack","armor","speed","cyb"]
-	var strong_pairs := {}
-	var vit_leads := 0
-	for unit: String in config.characters:
-		var base := game.stats(unit)
-		var ordered := stat_keys.duplicate()
-		ordered.sort_custom(func(a: String,b: String) -> bool: return int(base[a]) > int(base[b]))
-		var strong := [ordered[0],ordered[1]]
-		strong.sort()
-		var signature := ",".join(strong)
-		_expect(not strong_pairs.has(signature) and base[ordered[1]] > base[ordered[2]]
-			and base[ordered[2]] > base[ordered[3]],"得意2つと不得意2つを持つ: " + unit)
-		strong_pairs[signature] = true
-		vit_leads += int(ordered[0] == "hp")
+	var units := {
+		"sift":["GLITCH","balanced",[72,70,65,67,76]],
+		"drift":["FORK","balanced",[69,70,64,77,70]],
+		"prism":["PROXY","balanced",[69,68,65,69,79]],
+		"bulwark":["VAULT","tank",[83,56,80,55,59]],
+		"null":["GATE","tank",[79,55,84,56,59]],
+		"patch":["TRIAGE","support",[66,55,65,68,83]],
+		"echo":["SYNC","support",[63,56,63,73,82]],
+		"pulse":["BURST","attacker",[62,84,53,79,61]],
+		"relay":["RUSH","attacker",[60,80,52,84,63]],
+	}
+	_expect(config.characters.size() == units.size() and game.active == ["sift"],"9人のうちGLITCHだけで開始する")
+	for key: String in units:
+		var expected: Array = units[key]
+		var definition: Dictionary = config.characters[key]
+		_expect(definition.name == expected[0] and definition.get("role","") == expected[1]
+			and not str(definition.intro).contains("ユニット"),"役割と人間としての紹介を持つ: "+key)
 		var cap := int(config.campaign.blocks.back().level_cap)
 		var role_stays_distinct := true
 		for level in range(1,cap+1):
-			game._levels[unit] = level
-			var current := game.stats(unit)
-			role_stays_distinct = role_stays_distinct and mini(int(current[strong[0]]),int(current[strong[1]])) > int(stat_keys.filter(func(stat): return not strong.has(stat)).map(func(stat): return current[stat]).max())
-		_expect(role_stays_distinct,"全レベルで得意2項目を維持する: " + unit)
-		game._levels[unit] = cap
-		var final := game.stats(unit)
-		ordered.sort_custom(func(a: String,b: String) -> bool: return int(final[a]) > int(final[b]))
-		var final_pair := [ordered[0],ordered[1]]
-		final_pair.sort()
-		_expect(final_pair == strong and int(final[ordered[1]]) >= int(final[ordered[2]])+3
-			and int(final[ordered[2]]) >= int(final[ordered[3]])+3,"最終レベルでも得意と不得意を区別できる: " + unit)
-		_expect(strong.all(func(stat): return int(final[stat]) >= 78 and int(final[stat]) <= 83),
-			"最終レベルの得意2項目は80付近: " + unit)
-		if unit == "sift":
-			game._levels[unit] = 1
-		else:
-			game._levels.erase(unit)
-	_expect(strong_pairs.size() == 9 and vit_leads < 5,"味方9体の得意組み合わせが重複せずVIT型に偏らない")
+			game._levels[key] = level
+			var points := stat_keys.map(func(stat): return int(Combat.grown_unit_stat(definition,stat,level)))
+			match expected[1]:
+				"balanced":
+					role_stays_distinct = role_stays_distinct and int(points.max())-int(points.min()) <= 16
+				"tank":
+					role_stays_distinct = role_stays_distinct and mini(points[0],points[2]) > maxi(maxi(points[1],points[3]),points[4])
+				"support":
+					role_stays_distinct = role_stays_distinct and points[4] == points.max()
+				"attacker":
+					role_stays_distinct = role_stays_distinct and mini(points[1],points[3]) > maxi(maxi(points[0],points[2]),points[4])
+		_expect(role_stays_distinct,"加入からLv50までタイプに沿った基礎能力: "+key)
+		_expect(stat_keys.map(func(stat): return Combat.grown_unit_stat(definition,stat,cap)) == expected[2],
+			"Lv50は役割内で近い基本配分を保つ: "+key)
+	_expect(config.characters.sift.intro == "旧文明のAI技師、認証網が人々を締め出したとき、たまたま検証のため自分の端末の認証を切っており、難を逃れた",
+		"GLITCHの紹介に人間の経歴と偶然の生存を表示する")
 	var cap_fixture := config.duplicate(true)
 	cap_fixture.characters.bulwark.hp = 98
 	var cap_game := Session.new(cap_fixture,int(config.seed))

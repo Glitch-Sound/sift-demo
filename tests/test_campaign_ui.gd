@@ -121,8 +121,8 @@ func _run() -> void:
 func _check_failed_support_log() -> void:
 	var container := VBoxContainer.new()
 	screen.add_child(container)
-	screen._battle_event(container,{"kind":"support","action":"support:1","failed":true,"actor":"TRACE",
-		"actor_key":"sift","team":"ally","target":"TRACE","spend":0},false,80.0)
+	screen._battle_event(container,{"kind":"support","action":"support:1","failed":true,"actor":"GLITCH",
+		"actor_key":"sift","team":"ally","target":"GLITCH","spend":0},false,80.0)
 	var result := container.find_child("LogResult",true,false) as Label
 	_expect(result != null and result.text == "失敗","サポートの不発も効果量のない失敗として表示する")
 	container.queue_free()
@@ -468,7 +468,7 @@ func _check_unlock_controls() -> void:
 	_check_center(game.position)
 	screen._interact()
 	await _frames()
-	_expect(_text_present("選別実験庫の守護AI") and _text_present("TRACE / 選別演算"),"隠し区画の勝利で解放するスキルを事前に示す")
+	_expect(_text_present("選別実験庫の守護AI") and _text_present("GLITCH / 選別演算"),"隠し区画の勝利で解放するスキルを事前に示す")
 	await _capture("hidden-capstone")
 	screen._close_encounter_confirmation()
 	for unit in game.recruited:
@@ -557,13 +557,13 @@ func _check_recruit_coach_order() -> void:
 	var moved := game.developer_warp(patch)
 	game.developer.warp = false
 	game.developer.reveal_map = false
-	if not _expect(moved,"実マップのPATCH加入ノードに移動する"):
+	if not _expect(moved,"実マップのTRIAGE加入ノードに移動する"):
 		return
 	screen._coach_enabled = true
 	screen._render()
 	await _frames()
 	var open := screen.find_child("OpenJoinedLoadout",true,false) as Button
-	if not _expect(open != null,"PATCH加入通知から編成管理へ進める"):
+	if not _expect(open != null,"TRIAGE加入通知から編成管理へ進める"):
 		return
 	open.pressed.emit()
 	await _frames()
@@ -573,7 +573,7 @@ func _check_recruit_coach_order() -> void:
 	if _expect(overlay != null and overlay.get_meta("screen") == "loadout" and toggle != null
 			and overlay.call("highlight_rect").is_equal_approx(toggle.get_global_rect().grow(7.0))
 			and _text_present("左のスイッチをオンにすると新ユニットが稼働する"),
-			"加入直後はタクティカルより先にPATCHの稼働トグルを案内する"):
+			"加入直後はタクティカルより先にTRIAGEの稼働トグルを案内する"):
 		_expect(not toggle.button_pressed and root.gui_get_focus_owner() == done,"稼働を変えずOKにフォーカスする")
 		await _capture("recruit-activation-guide")
 	if done != null:
@@ -585,7 +585,7 @@ func _check_recruit_coach_order() -> void:
 	if done != null:
 		done.pressed.emit()
 		await _frames()
-	_expect(not game.active.has("patch") and screen._member == "patch","案内を終えてもPATCHは待機中で選択を保つ")
+	_expect(not game.active.has("patch") and screen._member == "patch","案内を終えてもTRIAGEは待機中で選択を保つ")
 	screen._close_editor()
 	screen._open_editor()
 	await _frames()
@@ -1128,7 +1128,8 @@ func _check_unit_catalog() -> void:
 		trace.pressed.emit()
 		await _frames()
 		_expect(screen.find_child("UnitCatalogCrest",true,false) != null
-			and _text_present("初期ステータス") and _text_present("固有スキル"),"味方の図柄、初期能力、スキルを表示する")
+			and _text_present("初期ステータス") and _text_present("固有スキル")
+			and _text_present("バランス") and _text_present("旧文明のAI技師"),"味方の図柄、タイプ、人間としての紹介、初期能力とスキルを表示する")
 		var stats := screen.find_child("UnitStats",true,false) as VBoxContainer
 		if _expect(stats != null and stats.get_child_count() == 5,"図鑑には5能力の棒グラフを縦に並べる"):
 			for axis: Array in Main.UNIT_STAT_AXES:

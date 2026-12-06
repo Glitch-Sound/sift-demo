@@ -108,6 +108,7 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 		if joined:
 			row.crest = key
 			row.intro = definition.get("intro",definition.call)
+			row.role = Combat.UNIT_ROLE_NAMES.get(definition.get("role",""),"")
 			row.level = 1
 			row.stats = _base_unit_stats(definition,row.level)
 			if preview:
@@ -155,7 +156,7 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key
 		row.intro = site.get("intro",definition.get("intro","廃墟に残る自律戦力"))
-		row.attack = CombatModules.ATTRIBUTES.get(definition.get("attack_attribute",""),"なし")
+		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),"なし")
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),"なし")
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait","標準個体")))
 	return row
