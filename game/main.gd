@@ -3,6 +3,7 @@ extends Control
 
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
+const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
@@ -23,7 +24,7 @@ const DEVELOPER_TOGGLE_FONTS := Vector2i(15,42)
 const DEVELOPER_PORTRAIT_TOGGLE := &"DeveloperPortraitToggle"
 const COLLECTION_TOOLS := {
 	"modules":["モジュール","package","系統を選び、取得済みのモジュールのドロップ値を確認"],
-	"protocols":["プロトコル","list-ordered","編成管理で設定した対象条件を記録"],
+	"protocols":["プロトコル","list-ordered","取得した対象条件を確認"],
 	"triggers":["トリガー","zap","編成管理で設定した発動条件を記録"],
 	"logs":["探索ログ","file-text","読了した探索ログを見返せる"],
 	"units":["ユニット","radar","加入した味方と撃破した敵の情報を確認"],
@@ -2249,7 +2250,8 @@ func _effect_value(value: String, field: String, highlighted: String) -> String:
 func _module_fixed_note(item: Dictionary) -> String:
 	if item.has("weapon"):
 		var weapon: Dictionary = item.weapon
-		return "属性 %s · 範囲 %d · 回数 %d" % [Modules.ATTRIBUTES[weapon.attribute],weapon.reach,weapon.hits]
+		var scope: String = {"row":" · 横列","column":" · 縦列"}.get(weapon.get("pattern",""),"")
+		return "属性 %s · 範囲 %d · 回数 %d%s" % [Modules.ATTRIBUTES[weapon.attribute],weapon.reach,weapon.hits,scope]
 	if item.has("armor_attribute"):
 		return "対属性 %s" % Modules.ATTRIBUTES[item.armor_attribute]
 	return str(item.get("support",{}).get("label",""))
@@ -2268,7 +2270,9 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 		var skill: Dictionary = game.data.skills[item.value]
 		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
 		var power_label := _effect_value(str(power),"skill_power_bonus",highlighted)
-		var effect := "回復 %s · エネルギー %d" % [power_label,skill.cost] if skill.effect == "heal" else "威力 %s" % power_label
+		var effect := "威力 %s" % power_label
+		if skill.effect in ["heal","revive"]:
+			effect = "%s %s · エネルギー %d" % ["蘇生" if skill.effect == "revive" else "回復",power_label,skill.cost]
 		if not compact:
 			effect = "%s  ·  %s" % [skill.name,effect]
 		return effect
@@ -3007,7 +3011,7 @@ func _protocols(parent: VBoxContainer) -> void:
 
 func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 	for line in lines:
-		if line.target != "enemy":
+		if Targets.definitions().get(Targets.key_for(line.target),{}).get("side","") != "enemy":
 			continue
 		if stats.gear_attacks.has(line.action):
 			return ""
@@ -3043,21 +3047,56 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, action_keys: Array, action_labels: Array) -> void:
 	var row := _row(parent,6)
 	_label(row,"%02d" % (index+1),14,ACCENT)
-	var targets := Combat.TARGETS.keys()
+	var unlocked := {}
+	for entry: Dictionary in game.collection_entries("protocols"):
+		unlocked[entry.key] = bool(entry.collected)
+	var current_key := Targets.key_for(line.target)
+	var targets := Targets.START + Targets.definitions().keys().filter(func(key):
+		return key not in Targets.START and (unlocked[key] or Targets.SPECIAL.has(key) or key == current_key))
+	var unavailable_targets := []
+	var names := []
+	for key: String in targets:
+		var name := Combat.target_name(key,game.data)
+		if game.protocol_action_for(_member,key,line.action).is_empty():
+			unavailable_targets.append(key)
+			var required: String = {"enemy_row":"横列攻撃","enemy_column":"縦列攻撃","ally_down":"蘇生"}.get(key,"")
+			if not required.is_empty():
+				name += "（%sモジュールが必要）" % required
+			else:
+				name += "（対応モジュールなし）" if unlocked[key] else "（未取得）"
+		names.append(name)
 	var unavailable: String = "" if action_keys.has(line.action) else line.action
 	if not unavailable.is_empty():
 		# 外したギアはその行にだけ残し、ほかの行の候補には追加しない。
 		action_keys = action_keys + [unavailable]
 		action_labels = action_labels + [game.action_name(unavailable,true) + "（使用不可）"]
-	_option(row,targets,targets.map(func(x): return Combat.target_name(x,game.data)),line.target,
-		func(key): _act(game.set_line.bind(_member,index,key,line.action)), "Target_%d" % index)
+	_option(row,targets,names,current_key,
+		func(key):
+			var choice := game.protocol_action_for(_member,key,line.action)
+			if not choice.is_empty():
+				_act(game.set_line.bind(_member,index,key,choice)),
+		"Target_%d" % index,unavailable_targets)
+	if current_key == "low":
+		var thresholds := Targets.THRESHOLDS.map(func(value): return "low:%d" % value)
+		_option(row,thresholds,Targets.THRESHOLDS.map(func(value): return "%d%%" % value),
+			"low:%d" % Targets.threshold(line.target,int(game.data.low_hp_percent)),
+			func(key): _act(game.set_line.bind(_member,index,key,line.action)), "Threshold_%d" % index)
 	_option(row,action_keys,action_labels,line.action,
-		func(key): _act(game.set_line.bind(_member,index,line.target,key)), "Action_%d" % index,unavailable)
+		func(key):
+			var next: String = line.target
+			var skill: Dictionary = game.data.skills.get(str(key).trim_prefix("skill:"),{}) if str(key).begins_with("skill:") else {}
+			if skill.get("effect","") == "revive":
+				next = "ally_down"
+			elif (Targets.SPECIAL.has(current_key) or current_key == "weapon_weak") and game.protocol_action_for(_member,next,key) != key:
+				var is_heal: bool = key == "heal" or (str(key).begins_with("skill:") and game.data.skills.get(str(key).trim_prefix("skill:"),{}).get("effect") in ["heal","revive"])
+				next = "low" if is_heal else ("self" if key == "guard" else "enemy")
+			_act(game.set_line.bind(_member,index,next,key)),
+		"Action_%d" % index,unavailable)
 	_button(row,"↑",func(): _act(game.move_line.bind(_member,index,-1)),"LineUp_%d" % index).disabled = index == 0
 	_button(row,"↓",func(): _act(game.move_line.bind(_member,index,1)),"LineDown_%d" % index).disabled = index == count-1
 	_button(row,"削除",func(): _act(game.remove_line.bind(_member,index)),"DeleteLine_%d" % index)
 
-func _option(parent: Control, keys: Array, names: Array, selected: String, action: Callable, identifier: String, unavailable := "") -> void:
+func _option(parent: Control, keys: Array, names: Array, selected: String, action: Callable, identifier: String, unavailable: Variant = "") -> void:
 	var field := OptionButton.new()
 	field.name = identifier
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3065,7 +3104,7 @@ func _option(parent: Control, keys: Array, names: Array, selected: String, actio
 	field.clip_text = true
 	for index in names.size():
 		field.add_item(names[index])
-		field.set_item_disabled(index,keys[index] == unavailable)
+		field.set_item_disabled(index,keys[index] in unavailable if unavailable is Array else keys[index] == unavailable)
 	var selected_index := keys.find(selected)
 	field.select(selected_index)
 	if selected_index >= 0:
@@ -3255,7 +3294,9 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 			extra = "順番送り"
 		"attack":
 			outcome = "ダメージ %d" % event.damage
-			if event.get("defeated",false):
+			if int(event.get("defeated_count",0)) > 0:
+				extra = "%d体撃破" % event.defeated_count
+			elif event.get("defeated",false):
 				extra = "撃破"
 			elif event.damage == 0:
 				extra = "効果なし"
@@ -3267,10 +3308,10 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 		"support":
 			if not event.get("failed",false):
 				outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat],event.amount]
-		"heal":
+		"heal", "revive":
 			if event.get("source") == "trigger":
 				action = "トリガー · " + action
-			outcome = "回復 +%d" % event.heal
+			outcome = ("蘇生 +%d" if event.kind == "revive" else "回復 +%d") % event.heal
 			extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
 		"guard":
 			outcome = "防御態勢"
@@ -3358,6 +3399,9 @@ func _summary() -> void:
 	_label(summary,rounds,15,ACCENT).name = "ReportRound"
 	_label(summary,"撃破 %d" % report.defeated.size(),14,TEXT)
 	_battle_supplies(panel,report)
+	var new_protocol: String = report.get("protocol_unlocked","")
+	if not new_protocol.is_empty():
+		_wrap(panel,"プロトコル解放："+new_protocol,14,LIME).name = "ProtocolUnlock"
 
 	var columns := _row(panel,12)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL

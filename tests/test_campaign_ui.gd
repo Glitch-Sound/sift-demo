@@ -25,6 +25,7 @@ func _run() -> void:
 		return
 	var game := screen.game
 	_check_failed_support_log()
+	await _check_protocol_options()
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
@@ -124,6 +125,25 @@ func _check_failed_support_log() -> void:
 	var result := container.find_child("LogResult",true,false) as Label
 	_expect(result != null and result.text == "失敗","サポートの不発も効果量のない失敗として表示する")
 	container.queue_free()
+
+# REQ-012-S04
+func _check_protocol_options() -> void:
+	var test := VBoxContainer.new()
+	screen.add_child(test)
+	var game := screen.game
+	var actions := game.available_actions("sift")
+	screen._protocol_row(test,0,{"target":"low","action":"heal"},1,actions,actions)
+	var targets := test.find_child("Target_0",true,false) as OptionButton
+	var threshold := test.find_child("Threshold_0",true,false) as OptionButton
+	if _expect(targets != null and threshold != null,"HP条件と割合を別の欄で選べる"):
+		var enabled := []
+		for index in targets.item_count:
+			if not targets.is_item_disabled(index):
+				enabled.append(targets.get_item_text(index))
+		_expect(enabled == ["最も近い敵","HP 50% 未満の味方","自身"] and targets.item_count == 6 and threshold.item_count == 10 and threshold.get_item_text(threshold.selected) == "50%",
+			"最初の有効な対象は3種類のみ、列攻撃と蘇生は非活性")
+	test.queue_free()
+	await _frames()
 
 # REQ-048-S02
 func _check_story() -> void:
@@ -946,16 +966,16 @@ func _check_module_catalog() -> void:
 
 # REQ-058-S04
 func _check_condition_catalog() -> void:
-	var enemy := screen.find_child("ConditionCategory_enemy_distance",true,false) as Button
+	var enemy := screen.find_child("ConditionCategory_enemy_placement",true,false) as Button
 	var nearest := screen.find_child("CollectionItem_enemy",true,false) as PanelContainer
-	var own := screen.find_child("ConditionCategory_self",true,false) as Button
+	var own := screen.find_child("ConditionCategory_ally_target",true,false) as Button
 	if not _expect(enemy != null and nearest != null and own != null,"プロトコルに分類と条件の列を出す"):
 		return
 	var mode := screen.find_child("CollectionItem_self",true,false) as PanelContainer
 	var ally := screen.find_child("CollectionItem_low",true,false) as PanelContainer
-	_expect(enemy.text == "敵：距離" and nearest.get_child(0).text == "1番近い" and nearest.get_meta("collected")
+	_expect(enemy.text == "敵：配置" and nearest.get_child(0).text == "最も近い" and nearest.get_meta("collected")
 		and nearest.is_visible_in_tree() and not mode.is_visible_in_tree()
-		and not ally.get_meta("collected") and screen.find_child("CollectionDetail",true,false) == null,
+		and ally.get_meta("collected") and screen.find_child("CollectionDetail",true,false) == null,
 		"敵の距離と条件だけを表示する")
 	own.pressed.emit()
 	await _frames()

@@ -2731,7 +2731,7 @@ func _check_depleted_battle_rewards() -> void:
 	var long_actions: Array = []
 	for index in range(5):
 		long_actions.append({"source":"protocol","count":5-index,
-			"content":"%d行  一番近い敵 / %s" % [index+1,"表示検証用の長い行動名と装備の詳細。".repeat(11)]})
+			"content":"%d行  最も近い敵 / %s" % [index+1,"表示検証用の長い行動名と装備の詳細。".repeat(11)]})
 	game.summary.ranked_actions.sift = long_actions
 	screen._render()
 	await _frames()
@@ -3194,7 +3194,7 @@ func _check_joining_tactical(key: String) -> void:
 	_expect(not _has_text("トリガーメモリを接続済みのノードで採用"),
 		"トリガー枠がなくても採用方法の定型説明を表示しない")
 	var skill: String = screen.game.data.characters[key].skill
-	var label := "攻撃行が未設定なら「一番近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
+	var label := "攻撃行が未設定なら「最も近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
 	_expect(_label("AttackSetupHint") == label,"使える攻撃がない場合に固有攻撃を案内する")
 	await _capture("ux-tactical-attack")
 	var choices := screen.find_child("Action_0",true,false) as OptionButton

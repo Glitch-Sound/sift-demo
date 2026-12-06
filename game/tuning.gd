@@ -214,7 +214,7 @@ static func _validate(data: Dictionary) -> String:
 	if not _numeric_fields(data.field_heal, {"power":1,"cost":1}):
 		return "回復の威力と消費を確認する"
 	for skill in data.skills.values():
-		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal"] or not _numeric_fields(skill, {"power":1,"cost":0}):
+		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal","revive"] or not _numeric_fields(skill, {"power":1,"cost":0}):
 			return "スキルの定義を確認する"
 		if (skill.effect == "heal" and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
 			return "エネルギー消費は回復スキルだけに設定する"
@@ -272,6 +272,8 @@ static func _validate(data: Dictionary) -> String:
 		for key in Modules.EFFECTS:
 			if not statuses.get(key) is Dictionary or not _numeric_fields(statuses[key],{"turns":1,"amount":1}):
 				return "各追加効果の期間と強さを確認する"
+	if not _integer(data.get("protocol_unlock_interval",2),1):
+		return "プロトコルの取得間隔は正の勝利数とする"
 	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb"],"stat":["hp","attack","armor","speed","cyb"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
@@ -284,6 +286,7 @@ static func _validate(data: Dictionary) -> String:
 			var weapon: Variant = item.weapon
 			if kind != "gear" or item.stat != "power" or not weapon is Dictionary or weapon.get("attribute") not in Modules.ATTRIBUTES \
 					or not _numeric_fields(weapon,{"reach":1,"hits":1}) or weapon.reach > 12 or weapon.hits > 8 \
+					or weapon.get("pattern","") not in ["","row","column"] \
 					or not module_rules.get("weapon_rates",{}).has(item.get("catalog_family")) \
 					or (item.get("effect","") != "" and item.effect not in Modules.EFFECTS):
 				return "武器の属性、範囲、回数、分類と効果を確認する"

@@ -2,6 +2,7 @@ extends RefCounted
 ## ゲームの定義と収集履歴を、閲覧用の項目に変換する。
 
 const CombatModules := preload("res://game/combat_modules.gd")
+const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
 
 const MODULE_FAMILIES := {
@@ -40,18 +41,11 @@ static func modules(data: Dictionary, collected: Dictionary, preview := false) -
 	return rows
 
 ## プロトコルの対象を、何を基準に選ぶかで分類する。
-static func protocols(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
+static func protocols(_data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
-	for key: String in Combat.TARGETS:
-		match key:
-			"enemy":
-				rows.append(_condition_entry(key,"enemy_distance","敵：距離","1番近い",collected,preview))
-			"low":
-				rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 以下" % int(data.low_hp_percent),collected,preview))
-			"self":
-				rows.append(_condition_entry(key,"self","対象","自身",collected,preview))
-			_:
-				rows.append(_condition_entry(key,"other","その他",Combat.target_name(key,data),collected,preview))
+	for key: String in Targets.definitions():
+		var item: Dictionary = Targets.definitions()[key]
+		rows.append(_condition_entry(key,item.family,item.group,item.title,collected,preview))
 	return rows
 
 ## トリガーは発動条件を並べ、行動は収集対象に含めない。

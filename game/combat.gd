@@ -1,10 +1,10 @@
 extends RefCounted
 ## 行動を一刻みずつ実行し、描画と独立した戦闘ログを返す。
 
+const Targets := preload("res://game/protocol_targets.gd")
 const Modules := preload("res://game/combat_modules.gd")
 
 const SUPPORT_PREFIX := "support:"
-const TARGETS := {"enemy":"一番近い敵", "low":"HP 50% 以下の味方", "self":"自身"}
 const ACTIONS := {"guard":"防御", "heal":"回復"}
 const GEAR_PREFIX := "gear:"
 const LOW_HP_TRIGGER := "ally_hp_cross_below"
@@ -151,9 +151,7 @@ static func action_name(action: String, config: Dictionary) -> String:
 
 ## 判定対象を表示用に変換する。回復の閾値は調整値に合わせる。
 static func target_name(target: String, config: Dictionary) -> String:
-	if target == "low":
-		return "HP %d%% 以下の味方" % int(config.low_hp_percent)
-	return TARGETS.get(target, target)
+	return Targets.name_for(target,int(config.low_hp_percent))
 
 ## 発動と設定に共通する条件名。condition は条件IDで、省略時は味方HPの閾値。
 static func trigger_condition_name(config: Dictionary, condition := LOW_HP_TRIGGER) -> String:
@@ -231,29 +229,85 @@ func _living(side: Array) -> Array:
 func _distance(a: Dictionary, b: Dictionary) -> int:
 	return absi(int(a.row) - int(b.row)) + 1
 
-func _resolve_target(actor: Dictionary, rule: String, reach := 0) -> Dictionary:
-	match rule:
+func _choose_targets(actor: Dictionary, rule: String, effect: Dictionary, action: String) -> Dictionary:
+	var key := Targets.key_for(rule)
+	var info: Dictionary = Targets.definitions().get(key,{})
+	if info.is_empty():
+		return {"targets":[],"reason":"対象なし"}
+	var special: String = Targets.SPECIAL.get(key,"")
+	if not special.is_empty() and special != effect.get("pattern",effect.get("effect","")):
+		return {"targets":[],"reason":"対応するモジュールなし"}
+	var friendly: bool = info.side == "ally"
+	var side := allies if (actor.team == "ally") == friendly else enemies
+	var candidates := []
+	var rejection := ""
+	for target: Dictionary in side:
+		if (int(target.hp) == 0) != (info.op == "down"):
+			continue
+		if not _matches_target(actor,target,rule,info,effect):
+			continue
+		var reason := _cannot_act(actor,target,rule,action,effect)
+		if reason.is_empty():
+			candidates.append(target)
+		elif rejection.is_empty():
+			rejection = reason
+	if candidates.is_empty():
+		return {"targets":[],"reason":rejection if not rejection.is_empty() else _cannot_act(actor,{},key,action,effect)}
+	if info.op == "strip":
+		var strip := _best_strip(candidates,info.arg)
+		return {"targets":strip,"reason":"並んだ敵なし" if strip.is_empty() else ""}
+	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		var left := _rank_target(actor,a,info)
+		var right := _rank_target(actor,b,info)
+		return left < right if left != right else a.seat < b.seat)
+	return {"targets":[candidates[0]],"reason":""}
+
+func _matches_target(actor: Dictionary, target: Dictionary, rule: String, info: Dictionary, effect: Dictionary) -> bool:
+	match info.op:
 		"self":
-			return actor
-		"enemy":
-			var opponents := _living(enemies if actor.team == "ally" else allies)
-			if reach > 0:
-				opponents = opponents.filter(func(opponent: Dictionary) -> bool: return _distance(actor,opponent) <= reach)
-			opponents.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				var a_distance := absi(int(actor.row) - int(a.row))
-				var b_distance := absi(int(actor.row) - int(b.row))
-				return a_distance < b_distance if a_distance != b_distance else a.seat < b.seat)
-			return {} if opponents.is_empty() else opponents[0]
-		"low":
-			var friends := _living(allies if actor.team == "ally" else enemies)
-			friends = friends.filter(func(friend: Dictionary) -> bool:
-				return int(friend.hp) * 100 <= int(friend.max_hp) * int(data.low_hp_percent))
-			friends.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-				var left := int(a.hp) * int(b.max_hp)
-				var right := int(b.hp) * int(a.max_hp)
-				return left < right if left != right else a.seat < b.seat)
-			return {} if friends.is_empty() else friends[0]
-	return {}
+			return actor == target
+		"threshold":
+			return int(target.hp) * 100 < int(target.max_hp) * Targets.threshold(rule,int(data.low_hp_percent))
+		"weak", "resist":
+			var attribute: String = effect.get("attribute","") if info.arg == "weapon" else info.arg
+			var ratio := Modules.multiplier(attribute,target.get("armor_attribute",""),data.get("combat_modules",{}))
+			return ratio > 1.0 if info.op == "weak" else ratio < 1.0
+		"state_on", "state_off":
+			return target.statuses.has(info.arg) == (info.op == "state_on")
+	return true
+
+func _rank_target(actor: Dictionary, target: Dictionary, info: Dictionary) -> float:
+	match info.op:
+		"distance":
+			return float(_distance(actor,target) * (-1 if info.arg == "max" else 1))
+		"size":
+			var size: Vector2i = target.get("formation_size",Vector2i(2,2))
+			return float(size.x * size.y * (-1 if info.arg == "max" else 1))
+		"threshold", "hp_ratio":
+			return float(target.hp) / float(target.max_hp)
+		"stat_min", "stat_max":
+			var value := int(target.hp) if info.arg == "hp" else _stat(target,info.arg)
+			return float(-value if info.op == "stat_max" else value)
+	return 0.0
+
+func _best_strip(candidates: Array, direction: String) -> Array:
+	var lines := {}
+	for target: Dictionary in candidates:
+		var point: Vector2i = target.get("formation_cell",Vector2i(0,int(target.row)*2))
+		var size: Vector2i = target.get("formation_size",Vector2i(2,2))
+		var first := point.y if direction == "row" else point.x
+		var length := size.y if direction == "row" else size.x
+		for lane in range(first,first+length):
+			if not lines.has(lane):
+				lines[lane] = []
+			lines[lane].append(target)
+	var lanes := lines.keys()
+	lanes.sort()
+	var best := []
+	for lane in lanes:
+		if lines[lane].size() >= 2 and lines[lane].size() > best.size():
+			best = lines[lane]
+	return best
 
 func _effect(actor: Dictionary, action: String) -> Dictionary:
 	match action:
@@ -292,6 +346,8 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 		"attack":
 			if target.team == actor.team:
 				return "攻撃は敵のみ"
+			if int(effect.get("reach",0)) > 0 and _distance(actor,target) > int(effect.reach):
+				return "範囲内に敵なし"
 		"support":
 			if (int(effect.amount) > 0) != (actor.team == target.team):
 				return "サポートの対象外"
@@ -301,9 +357,11 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 		"guard":
 			if target != actor:
 				return "防御は自身のみ"
-		"heal":
+		"heal", "revive":
 			if target.team != actor.team:
 				return "回復は味方のみ"
+			if effect.effect == "revive" and target.hp > 0:
+				return "戦闘不能の味方なし"
 			if target.hp >= target.max_hp:
 				return "HP満タン"
 			if not _free_energy and maintenance < int(effect.cost):
@@ -318,19 +376,23 @@ func _attempt(actor: Dictionary) -> Dictionary:
 	for index in actor.lines.size():
 		var line: Dictionary = actor.lines[index]
 		var effect := _effect(actor, line.action)
-		var target := _resolve_target(actor,line.target,int(effect.get("reach",0)))
-		var reason := _cannot_act(actor, target, line.target, line.action, effect)
-		if not reason.is_empty():
-			_add_skip(event, index + 1, target, line.target, line.action, reason)
+		var selection := _choose_targets(actor,line.target,effect,line.action)
+		if not selection.reason.is_empty():
+			_add_skip(event, index + 1, {}, line.target, line.action, selection.reason)
 			continue
+		var targets: Array = selection.targets
 		event.kind = effect.effect
-		event.target = target.name
+		event.target = "、".join(targets.map(func(target): return target.name))
 		event.line = index + 1
 		event.action = line.action
-		var previous_hp: int = target.hp
-		_apply(actor, target, effect, event)
-		if event.kind == "attack" and not event.failed:
-			_queue_trigger(target,previous_hp)
+		if targets.size() > 1:
+			_apply_strip(actor,targets,effect,event)
+		else:
+			var target: Dictionary = targets[0]
+			var previous_hp: int = target.hp
+			_apply(actor, target, effect, event)
+			if event.kind == "attack" and not event.failed:
+				_queue_trigger(target,previous_hp)
 		if actor.team == "ally":
 			var label := _line_label(event.line, line.target, line.action)
 			executed[actor.key][label] = executed[actor.key].get(label, 0) + 1
@@ -419,21 +481,44 @@ static func _cyb_fraction(cyb: int) -> float:
 func _roll(rate: int) -> bool:
 	return rate >= 100 or (rate > 0 and _rng.randi_range(1,100) <= rate)
 
-func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary) -> void:
-	var reliability: Dictionary = data.reliability
-	var rate_key: String = effect.get("rate_key",effect.effect)
+func _apply_strip(actor: Dictionary, targets: Array, effect: Dictionary, event: Dictionary) -> void:
+	var rate := _hit_rate(effect)
+	event.success_percent = rate
+	event.failed = not _roll(rate)
+	if event.failed:
+		_retryable_stall = _retryable_stall or rate > 0
+		actor.statuses.erase("shock")
+		return
+	var shock: Dictionary = actor.statuses.get("shock",{})
+	var defeated := 0
+	for target: Dictionary in targets:
+		if not shock.is_empty():
+			actor.statuses.shock = shock
+		var hit := {"damage":0}
+		_apply(actor,target,effect,hit,true)
+		event.damage += int(hit.damage)
+		defeated += int(hit.defeated)
+		event.hits = maxi(int(event.get("hits",1)),int(hit.get("hits",1)))
+	event.target_count = targets.size()
+	event.defeated_count = defeated
+
+func _hit_rate(effect: Dictionary) -> int:
+	var key: String = effect.get("rate_key",effect.effect)
+	return clampi(int(effect.rate) if effect.has("rate") else int(data.reliability[key]),0,100)
+
+func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary, hit_confirmed := false) -> void:
 	var control: Dictionary = data.get("cyb_rules",DEFAULT_CYB_RULES)
 	var cyb := _stat(actor,"cyb")
 	var normalized := _cyb_fraction(cyb)
 	if effect.effect == "support":
 		event.success_percent = cyb_effect_chance(control,cyb,"support_base")
 	else:
-		event.success_percent = clampi(int(effect.rate) if effect.has("rate") else int(reliability[rate_key]),0,100)
+		event.success_percent = _hit_rate(effect)
 	var shock := actor.statuses.get("shock",{}) as Dictionary
 	if effect.effect == "attack":
 		actor.statuses.erase("shock")
-	event.failed = not _roll(event.success_percent)
-	if effect.effect == "heal":
+	event.failed = not hit_confirmed and not _roll(event.success_percent)
+	if effect.effect in ["heal","revive"]:
 		event.spend = 0 if _free_energy else int(effect.cost)
 		maintenance -= event.spend
 		_round_changed = _round_changed or event.spend > 0
@@ -464,9 +549,13 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			_retryable_stall = true
 		"guard":
 			actor.guard = true
-		"heal":
+		"heal", "revive":
 			var healed := mini(roundi(int(effect.power) * (1.0 + normalized * float(control.heal_gain))), int(target.max_hp - target.hp))
 			event.heal = healed
+			if effect.effect == "revive":
+				target.statuses.clear()
+				target.modifiers.clear()
+				target.guard = false
 			target.hp += healed
 			_round_changed = true
 			if actor.team == "ally":

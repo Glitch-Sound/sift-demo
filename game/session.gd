@@ -4,6 +4,8 @@ extends RefCounted
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
+const Modules := preload("res://game/combat_modules.gd")
+const Targets := preload("res://game/protocol_targets.gd")
 const Collections := preload("res://game/collection_catalog.gd")
 const Campaign := preload("res://game/campaign.gd")
 const HOME_OWNER := "party"
@@ -28,6 +30,7 @@ var _read_field_logs := {}
 var _collected_modules := {}
 var _collected_enemies := {}
 var _collected_protocols := {}
+var _protocol_wins := 0
 var _collected_triggers := {}
 var _read_block_intros := {}
 var _furthest_block := 1
@@ -76,6 +79,8 @@ var _fusion_rng := RandomNumberGenerator.new()
 ## 検証済みの調整値と再現用シードから走破を初期化する。
 func _init(config: Dictionary, run_seed: int) -> void:
 	data = config
+	for key: String in Targets.START:
+		_collected_protocols[key] = true
 	seed = run_seed
 	_encounter_rng.seed = seed
 	_patrol_rng.seed = seed ^ 0x7061
@@ -98,6 +103,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 		_id += 1
 		inventory.append({"id":_id,"key":item.item,"owner":item.owner})
 		_collected_modules[item.item] = true
+		_collect_module_protocol(item.item)
 	_budgets = Capacity.initial_budget(data,_capacity_commitments(),reserve_count())
 	maintenance = maintenance_limit()
 	_init_character("sift")
@@ -719,6 +725,7 @@ func grant(key: String, owner := "") -> int:
 	_id += 1
 	inventory.append({"id":_id,"key":key,"owner":owner})
 	_collected_modules[key] = true
+	_collect_module_protocol(key)
 	return _id
 
 ## 予備の個体をキャラまたは共通枠に採用する。不可時は理由を通知する。
@@ -826,9 +833,10 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 	if index >= values.slots:
 		return _reject("プロトコルの行数上限に達した")
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
-	if not Combat.TARGETS.has(target) or (not unchanged_action and not actions_from_stats(values).has(action)):
+	var target_key := Targets.key_for(target)
+	if not _collected_protocols.has(target_key) or (not unchanged_action and not actions_from_stats(values).has(action)) \
+			or not _target_action_valid(target,action,values):
 		return _reject("対象または行動を設定できない")
-	_collected_protocols[target] = true
 	var line := {"target":target,"action":action}
 	if index == lines.size():
 		lines.append(line)
@@ -836,6 +844,59 @@ func set_line(character: String, index: int, target: String, action: String) -> 
 		lines[index] = line
 	notice = ""
 	return true
+
+## 取得と採用状態を考慮し、対象を使える行動を選ぶ。
+func protocol_action_for(character: String, target: String, preferred: String) -> String:
+	var key := Targets.key_for(target)
+	if not _collected_protocols.has(key):
+		return ""
+	if not Targets.SPECIAL.has(key) and key != "weapon_weak":
+		return preferred
+	var values := stats(character)
+	if _target_action_valid(target,preferred,values):
+		return preferred
+	for action: String in actions_from_stats(values):
+		if _target_action_valid(target,action,values):
+			return action
+	return ""
+
+func _target_action_valid(target: String, action: String, values: Dictionary) -> bool:
+	var key := Targets.key_for(target)
+	var special: String = Targets.SPECIAL.get(key,"")
+	if special == "revive":
+		var skill := action.trim_prefix("skill:")
+		return action.begins_with("skill:") and skill in values.skills and data.skills[skill].effect == "revive"
+	if action.begins_with("skill:") and action.trim_prefix("skill:") in values.skills and data.skills[action.trim_prefix("skill:")].effect == "revive":
+		return false
+	if not special.is_empty():
+		return values.weapon_profiles.get(action,{}).get("pattern","") == special
+	if key == "weapon_weak":
+		if values.weapon_profiles.has(action):
+			return Modules.ATTRIBUTES.has(values.weapon_profiles[action].get("attribute",""))
+		var skill := action.trim_prefix("skill:")
+		return action.begins_with("skill:") and skill in values.skills and data.skills[skill].effect == "attack" and Modules.ATTRIBUTES.has(data.skills[skill].get("attribute",""))
+	return true
+
+func _collect_module_protocol(key: String) -> void:
+	var item: Dictionary = data.items[key]
+	var pattern: String = item.get("weapon",{}).get("pattern","")
+	var skill: Dictionary = data.skills.get(item.get("value",""),{})
+	if pattern in ["row","column"]:
+		_collected_protocols["enemy_"+pattern] = true
+	if item.kind == "skill" and skill.get("effect","") == "revive":
+		_collected_protocols.ally_down = true
+
+func _unlock_protocol_on_victory() -> String:
+	_protocol_wins += 1
+	if _protocol_wins % int(data.get("protocol_unlock_interval",2)) != 0:
+		return ""
+	var order := Targets.reward_order()
+	var index := int(_protocol_wins / int(data.get("protocol_unlock_interval",2))) - 1
+	if index >= order.size():
+		return ""
+	var key: String = order[index]
+	_collected_protocols[key] = true
+	return Combat.target_name(key,data)
 
 ## 指定行を削除する。
 func remove_line(character: String, index: int) -> bool:
@@ -1226,7 +1287,6 @@ func _init_character(character: String) -> void:
 	if not values.gear_attacks.is_empty():
 		action = {"target":"enemy","action":values.gear_attacks.keys()[0]}
 	protocols[character] = [action]
-	_collected_protocols[action.target] = true
 	triggers[character] = []
 	hp[character] = values.hp
 
@@ -1421,6 +1481,7 @@ func _settle_battle() -> void:
 				if int(enemy.row) == 0 and not site.is_empty():
 					key = Collections.site_unit_key(_key(position),str(site.kind))
 				_collected_enemies[key] = true
+	var unlocked := ""
 	var after_spend := 0
 	var growth := {"xp_awards":{},"level_ups":[],"capacity_gained":0}
 	combat = null
@@ -1430,6 +1491,8 @@ func _settle_battle() -> void:
 		if _guard_battle:
 			_defeated_guard_posts[position] = true
 		growth = _award_victory(battle,site)
+		if not developer.skip_battle:
+			unlocked = _unlock_protocol_on_victory()
 	_guard_battle = false
 	if battle.result == "wipe":
 		_return(true)
@@ -1454,7 +1517,7 @@ func _settle_battle() -> void:
 	var battle_spend := _battle_pool - battle.maintenance
 	summary = {"result":battle.result,"boss":_boss_battle,"campaign_kind":site.get("kind",""),"campaign_name":site.get("name",""),"round":battle.round_number,"defeated":defeated,
 		"battle_spend":battle_spend,"after_spend":after_spend,
-		"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
+		"protocol_unlocked":unlocked,"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
 		"capacity_gained":growth.capacity_gained,
 		"total_spend":battle_spend + after_spend,"metrics":battle.metrics,"executed":battle.executed,
 		"triggered":battle.triggered,"passed":battle.passed,"ranked_actions":battle.action_rankings(),

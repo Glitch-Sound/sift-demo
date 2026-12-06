@@ -88,6 +88,7 @@ func _run() -> void:
 	_test_no_growth()
 	_test_action_miss()
 	_test_action_effect()
+	_test_protocol_expansion()
 	_test_modern_module_combat()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
@@ -1486,7 +1487,7 @@ func _test_targets() -> void:
 # REQ-017-S02
 func _test_priorities() -> void:
 	var medic := _fighter("ユニット", 20, 9, 5, 0)
-	medic.hp = 10
+	medic.hp = 9
 	medic.lines = [{"target":"low","action":"heal"}, {"target":"enemy","action":"gear:1"}]
 	var enemy := _fighter("敵", 80, 1, 1, 0, 0, true)
 	var data := _data()
@@ -1724,8 +1725,8 @@ func _test_ranked_actions() -> void:
 	_expect(top.map(func(entry): return entry.content) == [
 		"別条件 → 回復",
 		"味方 HP が 50% 未満になった瞬間 → 防御",
-		"HP 50% 以下の味方 / 回復",
-		"一番近い敵 / 切断ブレード #01で攻撃",
+		"HP 50% 未満の味方 / 回復",
+		"最も近い敵 / 切断ブレード #01で攻撃",
 		"味方 HP が 50% 未満になった瞬間 → 回復",
 	],"条件と行動、通常の設定行、ギア名を区別する。同内容の別行は合算しない")
 	_expect(top[2].line == 2 and top[3].line == 1,"表示に行番号を添えず、実行した設定行の識別は保つ")
@@ -2238,3 +2239,78 @@ func _test_modern_module_combat() -> void:
 	battle.step()
 	var normal: Dictionary = battle.step()
 	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 10,"サポートは所定ラウンドで切れ、元の攻撃に戻る")
+
+
+# REQ-012-S02 / REQ-012-S03 / REQ-012-S04
+func _test_protocol_expansion() -> void:
+	var config := _data()
+	var game = session_script.new(config,7419)
+	var initial: Array = game.collection_entries("protocols").filter(func(row): return row.collected)
+	_expect(initial.size() == 3 and game.collection_entries("protocols").size() > 40,"最初は3条件、図鑑には全条件がある")
+	var ally := _fighter("ally",100,10,40,0)
+	ally.lines = [{"target":"enemy_hp_min","action":"gear:1"}]
+	ally.gear_attacks = {"gear:1":1}
+	ally.weapon_profiles = {"gear:1":{"rate":100,"reach":1}}
+	var close := _fighter("near",70,1,0,0,0,true)
+	var far := _fighter("far",10,1,0,0,2,true)
+	var battle = combat_script.new(config,[ally],[close,far],20)
+	var strike: Dictionary = battle.step()
+	_expect(strike.target == "near" and strike.damage > 0,"射程外を除いた後で残りHP最小を選ぶ")
+
+	ally.lines = [{"target":"low","action":"heal"},{"target":"self","action":"guard"}]
+	ally.hp = 50
+	battle = combat_script.new(config,[ally],[close],20)
+	_expect(battle.step().kind == "guard","初期のHP条件はちょうど50%では成立しない")
+	ally.lines[0].target = "low:60"
+	_expect(combat_script.new(config,[ally],[close],20).step().kind == "heal","同じHP条件で設定したしきい値を使う")
+	ally.hp = 100
+	ally.lines = [{"target":"enemy_virus_on","action":"gear:1"}]
+	ally.weapon_profiles["gear:1"] = {"rate":100,"reach":3}
+	battle = combat_script.new(config,[ally],[close,far],20)
+	battle.enemies[1].statuses.virus = {"turns":2,"amount":1}
+	_expect(battle.step().target == "far","感染の有無で対象を選ぶ")
+	ally.lines[0].target = "weapon_weak"
+	ally.weapon_profiles["gear:1"].attribute = "cut"
+	close.armor_attribute = "cut"
+	far.armor_attribute = "cyber"
+	_expect(combat_script.new(config,[ally],[close,far],20).step().target == "far","選択武器に弱い対象は属性から選ぶ")
+	for pair: Array in [["row",Vector2i(2,0),Vector2i(0,2)],["column",Vector2i(0,2),Vector2i(2,0)]]:
+		ally.lines[0].target = "enemy_"+pair[0]
+		ally.weapon_profiles["gear:1"].pattern = pair[0]
+		close.formation_cell = Vector2i.ZERO
+		far.formation_cell = pair[1]
+		var third := _fighter("separate",90,1,0,0,0,true)
+		third.formation_cell = pair[2]
+		battle = combat_script.new(config,[ally],[close,far,third],20)
+		strike = battle.step()
+		_expect(int(strike.get("target_count",0)) == 2 and int(battle.enemies[0].hp) < 70
+			and int(battle.enemies[1].hp) == 0 and int(battle.enemies[2].hp) == 90,"列の重なりを数え、1個体ごとに1回解決する")
+	config.skills.wake = {"name":"再起動","effect":"revive","power":11,"cost":3}
+	var down := _fighter("down",20,1,0,0)
+	down.hp = 0
+	ally.skills = ["wake"]
+	ally.lines = [{"target":"ally_down","action":"skill:wake"}]
+	battle = combat_script.new(config,[ally,down],[close],20)
+	strike = battle.step()
+	_expect(strike.kind == "revive" and strike.target == "down" and battle.allies[1].hp == 11 and battle.maintenance == 17,
+		"戦闘不能の味方にだけ蘇生し、エネルギーを使う")
+	var starter = _session()
+	_expect(not starter.set_line("sift",0,"enemy_any","gear:1"),"未取得条件は設定できない")
+	for win in 2:
+		starter.start_battle(["scout"],false)
+		starter.combat.enemies[0].hp = 0
+		starter.step_battle()
+		var decisions: Array = []
+		decisions.resize(starter.loot.size())
+		decisions.fill(false)
+		_expect(starter.confirm_loot(decisions),"報酬のない勝利も精算する")
+	_expect(starter.set_line("sift",0,"enemy_any","gear:1"),"2回の通常勝利で最初の追加条件が使える")
+	starter.data.items.row_fixture = starter.data.items.cutter.duplicate(true)
+	starter.data.items.row_fixture.weapon.pattern = "row"
+	var row_id: int = starter.grant("row_fixture")
+	_expect(row_id > 0 and starter.protocol_action_for("sift","enemy_row","gear:1").is_empty(),
+		"対応品を手に入れても未採用なら列を設定できない")
+	starter.grant("row_fixture","sift")
+	var row_action: String = starter.protocol_action_for("sift","enemy_row","gear:1")
+	_expect(not row_action.is_empty() and starter.set_line("sift",0,"enemy_row",row_action)
+		and not starter.set_line("sift",0,"enemy_column",row_action),"採用した列の向きに合う条件だけ使える")

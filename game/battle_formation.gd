@@ -1,5 +1,5 @@
 extends RefCounted
-## 戦闘の表示専用の位置と占有範囲を決める。戦闘判定の行番号とは独立している。
+## 戦闘で表示し、列攻撃でも参照する位置と占有範囲を決める。単体の射程に使う隊列順とは独立している。
 
 const ALLY_SIZE := Vector2i(3,6)
 const ENEMY_SIZE := Vector2i(8,6)
