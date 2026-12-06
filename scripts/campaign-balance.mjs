@@ -171,6 +171,7 @@ function phaseStats(source, archives, tuning, steps, path) {
   const normalChance = number(phase.chance, `${path}.chance`, 0, 1);
   const patrolChance = number(phase.patrol_chance ?? 0, `${path}.patrol_chance`, 0, 1);
   const enemyScale = number(phase.enemy_scale ?? 1, `${path}.enemy_scale`, Number.MIN_VALUE);
+  const enemyAttackBonus = number(phase.enemy_attack_bonus ?? 0, `${path}.enemy_attack_bonus`, 0, 10000, true);
   const groups = list(phase.groups, `${path}.groups`, normalChance > 0 ? 1 : 0)
     .map((group, index) => refs(group, tuning.enemies, `${path}.groups[${index}]`, 1));
   const patrolGroup = refs(phase.patrol_group ?? [], tuning.enemies, `${path}.patrol_group`, patrolChance > 0 ? 1 : 0);
@@ -186,7 +187,7 @@ function phaseStats(source, archives, tuning, steps, path) {
   const compute = phaseCompute(phase.compute, tuning.compute, `${path}.compute`);
   const computePerDefeated = compute.enemy_amount * compute.enemy_drop_percent / 100;
   return {
-    enemyScale, normalChance, patrolChanceAfterMiss: patrolChance, patrolPerStep, encounterPerStep,
+    enemyScale, enemyAttackBonus, normalChance, patrolChanceAfterMiss: patrolChance, patrolPerStep, encounterPerStep,
     regularGroups: groups,
     patrolGroup,
     dropPool,
@@ -227,6 +228,14 @@ export function inspectCampaign(tuning, campaign, { steps = 100 } = {}) {
     characters: { ...object(tuning.characters, 'tuning.characters'), ...object(config.new_units ?? {}, 'campaign.new_units') },
     items: { ...object(tuning.items, 'tuning.items'), ...object(config.new_items ?? {}, 'campaign.new_items') },
   });
+  if (config.early_progression !== undefined) {
+    const early = object(config.early_progression, 'campaign.early_progression');
+    const levels = list(early.xp_before_10, 'campaign.early_progression.xp_before_10', settings.cap - 1);
+    if (levels.length !== settings.cap - 1) fail('campaign.early_progression.xp_before_10', '序盤のレベル数と一致させる');
+    settings.thresholds = levels.map((value, index) =>
+      number(value, `campaign.early_progression.xp_before_10[${index}]`, 1, 10000, true));
+    settings.win = number(early.legacy_xp_per_win, 'campaign.early_progression.legacy_xp_per_win', 1, 10000, true);
+  }
   const entries = list(config.blocks, 'campaign.blocks', 4);
   if (entries.length !== 4) fail('campaign.blocks', '4件が必要');
   let previousCap = settings.cap;

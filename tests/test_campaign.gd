@@ -43,6 +43,8 @@ func _run() -> void:
 	_check_developer_energy(config)
 	_check_freight_passage(config)
 	_check_level_and_rematches(_deterministic_config(config))
+	_check_regional_pressure(config)
+	_check_reference_xp(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
 	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
@@ -761,8 +763,50 @@ func _check_block_sweep(config: Dictionary, block: int) -> void:
 		if game.combat == null:
 			break
 		game.step_battle()
-	_expect(game.summary.get("result") == "win" and game.stats("sift").level == cap and game.stats("sift").xp_next == 0,
-		"専用戦を一通り攻略すれば区画上限まで届く: %d" % block)
+	_expect(game.summary.get("result") == "win" and game.stats("sift").level == cap-3 and game.stats("sift").xp_next > 0,
+		"専用戦を一通り攻略しても追加育成を残す: %d" % block)
+
+
+# REQ-051-S04
+func _check_regional_pressure(config: Dictionary) -> void:
+	var points := [Vector2i(3,1),Vector2i(58,8),Vector2i(76,58),Vector2i(24,76)]
+	var previous := 0
+	for index in points.size():
+		var game := Session.new(config,7419)
+		game.position = points[index]
+		game.campaign_stage = index
+		var region := game.region_at(game.position)
+		var bonus := int(region.get("enemy_attack_bonus",0))
+		var base := Combat.enemy_stats(config.enemies.warden,{},region.get("enemy_scale",1.0),true)
+		_expect(game.start_battle(["warden"],false) and game.combat.enemies[0].attack == base.attack+bonus
+			and game.combat.enemies[0].max_hp == base.hp and game.combat.enemies[0].armor == base.armor,
+			"通常敵の火力だけに地域の攻撃加算を適用する: %d" % (index+1))
+		_expect(bonus == 0 if index == 0 else bonus > previous,"第2〜4ブロックで火力補正を段階的に増やす")
+		previous = bonus
+
+
+# REQ-051-S01
+# REQ-051-S05
+func _check_reference_xp(config: Dictionary) -> void:
+	var game := Session.new(config,7419)
+	var field_wins := [20,26,20,20]
+	var total := 0
+	for index in field_wins.size():
+		var ordinal := index+1
+		game._furthest_block = ordinal
+		var normal := int(config.campaign.blocks[index].normal.xp_per_win)
+		total += field_wins[index]*normal
+		for site: Dictionary in config.campaign.sites:
+			if game.sector_number(_point(site.at)) == ordinal:
+				total += normal+int(site.xp_bonus)
+		if ordinal < 4:
+			var target := int(config.campaign.blocks[index].level_cap)-3
+			_expect(total >= game._xp_to_level("sift",target) and total < game._xp_to_level("sift",target+1),
+				"通常戦の基準回数と全専用戦では上限の3レベル手前に届く: %d" % ordinal)
+	_expect(total < game._xp_to_level("sift",50),"解除前の報酬だけでは上限50に届かない基準を維持する")
+	for row: Dictionary in config.campaign.rematch_index.values():
+		total += int(row.xp_bonus)
+	_expect(total >= game._xp_to_level("sift",50),"旧区画の再戦を加えた4区画攻略で上限50に届く")
 
 
 # REQ-054-S02, REQ-054-S03, REQ-054-S04, REQ-054-S05

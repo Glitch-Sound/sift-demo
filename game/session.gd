@@ -1285,7 +1285,10 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
 	var opponents: Array = []
-	var scale := float(site.get("enemy_scale",region_at(position).get("enemy_scale",1.0)))
+	var region := region_at(position)
+	var scale := float(site.get("enemy_scale",region.get("enemy_scale",1.0)))
+	# 道中の脅威だけを上げ、敵のHPと防御や既存の専用戦の閾値に波及させない。
+	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if site.is_empty() and not is_guard else 0
 	for index in group.size():
 		var key: String = group[index]
 		var def: Dictionary = data.enemies[key]
@@ -1303,7 +1306,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":values.attack,"armor":values.armor,"speed":values.speed,
+			"attack":int(values.attack)+attack_bonus,"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),
@@ -1495,7 +1498,8 @@ func _xp_needed(level: int) -> int:
 		return 0
 	if level >= base_cap:
 		return int(data.campaign.xp_after_10[level-base_cap])
-	return int(data.progression.xp_by_level[level-1])
+	var early: Array = data.get("campaign",{}).get("early_progression",{}).get("xp_before_10",data.progression.xp_by_level)
+	return int(early[level-1])
 
 func _sweep_target(site: Dictionary) -> int:
 	if not data.has("campaign") or site.get("kind") not in ["relay","optional"]:
@@ -1507,7 +1511,7 @@ func _sweep_target(site: Dictionary) -> int:
 		var point := Vector2i(int(candidate.at[0]),int(candidate.at[1]))
 		if sector_number(point) == block and point != position and not _cleared_sites.has(point):
 			return 0
-	return int(data.campaign.blocks[block-1].level_cap)
+	return int(data.campaign.blocks[block-1].level_cap)-int(data.campaign.early_progression.sweep_gap)
 
 func _xp_to_level(unit: String, target: int) -> int:
 	var need := -int(_experience[unit])
@@ -1524,7 +1528,8 @@ func _award_victory(battle: Combat, site: Dictionary) -> Dictionary:
 		var key: String = actor.key
 		if _xp_needed(_levels[key]) == 0:
 			continue
-		var normal := int(region_at(position).get("xp_per_win",data.progression.xp_per_win))
+		var default_xp := int(data.get("campaign",{}).get("early_progression",{}).get("legacy_xp_per_win",data.progression.xp_per_win))
+		var normal := int(region_at(position).get("xp_per_win",default_xp))
 		var amount := maxi(normal+int(site.get("xp_bonus",0)),_xp_to_level(key,target))
 		awards[key] = {"name":actor.name,"xp":amount}
 		var before := stats(key)

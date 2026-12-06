@@ -42,6 +42,13 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			if data[pair[1]].has(key):
 				return _error("追加定義の名前が重複: " + String(key))
 			data[pair[1]][key] = section[key]
+	var early: Variant = config.get("early_progression")
+	if not early is Dictionary or not early.get("xp_before_10") is Array \
+			or early.xp_before_10.size() != int(base.progression.level_cap)-1 \
+			or early.xp_before_10.any(func(value): return not _int_between(value,1,10000)) \
+			or not _int_between(early.get("legacy_xp_per_win"),1,10000) \
+			or not _int_between(early.get("sweep_gap"),1,int(base.progression.level_cap)-1):
+		return _error("本編序盤の経験値、報酬と区画攻略の到達目安を指定する")
 	var weapon_issue := _compose_weapons(data,config.get("weapon_families"),config.get("weapon_capacity_basis"))
 	if not weapon_issue.is_empty():
 		return _error(weapon_issue)
@@ -522,6 +529,8 @@ static func _profile_error(profile: Variant, data: Dictionary) -> String:
 			return "遭遇グループに不明な敵がいる"
 	if profile.has("patrol_group") and (not _group_fits(profile.patrol_group,data.enemies) or not _decimal_between(profile.get("patrol_chance"),0.0,1.0)):
 		return "巡回機の編成または確率が不正"
+	if not _int_between(profile.get("enemy_attack_bonus",0),0,ENEMY_STAT_INPUT_MAX):
+		return "地域の敵攻撃補正は正数または0"
 	for key in ["xp_per_win","move_cost"]:
 		if profile.has(key) and not _int_between(profile[key],1,999):
 			return "経験値と移動費には正の整数が必要"
