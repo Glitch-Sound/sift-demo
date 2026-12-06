@@ -1,4 +1,8 @@
 {
+  "照準継ぎ板": "Sight Link",
+  "精度合わせ核": "Calibration Core",
+  "旧検査器の補正回路で武器の成功率を上げる": "A salvaged inspection circuit improves weapon reliability",
+  "複数の基準信号を重ね武器のぶれを抑える": "Layered reference signals steady the weapon",
   "正面からの削り合いは不利": "A head-on war of attrition puts you at a disadvantage",
   "中継ノード 01": "Relay Node 01",
   "修復ノード": "Repair Node",

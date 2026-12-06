@@ -23,6 +23,7 @@ const MODULE_FAMILIES := {
 	"repair_code":"修復コード",
 	"cleanse":"状態解除",
 	"amplifier":"増幅器",
+	"stabilizer":"照準補正",
 	"interference":"干渉器",
 	"unclassified":"未分類",
 }

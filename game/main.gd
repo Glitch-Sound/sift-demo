@@ -58,6 +58,7 @@ const MODULE_FAMILY_NOTES := {
 	"armor_cyber":"電脳干渉に備える遮断材の装甲",
 	"armor":"被ダメージを抑え、特定の属性や状態に備える",
 	"drive":"駆動系を調整し、ユニットの性能を補う",
+	"stabilizer":"容量とギア枠を使い、武器の成功率を上げる",
 	"reinforcement":"ユニットが耐えられるダメージを増やす",
 	"power":"探索に使えるエネルギーを増やす",
 	"control_memory":"プロトコルやトリガーの設定枠を増やす",
@@ -2551,6 +2552,8 @@ func _module_kind(item: Dictionary) -> String:
 		return DemoLocale.text("武器")
 	if item.kind == "gear" and item.stat == "armor":
 		return DemoLocale.text("防具")
+	if item.kind == "gear" and item.stat == "accuracy":
+		return DemoLocale.text("サポート")
 	return DemoLocale.text("サポート") if item.has("support") else KIND[item.kind]
 
 func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
@@ -2578,6 +2581,8 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 	if item.kind == "maintenance":
 		return DemoLocale.text("最大量 %s") % _effect_value("%+d" % Capacity.energy_cell_bonus(game.data,item),"value",highlighted)
 	var value := _effect_value("+%d" % int(item.value),"value",highlighted)
+	if item.stat == "accuracy":
+		return DemoLocale.text("武器成功率 %spt") % value
 	if item.kind == "gear":
 		if item.stat == "power":
 			return DemoLocale.text("攻撃 %s · 効果 %s") % [value,_weapon_effect_value(item,highlighted)]
@@ -3224,7 +3229,10 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 		var stats := game.stats(owner_key)
 		var control: Dictionary = game.data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 		if item.stat == "power":
-			effect.tooltip_text += DemoLocale.text("\n成功率: %d%%") % game.weapon_rate(item)
+			var base_rate := game.weapon_rate(item)
+			effect.tooltip_text += DemoLocale.text("\n成功率: %d%%") % base_rate
+			if int(stats.accuracy) > 0:
+				effect.tooltip_text += DemoLocale.text("\n照準補正込み: %d%%") % mini(100,base_rate+int(stats.accuracy))
 			if not str(item.get("effect","")).is_empty():
 				effect.tooltip_text += DemoLocale.text("\n%sの追加効果発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):

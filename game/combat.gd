@@ -17,6 +17,7 @@ const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
 const UNIT_STAT_MAX := 100
+const WEAPON_ACCURACY_BONUS_MAX := 15
 const DEFAULT_CYB_RULES := {"status_base":78,"support_base":80,"effect_gain":22,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05}
 const UNIT_STAT_KEYS := ["hp","attack","armor","speed","cyb"]
 
@@ -690,6 +691,8 @@ func _action_chance(actor: Dictionary, target: Dictionary, effect: Dictionary) -
 	elif effect.effect != "cleanse":
 		var key: String = effect.get("rate_key",effect.effect)
 		base = int(effect.rate) if effect.has("rate") else int(data.reliability[key])
+		if key == "weapon":
+			base += mini(_stat(actor,"accuracy"),WEAPON_ACCURACY_BONUS_MAX)
 	var exposed := _status_total(target,"delay",true) if actor.team != target.team else 0.0
 	var bonus := 8 if _switch_bonus(actor,effect) else 0
 	if effect.get("trigger_action",false) and _has_passive(actor,"sync_chance"):

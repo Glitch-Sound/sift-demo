@@ -1211,6 +1211,13 @@ func _check_armor_support_catalog() -> void:
 	_expect(list.get_child_count() == 6 and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2",
 		"状態別の専用品と汎用品を並べ、実際のトリガー消費を表示する")
 	await _capture("catalog-cleanse")
+	(screen.find_child("ModuleCategory_stabilizer",true,false) as Button).pressed.emit()
+	await _frames()
+	row = list.get_node("CollectionItem_focus_core")
+	_expect(list.get_child_count() == 3 and row.find_child("CatalogEffect",true,false).text == "武器成功率 +15pt"
+		and row.find_child("CatalogCost",true,false).text == "9",
+		"照準補正の成功率補正と容量を比較できる")
+	await _capture("catalog-stabilizer")
 
 
 # REQ-058-S03

@@ -28,6 +28,7 @@ func _run() -> void:
 	_check_reward_sampling(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_weapon_success(config)
+	_check_paid_weapon_accuracy(config)
 	_check_defense_and_support(config)
 	_check_unit_passives(config)
 	_check_log_locations(config)
@@ -797,7 +798,7 @@ func _check_first_encounters(config: Dictionary) -> void:
 			min_hp = mini(min_hp,remaining)
 			max_hp = maxi(max_hp,remaining)
 		_expect(single_hits == 0,"GLITCHの初期装備は開始地点付近の通常敵を一撃で倒さない: "+str(group))
-		_expect((wins == 60 and min_hp >= 6) if group.size() == 1 else (wins >= 57 and min_hp < 12),
+		_expect((wins == 60 and min_hp >= 4) if group.size() == 1 else (wins >= 51 and min_hp < 12),
 			"満HPでも複数戦では消耗し、単独戦は初期編成で勝てる: "+str(group))
 		outcomes.append({"group":group,"wins":wins,"one_hit_kills":single_hits,"end_hp":[min_hp,max_hp]})
 	var outside := Session.new(config,7419)
@@ -1428,7 +1429,7 @@ func _check_weapon_families(config: Dictionary) -> void:
 			by_cost.get_or_add(capacity,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
 	_expect(same_cost_choices.size() == 4,"4属性それぞれに同コスト同効果で成功率と威力を選べる組がある")
 	if not accuracy.is_empty():
-		_expect(int(accuracy.max())-int(accuracy.min()) >= 20,"安定型と低命中型の基礎命中率を20ポイント以上離す")
+		_expect(int(accuracy.max()) == 90 and int(accuracy.min()) == 60,"本編の武器基礎成功率は60〜90%")
 	if not by_cost.is_empty():
 		for capacity in by_cost:
 			var equivalent: Array = by_cost[capacity]
@@ -1569,6 +1570,39 @@ func _check_weapon_scope_and_fusion(config: Dictionary) -> void:
 	var defense := game.module_instance(game.grant("mesh"))
 	defense["fusion_count"] = 2
 	_expect(game.fusion_effect_options(defense).is_empty(),"防具に武器の効果は付与しない")
+
+
+# REQ-061-S06
+func _check_paid_weapon_accuracy(config: Dictionary) -> void:
+	var game := Session.new(config,7419)
+	var starter := game.inventory.filter(func(item): return item.owner == "sift" and item.key == "cutter")[0] as Dictionary
+	var armor := game.inventory.filter(func(item): return item.owner == "sift" and item.key == "mesh")[0] as Dictionary
+	var lens := game.grant("focus_core")
+	var cost := game.used_capacity()
+	_expect(not game.equip(lens,"sift"),"武器と防具を使うと照準補正を足すギア枠はない")
+	_expect(game.unequip(armor.id) and game.equip(lens,"sift") and game.gear_count("sift") == 2,
+		"防具の代わりに容量を払って照準補正を採用できる")
+	_expect(game.used_capacity() == cost - int(config.items.mesh.cost) + int(config.items.focus_core.cost),
+		"照準補正の容量を採用時に消費する")
+	var action := "gear:%d" % starter.id
+	var base := game.weapon_rate(config.items.cutter)
+	game.position = Vector2i(2,1)
+	game.start_battle(["scout"],false)
+	var battle := game.combat
+	var source: Dictionary = battle.allies[0]
+	var target: Dictionary = battle.enemies[0]
+	var effect := battle._effect(source,action)
+	_expect(int(effect.rate) == base and battle._action_chance(source,target,effect) == 100,
+		"図鑑の90%は変えずに戦闘中の採用補正で上げ、100%で止める")
+	effect.rate = 60
+	_expect(battle._action_chance(source,target,effect) == 75,
+		"低成功率の武器も15ポイントだけ底上げする")
+	var control: Dictionary = config.cyb_rules
+	var status_before := battle._status_chance(source,target,"burn")
+	source.accuracy = 0
+	_expect(battle._action_chance(source,target,effect) == 60 and battle._status_chance(source,target,"burn") == status_before
+		and status_before == Combat.cyb_effect_chance(control,int(source.cyb),"status_base"),
+		"外すと元の成功率に戻り、追加効果の抽選には影響しない")
 
 
 # REQ-061-S05

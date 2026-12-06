@@ -192,6 +192,7 @@ class Route extends Expedition:
 		if not armor.is_empty() and armor[0].owner != "patch":
 			if (not armor[0].owner.is_empty() and not game.unequip(armor[0].id)) or not game.equip(armor[0].id,"patch"):
 				return _fail("対策防具を採用できない")
+		_improve_focus()
 		return true
 
 	func _adjacent_floor() -> Vector2i:
@@ -462,7 +463,7 @@ class Route extends Expedition:
 
 	func _relay_pick(key: String) -> bool:
 		var item: Dictionary = game.data.items[key]
-		return item.has("weapon") or item.has("armor_attribute")
+		return item.has("weapon") or item.has("armor_attribute") or item.get("stat","") == "accuracy"
 
 	func _weapon(key: String, owner: String, line: int) -> void:
 		if not fit_relay:
@@ -501,6 +502,15 @@ class Route extends Expedition:
 				game.set_line(member,0,"weapon_weak",counter)
 				return
 
+	func _improve_focus() -> void:
+		if not fit_relay or not game.can_edit("gear") or game.stats("pulse").gear_attacks.is_empty():
+			return
+		if int(game.stats("pulse").accuracy) > 0:
+			return
+		for key in ["focus_core","focus_lens"]:
+			if _equip(key,"pulse") > 0:
+				return
+
 	func _improve_equipment() -> void:
 		if game.active.size() != 3:
 			return
@@ -521,6 +531,7 @@ class Route extends Expedition:
 		if fit_relay and game.campaign_stage >= 1 and game.can_edit("gear"):
 			_add_field_counter("sift","bullet")
 			_add_field_counter("pulse","cyber")
+			_improve_focus()
 
 	func _remove_redundant_weapon(member: String) -> void:
 		var weapons: Array = game.inventory.filter(func(item): return item.owner == member and game.data.items[item.key].kind == "gear" and game.data.items[item.key].stat == "power")

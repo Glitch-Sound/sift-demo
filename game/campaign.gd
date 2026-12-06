@@ -717,7 +717,7 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 		var entry: Variant = families[key]
 		if not entry is Dictionary or not entry.get("label") is String or String(entry.label).is_empty() or labels.has(entry.label) \
 				or not Modules.ATTRIBUTES.has(entry.get("attribute")) or entry.get("pattern") not in ["","row","column"] \
-				or not _int_between(entry.get("hits"),1,3) or not _int_between(entry.get("rate"),0,100) \
+				or not _int_between(entry.get("hits"),1,3) or not _int_between(entry.get("rate"),60,90) \
 				or not entry.get("variants") is Array or entry.variants.size() != 10 \
 				or not entry.get("fusion_effects") is Array or entry.fusion_effects.is_empty() \
 				or not entry.fusion_effects.all(func(effect): return Modules.EFFECTS.has(effect)):
@@ -732,7 +732,7 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			var variant: Variant = entry.variants[index]
 			if not variant is Dictionary or not variant.get("key") is String or String(variant.key).is_empty() \
 					or registered.has(variant.key) or not _int_between(variant.get("attack"),1,99) \
-					or (variant.has("rate") and not _int_between(variant.rate,0,100)) \
+					or (variant.has("rate") and not _int_between(variant.rate,60,90)) \
 					or (variant.get("effect") != "" and not Modules.EFFECTS.has(variant.get("effect"))):
 				return Locale.text("分類ごとに10点の武器の名称、攻撃と効果を指定する: ") + key
 			if data.items.has(variant.key) and not data.items[variant.key].has("weapon"):

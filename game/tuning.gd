@@ -281,7 +281,7 @@ static func _validate(data: Dictionary) -> String:
 				return Locale.text("感染と遅延の追加補正と上限を確認する")
 	if not _integer(data.get("protocol_unlock_interval",2),1):
 		return Locale.text("プロトコルの取得間隔は正の勝利数とする")
-	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb"],"stat":["hp","attack","armor","speed","cyb"],
+	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb","accuracy"],"stat":["hp","attack","armor","speed","cyb"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
 		if not item is Dictionary or not item.get("name") is String or not _integer(item.get("cost"), 1):
@@ -309,6 +309,8 @@ static func _validate(data: Dictionary) -> String:
 				return Locale.text("サポートの対象能力、期間と効果量を確認する")
 		elif kind == "skill" and not data.skills.has(item.get("value")):
 			return Locale.text("モジュールスキルの参照先がない")
+		if item.stat == "accuracy" and (not _integer(item.get("value"),1) or int(item.value) > 15):
+			return Locale.text("武器成功率補正は1から15までにする")
 		if kind != "skill" and not _integer(item.get("value"), 1):
 			return Locale.text("モジュールの効果は正の整数にする")
 	for key in data.characters:

@@ -554,7 +554,7 @@ func stats(character: String) -> Dictionary:
 	var level := int(_levels.get(character,1))
 	var values := {"name":definition.name,"level":level,"xp":int(_experience.get(character,0)),
 		"xp_next":_xp_needed(level),"gear_attacks":{},"weapon_profiles":{},"support_actions":{},"skill_power_bonus":{},"armor_attribute":"","resistances":[],
-		"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
+		"accuracy":0,"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
 	for stat in Combat.UNIT_STAT_KEYS:
 		values[stat] = Combat.grown_unit_stat(definition,stat,level)
 	if not definition.skill.is_empty():
@@ -601,6 +601,7 @@ func stats(character: String) -> Dictionary:
 				values[item.stat] += int(item.value)
 	for stat: String in Combat.UNIT_STAT_KEYS:
 		values[stat] = mini(int(values[stat]),Combat.UNIT_STAT_MAX)
+	values.accuracy = mini(int(values.accuracy),Combat.WEAPON_ACCURACY_BONUS_MAX)
 	values["trigger_only_skills"] = values.skills.filter(func(key): return data.skills[key].effect == "cleanse")
 	return values
 
@@ -690,6 +691,8 @@ func preferred_fusion_material(parent: Dictionary) -> Dictionary:
 
 ## 親の次の合成費用を返す。設定がないか上限なら0を返す。
 func fusion_cost(parent: Dictionary) -> int:
+	if parent.get("key") == "focus_core":
+		return 0
 	var costs: Array = data.get("fusion",{}).get("energy_costs",[])
 	var count := int(parent.get("fusion_count",0))
 	return int(costs[count]) if count < costs.size() else 0
@@ -1283,7 +1286,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"passives":_unit_passive_ids(character),"lines":_combat_protocols(character),"triggers":triggers[character],
-			"cyb":values.cyb,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
+			"cyb":values.cyb,"accuracy":values.accuracy,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
 			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
 	var opponents: Array = []

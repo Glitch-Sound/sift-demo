@@ -67,7 +67,10 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool) -> i
 			game._levels[member] = level
 			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 else ["phase_lance","coil","phase_lance"]
 			var weapon := game.grant(weapons[index] if matched else "cutter",member)
-			game.grant("reinforced_mesh" if matched else ("clock" if int(site.stage) == 5 and member == "sift" else "mesh"),member)
+			var second := "reinforced_mesh" if matched else ("clock" if int(site.stage) == 5 and member == "sift" else "mesh")
+			if matched and index == 2 and int(site.stage) in [2,3,4]:
+				second = "focus_core"
+			game.grant(second,member)
 			if matched and int(site.stage) == 5 and member == "sift":
 				game.grant("force",member)
 			if matched and index != 1:
