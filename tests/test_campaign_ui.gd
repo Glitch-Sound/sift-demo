@@ -25,7 +25,6 @@ func _run() -> void:
 		return
 	var game := screen.game
 	_check_failed_support_log()
-	await _check_protocol_options()
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
@@ -36,6 +35,7 @@ func _run() -> void:
 	await _check_field_log_ui()
 	await _check_collection_menu()
 	await _check_collection_preview()
+	await _check_protocol_options()
 	await _check_unit_catalog()
 	await _check_collection_history()
 	await _check_module_catalog()
@@ -126,39 +126,88 @@ func _check_failed_support_log() -> void:
 	_expect(result != null and result.text == "失敗","サポートの不発も効果量のない失敗として表示する")
 	container.queue_free()
 
-# REQ-012-S04 / REQ-012-S05
+# REQ-012-S04 / REQ-012-S05 / REQ-012-S06 / REQ-012-S07
 func _check_protocol_options() -> void:
 	var test := VBoxContainer.new()
 	screen.add_child(test)
 	var game := screen.game
+	var member := screen._member
+	screen._member = "sift"
+	var original: Array = game.protocols.sift.duplicate(true)
 	var actions := game.available_actions("sift")
 	screen._protocol_row(test,0,{"target":"low","action":"heal"},1,actions,actions)
-	var targets := test.find_child("Target_0",true,false) as OptionButton
-	var threshold := test.find_child("Threshold_0",true,false) as OptionButton
-	if _expect(targets != null and threshold != null,"HP条件と割合を別の欄で選べる"):
-		var enabled := []
-		for index in targets.item_count:
-			if not targets.is_item_disabled(index):
-				enabled.append(targets.get_item_text(index))
-		_expect(enabled == ["最も近い敵","HP 50% 未満の味方","自身"] and targets.item_count == 3 and threshold.item_count == 10 and threshold.get_item_text(threshold.selected) == "50%",
-			"最初の有効な対象は3種類のみ、未取得は表示しない")
+	var category := test.find_child("TargetCategory_0",true,false) as Button
+	var target := test.find_child("Target_0",true,false) as Button
+	var threshold := test.find_child("Threshold_0",true,false) as Button
+	if not _expect(category != null and target != null and threshold != null,"分類、条件とHP割合を分ける"):
+		screen._member = member
+		test.queue_free()
+		return
+	category.pressed.emit()
+	await _frames()
+	var scroll := screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	_expect(scroll.get_child(0).get_child_count() == 3,"開始時の分類には取得済みの条件だけを含める")
+	(screen.find_child("CloseProtocolPicker",true,false) as Button).pressed.emit()
+	target.pressed.emit()
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	_expect(scroll.get_child(0).get_child_count() == 1,"HPの分類にほかの分類の条件を混ぜない")
+	(screen.find_child("CloseProtocolPicker",true,false) as Button).pressed.emit()
+	threshold.pressed.emit()
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	_expect(scroll.get_child(0).get_child_count() == 10 and game.protocols.sift == original,"10段階を表示し、開閉だけでは設定しない")
+	(screen.find_child("CloseProtocolPicker",true,false) as Button).pressed.emit()
 	test.queue_free()
 	await _frames()
+
 	game.developer.show_collections = true
 	var preview := VBoxContainer.new()
 	screen.add_child(preview)
 	screen._protocol_row(preview,0,{"target":"enemy_row","action":"gear:1"},1,actions,actions)
-	targets = preview.find_child("Target_0",true,false) as OptionButton
-	if _expect(targets != null and targets.item_count == game.collection_entries("protocols").size(),
-			"管理者の編成に全条件が並ぶ"):
-		var disabled := false
-		for index in targets.item_count:
-			disabled = disabled or targets.is_item_disabled(index)
-		_expect(not disabled and targets.get_item_text(targets.selected) == "横に並んだ敵",
-			"対応モジュールがない未取得条件も管理者の編成で選べる")
+	(preview.find_child("Target_0",true,false) as Button).pressed.emit()
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	var row_item := scroll.get_child(0).find_child("PickerChoice_4",true,false) as Button
+	_expect(row_item != null and not row_item.disabled and row_item.text == "横に並んだ敵","管理者は未取得の列攻撃も選べる")
+	(screen.find_child("CloseProtocolPicker",true,false) as Button).pressed.emit()
+	(preview.find_child("TargetCategory_0",true,false) as Button).pressed.emit()
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	for option: Button in scroll.get_child(0).get_children():
+		if option.get_meta("picker_value") == "enemy_parameters":
+			option.pressed.emit()
+			break
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	if _expect(scroll != null and scroll.get_child(0).get_child_count() == 10,"選んだ敵のパラメータ10件だけを出す"):
+		var point := scroll.get_global_rect().get_center()
+		_picker_touch_event(point,true)
+		var drag := InputEventScreenDrag.new()
+		drag.position = point-Vector2(0,600)
+		root.push_input(drag,true)
+		_picker_touch_event(drag.position,false)
+		await _frames()
+		_expect(scroll.scroll_vertical > 0 and game.protocols.sift == original,"指で移動し、ドラッグでは選択しない")
+		var last := scroll.get_child(0).get_child(9) as Button
+		var final_point := last.get_global_rect().get_center()
+		if _expect(scroll.get_global_rect().has_point(final_point),"スクロールで最後の条件まで見える"):
+			_picker_touch_event(final_point,true)
+			_picker_touch_event(final_point,false)
+			await _frames()
+			_expect(game.protocols.sift[0].target == "enemy_cyb_min","スクロール後にタップした候補だけを確定する")
+	game.protocols.sift = original
+	screen._member = member
 	game.developer.show_collections = false
 	preview.queue_free()
+	screen._render()
 	await _frames()
+
+func _picker_touch_event(point: Vector2, pressed: bool) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = point
+	touch.pressed = pressed
+	root.push_input(touch,true)
 
 # REQ-048-S02
 func _check_story() -> void:

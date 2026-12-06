@@ -492,7 +492,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		elif key == "loadout":
 			_expect(copy.text == "左でユニットを選ぶ\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる","稼働開始・待機・装備・例外のスキルと配置の操作条件を区別する")
 		elif key == "tactical":
-			_expect(copy.text == "対象と行動を設定し、プロトコルは上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ","設定内容の編集と枠の変更を区別する")
+			_expect(copy.text == "分類と条件で対象を選び、行は上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ","設定内容の編集と枠の変更を区別する")
 		elif key == "nodes":
 			_expect(copy.text == "確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる","未接続で行う現地接続と接続済みで行う操作を区別する")
 		_expect(not copy.text.contains("。"),"コーチマークに句点を付けない: " + key)
@@ -1501,19 +1501,19 @@ func _check_new_weapon_tactical() -> void:
 	await _click("Remove_1")
 	await _click("LinesTab")
 	var label := "攻撃：散弾投射器 #%02d" % id
-	var menu := screen.find_child("Action_0",true,false) as OptionButton
+	var menu := screen.find_child("Action_0",true,false) as Button
 	if not _expect(menu != null,"タクティカルに行動の選択欄がある"):
 		return
-	for index in menu.item_count:
-		_expect(menu.get_item_text(index) != label,"予備の武器は選択肢に出さない")
+	for index in menu.get_meta("option_labels").size():
+		_expect(_option_label(menu,index) != label,"予備の武器は選択肢に出さない")
 	await _click("PartsTab")
 	await _click("Equip_%d" % id)
 	await _click("LinesTab")
 	_expect(_label("AttackSetupHint").contains(label),"採用直後は対象と武器を案内する")
-	var option := screen.find_child("Action_0",true,false) as OptionButton
+	var option := screen.find_child("Action_0",true,false) as Button
 	var choice := -1
-	for index in option.item_count:
-		if option.get_item_text(index) == label and not option.is_item_disabled(index):
+	for index in option.get_meta("option_labels").size():
+		if _option_label(option,index) == label and not (option.get_meta("option_disabled") == index):
 			choice = index
 	if _expect(choice >= 0,"採用した武器を攻撃として選べる"):
 		await _select("Action_0",choice)
@@ -1537,10 +1537,10 @@ func _check_unconnected_recruit_weapon() -> void:
 			and blade.size() == 1 and game.inventory[0].owner == "sift",
 			"ノード未接続かつ待機中でもPATCHとTRACEはそれぞれ切断ブレードを採用済み"):
 		return
-	var option := screen.find_child("Action_0",true,false) as OptionButton
+	var option := screen.find_child("Action_0",true,false) as Button
 	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
-	if not _expect(option != null and choice >= 0 and option.selected == choice and not option.is_item_disabled(choice)
-			and option.get_item_text(choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
+	if not _expect(option != null and choice >= 0 and option.get_meta("option_labels").find(option.text) == choice and not (option.get_meta("option_disabled") == choice)
+			and _option_label(option,choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
 			"初期プロトコルの武器が接続と稼働の前から選択されている"):
 		return
 	# 将来の装備構成と同じように、ここでは加入済みのユニットに2本目を持たせる。
@@ -1551,11 +1551,11 @@ func _check_unconnected_recruit_weapon() -> void:
 	var weapon_names := ["攻撃：切断ブレード #%02d" % blade[0].id,"攻撃：散弾投射器 #%02d" % second]
 	var actions := ["gear:%d" % blade[0].id,"gear:%d" % second]
 	for index in actions.size():
-		option = screen.find_child("Action_0",true,false) as OptionButton
+		option = screen.find_child("Action_0",true,false) as Button
 		var names: Array = []
-		for candidate in option.item_count:
-			var label := option.get_item_text(candidate)
-			if label.begins_with("攻撃：") and not option.is_item_disabled(candidate):
+		for candidate in option.get_meta("option_labels").size():
+			var label := _option_label(option,candidate)
+			if label.begins_with("攻撃：") and not (option.get_meta("option_disabled") == candidate):
 				names.append(label)
 		_expect(names == weapon_names,"加入直後の武器メニューに本人の採用済み2本だけ表示する")
 		await _select("Action_0",game.available_actions("patch").find(actions[index]))
@@ -1635,11 +1635,11 @@ func _check_recruit_weapons_across_connection() -> void:
 
 func _weapon_labels_in_protocol() -> Array[String]:
 	var names: Array[String] = []
-	var option := screen.find_child("Action_0",true,false) as OptionButton
+	var option := screen.find_child("Action_0",true,false) as Button
 	if option != null:
-		for index in option.item_count:
-			var label := option.get_item_text(index)
-			if label.begins_with("攻撃：") and not option.is_item_disabled(index):
+		for index in option.get_meta("option_labels").size():
+			var label := _option_label(option,index)
+			if label.begins_with("攻撃：") and not (option.get_meta("option_disabled") == index):
 				names.append(label)
 	return names
 
@@ -1648,19 +1648,19 @@ func _check_gear_reference_ui() -> void:
 	await _click("Loadout")
 	await _click("Remove_1")
 	await _click("LinesTab")
-	var attack := screen.find_child("Action_0",true,false) as OptionButton
-	if _expect(attack != null and attack.selected >= 0,"外したギアも行に残す"):
-		_expect(attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01（使用不可）"
-			and attack.is_item_disabled(attack.selected),"別のギアに置き換えず使用不可を示す")
+	var attack := screen.find_child("Action_0",true,false) as Button
+	if _expect(attack != null and attack.get_meta("option_labels").find(attack.text) >= 0,"外したギアも行に残す"):
+		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：切断ブレード #01（使用不可）"
+			and (attack.get_meta("option_disabled") == attack.get_meta("option_labels").find(attack.text)),"別のギアに置き換えず使用不可を示す")
 	_check_visible_controls(["Action_0","CloseLoadout"])
 	await _capture("gear-unavailable-800x540")
 	await _click("PartsTab")
 	await _click("Equip_1")
 	await _click("LinesTab")
-	attack = screen.find_child("Action_0",true,false) as OptionButton
-	if _expect(attack != null and attack.selected >= 0,"同じ個体を再採用すると行を使える"):
-		_expect(attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01"
-			and not attack.is_item_disabled(attack.selected),"選んだ個体での攻撃が復帰する")
+	attack = screen.find_child("Action_0",true,false) as Button
+	if _expect(attack != null and attack.get_meta("option_labels").find(attack.text) >= 0,"同じ個体を再採用すると行を使える"):
+		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：切断ブレード #01"
+			and not (attack.get_meta("option_disabled") == attack.get_meta("option_labels").find(attack.text)),"選んだ個体での攻撃が復帰する")
 	await _click("PartsTab")
 	await _click("CloseLoadout")
 
@@ -1719,8 +1719,8 @@ func _capture_hardware_panels() -> void:
 	_check_visible_controls(["UnitStats","Remove_1","Remove_2","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
-	var attack := screen.find_child("Action_0",true,false) as OptionButton
-	_expect(attack != null and attack.get_item_text(attack.selected) == "攻撃：切断ブレード #01"
+	var attack := screen.find_child("Action_0",true,false) as Button
+	_expect(attack != null and _option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：切断ブレード #01"
 		and game.stats("sift").slots == 4 and game.stats("sift").triggers == 1,
 		"攻撃の個体名と2種類の上限を同時に表示する")
 	_check_visible_controls(["UnitStats","Action_0","CloseLoadout"])
@@ -3186,7 +3186,7 @@ func _check_joining_tactical(key: String) -> void:
 	_expect(screen.get("_member") == key and screen.get("_tab") == "lines" and not screen.game.active.has(key),"手動編成のまま、加入したユニットのタクティカルを開く")
 	_expect(_label("TacticalApplyHint").is_empty() and not _has_text("プロトコルは自分の手番に"),
 		"タクティカルの定型説明を表示しない")
-	_expect(screen.find_child("Action_0",true,false) is OptionButton and screen.find_child("TriggerCount",true,false) == null,
+	_expect(screen.find_child("Action_0",true,false) is Button and screen.find_child("TriggerCount",true,false) == null,
 		"加入後の待機中もプロトコルを表示し、トリガーの設定は解放しない")
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
@@ -3197,10 +3197,10 @@ func _check_joining_tactical(key: String) -> void:
 	var label := "攻撃行が未設定なら「最も近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
 	_expect(_label("AttackSetupHint") == label,"使える攻撃がない場合に固有攻撃を案内する")
 	await _capture("ux-tactical-attack")
-	var choices := screen.find_child("Action_0",true,false) as OptionButton
+	var choices := screen.find_child("Action_0",true,false) as Button
 	var selection := -1
-	for i in choices.item_count:
-		if choices.get_item_text(i) == screen.game.data.skills[skill].name:
+	for i in choices.get_meta("option_labels").size():
+		if _option_label(choices,i) == screen.game.data.skills[skill].name:
 			selection = i
 			break
 	if _expect(selection >= 0,"行動メニューで固有攻撃を選べる"):
@@ -3466,7 +3466,7 @@ func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 	else:
 		await _click(identifier)
 	if not _expect(screen._member == key and screen._tab == "lines"
-		and screen.find_child("Target_0",true,false) is OptionButton,"指定したユニットのプロトコルを直接開く: " + key):
+		and screen.find_child("Target_0",true,false) is Button,"指定したユニットのプロトコルを直接開く: " + key):
 		return
 	_expect((screen.find_child(identifier,true,false) as Button).disabled,"編成ダイアログの背後から再選択できない")
 	_check_visible_controls(["DetailCrest_" + key,"Target_0","CloseLoadout"])
@@ -3740,19 +3740,24 @@ func _check_dialog_footer(identifier: String, control: Control) -> void:
 	_expect(bounds.end.y-rect.end.y <= 28.0 and bounds.end.x-rect.end.x <= 245.0
 		and bounds.encloses(rect),"ダイアログ操作は右下に収まる: "+identifier)
 
+func _option_label(field: Button, index: int) -> String:
+	return str(field.get_meta("option_labels")[index])
+
 func _select(identifier: String, index: int) -> void:
-	var option := screen.find_child(identifier,true,false) as OptionButton
-	if not _expect(option != null,"選択欄 " + identifier):
-		return
-	await _mouse(option.get_global_rect().get_center())
-	var popup := option.get_popup()
-	if not _expect(popup.visible,"選択肢を開く " + identifier):
-		return
-	var panel := popup.get_theme_stylebox("panel")
-	var top := panel.get_margin(SIDE_TOP)
-	var row_height := (popup.size.y - panel.get_minimum_size().y) / popup.item_count
-	var point := Vector2(popup.position) + Vector2(popup.size.x * 0.5, top + row_height * (index + 0.5))
-	await _mouse(point)
+	if identifier.begins_with("Target_"):
+		await _click(identifier.replace("Target_","TargetCategory_"))
+		var family: String = ["enemy_placement","ally_parameters","ally_target"][index]
+		var groups := screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+		if not _expect(groups != null,"分類の一覧を開く"):
+			return
+		for item: Button in groups.get_child(0).get_children():
+			if item.get_meta("picker_value") == family:
+				await _mouse(item.get_global_rect().get_center())
+				break
+		index = 0
+	else:
+		await _click(identifier)
+	await _click("PickerChoice_%d" % index)
 
 func _mouse(point: Vector2) -> void:
 	var motion := InputEventMouseMotion.new()

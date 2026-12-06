@@ -210,6 +210,15 @@ var _logo_textures := {}
 var _startup_error := ""
 var _prologue_open := true
 var _editor_scroll := 0
+var _protocol_picker: Control
+var _protocol_picker_scroll: ScrollContainer
+var _protocol_picker_rows: VBoxContainer
+var _protocol_picker_opener: Button
+var _protocol_picker_touch := -1
+var _protocol_picker_start := Vector2.ZERO
+var _protocol_picker_anchor := 0
+var _protocol_picker_drag := false
+var _protocol_picker_emulated := false
 var _draft_budget := {}
 var _drag_budget := {}
 
@@ -247,6 +256,9 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
+	if _handle_protocol_picker(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _handle_map_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -410,6 +422,7 @@ func _step_battle() -> void:
 	_render()
 
 func _render() -> void:
+	_close_protocol_picker(false)
 	_save_battle_log_position()
 	_map_area = null
 	_map_grid = null
@@ -613,11 +626,11 @@ func _show_coach() -> void:
 			restore = target_names[0] if joined else "PartsTab"
 		else:
 			key = "tactical"
-			message = "対象と行動を設定し、プロトコルは上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ"
+			message = "分類と条件で対象を選び、行は上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ"
 			if game.protocols[_member].is_empty():
 				target_names = ["AddLine"]
 			else:
-				target_names = ["Target_0","Action_0"]
+				target_names = ["TargetCategory_0","Target_0","Action_0"]
 			restore = "LinesTab"
 	elif game.combat != null:
 		if _coach_seen.has("battle"):
@@ -3052,29 +3065,48 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 	var current_key := Targets.key_for(line.target)
 	var targets := Targets.START + Targets.definitions().keys().filter(func(key):
 		return key not in Targets.START and game.protocol_target_visible(key))
+	var groups := {}
+	var group_names := {}
+	var labels := {}
 	var unavailable_targets := []
-	var names := []
 	for key: String in targets:
-		var name := Combat.target_name(key,game.data)
+		var info: Dictionary = Targets.definitions()[key]
+		if not groups.has(info.family):
+			groups[info.family] = []
+			group_names[info.family] = info.group
+		groups[info.family].append(key)
+		var label := Combat.target_name(key,game.data)
 		if game.protocol_action_for(_member,key,line.action).is_empty():
 			unavailable_targets.append(key)
 			var required: String = {"enemy_row":"横列攻撃","enemy_column":"縦列攻撃","ally_down":"蘇生"}.get(key,"")
-			if not required.is_empty():
-				name += "（%sモジュールが必要）" % required
-			else:
-				name += "（対応モジュールなし）"
-		names.append(name)
+			label += "（対応モジュールなし）" if required.is_empty() else "（%sモジュールが必要）" % required
+		labels[key] = label
+	var group_keys := groups.keys()
+	var known := targets.has(current_key)
+	var current_group: String = Targets.definitions()[current_key].family if known else group_keys[0]
+	var choose_target := func(key: String):
+		var choice := game.protocol_action_for(_member,key,line.action)
+		if not choice.is_empty():
+			_act(game.set_line.bind(_member,index,key,choice))
+	var pick_conditions := func(group: String, opener: Button):
+		var members: Array = groups[group]
+		_open_protocol_picker(group_names[group],members,members.map(func(key): return labels[key]),
+			current_key,choose_target,opener,unavailable_targets)
+	var category := _picker_field(row,group_names[current_group] if known else "分類を選ぶ","TargetCategory_%d" % index,0.85)
+	category.pressed.connect(func():
+		_open_protocol_picker("分類を選ぶ",group_keys,group_keys.map(func(key): return group_names[key]),
+			current_group,func(key): pick_conditions.call(key,category),category))
+	var condition := _picker_field(row,Combat.target_name(line.target,game.data) if known else "条件を選ぶ","Target_%d" % index,1.05)
+	condition.pressed.connect(func():
+		if known:
+			pick_conditions.call(current_group,condition)
+		else:
+			category.pressed.emit())
 	var unavailable: String = "" if action_keys.has(line.action) else line.action
 	if not unavailable.is_empty():
 		# 外したギアはその行にだけ残し、ほかの行の候補には追加しない。
 		action_keys = action_keys + [unavailable]
 		action_labels = action_labels + [game.action_name(unavailable,true) + "（使用不可）"]
-	_option(row,targets,names,current_key,
-		func(key):
-			var choice := game.protocol_action_for(_member,key,line.action)
-			if not choice.is_empty():
-				_act(game.set_line.bind(_member,index,key,choice)),
-		"Target_%d" % index,unavailable_targets)
 	if current_key == "low":
 		var thresholds := Targets.THRESHOLDS.map(func(value): return "low:%d" % value)
 		_option(row,thresholds,Targets.THRESHOLDS.map(func(value): return "%d%%" % value),
@@ -3095,23 +3127,123 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 	_button(row,"↓",func(): _act(game.move_line.bind(_member,index,1)),"LineDown_%d" % index).disabled = index == count-1
 	_button(row,"削除",func(): _act(game.remove_line.bind(_member,index)),"DeleteLine_%d" % index)
 
-func _option(parent: Control, keys: Array, names: Array, selected: String, action: Callable, identifier: String, unavailable: Variant = "") -> void:
-	var field := OptionButton.new()
-	field.name = identifier
+func _option(parent: Control, keys: Array, names: Array, selected: String, action: Callable, identifier: String, unavailable := "") -> void:
+	var index := keys.find(selected)
+	var label: String = names[index] if index >= 0 else "選ぶ"
+	var field := _picker_field(parent,label,identifier,0.40 if identifier.begins_with("Threshold_") else 1.25)
+	field.set_meta("option_labels",names)
+	field.set_meta("option_disabled",keys.find(unavailable))
+	var title := "HPの割合を選ぶ" if identifier.begins_with("Threshold_") else "行動を選ぶ"
+	field.pressed.connect(func(): _open_protocol_picker(title,keys,names,selected,action,field,[unavailable]))
+
+func _picker_field(parent: Control, label: String, identifier: String, stretch: float) -> Button:
+	var field := _button(parent,label,Callable(),identifier)
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	field.fit_to_longest_item = false
+	field.size_flags_stretch_ratio = stretch
+	field.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	field.clip_text = true
-	for index in names.size():
-		field.add_item(names[index])
-		field.set_item_disabled(index,keys[index] in unavailable if unavailable is Array else keys[index] == unavailable)
-	var selected_index := keys.find(selected)
-	field.select(selected_index)
-	if selected_index >= 0:
-		field.tooltip_text = names[selected_index]
-	elif identifier.begins_with("Target_"):
-		field.text = "対象を選ぶ"
-	field.item_selected.connect(func(index: int): action.call(keys[index]))
-	parent.add_child(field)
+	field.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	field.tooltip_text = label
+	field.icon = field.get_theme_icon("arrow","OptionButton")
+	field.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return field
+
+func _open_protocol_picker(title: String, keys: Array, names: Array, selected: String,
+		action: Callable, opener: Button, unavailable := []) -> void:
+	_close_protocol_picker(false)
+	var panel := _overlay(510,0,true)
+	var box := panel.get_parent() as PanelContainer
+	var root_screen := _screen
+	_protocol_picker = box.get_parent().get_parent()
+	_protocol_picker.name = "ProtocolPicker"
+	_protocol_picker_opener = opener
+	var resize := func():
+		_fit_overlay(box,Vector2(900,1060) if root_screen.size.x < root_screen.size.y else Vector2(510,396),true)
+	_protocol_picker.resized.connect(resize)
+	resize.call()
+	var heading := _label(panel,title,21,TEXT)
+	heading.name = "ProtocolPickerTitle"
+	_fit_protocol_picker_control(heading,38,90,21,44)
+	_protocol_picker_rows = _scroll(panel)
+	_protocol_picker_scroll = _protocol_picker_rows.get_parent() as ScrollContainer
+	_protocol_picker_scroll.name = "ProtocolPickerScroll"
+	var focus: Button
+	for index in keys.size():
+		var key: String = keys[index]
+		var item := _button(_protocol_picker_rows,names[index],func():
+			_close_protocol_picker()
+			action.call(key),"PickerChoice_%d" % index,ButtonRole.SELECTED if key == selected else ButtonRole.STANDARD)
+		item.set_meta("picker_value",key)
+		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		item.disabled = key in unavailable
+		item.clip_text = true
+		item.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_fit_protocol_picker_control(item,44,122,16,37)
+		if not item.disabled and (focus == null or key == selected):
+			focus = item
+	var close := _button(_dialog_actions(panel),"閉じる",_close_protocol_picker,"CloseProtocolPicker")
+	_fit_protocol_picker_control(close,38,100,16,37)
+	(focus if focus != null else close).grab_focus()
+
+func _fit_protocol_picker_control(control: Control, height: float, tall_height: float, font: int, tall_font: int) -> void:
+	var fit := func():
+		var portrait := _screen.size.x < _screen.size.y
+		control.custom_minimum_size.y = tall_height if portrait else height
+		control.add_theme_font_size_override("font_size",tall_font if portrait else font)
+	_protocol_picker.resized.connect(fit)
+	fit.call()
+
+func _close_protocol_picker(restore_focus := true) -> void:
+	if is_instance_valid(_protocol_picker):
+		_protocol_picker.get_parent().remove_child(_protocol_picker)
+		_protocol_picker.queue_free()
+	_protocol_picker = null
+	_protocol_picker_scroll = null
+	_protocol_picker_rows = null
+	_protocol_picker_touch = -1
+	if restore_focus and is_instance_valid(_protocol_picker_opener):
+		_protocol_picker_opener.grab_focus()
+	_protocol_picker_opener = null
+
+func _handle_protocol_picker(event: InputEvent) -> bool:
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed and _protocol_picker_emulated:
+			_protocol_picker_emulated = false
+			return true
+		if event.pressed and is_instance_valid(_protocol_picker_scroll) and _protocol_picker_scroll.get_global_rect().has_point(event.position):
+			_protocol_picker_emulated = true
+			return true
+	if not is_instance_valid(_protocol_picker):
+		return false
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		_close_protocol_picker()
+		return true
+	var area := _protocol_picker_scroll.get_global_rect()
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled and area.has_point(event.position):
+			if _protocol_picker_touch == -1:
+				_protocol_picker_touch = event.index
+				_protocol_picker_start = event.position
+				_protocol_picker_anchor = _protocol_picker_scroll.scroll_vertical
+				_protocol_picker_drag = false
+			else:
+				_protocol_picker_drag = true
+			return true
+		if event.index == _protocol_picker_touch and not event.pressed:
+			_protocol_picker_touch = -1
+			if not event.canceled and not _protocol_picker_drag and area.has_point(event.position):
+				for item: Button in _protocol_picker_rows.get_children():
+					if not item.disabled and item.get_global_rect().has_point(_protocol_picker_start) and item.get_global_rect().has_point(event.position):
+						item.pressed.emit()
+						break
+			return true
+	elif event is InputEventScreenDrag and event.index == _protocol_picker_touch:
+		var delta: Vector2 = event.position-_protocol_picker_start
+		if _protocol_picker_drag or delta.length() >= 12.0:
+			_protocol_picker_drag = true
+			_protocol_picker_scroll.scroll_vertical = _protocol_picker_anchor-roundi(delta.y)
+		return true
+	return false
 
 func _battle() -> void:
 	var battle := game.combat
@@ -3661,7 +3793,8 @@ func _button(parent: Control, title: String, action: Callable, identifier := "",
 	if role != ButtonRole.STANDARD:
 		button.theme_type_variation = BUTTON_ROLES[role]
 	parent.add_child(button)
-	button.pressed.connect(action)
+	if action.is_valid():
+		button.pressed.connect(action)
 	return button
 
 func _guide_confirm(parent: Control, action: Callable, identifier: String) -> Button:
