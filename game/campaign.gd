@@ -44,6 +44,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var weapon_issue := _compose_weapons(data,config.get("weapon_families"),config.get("weapon_capacity_basis"))
 	if not weapon_issue.is_empty():
 		return _error(weapon_issue)
+	var copy_issue := _module_copy_error(data.items)
+	if not copy_issue.is_empty():
+		return _error(copy_issue)
 	var profile_issue := _battle_profiles(data,config.get("battle_profiles"))
 	if not profile_issue.is_empty():
 		return _error(profile_issue)
@@ -637,6 +640,19 @@ static func _int_between(value: Variant, minimum: int, maximum: int) -> bool:
 	return _decimal_between(value,minimum,maximum) and floorf(float(value)) == float(value)
 
 
+static func _module_copy_error(items: Dictionary) -> String:
+	var names := {}
+	for key: String in items:
+		var item: Dictionary = items[key]
+		var title: Variant = item.get("name")
+		var description: Variant = item.get("description")
+		if not _story_text(title) or title.contains("#") or names.has(title) or not _story_text(description) \
+				or description.contains("。") or description.contains("\n"):
+			return "モジュールの固有名と1行の説明を確認する: " + key
+		names[title] = true
+	return ""
+
+
 ## 分類と個別品の設定を、本編のアイテム定義にまとめる。
 static func _compose_weapons(data: Dictionary, families: Variant, capacity: Variant) -> String:
 	if not families is Dictionary or families.size() != 16:
@@ -677,7 +693,8 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 				return "既存の武器以外と名前が重複: " + String(variant.key)
 			registered[variant.key] = true
 			by_effect[variant.effect] = int(by_effect.get(variant.effect,0))+1
-			var item := {"name":"%s#%d" % [entry.label,index+1],"catalog_family":key,"kind":"gear","stat":"power",
+			var item := {"name":variant.get("name"),"description":variant.get("description"),
+				"catalog_family":key,"kind":"gear","stat":"power",
 				"variant_index":index+1,"value":int(variant.attack),"effect":variant.effect,
 				"weapon":{"attribute":entry.attribute,"pattern":entry.pattern,"hits":int(entry.hits)}}
 			if variant.has("rate"):

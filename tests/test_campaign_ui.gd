@@ -1053,7 +1053,7 @@ func _check_module_catalog() -> void:
 			var note := cutter.find_child("CatalogModuleNote",true,false) as Label
 			_expect(attack != null and attack.text == "%+d" % base.value and rate != null
 				and rate.text == "%d%%" % game.data.combat_modules.weapon_rates.blade and effect.text == "なし" and cost.text == str(base.cost)
-				and note != null and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
+				and note != null and note.text == "護送隊が廃線沿いで使った低容量の刀" and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
 				"個体の合成値は使わず、固有の補足は小さく分けて表示する")
 			_expect(note != null and note.get_parent() == cutter
 				and is_equal_approx(note.size.x,cutter.size.x) and note.global_position.y >= attack.get_global_rect().end.y
@@ -1134,7 +1134,7 @@ func _check_armor_support_catalog() -> void:
 	(screen.find_child("ModuleCategory_amplifier",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_spd_uplink")
-	_expect(row.find_child("CatalogModuleNote",true,false).text == "味方のSPD上昇 · 2ラウンド"
+	_expect(row.find_child("CatalogModuleNote",true,false).text == "工場の拍子器を転用した同期札 · 味方のSPD上昇 · 2ラウンド"
 		and row.find_child("CatalogEffect",true,false).text == "効果量 +7","SPD補助の対象、量と期間を確認できる")
 	(screen.find_child("ModuleCategory_cleanse",true,false) as Button).pressed.emit()
 	await _frames()

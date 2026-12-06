@@ -188,7 +188,7 @@ func _play() -> void:
 	await _click("Active_pulse")
 	var expected_recruit := start_used + int(tuning.items.force.cost + tuning.items.actions.cost
 		+ tuning.facilities["6,1"].connection_cost + tuning.characters.pulse.cost + tuning.characters.pulse.skill_cost)
-	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"筋力コアを残し、2ノードとBURSTに容量を配分する")
+	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"筋継ぎ芯を残し、2ノードとBURSTに容量を配分する")
 	_record_roster_marks()
 	if display_probe or window_probe:
 		await _capture_partial_capacity()
@@ -564,7 +564,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 	if boss:
 		var ranked: Array = report.get("ranked_actions",{}).get("sift",[])
 		var label := Combat.trigger_condition_name(game.data) + " → 回復"
-		var attacks := ranked.filter(func(row): return row.source == "protocol" and row.content.contains("切断ブレード #01で攻撃"))
+		var attacks := ranked.filter(func(row): return row.source == "protocol" and row.content.contains("継鞘刀 #01で攻撃"))
 		var interrupts := ranked.filter(func(row): return row.source == "trigger" and row.content == label)
 		_expect(captured_trigger and report.triggered.sift > 0 and attacks.size() == 1
 			and interrupts.size() == 1 and interrupts[0].count == report.triggered.sift,
@@ -612,7 +612,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		for heading in ["与ダメージ","被ダメージ","回復","行動の集計","種別","内容","回数"]:
 			_expect(_has_text(heading),"結果詳細に「%s」を表示" % heading)
 		if boss:
-			_expect(_has_text("切断ブレード #01で攻撃") and not _has_text("gear:1"),
+			_expect(_has_text("継鞘刀 #01で攻撃") and not _has_text("gear:1"),
 				"結果のプロトコル集計で攻撃ギアの個体名を読める")
 			_check_roster_marks("ReportCrest_")
 			if window_probe:
@@ -751,7 +751,7 @@ func _check_large_chest() -> void:
 		await _click("LootChoice_15")
 		await _click("RewardStorage")
 		await _click("Discard_3")
-		_expect(_label("DiscardTarget").contains("エネルギーセル #03"),"破棄する個体を番号と名前で確認する")
+		_expect(_label("DiscardTarget").contains("宵灯蓄電器 #03"),"破棄する個体を番号と名前で確認する")
 		await _capture("storage-confirmation")
 		await _click("CloseStorage")
 		_expect(game.reserve_count() == 2,"破棄確認を取消しても所持品を変更しない")
@@ -1500,7 +1500,7 @@ func _check_new_weapon_tactical() -> void:
 	await _click("Loadout")
 	await _click("Remove_1")
 	await _click("LinesTab")
-	var label := "攻撃：散弾投射器 #%02d" % id
+	var label := "攻撃：火撒筒 #%02d" % id
 	var menu := screen.find_child("Action_0",true,false) as Button
 	if not _expect(menu != null,"タクティカルに行動の選択欄がある"):
 		return
@@ -1535,12 +1535,12 @@ func _check_unconnected_recruit_weapon() -> void:
 	var blade: Array = game.inventory.filter(func(item): return item.key == "cutter" and item.owner == "patch")
 	if not _expect(not game.connected_facilities.has(Vector2i(2,5)) and not game.active.has("patch")
 			and blade.size() == 1 and game.inventory[0].owner == "sift",
-			"ノード未接続かつ待機中でもTRIAGEとGLITCHはそれぞれ切断ブレードを採用済み"):
+			"ノード未接続かつ待機中でもTRIAGEとGLITCHはそれぞれ継鞘刀を採用済み"):
 		return
 	var option := screen.find_child("Action_0",true,false) as Button
 	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
 	if not _expect(option != null and choice >= 0 and option.get_meta("option_labels").find(option.text) == choice and not (option.get_meta("option_disabled") == choice)
-			and _option_label(option,choice) == "攻撃：切断ブレード #%02d" % blade[0].id,
+			and _option_label(option,choice) == "攻撃：継鞘刀 #%02d" % blade[0].id,
 			"初期プロトコルの武器が接続と稼働の前から選択されている"):
 		return
 	# 将来の装備構成と同じように、ここでは加入済みのユニットに2本目を持たせる。
@@ -1548,7 +1548,7 @@ func _check_unconnected_recruit_weapon() -> void:
 	game.grant("coil")
 	screen._render()
 	await _frames()
-	var weapon_names := ["攻撃：切断ブレード #%02d" % blade[0].id,"攻撃：散弾投射器 #%02d" % second]
+	var weapon_names := ["攻撃：継鞘刀 #%02d" % blade[0].id,"攻撃：火撒筒 #%02d" % second]
 	var actions := ["gear:%d" % blade[0].id,"gear:%d" % second]
 	for index in actions.size():
 		option = screen.find_child("Action_0",true,false) as Button
@@ -1578,7 +1578,7 @@ func _check_recruit_weapons_across_connection() -> void:
 		await _tile(point.x,point.y)
 	await _click("OpenJoinedLoadout")
 	var before: Dictionary = game.protocols.duplicate(true)
-	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #06"]
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：継鞘刀 #06"]
 		and game.inventory[0].owner == "sift","加入直後のTRIAGEは#06を使用し、#01はGLITCHの武器のまま")
 	# REQ-018-S02 / REQ-041-S02: 添付と同じ加入直後の装備と表示対象。
 	await _click("PartsTab")
@@ -1608,7 +1608,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("CloseFacilities")
 	await _click("Loadout")
 	await _click("LinesTab")
-	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #06"]
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：継鞘刀 #06"]
 		and game.protocols == before,"接続の前後で同じユニット、武器候補と設定を維持する")
 	await _click("Member_sift")
 	await _click("PartsTab")
@@ -1619,7 +1619,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("Active_patch")
 	await _click("Equip_1")
 	await _click("LinesTab")
-	_expect(_weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
+	_expect(_weapon_labels_in_protocol() == ["攻撃：継鞘刀 #01","攻撃：継鞘刀 #06"]
 		and game.protocols.patch[0].action == "gear:6","TRIAGEに2本を採用すると同名の武器を個体別に選べる")
 	await _select("Action_0",game.available_actions("patch").find("gear:1"))
 	await _click("CloseLoadout")
@@ -1628,7 +1628,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("CloseFacilities")
 	await _click("Loadout")
 	await _click("LinesTab")
-	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：切断ブレード #01","攻撃：切断ブレード #06"]
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：継鞘刀 #01","攻撃：継鞘刀 #06"]
 		and game.protocols.patch[0].action == "gear:1","解除後も同じ2本と選択済みの#01を保持する")
 	await _capture("patch-two-cutters-after-disconnect")
 	await _click("CloseLoadout")
@@ -1650,7 +1650,7 @@ func _check_gear_reference_ui() -> void:
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_0",true,false) as Button
 	if _expect(attack != null and attack.get_meta("option_labels").find(attack.text) >= 0,"外したギアも行に残す"):
-		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：切断ブレード #01（使用不可）"
+		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：継鞘刀 #01（使用不可）"
 			and (attack.get_meta("option_disabled") == attack.get_meta("option_labels").find(attack.text)),"別のギアに置き換えず使用不可を示す")
 	_check_visible_controls(["Action_0","CloseLoadout"])
 	await _capture("gear-unavailable-800x540")
@@ -1659,7 +1659,7 @@ func _check_gear_reference_ui() -> void:
 	await _click("LinesTab")
 	attack = screen.find_child("Action_0",true,false) as Button
 	if _expect(attack != null and attack.get_meta("option_labels").find(attack.text) >= 0,"同じ個体を再採用すると行を使える"):
-		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：切断ブレード #01"
+		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：継鞘刀 #01"
 			and not (attack.get_meta("option_disabled") == attack.get_meta("option_labels").find(attack.text)),"選んだ個体での攻撃が復帰する")
 	await _click("PartsTab")
 	await _click("CloseLoadout")
@@ -1720,7 +1720,7 @@ func _capture_hardware_panels() -> void:
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_0",true,false) as Button
-	_expect(attack != null and _option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：切断ブレード #01"
+	_expect(attack != null and _option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：継鞘刀 #01"
 		and game.stats("sift").slots == 4 and game.stats("sift").triggers == 1,
 		"攻撃の個体名と2種類の上限を同時に表示する")
 	_check_visible_controls(["UnitStats","Action_0","CloseLoadout"])
@@ -3066,7 +3066,7 @@ func _check_compute_hud() -> void:
 		_check_compute_alignment()
 		await _check_compute_progress_pixels()
 		await _capture("compute-03-progress-small")
-	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["積層メッシュ"]}
+	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["火伏せ織"]}
 	screen.call("_render")
 	await _frames()
 	_check_visible_controls(["ComputeCircle","ComputeIntakeResult"] + labels)
@@ -3191,7 +3191,7 @@ func _check_joining_tactical(key: String) -> void:
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
 	await _click("Active_" + key)
-	_expect(not _has_text("トリガーメモリを接続済みのノードで採用"),
+	_expect(not _has_text("即応札を接続済みのノードで採用"),
 		"トリガー枠がなくても採用方法の定型説明を表示しない")
 	var skill: String = screen.game.data.characters[key].skill
 	var label := "攻撃行が未設定なら「最も近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
@@ -3889,7 +3889,7 @@ func _check_fusion_panel() -> void:
 		await _click("Fuse_1")
 		_expect(_label("FusionEnergyReading") == "%d → %d" % [energy_before,expected_energy]
 			and _label("FusionComputeReading") == "63 / %d (残周期3)" % fixture.compute_goal()
-			and _has_text("切断ブレード #07"),"確認にエネルギーと演算資源を2行で表示する")
+			and _has_text("継鞘刀 #07"),"確認にエネルギーと演算資源を2行で表示する")
 		var warning := screen.find_child("FusionComputeWarning",true,false) as Label
 		var energy := screen.find_child("FusionEnergyReading",true,false) as Label
 		var compute := screen.find_child("FusionComputeReading",true,false) as Label
@@ -3908,7 +3908,7 @@ func _check_fusion_panel() -> void:
 		await _click("Fuse_1")
 		await _click("ConfirmFusion")
 		var effect := screen.find_child("PartEffect_1",true,false) as RichTextLabel
-		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("切断ブレード #01 +1")
+		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("継鞘刀 #01 +1")
 			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("攻撃 ")
 			and effect.get_line_count() == 1
 			and not effect.text.begins_with("[color=") and not effect.text.contains("]攻撃") and not effect.text.contains("]効果")

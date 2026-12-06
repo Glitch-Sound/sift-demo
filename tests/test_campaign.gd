@@ -23,6 +23,7 @@ func _run() -> void:
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
 	_check_weapon_families(config)
+	_check_module_copy(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_weapon_success(config)
 	_check_defense_and_support(config)
@@ -1239,6 +1240,25 @@ func _check_weapon_families(config: Dictionary) -> void:
 			var equivalent: Array = by_cost[capacity]
 			_expect(float(equivalent.max())-float(equivalent.min()) <= float(config.campaign.weapon_capacity_basis.damage_per_capacity),
 				"同じ容量の期待性能は容量1段階の幅に収まる: "+str(capacity))
+
+
+# REQ-058-S03
+# REQ-061-S01
+func _check_module_copy(config: Dictionary) -> void:
+	var names := {}
+	var descriptions := {}
+	for key: String in config.items:
+		var item: Dictionary = config.items[key]
+		var title: String = item.name
+		var description: String = item.get("description","")
+		_expect(not title.is_empty() and not names.has(title) and not title.contains("#"),
+			"仮の連番と重複のない固有名: " + key)
+		_expect(not description.is_empty() and not descriptions.has(description) and not description.contains("。")
+			and not description.contains("\n"),"固有の短文を改行と句点なしで定義: " + key)
+		names[title] = true
+		descriptions[description] = true
+	_expect(config.items.cutter.name == "継鞘刀" and config.items.purge_virus.name == "腐符封じ札",
+		"初期武器と専用解除で和風の固有名を使う")
 
 
 # REQ-061-S02

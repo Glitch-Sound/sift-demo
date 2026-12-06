@@ -62,7 +62,6 @@ const MODULE_FAMILY_NOTES := {
 }
 const MODULE_PORTRAIT_HEADING_FONT := 21
 const MODULE_PORTRAIT_VALUE_FONT := 24
-const MODULE_ITEM_NOTES := {"cutter":"少ない容量で採用しやすい初期武器"}
 const COLLECTION_DIVIDER_MARGIN := 8
 const COLLECTION_DIVIDER := Color("#353535")
 const DEVELOPER_OPTIONS := {
@@ -1117,7 +1116,7 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	_module_comparison_cell(header,"CatalogCostHeading","コスト",98,MUTED,true)
 	var lines: Array[HBoxContainer] = [header]
 	for row: Dictionary in entries:
-		lines.append(_module_comparison_entry(list,row,weapon,armor,shared_weapon))
+		lines.append(_module_comparison_entry(list,row,weapon,armor))
 	_fit_module_comparison_columns(lines)
 
 func _fit_module_comparison_columns(lines: Array[HBoxContainer]) -> void:
@@ -1136,7 +1135,7 @@ func _fit_module_comparison_columns(lines: Array[HBoxContainer]) -> void:
 			if cell is Label:
 				cell.custom_minimum_size.x = widths[str(cell.name).trim_suffix("Heading")]
 
-func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armor: bool, shared_weapon: bool) -> HBoxContainer:
+func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armor: bool) -> HBoxContainer:
 	var entry := _column(list,4)
 	entry.name = "CollectionItem_" + str(row.key).validate_node_name()
 	entry.set_meta("collected",row.collected)
@@ -1159,7 +1158,10 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armo
 		effect = Modules.STATUS_NAMES.get(item.get("resistance",""),"なし")
 	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon or armor else 255,TEXT)
 	_module_comparison_cell(line,"CatalogCost",str(int(item.cost)),98,TEXT)
-	var note: String = MODULE_ITEM_NOTES.get(row.key,"" if shared_weapon or armor else _module_fixed_note(item))
+	var note: String = item.get("description","")
+	if item.has("support"):
+		var fixed := _module_fixed_note(item)
+		note = fixed if note.is_empty() else note + " · " + fixed
 	if not note.is_empty():
 		var caption := _label(entry,note,13,MUTED)
 		caption.name = "CatalogModuleNote"
