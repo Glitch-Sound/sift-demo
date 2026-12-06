@@ -52,11 +52,20 @@ func _run() -> void:
 	if not _expect(screen.game != null,"新規開始で探索へ進む"):
 		_finish()
 		return
+	# REQ-064-S02
 	var settings := _button("DemoSettings")
 	var developer := _button("DeveloperTools")
-	_expect(settings != null and developer != null and settings.get_parent() == developer.get_parent()
-		and settings.get_index() == developer.get_index()+1,"設定は最下段、その直上に管理者モードを置く")
+	var manual := _button("DemoManual")
+	_expect(settings != null and developer != null and manual != null and manual.icon != null
+		and settings.get_parent() == manual.get_parent() and manual.get_parent() == developer.get_parent()
+		and manual.get_index() == developer.get_index()+1 and settings.get_index() == manual.get_index()+1
+		and settings.get_index() == settings.get_parent().get_child_count()-1,"管理者、マニュアル、設定の順に並ぶ")
 	var game := screen.game
+	var before := Saves.signature(game)
+	var opened: Array[bool] = []
+	screen._manual_opener = func(): opened.append(true)
+	await _click("DemoManual")
+	_expect(opened.size() == 1 and screen.game == game and before == Saves.signature(game),"ガイドを開いても探索を変えない")
 	var at := Vector2i(3,1)
 	game._arrive(at,"C",false)
 	screen._render()

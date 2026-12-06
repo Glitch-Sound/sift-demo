@@ -7,6 +7,8 @@ const SaveSlot := preload("res://game/save_slot.gd")
 const DemoLocale := preload("res://game/localization.gd")
 const LANGUAGE_MODES := ["system","ja","en"]
 const SETTINGS_ICON := preload("res://assets/branding/settings-gear.svg")
+const MANUAL_ICON := preload("res://assets/branding/manual-book.svg")
+const MANUAL_URL := "https://glitch-sound.github.io/sift-demo/manual/"
 const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
@@ -256,6 +258,7 @@ var _save_signature := ""
 var _save_path := SaveSlot.PATH
 var _preferences_path := "user://sift-settings.cfg"
 var _language_mode := "system"
+var _manual_opener: Callable = _launch_manual
 var _metrics := preload("res://game/demo_metrics.gd").new()
 var _metrics_enabled := true
 var _editor_scroll := 0
@@ -949,6 +952,7 @@ func _field_tools(parent: Control) -> void:
 		_render(),finished)
 	if game.developer.values().has(true):
 		developer.add_theme_color_override("icon_normal_color",LIME)
+	_field_tool(sidebar,"DemoManual",_settings_text("マニュアル","Manual"),"",_open_manual,"")
 	_field_tool(sidebar,"DemoSettings",_settings_text("設定","Settings"),"settings-2",_open_settings,"")
 
 func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable, disabled_reason: String) -> Button:
@@ -957,7 +961,10 @@ func _field_tool(parent: Control, key: String, title: String, icon: String, acti
 	button.tooltip_text = DemoLocale.display(title if disabled_reason.is_empty() else title + "\n" + disabled_reason)
 	button.accessibility_name = DemoLocale.display(title)
 	button.disabled = not disabled_reason.is_empty()
-	button.icon = SETTINGS_ICON if key == "DemoSettings" else Lucide.texture(icon)
+	match key:
+		"DemoSettings": button.icon = SETTINGS_ICON
+		"DemoManual": button.icon = MANUAL_ICON
+		_: button.icon = Lucide.texture(icon)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_constant_override("icon_max_width",22)
 	button.add_theme_color_override("icon_normal_color",MUTED)
@@ -981,6 +988,17 @@ func _field_tool(parent: Control, key: String, title: String, icon: String, acti
 	button.mouse_entered.connect(hint.hide)
 	button.mouse_exited.connect(func(): hint.visible = button.has_focus() and not button.has_meta(SILENT_TOOL_FOCUS))
 	return button
+
+func _open_manual() -> void:
+	_manual_opener.call()
+
+func _launch_manual() -> void:
+	if OS.has_feature("web"):
+		# Navigate in a new tab without giving it access back to the running game.
+		JavaScriptBridge.eval("window.open(new URL('./manual/', window.location.href).href, '_blank', 'noopener,noreferrer')",true)
+	elif DisplayServer.get_name() != "headless":
+		OS.shell_open(MANUAL_URL)
+
 
 func _open_collection(category: String) -> void:
 	_collection_open = category
