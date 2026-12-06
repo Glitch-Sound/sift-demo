@@ -228,6 +228,7 @@ var _formation_selected := ""
 var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
+var _seen_compute_intake_cycle := 0
 var _developer_open := false
 var _capacity_gauge: Control
 var _developer_pointer := DEVELOPER_NO_POINTER
@@ -336,7 +337,7 @@ func _input(event: InputEvent) -> void:
 				_close_save_prompt()
 			get_viewport().set_input_as_handled()
 		return
-	if not _block_intro.is_empty():
+	if not _block_intro.is_empty() or _compute_intake_pending():
 		return
 	if not _collection_open.is_empty():
 		if event.keycode == KEY_ESCAPE:
@@ -410,6 +411,7 @@ func _start(restored: Session = null) -> void:
 	_facilities_open = false
 	_encounter_confirm_open = false
 	_archive_restore_open = false
+	_seen_compute_intake_cycle = 0 if restored == null else restored.cycles
 	_developer_open = false
 	_collection_open = ""
 	_block_intro.clear()
@@ -541,7 +543,7 @@ func _render() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _settings_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
+			or _compute_intake_pending() or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _settings_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -565,6 +567,8 @@ func _render() -> void:
 		_recruitment()
 	elif not game.return_alert.is_empty():
 		_forced_return()
+	elif _compute_intake_pending():
+		_show_compute_intake()
 	elif not game.story_notice.is_empty():
 		_campaign_notice()
 	elif not _block_intro.is_empty():
@@ -594,6 +598,30 @@ func _render() -> void:
 		_loadout()
 
 	_show_coach()
+
+func _compute_intake_pending() -> bool:
+	return game != null and int(game.compute_intake.get("cycle",0)) > _seen_compute_intake_cycle
+
+func _show_compute_intake() -> void:
+	var result := game.compute_intake
+	var body := _story_layer("ComputeIntakeStory",640.0)
+	var title := _story_copy(body,DemoLocale.text("演算資源回収中…"),28,46,TEXT)
+	title.name = "ComputeIntakeTitle"
+	var pause := body.create_tween()
+	pause.tween_interval(0.75)
+	pause.tween_callback(func():
+		title.hide()
+		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"
+		var report := DemoLocale.text("取込 %d / 目標 %d") % [result.invested,result.goal]
+		if result.get("waived",false):
+			report += DemoLocale.text("　喪失免除")
+		elif not result.lost.is_empty():
+			report += DemoLocale.text("　予備 −%d") % result.lost.size()
+		_story_copy(body,report,18,34,AMBER if result.invested < result.goal and not result.get("waived",false) else MUTED)
+		_story_copy(body,DemoLocale.text("次の目標  %d") % game.compute_goal(),22,39,ACCENT).name = "ComputeIntakeNextGoal"
+		_story_continue(body,func():
+			_seen_compute_intake_cycle = int(result.cycle)
+			_render(),"CloseComputeIntake").grab_focus())
 
 func _story_layer(identifier: String, width: float) -> VBoxContainer:
 	var shade := TextureRect.new()
@@ -688,6 +716,8 @@ func _show_prologue() -> void:
 	next.grab_focus()
 
 func _show_coach() -> void:
+	if _compute_intake_pending():
+		return
 	if _settings_open or not _collection_open.is_empty():
 		return
 	if not _coach_enabled or not _block_intro.is_empty():

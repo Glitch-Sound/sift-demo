@@ -3124,9 +3124,9 @@ func _check_compute_hud() -> void:
 	game.discovered[observer] = true
 	screen.call("_render")
 	await _frames()
-	_expect(_label("ComputeAmount") == "75 / %d" % int(game.data.compute.initial_goal + game.data.compute.facility_increment)
+	_expect(_label("ComputeAmount") == "75 / %d" % int(game.data.compute.initial_goal)
 		and _label("ComputeDeadline") == "残周期 %d" % (int(game.data.compute.intake_cycles)-2),
-		"保有、接続数と帰還数を表示に反映する")
+		"保有と帰還数を表示し、接続数が変わっても今期目標は固定する")
 	_check_visible_controls(["ComputeCircle"] + labels)
 	if DisplayServer.get_name() != "headless":
 		await _check_compute_progress_pixels()
@@ -3144,6 +3144,17 @@ func _check_compute_hud() -> void:
 	await _frames()
 	_check_visible_controls(["ComputeCircle","ComputeIntakeResult"] + labels)
 	_expect(_label("ComputeIntakeResult") == "取込 75 / 目標 150　予備 −1","取込結果も最小画面で表示する")
+	# REQ-032-S06
+	_check_visible_controls(["ComputeIntakeStory","ComputeIntakeTitle"])
+	_expect(_label("ComputeIntakeTitle") == "演算資源回収中…" and screen.find_child("ComputeIntakeNextGoal",true,false) == null,
+		"取込の直後は回収中の演出を表示する")
+	await create_timer(1.0).timeout
+	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeNextGoal","CloseComputeIntake"])
+	_expect(_label("ComputeIntakeNextGoal") == "次の目標  %d" % int(game.data.compute.initial_goal),
+		"枠なしの演出で次の目標を表示する")
+	await _click("CloseComputeIntake")
+	_expect(screen.find_child("ComputeIntakeStory",true,false) == null,
+		"確認後は同じ取込の演出を繰り返さない")
 	game.compute_intake.clear()
 	game.compute_held = 0
 	game.cycles = 0

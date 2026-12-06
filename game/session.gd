@@ -21,6 +21,7 @@ var maintenance: int
 var compute_held := 0
 var compute_pending := 0
 var compute_intake := {}
+var _compute_window := {}
 var developer := {"reveal_map":false,"warp":false,"skip_battle":false,"free_energy":false,"protect_reserves":false,"show_collections":false}
 var _metrics_assisted := false
 var cycles := 0
@@ -114,6 +115,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	registered_base = position
 	owned_facilities[position] = true
 	connected_facilities[position] = true
+	_compute_window = {"goal":compute_target(data.compute,0.0),"peak":0,"sum":0}
 	for item in data.starting_items:
 		_id += 1
 		inventory.append({"id":_id,"key":item.item,"owner":item.owner})
@@ -429,10 +431,13 @@ func maintenance_limit(budget := {}) -> int:
 			maximum += Capacity.energy_cell_bonus(data,module_values(instance))
 	return maximum
 
-## 接続済みのノードの定期取込に必要な演算資源の量を返す。
+## 現在の取込期間で固定している演算資源の目標を返す。
 func compute_goal() -> int:
-	var rules: Dictionary = data.compute
-	return mini(int(rules.max_amount),int(rules.initial_goal) + maxi(0,connected_facilities.size()-1)*int(rules.facility_increment))
+	return int(_compute_window.goal)
+
+## 基準の1件を超える平均接続数から次の目標を求める。
+static func compute_target(rules: Dictionary, mean_extra: float) -> int:
+	return mini(int(rules.max_amount),int(rules.initial_goal) + roundi(mean_extra*int(rules.facility_increment)))
 
 ## 次の定期取込までに必要な帰還回数を返す。
 func compute_cycles_left() -> int:
@@ -512,6 +517,7 @@ func connect_facility(point: Vector2i) -> bool:
 	if not issue.is_empty():
 		return _reject(issue)
 	connected_facilities[point] = true
+	_record_compute_peak()
 	_log(Locale.text("%s に接続。容量 +%d。") % [base_name(point),facility_cost(point)])
 	return true
 
@@ -1461,8 +1467,7 @@ func _return(wipe: bool) -> void:
 		for character in recruited:
 			hp[character] = stats(character).hp
 		compute_held = 0
-	if cycles % int(data.compute.intake_cycles) == 0:
-		_settle_compute_intake()
+	_close_compute_cycle()
 	_log(Locale.text("%s へ帰還。エネルギーを補充。探索 %d 周期終了。") % [base_name(registered_base),cycles])
 
 func _open_archive(hints: Array) -> void:
@@ -1490,6 +1495,19 @@ func _roll_compute(source: String) -> int:
 	var amount := source + "_amount"
 	var chance := source + "_drop_percent"
 	return int(local.get(amount,data.compute[amount])) if _compute_drop_rng.randi_range(1,100) <= int(local.get(chance,data.compute[chance])) else 0
+
+func _record_compute_peak() -> void:
+	_compute_window.peak = maxi(int(_compute_window.peak),connected_facilities.size()-1)
+
+func _close_compute_cycle() -> void:
+	_record_compute_peak()
+	_compute_window.sum += int(_compute_window.peak)
+	_compute_window.peak = maxi(0,connected_facilities.size()-1)
+	var period := int(data.compute.intake_cycles)
+	if cycles % period == 0:
+		_settle_compute_intake()
+		_compute_window.goal = compute_target(data.compute,float(_compute_window.sum)/period)
+		_compute_window.sum = 0
 
 func _settle_compute_intake() -> void:
 	var goal := compute_goal()

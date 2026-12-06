@@ -71,6 +71,7 @@ func _run() -> void:
 	_test_reserve_protection()
 	_test_compute_drops()
 	_test_compute_intake()
+	_test_compute_window()
 	_test_compute_wipe()
 	_test_tuning()
 	_test_targets()
@@ -1335,7 +1336,7 @@ func _test_compute_drops() -> void:
 	_expect(game.compute_pending == int(config.compute.enemy_amount) and game.loot.is_empty() and game.confirm_loot([])
 		and game.compute_held == int(config.compute.enemy_amount),"撃破報酬の演算資源はモジュールと独立して受け取る")
 
-# REQ-032-S02, REQ-032-S03, REQ-032-S04
+# REQ-032-S03, REQ-032-S04
 func _test_compute_intake() -> void:
 	var config := NearRecruit.apply(_data())
 	if not _require_compute(config):
@@ -1343,12 +1344,6 @@ func _test_compute_intake() -> void:
 	var game = session_script.new(config,77)
 	var options: Dictionary = config.compute
 	var base: int = int(options.initial_goal)
-	var observer := Vector2i(6,1)
-	game.owned_facilities[observer] = true
-	game.position = observer
-	_expect(game.compute_goal() == base and game.connect_facility(observer)
-		and game.compute_goal() == base + int(options.facility_increment),"接続に応じて必要量を加算する")
-	_expect(game.disconnect_facility(observer) and game.compute_goal() == base,"解除で必要量を戻す")
 	game.cycles = int(options.intake_cycles) - 1
 	game.underway = true
 	game.compute_held = base + 5
@@ -1364,6 +1359,37 @@ func _test_compute_intake() -> void:
 	_expect(game.return_to_base() and game.reserve_count() == reserves - 1 and game.compute_held == 0
 		and game.inventory.filter(func(item): return not item.owner.is_empty()) == equipped
 		and game.connected_facilities.size() == 1,"少量の不足では予備1個だけを失う")
+
+# REQ-032-S02
+func _test_compute_window() -> void:
+	var config := NearRecruit.apply(_data())
+	var options: Dictionary = config.compute
+	var base := int(options.initial_goal)
+	var period := int(options.intake_cycles)
+	var bonus := int(options.facility_increment)
+	var observer := Vector2i(6,1)
+	for use_periods: int in [1,period-1,period]:
+		var game = session_script.new(config,77)
+		game.owned_facilities[observer] = true
+		for i in period:
+			if i == period-use_periods:
+				game.position = observer
+				_expect(game.connect_facility(observer),"途中で追加ノードを接続できる")
+			if i == period-1:
+				game.position = game.registered_base
+				_expect(game.disconnect_facility(observer),"取込直前にノードを切断できる")
+			_expect(game.compute_goal() == base,"接続・切断で今期目標を変更しない")
+			game.underway = true
+			game.compute_held = base
+			_expect(game.return_to_base(),"探索周期を1回進める")
+		var next := base + roundi(float(bonus*use_periods)/period)
+		_expect(game.compute_intake.goal == base and game.compute_intake.lost.is_empty() and game.compute_goal() == next,
+			"旧目標で精算し、切断前の最大接続数から次回目標を設定する")
+		for i in period:
+			game.underway = true
+			game.compute_held = next
+			game.return_to_base()
+		_expect(game.compute_intake.goal == next and game.compute_goal() == base,"次の期間に前の最大値を持ち越さない")
 
 # REQ-032-S05
 func _test_compute_wipe() -> void:

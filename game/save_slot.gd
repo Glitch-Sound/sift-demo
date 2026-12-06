@@ -17,8 +17,8 @@ const _TILES := ["_walked_tiles","_read_field_logs","_cleared_sites","_cleared_r
 const _COLLECTIONS := ["unlocked_capstones","_collected_modules","_collected_enemies",
 	"_collected_protocols","_collected_triggers","_read_block_intros"]
 const _FIELDS := _COUNTERS + _TILES + _COLLECTIONS + ["seed","position","registered_base","underway",
-	"compute_intake","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted"]
-const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake",
+	"compute_intake","_compute_window","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted"]
+const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake","_compute_window",
 	"_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
 	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted"]
 
@@ -98,7 +98,7 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	var original := _state(game)
 	var state := {}
 	for key in _FIELDS:
-		state[key] = optional.get(key,{} if key in ["hp","protocols","triggers"] else original[key]) if key in _OPTIONAL else core[key]
+		state[key] = optional.get(key,{} if key in ["hp","protocols","triggers","_compute_window"] else original[key]) if key in _OPTIONAL else core[key]
 	var before := _digest(state)
 	_normalize_optional(config,state,original)
 	if not _valid_state(config,state):
@@ -165,6 +165,7 @@ static func _normalize_optional(config: Dictionary, state: Dictionary, original:
 	state._read_block_intros = _filter_flags(state._read_block_intros,func(p): return _range(p,1,blocks))
 	state.maintenance = state.maintenance if _range(state.maintenance,0,2147483647) else original.maintenance
 	state.compute_held = clampi(state.compute_held,0,int(config.compute.max_amount)) if state.compute_held is int else 0
+	_normalize_compute_window(config,state)
 	if not _valid_intake(state.compute_intake,state.cycles):
 		state.compute_intake = {}
 	var active: Array = []
@@ -188,6 +189,23 @@ static func _normalize_optional(config: Dictionary, state: Dictionary, original:
 				state[key][unit] = lines.slice(0,1024).filter(func(line): return _valid_lines([line],"target" if key == "protocols" else "condition"))
 	if not state._budgets is Dictionary:
 		state._budgets = {}
+
+static func _normalize_compute_window(config: Dictionary, state: Dictionary) -> void:
+	var rules: Dictionary = config.compute
+	var elapsed := int(state.cycles) % int(rules.intake_cycles)
+	var connected: int = state.connected_facilities.size()-1
+	var maximum_extra: int = config.facilities.size()
+	var saved: Variant = state._compute_window
+	# 旧版のセーブには接続履歴がないため、保存時の接続数で経過分を補う。
+	if not saved is Dictionary or not _exact_keys(saved,["goal","peak","sum"]):
+		state._compute_window = {"goal":Session.compute_target(rules,float(connected)),"peak":connected,"sum":elapsed*connected}
+		return
+	state._compute_window = {
+		"goal":clampi(int(saved.goal),int(rules.initial_goal),int(rules.max_amount)) if saved.goal is int
+			else Session.compute_target(rules,float(connected)),
+		"peak":clampi(int(saved.peak),connected,maximum_extra) if saved.peak is int else connected,
+		"sum":clampi(int(saved.sum),0,elapsed*maximum_extra) if saved.sum is int else elapsed*connected
+	}
 
 static func _filter_flags(value: Variant, valid: Callable) -> Dictionary:
 	var kept := {}

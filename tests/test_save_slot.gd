@@ -33,6 +33,7 @@ func _run() -> void:
 	var initial := Save.read(config,path)
 	_expect(initial.error == OK and initial.game != null and Save.signature(initial.game) == saved,"初回の状態と64bitシードが一致する")
 	_archive_round_trip(game,config)
+	_compute_round_trip(config)
 	_update_compatibility(config)
 	_corrupt_or_incompatible(config)
 	DirAccess.remove_absolute(path)
@@ -75,6 +76,38 @@ func _archive_round_trip(game: Session, config: Dictionary) -> void:
 	_expect(restored.confirm_all_loot() and restored.start_battle(["scout"],false) and Save.write(restored,path) == ERR_BUSY,"戦闘中の保存を拒否する")
 
 # REQ-062-S02
+# REQ-032-S02
+func _compute_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,711)
+	var point := Vector2i.ZERO
+	for key: String in config.facilities:
+		var xy := key.split(",")
+		var candidate := Vector2i(int(xy[0]),int(xy[1]))
+		if candidate != game.registered_base and game.facility_cost(candidate) <= int(game.capacity_budget().facility)-game.connection_capacity():
+			point = candidate
+			break
+	game.owned_facilities[point] = true
+	game.position = point
+	if not _expect(game.connect_facility(point),"追加ノードを接続する"):
+		return
+	game.underway = true
+	game.return_to_base()
+	game.underway = true
+	if not _expect(game.disconnect_facility(point) and Save.write(game,path) == OK,"同じ周期中に切断して保存する"):
+		return
+	var loaded := Save.read(config,path)
+	if not _expect(loaded.error == OK,"取込の集計途中から再開する"):
+		return
+	var restored: Session = loaded.game
+	var base := int(config.compute.initial_goal)
+	var period := int(config.compute.intake_cycles)
+	for i in range(1,period):
+		restored.underway = true
+		restored.compute_held = base
+		restored.return_to_base()
+	_expect(restored.compute_intake.goal == base and restored.compute_goal() == base+roundi(2.0*int(config.compute.facility_increment)/period),
+		"終了済みの周期と保存時点の切断前の最大値を両方引き継ぐ")
+
 func _update_compatibility(config: Dictionary) -> void:
 	var sample := Session.new(config,123)
 	sample._levels.sift = 7
@@ -94,6 +127,11 @@ func _update_compatibility(config: Dictionary) -> void:
 	_write_envelope({"payload":v1,"checksum":Save._digest(v1)})
 	var unmodified := Save.read(config,path)
 	_expect(unmodified.error == OK and Save.signature(unmodified.game) == Save.signature(sample),"初期形式を新しい読み込み処理で移行できる")
+	current.optional.erase("_compute_window")
+	_write_envelope({"payload":current,"checksum":Save._digest(current)})
+	var before_window := Save.read(config,path)
+	_expect(before_window.error == OK and before_window.game.compute_goal() == int(config.compute.initial_goal),
+		"接続履歴が無い旧v2セーブも既存の目標で再開する")
 	current.optional.position = Vector2i(100000,100000)
 	current.optional.registered_base = current.optional.position
 	current.optional._ally_layout = {"sift":Vector2i(-1,-1)}
