@@ -1251,6 +1251,11 @@ func _check_unit_catalog() -> void:
 			and _text_present("初期ステータス") and _text_present("固有スキル")
 			and not _text_present("バランス") and _text_present("旧文明のAI技師"),"タイプ名は出さず人間としての紹介を表示する")
 		_expect(_text_present("逐次検証") and _text_present("手動復旧") and _text_present("Lv.20　未習得"),"REQ-060-S01: 図鑑にスキルの効果と習得条件が並ぶ")
+		var name_label := screen.find_child("CatalogSkillName_glitch_switch",true,false) as Label
+		var detail_label := screen.find_child("CatalogSkillDetail_glitch_switch",true,false) as Label
+		_expect(name_label != null and name_label.has_theme_font_override("font")
+			and name_label.get_theme_font("font").get("variation_opentype").get(2003265652,0.0) == 700.0
+			and detail_label != null and not detail_label.has_theme_font_override("font"),"固有スキル名だけを太字にする")
 		var intro := screen.find_child("UnitCatalogIntro",true,false) as Label
 		var inset := screen.find_child("UnitCatalogScrollInset",true,false) as MarginContainer
 		_expect(intro != null and not intro.text.contains("\n") and intro.text.contains("難を逃れた")
@@ -1271,6 +1276,15 @@ func _check_unit_catalog() -> void:
 		await _frames()
 		_expect(screen._screen.resized.get_connections().size() == resize_handlers,"紹介を選び直しても消えた詳細のリサイズ処理を残さない")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
+	await _frames()
+	screen._editor = true
+	screen._member = "sift"
+	screen._render()
+	await _frames()
+	var roster_skill := screen.find_child("LoadoutSkillName_glitch_switch",true,false) as Label
+	_expect(roster_skill != null and roster_skill.text == "逐次検証" and roster_skill.has_theme_font_override("font"),
+		"編成管理でもパッシブ名を説明と分けて太字にする")
+	screen._close_editor()
 	await _frames()
 	var fixture = preload("res://game/session.gd").new(game.data,int(game.seed))
 	fixture.developer.skip_battle = true

@@ -144,6 +144,7 @@ const PROLOGUE_PARAGRAPHS := [
 const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","crate","field_log","ai","admin_key"]
 const LEGACY_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
 
+var _skill_name_font: FontVariation
 var game: Session
 var _screen: Control
 var _map_area: Control
@@ -1136,14 +1137,18 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			_unit_stat_bars(detail,row.final_stats,true).name = "FinalUnitStats"
 		_unit_collection_text(detail,"固有スキル",true)
 		if row.skill != "なし" or not row.level_passive.has("id"):
-			_unit_collection_text(detail,row.skill,false)
+			var innate := _unit_collection_text(detail,row.skill,false)
+			if row.skill != "なし":
+				_emphasize_skill_name(innate)
 		for tier in [["Lv.20",row.level_passive],["隠し区画",row.key_passive]]:
 			var passive: Dictionary = tier[1]
 			if not passive.has("id"):
 				continue
 			_unit_collection_text(detail,"%s　%s" % [tier[0],"習得済み" if passive.learned else "未習得"],true)
-			_unit_collection_text(detail,passive.name,false)
-			_unit_collection_text(detail,passive.detail,false)
+			var skill_name := _unit_collection_text(detail,passive.name,false)
+			skill_name.name = "CatalogSkillName_" + String(passive.id)
+			_emphasize_skill_name(skill_name)
+			_unit_collection_text(detail,passive.detail,false).name = "CatalogSkillDetail_" + String(passive.id)
 	else:
 		_unit_collection_text(detail,"属性",true)
 		_unit_collection_attributes(detail,row)
@@ -1167,6 +1172,13 @@ func _unit_collection_text(parent: Control, content: String, heading: bool) -> L
 	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)
 	_fit_orientation_control(text,23,34,16,24)
 	return text
+
+func _emphasize_skill_name(label: Label) -> void:
+	if _skill_name_font == null:
+		_skill_name_font = FontVariation.new()
+		_skill_name_font.base_font = WEB_FONT.base_font
+		_skill_name_font.variation_opentype = {2003265652:700.0}
+	label.add_theme_font_override("font",_skill_name_font)
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
@@ -2593,7 +2605,13 @@ func _editor_character(parent: Control) -> void:
 	for tier in [["Lv.20","level_passives",game.level_passive(_member)],["隠し区画","capstones",game.capstone(_member)]]:
 		var passive: Dictionary = campaign.get(tier[1],{}).get(_member,{})
 		if not passive.is_empty():
-			_wrap(body,"%s　%s" % [tier[0],_passive_text(passive)],14,ACCENT if not tier[2].is_empty() else MUTED)
+			var skill_row := _row(body,10)
+			var condition := _label(skill_row,tier[0],14,MUTED)
+			condition.custom_minimum_size.x = 66
+			var skill_name := _label(skill_row,passive.name,14,TEXT if not tier[2].is_empty() else MUTED)
+			skill_name.name = "LoadoutSkillName_" + String(passive.id)
+			_emphasize_skill_name(skill_name)
+			_wrap(skill_row,passive.detail,14,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _member == game.data.get("campaign",{}).get("analysis",{}).get("unit",""):
 		var unlock := int(game.data.campaign.analysis.level)
 		_label(body,"敵解析" if int(stats.level) >= unlock else "敵解析　Lv.%dで習得" % unlock,14,MUTED)
