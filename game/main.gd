@@ -256,6 +256,8 @@ var _save_signature := ""
 var _save_path := SaveSlot.PATH
 var _preferences_path := "user://sift-settings.cfg"
 var _language_mode := "system"
+var _metrics := preload("res://game/demo_metrics.gd").new()
+var _metrics_enabled := true
 var _editor_scroll := 0
 var _protocol_picker: Control
 var _protocol_picker_scroll: ScrollContainer
@@ -270,6 +272,7 @@ var _draft_budget := {}
 var _drag_budget := {}
 
 func _ready() -> void:
+	_metrics.setup_web()
 	_read_preferences()
 	theme = _game_theme()
 	_configure_window()
@@ -421,6 +424,8 @@ func _start(restored: Session = null) -> void:
 				chosen_seed = arg.trim_prefix("--seed=").to_int()
 		game = restored if restored != null else Session.new(config,chosen_seed)
 		_save_signature = SaveSlot.signature(game)
+		if game.data.has("campaign"):
+			_metrics.start(game.campaign_stage,_metrics_enabled)
 	else:
 		game = null
 		_save_signature = ""
@@ -484,6 +489,8 @@ func _step_battle() -> void:
 	_render()
 
 func _render() -> void:
+	if game != null and game.data.has("campaign"):
+		_metrics.observe(game.campaign_stage,game.completed and not game.ending.is_empty(),_metrics_enabled,game._metrics_assisted)
 	_close_protocol_picker(false)
 	_save_battle_log_position()
 	_map_area = null
@@ -4210,6 +4217,7 @@ func _show_entry() -> void:
 	panel.get_parent().name = "DemoEntry"
 	_fit_sift_logo(_sift_logo(panel,"EntryLogo",PROLOGUE_LOGO_HEIGHT),PROLOGUE_LOGO_HEIGHT)
 	_save_warning(panel)
+	_entry_metrics(panel)
 	if not _settings_result.is_empty():
 		_settings_feedback(panel)
 	var actions := _dialog_actions(panel)
@@ -4217,6 +4225,19 @@ func _show_entry() -> void:
 	resume.disabled = not SaveSlot.exists(_save_path)
 	var new_run := _settings_button(actions,_settings_text("はじめから","New game"),_begin_prologue,"StartNewGame",ButtonRole.PRIMARY)
 	new_run.grab_focus()
+
+func _entry_metrics(panel: VBoxContainer) -> void:
+	var row := _row(panel,8)
+	var choice := CheckButton.new()
+	choice.name = "DemoMetrics"
+	choice.text = _settings_text("プレイ状況の送信","Send play statistics")
+	choice.button_pressed = _metrics_enabled
+	choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	row.add_child(choice)
+	_fit_orientation_control(choice,34,80,16,32)
+	choice.toggled.connect(func(on: bool): _metrics_enabled = on)
+	_story_copy(panel,_settings_text("起動と各ブロックのクリア回数のみを集計","Counts game starts and block clears only"),15,26,MUTED)
+	_story_copy(panel,_settings_text("個人やプレイの継続は追跡しない","No player or play history tracking"),15,26,MUTED)
 
 func _begin_prologue() -> void:
 	_entry_open = false
@@ -4373,7 +4394,10 @@ func _developer_panel() -> void:
 		toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		section.add_child(toggle)
 		_story_copy(section,option[1],13,32,MUTED)
-		toggle.toggled.connect(func(on: bool): game.developer[key] = on)
+		toggle.toggled.connect(func(on: bool):
+			game.developer[key] = on
+			if on and key != "show_collections":
+				game._metrics_assisted = true)
 	var actions := _dialog_actions(panel)
 	var close := _button(actions,DemoLocale.text("閉じる"),_close_developer_layer,"CloseDeveloperTools",ButtonRole.PRIMARY)
 	_fit_orientation_control(close,38,96,15,40)

@@ -21,6 +21,7 @@ var compute_held := 0
 var compute_pending := 0
 var compute_intake := {}
 var developer := {"reveal_map":false,"warp":false,"skip_battle":false,"free_energy":false,"protect_reserves":false,"show_collections":false}
+var _metrics_assisted := false
 var cycles := 0
 var underway := false
 var completed := false

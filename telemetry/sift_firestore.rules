@@ -1,0 +1,14 @@
+// Merge inside the existing Firestore /databases/{database}/documents block.
+// This is a fragment: do not replace the existing PHASE rules.
+match /sift_demo_events/{eventId} {
+  allow create: if request.auth != null
+    && request.auth.token.firebase.sign_in_provider == 'anonymous'
+    && eventId.matches('^[A-Za-z0-9]{20}$')
+    && request.resource.data.keys().hasAll(['event', 'recorded_at'])
+    && request.resource.data.keys().hasOnly(['event', 'recorded_at'])
+    && request.resource.data.event in [
+      'launch', 'block_1_clear', 'block_2_clear', 'block_3_clear', 'block_4_clear'
+    ]
+    && request.resource.data.recorded_at == request.time;
+  allow read, update, delete: if false;
+}

@@ -17,10 +17,10 @@ const _TILES := ["_walked_tiles","_read_field_logs","_cleared_sites","_cleared_r
 const _COLLECTIONS := ["unlocked_capstones","_collected_modules","_collected_enemies",
 	"_collected_protocols","_collected_triggers","_read_block_intros"]
 const _FIELDS := _COUNTERS + _TILES + _COLLECTIONS + ["seed","position","registered_base","underway",
-	"compute_intake","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers"]
+	"compute_intake","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted"]
 const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake",
 	"_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
-	"_budgets","active","_ally_layout","hp","protocols","triggers"]
+	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted"]
 
 const _RNGS := ["_encounter_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng"]
@@ -154,6 +154,8 @@ static func _normalize_optional(config: Dictionary, state: Dictionary, original:
 	if not _map_point(config,state.position):
 		state.position = state.registered_base
 		state.underway = false
+	if not state._metrics_assisted is bool:
+		state._metrics_assisted = false
 	if not state.underway is bool:
 		state.underway = false
 	for key in _OPTIONAL:
