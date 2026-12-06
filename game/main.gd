@@ -4254,14 +4254,34 @@ func _show_entry() -> void:
 	new_run.grab_focus()
 
 func _entry_metrics(panel: VBoxContainer) -> void:
+	var spacer := Control.new()
+	spacer.name = "DemoMetricsGap"
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(spacer)
 	var row := _row(panel,8)
 	var choice := CheckButton.new()
 	choice.name = "DemoMetrics"
 	choice.text = _settings_text("プレイ状況の送信","Send play statistics")
+	choice.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	choice.text_direction = Control.TEXT_DIRECTION_LTR
 	choice.button_pressed = _metrics_enabled
 	choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var plain := StyleBoxEmpty.new()
+	for state in ["normal","hover","pressed","hover_pressed","focus"]:
+		choice.add_theme_stylebox_override(state,plain)
+	for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color"]:
+		choice.add_theme_color_override(state,MUTED)
+	choice.add_theme_color_override("font_focus_color",TEXT)
+	choice.add_theme_constant_override("h_separation",10)
 	row.add_child(choice)
-	_fit_orientation_control(choice,34,80,16,32)
+	_fit_orientation_control(choice,34,80,15,26)
+	var screen := _screen
+	var fit := func():
+		var portrait := screen.size.x < screen.size.y
+		spacer.custom_minimum_size.y = 26 if portrait else 15
+		choice.theme_type_variation = DEVELOPER_PORTRAIT_TOGGLE if portrait else &""
+	screen.resized.connect(fit)
+	fit.call()
 	choice.toggled.connect(func(on: bool): _metrics_enabled = on)
 	_story_copy(panel,_settings_text("起動と各ブロックのクリア回数のみを集計","Counts game starts and block clears only"),15,26,MUTED)
 	_story_copy(panel,_settings_text("個人やプレイの継続は追跡しない","No player or play history tracking"),15,26,MUTED)

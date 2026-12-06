@@ -18,6 +18,13 @@ func _run() -> void:
 	menu._metrics.send = func(event): sent.append(event)
 	var toggle := menu.find_child("DemoMetrics",true,false) as CheckButton
 	_expect(toggle != null and toggle.button_pressed and sent.is_empty(),"起動画面は初期ONでまだ送信しない")
+	var gap := menu.find_child("DemoMetricsGap",true,false) as Control
+	var warning := menu.find_child("SaveCompatibility",true,false) as Label
+	_expect(gap != null and warning != null and gap.get_index() == warning.get_index()+1
+		and gap.custom_minimum_size.y >= 15,"セーブの注意書きの次に1行分の余白を入れる")
+	_expect(toggle.layout_direction == Control.LAYOUT_DIRECTION_RTL
+		and toggle.get_theme_stylebox("normal") is StyleBoxEmpty and toggle.get_theme_stylebox("hover") is StyleBoxEmpty
+		and toggle.get_theme_stylebox("pressed") is StyleBoxEmpty,"トグルを左にして枠と背景を描かない")
 	toggle.button_pressed = false
 	menu.find_child("StartNewGame",true,false).pressed.emit()
 	_expect(sent.is_empty(),"プロローグでは記録しない")
