@@ -2286,7 +2286,9 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
 		var power_label := _effect_value(str(power),"skill_power_bonus",highlighted)
 		var effect := "威力 %s" % power_label
-		if skill.effect in ["heal","revive"]:
+		if skill.effect == "cleanse":
+			effect = "状態解除 · エネルギー %d" % skill.cost
+		elif skill.effect in ["heal","revive"]:
 			effect = "%s %s · エネルギー %d" % ["蘇生" if skill.effect == "revive" else "回復",power_label,skill.cost]
 		if not compact:
 			effect = "%s  ·  %s" % [skill.name,effect]
@@ -3044,20 +3046,50 @@ func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 		Combat.target_name("enemy",game.data),game.action_name("skill:" + innate)]
 
 func _trigger_editor(parent: Control, limit: int) -> void:
-	var rules: Array = game.triggers[_member]
+	var member := _member
+	var rules: Array = game.triggers[member]
 	var box := _card(parent,PANEL,EDGE,8)
 	_label(box,"トリガー  %d / %d" % [rules.size(),limit],15,ACCENT).name = "TriggerCount"
-	var condition := Combat.trigger_condition_name(game.data)
-	var pair := "%s → 回復" % condition
-	var timing := "同じユニット・条件で1ラウンド1回  ·  エネルギー −%d" % int(game.data.field_heal.cost)
-	_wrap(box,timing,13,MUTED)
-	if rules.is_empty():
-		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(_member,0,Combat.LOW_HP_TRIGGER,"heal")),
-			"AddTrigger").disabled = limit == 0
-	else:
+	_wrap(box,"1ユニットにつき1ラウンド1回 · エネルギー +%d" % Combat.TRIGGER_SURCHARGE,13,MUTED)
+	var available := Combat.trigger_conditions().filter(func(key): return not game.trigger_actions(member,key).is_empty())
+	for index in rules.size():
+		var rule: Dictionary = rules[index]
+		var family := Combat.trigger_family(rule.condition)
 		var row := _row(box,8)
-		_wrap(row,pair,14,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_button(row,"削除",func(): _act(game.remove_trigger.bind(_member,0)),"RemoveTrigger")
+		var action: String = rule.action
+		var adopted: bool = action in game.trigger_actions(member,rule.condition)
+		var pair := "%s → %s" % [Combat.trigger_condition_name(game.data,rule.condition),game.action_name(action)]
+		if not adopted:
+			pair += "（対応モジュール未採用）"
+		_wrap(row,pair,14,TEXT if adopted else MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if family == Combat.LOW_HP_TRIGGER:
+			var keys := Targets.THRESHOLDS.map(func(value): return Combat.LOW_HP_TRIGGER + ":%d" % value)
+			_option(row,keys,Targets.THRESHOLDS.map(func(value): return "%d%%" % value),
+				Combat.LOW_HP_TRIGGER + ":%d" % Combat.trigger_threshold(game.data,rule.condition),
+				func(key): _act(game.set_trigger.bind(member,index,key,action)),"Threshold_Trigger_%d" % index)
+		_label(row,"−%d" % Combat.trigger_cost(game.data,action),13,MUTED).tooltip_text = "発動時のエネルギー消費"
+		_button(row,"削除",func(): _act(game.remove_trigger.bind(member,index)),
+			"RemoveTrigger" if index == 0 else "RemoveTrigger_%d" % index)
+	available = available.filter(func(key): return not rules.any(func(rule): return Combat.trigger_family(rule.condition) == key))
+	if available.is_empty() or (not rules.is_empty() and rules.size() >= limit):
+		return
+	if available == [Combat.LOW_HP_TRIGGER]:
+		var pair := Combat.trigger_condition_name(game.data) + " → 回復"
+		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(member,rules.size(),Combat.LOW_HP_TRIGGER,"heal")),
+			"AddTrigger").disabled = rules.size() >= limit
+		return
+	var add := _button(box,"トリガーを追加",Callable(),"AddTrigger")
+	add.disabled = rules.size() >= limit
+	add.pressed.connect(func():
+		_open_protocol_picker("味方の発動条件を選ぶ",available,
+			available.map(func(key): return Combat.trigger_condition_name(game.data,key)),"",
+			func(key):
+				var actions: Array = game.trigger_actions(member,key)
+				if actions.size() == 1:
+					_act(game.set_trigger.bind(member,rules.size(),key,actions[0]))
+				elif not actions.is_empty():
+					_open_protocol_picker("行動を選ぶ",actions,actions.map(func(id): return game.action_name(id)),"",
+						func(id): _act(game.set_trigger.bind(member,rules.size(),key,id)),add),add))
 
 func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, action_keys: Array, action_labels: Array) -> void:
 	var row := _row(parent,6)
@@ -3440,6 +3472,10 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 		"support":
 			if not event.get("failed",false):
 				outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat],event.amount]
+		"cleanse":
+			action = "トリガー · " + action
+			outcome = "%s解除" % event.get("cleared_status","")
+			extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
 		"heal", "revive":
 			if event.get("source") == "trigger":
 				action = "トリガー · " + action

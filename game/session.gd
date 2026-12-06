@@ -584,6 +584,7 @@ func stats(character: String) -> Dictionary:
 		values[passive.stat] += int(passive.amount)
 	for stat: String in Combat.UNIT_STAT_KEYS:
 		values[stat] = mini(int(values[stat]),Combat.UNIT_STAT_MAX)
+	values["trigger_only_skills"] = values.skills.filter(func(key): return data.skills[key].effect == "cleanse")
 	return values
 
 ## ユニットの行に設定できる基礎行動、ギア攻撃と採用スキルを返す。
@@ -594,7 +595,8 @@ func available_actions(character: String) -> Array:
 static func actions_from_stats(values: Dictionary) -> Array:
 	var actions: Array = values.gear_attacks.keys() + values.get("support_actions",{}).keys() + Combat.ACTIONS.keys()
 	for skill in values.skills:
-		actions.append("skill:" + skill)
+		if skill not in values.get("trigger_only_skills",[]):
+			actions.append("skill:" + skill)
 	return actions
 
 ## 採用中のギアの個体数を返す。
@@ -868,6 +870,8 @@ func protocol_action_for(character: String, target: String, preferred: String) -
 func _target_action_valid(target: String, action: String, values: Dictionary) -> bool:
 	var key := Targets.key_for(target)
 	var special: String = Targets.SPECIAL.get(key,"")
+	if action.begins_with("skill:") and data.skills.get(action.trim_prefix("skill:"),{}).get("effect") == "cleanse":
+		return false
 	if special == "revive":
 		var skill := action.trim_prefix("skill:")
 		return action.begins_with("skill:") and skill in values.skills and data.skills[skill].effect == "revive"
@@ -930,12 +934,12 @@ func set_trigger(character: String, index: int, condition: String, action: Strin
 	var rules: Array = triggers[character]
 	if index < 0 or index > rules.size() or index >= stats(character).triggers:
 		return _reject("トリガーの設定枠が足りない")
-	if not Combat.TRIGGER_ACTIONS.has(condition) or Combat.TRIGGER_ACTIONS[condition] != action:
+	if action not in trigger_actions(character,condition):
 		return _reject("この条件と行動の組は設定できない")
 	for other in rules.size():
-		if other != index and rules[other].condition == condition:
+		if other != index and Combat.trigger_family(rules[other].condition) == Combat.trigger_family(condition):
 			return _reject("同じ条件はユニットごとに1つまで設定できる")
-	_collected_triggers[condition] = true
+	_collected_triggers[Combat.trigger_family(condition)] = true
 	var rule := {"condition":condition,"action":action}
 	if index == rules.size():
 		rules.append(rule)
@@ -943,6 +947,10 @@ func set_trigger(character: String, index: int, condition: String, action: Strin
 		rules[index] = rule
 	notice = ""
 	return true
+
+## 採用済みのモジュールで、条件に対応する即時行動を返す。
+func trigger_actions(character: String, condition: String) -> Array:
+	return Combat.trigger_actions_for(data,stats(character).skills,condition)
 
 ## 指定したトリガーを外す。
 func remove_trigger(character: String, index: int) -> bool:
@@ -1250,7 +1258,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
-			"attack_attribute":def.get("attack_attribute",""),"armor_attribute":def.get("armor_attribute",""),
+			"attack_attribute":def.get("attack_attribute",""),"attack_status":str(site.get("attack_status","")) if index == 0 else "",
+			"armor_attribute":def.get("armor_attribute",""),
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})

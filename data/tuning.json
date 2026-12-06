@@ -95,7 +95,9 @@
     "surge": {"name":"過負荷","effect":"attack","power":8,"cost":0},
     "mend": {"name":"修復パルス","effect":"heal","power":9,"cost":2},
     "kit": {"name":"簡易修復","effect":"heal","power":5,"cost":3},
-    "restore": {"name":"分散修復","effect":"heal","power":12,"cost":2}
+    "restore": {"name":"分散修復","effect":"heal","power":12,"cost":2},
+    "sanitize": {"name":"状態解除","effect":"cleanse","power":1,"cost":2},
+    "restart": {"name":"再起動","effect":"revive","power":8,"cost":3}
   },
   "field_heal":{"power":6,"cost":2},
   "items": {
@@ -114,7 +116,9 @@
     "reinforced_mesh": {"name":"多層シールド","catalog_family":"armor","kind":"gear","cost":7,"stat":"armor","value":4,"armor_attribute":"impact","resistance":"shock"},
     "flux_core": {"name":"高負荷コア","catalog_family":"drive","kind":"stat","cost":5,"stat":"attack","value":4},
     "capacitor": {"name":"蓄電バンク","catalog_family":"power","kind":"maintenance","cost":7,"stat":"maintenance","value":11},
-    "repair_cache": {"name":"修復キャッシュ","catalog_family":"repair_code","kind":"skill","cost":5,"stat":"skill","value":"restore"}
+    "repair_cache": {"name":"修復キャッシュ","catalog_family":"repair_code","kind":"skill","cost":5,"stat":"skill","value":"restore"},
+    "sanitize_code": {"name":"除染ルーチン","catalog_family":"repair_code","kind":"skill","cost":4,"stat":"skill","value":"sanitize"},
+    "restart_code": {"name":"再起動シーケンス","catalog_family":"repair_code","kind":"skill","cost":6,"stat":"skill","value":"restart"}
   },
   "starting_items": [
     {"item":"cutter","owner":"sift"},

@@ -36,6 +36,7 @@ func _run() -> void:
 	await _check_collection_menu()
 	await _check_collection_preview()
 	await _check_protocol_options()
+	await _check_ally_trigger_options()
 	await _check_unit_catalog()
 	await _check_collection_history()
 	await _check_module_catalog()
@@ -206,6 +207,52 @@ func _check_protocol_options() -> void:
 	screen._member = member
 	game.developer.show_collections = false
 	preview.queue_free()
+	screen._render()
+	await _frames()
+
+# REQ-004-S03
+func _check_ally_trigger_options() -> void:
+	var game := screen.game
+	var original: Array = game.triggers.sift.duplicate(true)
+	var original_inventory: Array = game.inventory.duplicate(true)
+	var original_modules: Dictionary = game._collected_modules.duplicate()
+	var original_protocols: Dictionary = game._collected_protocols.duplicate()
+	var original_triggers: Dictionary = game._collected_triggers.duplicate()
+	var editor := screen._editor
+	var member := screen._member
+	var tab := screen._tab
+	game.grant("actions","sift")
+	game.grant("actions","sift")
+	game.grant("sanitize_code","sift")
+	game.grant("restart_code","sift")
+	game.triggers.sift.clear()
+	screen._member = "sift"
+	screen._tab = "lines"
+	screen._editor = true
+	screen._render()
+	await _frames()
+	var add := screen.find_child("AddTrigger",true,false) as Button
+	if _expect(add != null and not add.disabled,"稼働中のユニットでトリガーを追加できる"):
+		add.pressed.emit()
+		await _frames()
+		var scroll := screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+		if _expect(scroll != null,"味方トリガーの候補をゲーム内一覧に表示する"):
+			var rows := scroll.get_child(0).get_children()
+			_expect(rows.map(func(button: Button): return button.get_meta("picker_value")) == [
+				"ally_hp_cross_below","ally_status_burn","ally_status_shock","ally_status_virus","ally_status_delay","ally_down"],
+				"採用したモジュールに対応する味方の条件だけを並べる")
+			await _capture("ally-trigger-options")
+			(rows[3] as Button).pressed.emit()
+			await _frames()
+			_expect(game.triggers.sift == [{"condition":"ally_status_virus","action":"skill:sanitize"}],"感染を選ぶと対応する解除行動を設定する")
+	game.inventory = original_inventory
+	game._collected_modules = original_modules
+	game._collected_protocols = original_protocols
+	game._collected_triggers = original_triggers
+	game.triggers.sift = original
+	screen._editor = editor
+	screen._member = member
+	screen._tab = tab
 	screen._render()
 	await _frames()
 

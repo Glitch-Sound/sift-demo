@@ -328,7 +328,7 @@ static func _battle_profiles(data: Dictionary, profiles: Variant) -> String:
 
 static func _battle_adjustments_valid(site: Dictionary) -> bool:
 	var stats: Variant = site.get("primary",{})
-	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000):
+	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000) or site.get("attack_status","") not in ["","burn","shock","virus","delay"]:
 		return false
 	for key in stats:
 		if key not in Combat.UNIT_STAT_KEYS or not _int_between(stats[key],1 if key == "hp" else 0,ENEMY_STAT_INPUT_MAX):

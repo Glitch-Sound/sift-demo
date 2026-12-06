@@ -51,11 +51,13 @@ static func protocols(_data: Dictionary, collected: Dictionary, preview := false
 ## トリガーは発動条件を並べ、行動は収集対象に含めない。
 static func triggers(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
-	for key: String in Combat.TRIGGER_ACTIONS:
+	for key: String in Combat.trigger_conditions():
 		if key == Combat.LOW_HP_TRIGGER:
 			rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 未満になった瞬間" % int(data.trigger_hp_percent),collected,preview))
 		else:
-			rows.append(_condition_entry(key,"other","その他",Combat.trigger_condition_name(data,key),collected,preview))
+			var down := key == Combat.DOWN_TRIGGER
+			var title := "戦闘不能になった瞬間" if down else "%sが付いた瞬間" % Combat.TRIGGER_STATUS_NAMES[Combat.TRIGGER_STATUSES[key]]
+			rows.append(_condition_entry(key,"ally_down" if down else "ally_state","味方：戦闘不能" if down else "味方：状態",title,collected,preview))
 	return rows
 
 static func _condition_entry(key: String, family: String, label: String, title: String, collected: Dictionary, preview: bool) -> Dictionary:

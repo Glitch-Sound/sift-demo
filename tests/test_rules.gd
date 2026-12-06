@@ -77,6 +77,7 @@ func _run() -> void:
 	_test_priorities()
 	_test_invalid_actions()
 	_test_trigger_crossing()
+	_test_ally_response_triggers()
 	_test_trigger_cadence()
 	_test_ranked_actions()
 	_test_trigger_editor()
@@ -1624,7 +1625,7 @@ func _test_trigger_crossing() -> void:
 	healer.triggers = [{"condition":"ally_hp_cross_below","action":"heal"}]
 	var enemy := _fighter("敵",80,9,1,0,0,true)
 	for example in [[12,2,true,false],[11,2,true,true],[9,2,true,false],[11,2,false,false],[2,2,true,false],[11,2,true,false,0],[10,1,true,true]]:
-		var energy := int(data.field_heal.cost) if example[2] else int(data.field_heal.cost) - 1
+		var energy := int(data.field_heal.cost) + 1 if example[2] else int(data.field_heal.cost)
 		target.hp = example[0]
 		healer.hp = 20 if example.size() == 4 else example[4]
 		enemy.attack_power = int(example[1]) - int(enemy.attack)
@@ -1635,8 +1636,47 @@ func _test_trigger_crossing() -> void:
 		_expect(hit.kind == "attack" and activated == example[3],"HP境界、残エネルギー、両者の生存で割り込みを判定 %s" % str(example))
 		if activated:
 			_expect(follow.actor_key == "担当" and follow.target == "標的"
-				and follow.heal == mini(int(data.field_heal.power),20-int(target.hp)+int(example[1])) and follow.spend == int(data.field_heal.cost)
+				and follow.heal == mini(int(data.field_heal.power),20-int(target.hp)+int(example[1])) and follow.spend == int(data.field_heal.cost) + 1
 				and combat.step().get("actor_key") == "標的","通常手番の前にエネルギーを払って対象を回復する")
+
+# REQ-013-S06
+func _test_ally_response_triggers() -> void:
+	var data := _data()
+	data.field_heal.cost = 2
+	data.reliability.heal = 100
+	data.skills.sanitize = {"name":"除染","effect":"cleanse","power":1,"cost":2}
+	data.skills.restart = {"name":"再起動","effect":"revive","power":7,"cost":3}
+	var first := _fighter("味方",20,4,1,0)
+	var healer := _fighter("担当",20,3,1,0,1)
+	var rival := _fighter("敵",80,9,1,0,0,true)
+	rival.attack_power = 3
+	rival.cyb = 100
+	rival.attack_status = "virus"
+	healer.skills = ["sanitize","restart"]
+	healer.triggers = [{"condition":"ally_status_virus","action":"skill:sanitize"},{"condition":"ally_down","action":"skill:restart"}]
+	var battle = combat_script.new(data,[first,healer],[rival],9)
+	var attack: Dictionary = battle.step()
+	var response: Dictionary = battle.step()
+	_expect(attack.get("status") == "virus" and response.get("kind") == "cleanse"
+		and response.get("spend") == 3 and battle.allies[0].statuses.is_empty()
+		and response.get("target") == "味方","新規感染を受けた味方だけを即時解除し、エネルギーを割増で払う")
+	first.hp = 3
+	battle = combat_script.new(data,[first,healer],[rival],4)
+	attack = battle.step()
+	response = battle.step()
+	_expect(attack.get("defeated") == true and response.get("kind") == "revive" and response.get("spend") == 4
+		and int(battle.allies[0].hp) == 7,"戦闘不能になった味方だけを次の手番の前に蘇生する")
+	healer.skills = []
+	battle = combat_script.new(data,[first,healer],[rival],9)
+	battle.step()
+	_expect(battle.step().get("source") != "trigger" and battle.maintenance == 9,"対応モジュールがなければ割り込まない")
+	first.hp = 12
+	healer.triggers = [{"condition":"ally_hp_cross_below:40","action":"heal"}]
+	rival.attack_power = 4
+	battle = combat_script.new(data,[first,healer],[rival],3)
+	battle.step()
+	response = battle.step()
+	_expect(response.get("condition") == "ally_hp_cross_below:40" and response.get("spend") == 3,"設定した40%を割ったときに基本回復を試行する")
 
 # REQ-013-S05
 func _test_trigger_cadence() -> void:
@@ -1673,7 +1713,7 @@ func _test_trigger_cadence() -> void:
 	first.hp = 20
 	data.field_heal.power = 1
 	var heavy := _fighter("強敵",200,9,8,0,0,true)
-	var low_energy = combat_script.new(data,[first,second],[heavy],int(data.field_heal.cost))
+	var low_energy = combat_script.new(data,[first,second],[heavy],int(data.field_heal.cost) + 1)
 	low_energy.step()
 	var first_trigger: Dictionary = low_energy.step()
 	var normal: Dictionary = low_energy.step()
@@ -1742,6 +1782,7 @@ func _test_trigger_editor() -> void:
 		_expect(false,"トリガーの設定入口がない")
 		return
 	_expect(not game.set_trigger("sift",0,condition,"heal"),"枠なしでは設定できない")
+	_expect(not game.set_trigger("sift",0,"ally_status_virus","skill:sanitize"),"未採用の状態解除は設定できない")
 	var first: int = game.grant("actions")
 	var second: int = game.grant("actions")
 	_expect(game.equip(first,"sift") and game.equip(second,"sift"),"接続済みのノードでトリガー枠を増やす")
@@ -1749,6 +1790,8 @@ func _test_trigger_editor() -> void:
 	_expect(not game.unequip(second) and not game.set_trigger("sift",0,condition,"guard")
 		and game.set_trigger("sift",0,condition,"heal"),"探索中はモジュールを外せず、対応ペアだけ設定できる")
 	_expect(not game.set_trigger("sift",1,condition,"heal") and game.triggers.sift.size() == 1,"同じ条件の二重登録を拒否する")
+	_expect(game.set_trigger("sift",0,condition + ":30","heal") and game.triggers.sift[0].condition == condition + ":30"
+		and not game.set_trigger("sift",1,condition + ":40","heal"),"有効なしきい値を更新でき、HP条件の二重登録はできない")
 	game.start_battle(["scout"],false)
 	_expect(not game.remove_trigger("sift",0),"戦闘中は設定を変更できない")
 	_settle(game)

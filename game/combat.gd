@@ -8,7 +8,10 @@ const SUPPORT_PREFIX := "support:"
 const ACTIONS := {"guard":"防御", "heal":"回復"}
 const GEAR_PREFIX := "gear:"
 const LOW_HP_TRIGGER := "ally_hp_cross_below"
-const TRIGGER_ACTIONS := {LOW_HP_TRIGGER:"heal"}
+const DOWN_TRIGGER := "ally_down"
+const TRIGGER_SURCHARGE := 1
+const TRIGGER_STATUSES := {"ally_status_burn":"burn","ally_status_shock":"shock","ally_status_virus":"virus","ally_status_delay":"delay"}
+const TRIGGER_STATUS_NAMES := {"burn":"延焼","shock":"感電","virus":"感染","delay":"遅延"}
 const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
@@ -34,8 +37,7 @@ var _gear_names: Dictionary
 var _order: Array = []
 var _cursor := 0
 var _due_action := {}
-var _pending_target := {}
-var _pending_owner := 0
+var _pending_triggers: Array[Dictionary] = []
 var _triggered_this_round := {}
 var _round_changed := false
 var _retryable_stall := false
@@ -84,11 +86,13 @@ func try_retreat(roll: float) -> bool:
 	var chance := retreat_chance()
 	retreat_failed = chance < 100.0 and roll >= chance
 	if not retreat_failed:
+		_pending_triggers.clear()
 		result = "retreat"
 	return not retreat_failed
 
 ## 攻撃ログや被害を加えず、開発者モードの勝利として結果を返せる状態にする。
 func skip_as_victory() -> void:
+	_pending_triggers.clear()
 	for enemy in enemies:
 		enemy.hp = 0
 	result = "win"
@@ -155,9 +159,40 @@ static func target_name(target: String, config: Dictionary) -> String:
 
 ## 発動と設定に共通する条件名。condition は条件IDで、省略時は味方HPの閾値。
 static func trigger_condition_name(config: Dictionary, condition := LOW_HP_TRIGGER) -> String:
-	if condition == LOW_HP_TRIGGER:
-		return "味方 HP が %d%% 未満になった瞬間" % int(config.trigger_hp_percent)
+	var family := trigger_family(condition)
+	if family == LOW_HP_TRIGGER:
+		return "味方 HP が %d%% 未満になった瞬間" % trigger_threshold(config,condition)
+	if family == DOWN_TRIGGER:
+		return "味方が戦闘不能になった瞬間"
+	if TRIGGER_STATUSES.has(family):
+		return "味方に%sが付いた瞬間" % TRIGGER_STATUS_NAMES[TRIGGER_STATUSES[family]]
 	return condition
+
+static func trigger_conditions() -> Array:
+	return [LOW_HP_TRIGGER] + TRIGGER_STATUSES.keys() + [DOWN_TRIGGER]
+
+static func trigger_family(condition: String) -> String:
+	if condition == LOW_HP_TRIGGER:
+		return condition
+	if condition.begins_with(LOW_HP_TRIGGER + ":") and Targets.key_for("low:" + condition.trim_prefix(LOW_HP_TRIGGER + ":")) == "low":
+		return LOW_HP_TRIGGER
+	return condition if condition == DOWN_TRIGGER or TRIGGER_STATUSES.has(condition) else ""
+
+static func trigger_threshold(config: Dictionary, condition: String) -> int:
+	return int(config.trigger_hp_percent) if condition == LOW_HP_TRIGGER else int(condition.get_slice(":",1))
+
+static func trigger_actions_for(config: Dictionary, skills: Array, condition: String) -> Array:
+	var family := trigger_family(condition)
+	if family == LOW_HP_TRIGGER:
+		return ["heal"]
+	var effect := "revive" if family == DOWN_TRIGGER else ("cleanse" if TRIGGER_STATUSES.has(family) else "")
+	if effect.is_empty():
+		return []
+	return skills.filter(func(key): return config.skills.get(key,{}).get("effect","") == effect).map(func(key): return "skill:" + key)
+
+static func trigger_cost(config: Dictionary, action: String) -> int:
+	var base: int = int(config.field_heal.cost) if action == "heal" else int(config.skills.get(action.trim_prefix("skill:"),{}).get("cost",0))
+	return base + TRIGGER_SURCHARGE
 
 ## ユニットごとの実行上位を返す。同じ回数の内容は、最初に実行した順に並ぶ。
 func action_rankings() -> Dictionary:
@@ -312,7 +347,7 @@ func _best_strip(candidates: Array, direction: String) -> Array:
 func _effect(actor: Dictionary, action: String) -> Dictionary:
 	match action:
 		ENEMY_ATTACK:
-			return {"effect":"attack","power":actor.attack_power,"cost":0,"rate_key":"enemy","attribute":actor.get("attack_attribute","")}
+			return {"effect":"attack","power":actor.attack_power,"cost":0,"rate_key":"enemy","attribute":actor.get("attack_attribute",""),"status":actor.get("attack_status","")}
 		"guard":
 			return {"effect":"guard","power":0,"cost":0}
 		"heal":
@@ -357,6 +392,11 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 		"guard":
 			if target != actor:
 				return "防御は自身のみ"
+		"cleanse":
+			if target.team != actor.team or target.hp <= 0 or not target.statuses.has(effect.get("status","")):
+				return "解除できる状態なし"
+			if not _free_energy and maintenance < int(effect.cost):
+				return "エネルギー不足"
 		"heal", "revive":
 			if target.team != actor.team:
 				return "回復は味方のみ"
@@ -389,47 +429,57 @@ func _attempt(actor: Dictionary) -> Dictionary:
 			_apply_strip(actor,targets,effect,event)
 		else:
 			var target: Dictionary = targets[0]
-			var previous_hp: int = target.hp
 			_apply(actor, target, effect, event)
-			if event.kind == "attack" and not event.failed:
-				_queue_trigger(target,previous_hp)
 		if actor.team == "ally":
 			var label := _line_label(event.line, line.target, line.action)
 			executed[actor.key][label] = executed[actor.key].get(label, 0) + 1
 		break
 	return event
 
-func _queue_trigger(target: Dictionary, previous_hp: int) -> void:
-	if target.team == "ally" and target.hp > 0 and _below_trigger_threshold(target,int(target.hp)) and not _below_trigger_threshold(target,previous_hp):
-		_pending_target = target
-		_pending_owner = 0
+func _queue_hp_trigger(target: Dictionary, previous_hp: int) -> void:
+	if target.team == "ally" and previous_hp > int(target.hp):
+		_pending_triggers.append({"target":target,"previous_hp":previous_hp,"hp":target.hp,
+			"family":DOWN_TRIGGER if target.hp == 0 else LOW_HP_TRIGGER,"owner":0})
 
-func _below_trigger_threshold(target: Dictionary, hp: int) -> bool:
-	return hp * 100 < int(target.max_hp) * int(data.trigger_hp_percent)
+func _trigger_matches(entry: Dictionary, condition: String) -> bool:
+	var family := trigger_family(condition)
+	if family != entry.family:
+		return false
+	var target: Dictionary = entry.target
+	if family == LOW_HP_TRIGGER:
+		var boundary := int(target.max_hp) * trigger_threshold(data,condition)
+		return target.hp > 0 and int(entry.previous_hp)*100 >= boundary and int(entry.hp)*100 < boundary and int(target.hp)*100 < boundary
+	if family == DOWN_TRIGGER:
+		return target.hp == 0
+	return target.hp > 0 and target.statuses.has(TRIGGER_STATUSES[family])
 
 func _next_trigger() -> Dictionary:
-	# 候補順は出撃順。先の回復で条件を満たさなくなった場合は残りを破棄する。
-	while not _pending_target.is_empty() and _pending_owner < allies.size():
-		if _pending_target.hp <= 0 or not _below_trigger_threshold(_pending_target,int(_pending_target.hp)):
-			break
-		var actor: Dictionary = allies[_pending_owner]
-		_pending_owner += 1
+	while not _pending_triggers.is_empty():
+		var entry: Dictionary = _pending_triggers.front()
+		if int(entry.owner) >= allies.size():
+			_pending_triggers.pop_front()
+			continue
+		var actor: Dictionary = allies[entry.owner]
+		entry.owner += 1
 		if actor.hp <= 0 or _triggered_this_round.has(actor.key):
 			continue
-		var rules: Array = actor.get("triggers",[])
-		if not rules.has({"condition":LOW_HP_TRIGGER,"action":"heal"}):
-			continue
-		var effect := _effect(actor,"heal")
-		if not _cannot_act(actor,_pending_target,"","heal",effect).is_empty():
-			continue
-		var event := {"kind":"heal","source":"trigger","condition":LOW_HP_TRIGGER,"actor":actor.name,
-			"actor_key":actor.key,"team":actor.team,"round":round_number,"target":_pending_target.name,
-			"line":0,"action":"heal","damage":0,"heal":0,"spend":0,"skips":[]}
-		_apply(actor,_pending_target,effect,event)
-		_triggered_this_round[actor.key] = true
-		triggered[actor.key] += 1
-		return event
-	_pending_target = {}
+		for rule: Dictionary in actor.get("triggers",[]):
+			if not _trigger_matches(entry,rule.condition) or rule.action not in trigger_actions_for(data,actor.skills,rule.condition):
+				continue
+			var target: Dictionary = entry.target
+			var effect := _effect(actor,rule.action)
+			effect.cost = trigger_cost(data,rule.action)
+			if effect.effect == "cleanse":
+				effect.status = TRIGGER_STATUSES[entry.family]
+			if not _cannot_act(actor,target,"",rule.action,effect).is_empty():
+				continue
+			var event := {"kind":effect.effect,"source":"trigger","condition":rule.condition,"actor":actor.name,
+				"actor_key":actor.key,"team":actor.team,"round":round_number,"target":target.name,
+				"line":0,"action":rule.action,"damage":0,"heal":0,"spend":0,"skips":[]}
+			_apply(actor,target,effect,event)
+			_triggered_this_round[actor.key] = true
+			triggered[actor.key] += 1
+			return event
 	return {}
 
 func _line_label(number: int, target: String, action: String) -> String:
@@ -513,12 +563,12 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 	if effect.effect == "support":
 		event.success_percent = cyb_effect_chance(control,cyb,"support_base")
 	else:
-		event.success_percent = _hit_rate(effect)
+		event.success_percent = 100 if effect.effect == "cleanse" else _hit_rate(effect)
 	var shock := actor.statuses.get("shock",{}) as Dictionary
 	if effect.effect == "attack":
 		actor.statuses.erase("shock")
 	event.failed = not hit_confirmed and not _roll(event.success_percent)
-	if effect.effect in ["heal","revive"]:
+	if effect.effect in ["heal","revive","cleanse"]:
 		event.spend = 0 if _free_energy else int(effect.cost)
 		maintenance -= event.spend
 		_round_changed = _round_changed or event.spend > 0
@@ -549,6 +599,10 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			_retryable_stall = true
 		"guard":
 			actor.guard = true
+		"cleanse":
+			target.statuses.erase(effect.status)
+			event.cleared_status = TRIGGER_STATUS_NAMES[effect.status]
+			_round_changed = true
 		"heal", "revive":
 			var healed := mini(roundi(int(effect.power) * (1.0 + normalized * float(control.heal_gain))), int(target.max_hp - target.hp))
 			event.heal = healed
@@ -590,6 +644,9 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 	if turns <= 0 or amount <= 0:
 		event.resisted_status = Modules.effect_name(kind,target.get("machine",target.team == "enemy"))
 		return
+	if target.team == "ally" and not target.statuses.has(kind):
+		var family: String = TRIGGER_STATUSES.find_key(kind)
+		_pending_triggers.append({"target":target,"family":family,"owner":0})
 	target.statuses[kind] = {"turns":turns,"amount":amount,"source":{"team":actor.team,"key":actor.key}}
 	event.status = kind
 	event.status_name = Modules.effect_name(kind,target.get("machine",target.team == "enemy"))
@@ -598,7 +655,6 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 
 func _tick_damage(target: Dictionary) -> Dictionary:
 	var effects: Array[String] = []
-	var previous_hp: int = target.hp
 	var event := {"kind":"status","actor":target.name,"actor_key":target.key,"team":target.team,
 		"round":round_number,"target":"","line":0,"action":"","damage":0,"heal":0,"spend":0,"skips":[]}
 	for kind in ["burn","virus"]:
@@ -618,13 +674,14 @@ func _tick_damage(target: Dictionary) -> Dictionary:
 		return {}
 	event.action = " / ".join(effects)
 	event.defeated = target.hp == 0
-	_queue_trigger(target,previous_hp)
 	return event
 
 func _damage(actor: Dictionary, target: Dictionary, amount: int, event: Dictionary) -> void:
-	var damage := mini(int(target.hp),amount)
+	var previous_hp: int = target.hp
+	var damage := mini(previous_hp,amount)
 	event.damage = damage
 	target.hp -= damage
+	_queue_hp_trigger(target,previous_hp)
 	event.defeated = target.hp == 0
 	_round_changed = _round_changed or damage > 0
 	if actor.team == "ally":
