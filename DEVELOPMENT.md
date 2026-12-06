@@ -1,16 +1,11 @@
 # 開発
 
-利用者向けの起動・書き出し方法は [README.md](README.md) を参照する。
+## セットアップ
 
-### 開発に必要なもの
-
-- Node.js 22.12 以上と npm(OpenSpec CLI と検査スクリプトに使う)
-- git(コミット前のフックで全体検証を実行する)
-
-### OpenSpec のグローバル設定
-
-OpenSpec が生成するワークフローは、マシンごとのグローバル設定で決まる。\
-生成されるファイルを全員で一致させるため、各マシンで最初に1回だけ次を実行する。
+1. [README](README.md) の手順でGodot 4.7.2を用意する。
+2. Node.js 22.12以上の環境で `npm ci` を実行する。
+3. `git config core.hooksPath .githooks` で全体検証を行うコミット前フックを有効にする。
+4. 初めてこのマシンでOpenSpecの生成を使う場合は、次の設定を行う。
 
 ```sh
 npx --no-install openspec config set profile custom
@@ -18,42 +13,41 @@ npx --no-install openspec config set workflows '["explore","ff","apply","update"
 npx --no-install openspec config set delivery skills
 ```
 
-Windows PowerShell 5.1 では、2行目が `expected array, received string` で失敗することがある。\
-その場合は `npx --no-install openspec config profile` を実行し、対話の画面で上と同じワークフローと配信方法(skills)を選ぶ。\
-設定は `npx --no-install openspec config list` で確認できる。
+PowerShell 5.1で配列引数を渡せない場合は、`npx --no-install openspec config profile` で同じ項目を選ぶ。生成するスキルは手で編集せず、OpenSpec更新後は `npx --no-install openspec update` で更新する。
 
-### 開発の準備
+## 仕様と調整
 
-1. READMEの手順でGodotを用意し、`npm ci` で開発時の依存を入れる。
-2. 上のOpenSpecグローバル設定を行う。
-3. `git config core.hooksPath .githooks` でコミット前のフックを有効にする。
-4. `npm run check` で全体検証を実行する。
+| 確認したいこと | 参照先 |
+| --- | --- |
+| デモの目的、範囲、用語 | [プロダクト](openspec/product.md) |
+| 現在の振る舞い | [正式仕様](openspec/specs/README.md) |
+| 設計方針とファイル構成 | [技術方針](openspec/tech.md)、[構成](openspec/structure.md) |
+| 共通値と単独区画の基準 | [tuning.json](data/tuning.json) |
+| 本編の配置、育成、モジュール、敵、報酬と進行 | [campaign.json](data/campaign.json) |
+| プレイ中の操作 | [プレイガイドのソース](manual/index.html) |
 
-全体検証は、プロダクトの検査と OpenSpec の検査をまとめて実行し、コミットの前にフックで自動で実行される。\
-AI ツール向けの生成されたファイル(`.github/skills/`、`.claude/skills/`、`.agents/skills/` のうち、使うツールのもの)はコミットし、手で編集しない。\
-OpenSpec を更新した後は、`npx --no-install openspec update` で生成し直す。
+本編は共通データに `campaign.json` を重ねる。共通データだけの値を本編の値として扱わない。同じ設定版、シード、操作順で再現できる。開始シードを変えるには `godot --path . -- --seed=12345` を使う。
 
-### 参照する文書
+## 検証
 
-- プロダクトの目的と範囲: [product.md](openspec/product.md)
-- 開発の進め方: [AGENTS.md](AGENTS.md)
-- 現行仕様の入口: [openspec/specs/README.md](openspec/specs/README.md)
+| 目的 | コマンド |
+| --- | --- |
+| ルール、画面、両系統の進行、文書とOpenSpecの全体検証 | `npm run check` |
+| 本編の期待値を確認する | `node scripts/campaign-balance.mjs --steps 100` |
+| 固定シードで本編を通常ルールで試走する | `godot --headless --path . --script res://tests/playtest_campaign.gd -- 7419 7420 7421 7422 7423 7424 7425 7426 7427 7428` |
+| 必須戦のレベル・装備別の勝数を比較する | `godot --headless --path . --script res://tests/test_boss_balance.gd -- --scan` |
 
-### 調整データ
+期待値と指定ルートの結果は、プレイヤー全体の勝率ではない。試走は未走破もJSONで出すため、終了コードだけでクリアと判定しない。維持を選ぶ試走は `playtest_campaign.gd` の引数に `--preserve` を加える。期待値の新旧比較には `--baseline-tuning` と `--baseline-campaign` を使う。
 
-数値は `data/tuning.json` を正とする。現行区画のレベル上限は `progression.level_cap`、Lv1から昇格に必要な経験値は `progression.xp_by_level` で管理する。演算資源は `compute`、戦闘のモジュール候補数は `module_drops`、遭遇と報酬候補は `regions` で独立して調整する。
+## Web書き出しと公開
 
-## 4ブロックの調整
+Godotと同じ版のシングルスレッドWebエクスポートテンプレートを用意する。
 
-- `data/tuning.json` は基本ルールと単独区画の基準データ。`data/campaign.json` の `battle_profiles` を本編の初期能力、成長率と命中基準の正とする。名前付きの敵は `primary` で個別の5能力を指定できる。敵には味方の能力上限100を適用しない。味方の `late_growth` を指定した場合は、`after_level` の次の昇格から `rates` を使う。
-- `node scripts/campaign-balance.mjs --steps 100` でブロックと段階別の期待値を確認する。\
-  `--baseline-tuning` と `--baseline-campaign` に比較元を指定すると、旧設定との差が出る。期待値は走破率ではない。
-- 既存の固定10シードの試遊は、ブロック1の旧基準を測る。4ブロックの進行保証は tests/test_campaign.gd が別に扱う。
-- 4ブロックの通常進行は `godot --headless --path . --script res://tests/playtest_campaign.gd` で再試行できる。\
-  `-- 7419 7420 7421 7422 7423 7424 7425 7426 7427 7428` を付けるとシードを比較し、未走破も含む結果を1行ずつJSONで出す。
+```sh
+sh scripts/export-web.sh ../sift-web-build
+python3 -m http.server 8000 --bind 127.0.0.1 --directory ../sift-web-build
+```
 
-必須戦と初戦の警備AIは `godot --headless --path . --script res://tests/test_boss_balance.gd -- --scan` でレベルごとに120戦を比較できる。
-固定シードと指定装備での勝数であり、プレイヤー全体の勝率ではない。
+[ローカル試遊版](http://127.0.0.1:8000/)で起動と画面を確認する。ゲームを動かすためにFirebaseへの接続は不要で、プレイ集計は公開URLのみで有効になる。全体検証を通過したソースをGitHubの `main` に反映する。Web版は同じ版から書き出し、配布物だけを `gh-pages` のルートに置き、`source-commit.txt` に元のコミットを記録する。配布後はPCとスマホ幅で起動、主要画面とガイドを確認する。エンジンと素材の権利表示は配布物の `licenses/` に含まれる。
 
-4ブロックの実ルール試走は既定で交戦を選ぶ。\
-維持の結末を再現するには、末尾へ `-- --preserve` を付ける。
+集計の設定と公開時の確認は [telemetry/README.md](telemetry/README.md) を参照する。キーや認証情報はリポジトリに書かない。

@@ -14,17 +14,14 @@
 ├── tests/              # Godot のルールと画面連携のテスト
 ├── project.godot       # Godot プロジェクト
 ├── .agents/skills/     # Codex 向けのスキル(OpenSpec が生成する)
-├── .claude/skills/     # Claude Code 向けのスキル(OpenSpec が生成する)
-├── .github/skills/     # GitHub Copilot 向けのスキル(OpenSpec が生成する)
 ├── .githooks/          # コミット前のフック
-├── .vscode/            # VS Code の設定
 ├── openspec/           # 仕様と変更の管理
-│   ├── evidence/      # 実機検証から得た画像
-│   ├── manual-checks.md # 実機確認の台帳
-│   ├── playtest.md     # 試遊と検証の履歴
+│   ├── manual-checks.md # 実機確認が必要な場合の台帳
 │   ├── changes/        # 進行中の変更と、アーカイブした変更
 │   ├── schemas/        # 成果物の作り方(共通 schema)
 │   └── specs/          # 正式仕様
+├── manual/            # 公開デモの図解プレイガイド
+├── telemetry/         # Webデモの集計とFirestoreルール断片
 ├── scripts/            # 検査、書き出しと試遊のスクリプト
 ├── AGENTS.md           # 開発エージェント向けの指示
 ├── CLAUDE.md          # Claude Code に AGENTS.md を読み込ませる

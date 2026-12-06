@@ -7,10 +7,10 @@
 | 仕様 | 扱う内容 |
 | --- | --- |
 | [loadout](loadout/spec.md) | 編成、モジュール、共有容量、成長 |
-| [expeditions](expeditions/spec.md) | 地図、周期、エネルギー、演算資源、ノード |
+| [expeditions](expeditions/spec.md) | 探索、進行と物語、資源、収集、セーブ・設定 |
 | [protocol-combat](protocol-combat/spec.md) | 自動戦闘、逃走、結果 |
 | [window-presentation](window-presentation/spec.md) | 表示モード、ダイアログと操作 |
-| [web-distribution](web-distribution/spec.md) | Web版の書き出しと配布 |
+| [web-distribution](web-distribution/spec.md) | Web版の書き出し・配布、マニュアル、プレイ集計 |
 
 - 前提: [目的と用語](../product.md)、[技術方針](../tech.md)、[構成](../structure.md)
-- 変更履歴: `changes/archive/`。古い調整値や操作は履歴に残すが、現行仕様として参照しない
+- 変更案: [changes/](../changes/)。正式仕様に取り込んだ過去の変更は [changes/archive/](../changes/archive/) に残す。履歴中の調整値や操作は現行仕様として参照しない
