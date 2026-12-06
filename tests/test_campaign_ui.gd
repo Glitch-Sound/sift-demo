@@ -509,6 +509,11 @@ func _read_block_intro(title: String) -> void:
 
 # REQ-052-S01
 func _read_startup_story() -> void:
+	var start := screen.find_child("StartNewGame",true,false) as Button
+	if not _expect(start != null and screen.game == null,"起動メニューから新規開始できる"):
+		return
+	start.pressed.emit()
+	await _frames()
 	var prologue := screen.find_child("PrologueContinue",true,false) as Button
 	if not _expect(prologue != null and screen.game == null,"起動時はプロローグだけを表示する"):
 		return
@@ -936,7 +941,7 @@ func _check_collection_menu() -> void:
 	_expect(is_equal_approx(line.size.x,menu.size.x*0.7)
 		and line.get_global_rect().end.y <= menu.global_position.y
 		and menu.get_global_rect().end.y <= admin.global_position.y
-		and admin.get_index() == admin.get_parent().get_child_count()-1,"区切りは70%で収集と管理者を上下に並べる")
+		and admin.get_index() == admin.get_parent().get_child_count()-2,"区切りは70%で収集と管理者を上下に並べる")
 	for category in ["modules","protocols","triggers","logs","units"]:
 		var entry := screen.find_child("CollectionTool_" + category,true,false) as Button
 		if not _expect(entry != null and not entry.disabled and entry.icon != null,"対応する収集アイコンに到達できる"):

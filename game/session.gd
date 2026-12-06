@@ -1,6 +1,7 @@
 extends RefCounted
 ## 編成、探索、戦闘の精算を1回の走破の状態として管理する。
 
+const Locale := preload("res://game/localization.gd")
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
@@ -118,7 +119,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	maintenance = maintenance_limit()
 	_init_character("sift")
 	_reveal()
-	_log("中継ノードから探索開始。外周の回収兵とは資材を争う。")
+	_log(Locale.text("中継ノードから探索開始。外周の回収兵とは資材を争う。"))
 
 ## 座標に対応する地図記号を返す。範囲外は壁。
 func tile_at(point: Vector2i) -> String:
@@ -156,7 +157,7 @@ func encounter_site(point: Vector2i) -> Dictionary:
 	if tile_at(point) != "A" or _cleared_sites.has(point) or completed:
 		return {}
 	if not data.has("campaign"):
-		return {"name":"最終AI","kind":"final","group":data.boss_group}
+		return {"name":Locale.text("最終AI"),"kind":"final","group":data.boss_group}
 	var site: Dictionary = data.campaign.site_index.get(_key(point),data.campaign.exterior_bosses.get(_key(point),{}))
 	if int(site.get("min_stage",0)) > campaign_stage:
 		return {}
@@ -181,9 +182,9 @@ func admin_link(point: Vector2i) -> Variant:
 ## 現在地から指定ノードへ転送できない理由を返す。
 func travel_issue(point: Vector2i) -> String:
 	if not feature_unlocked("travel"):
-		return "第2ブロックの必須ボス撃破で解放"
+		return Locale.text("第2ブロックの必須ボス撃破で解放")
 	if not _can_explore() or point == position or not connected_facilities.has(position) or not connected_facilities.has(point):
-		return "別の接続済みノードを選ぶ"
+		return Locale.text("別の接続済みノードを選ぶ")
 	return ""
 
 ## 帰還と異なり補給・周期進行なしで、接続済みノード間を転送する。
@@ -193,7 +194,7 @@ func fast_travel(point: Vector2i) -> bool:
 		return _reject(issue)
 	position = point
 	_reveal()
-	_log("%s に転送" % base_name(point))
+	_log(Locale.text("%s に転送") % base_name(point))
 	return true
 
 ## 未回収の破損アーカイブの定義を返す。
@@ -205,12 +206,12 @@ func damaged_archive(point: Vector2i) -> Dictionary:
 ## 現地でアーカイブを復元できない理由を返す。
 func restore_issue() -> String:
 	if not feature_unlocked("restore"):
-		return "第3ブロックの必須ボス撃破で復元機能を解放"
+		return Locale.text("第3ブロックの必須ボス撃破で復元機能を解放")
 	var archive := damaged_archive(position)
 	if not _can_explore() or archive.is_empty():
-		return "未回収の破損アーカイブで復元する"
+		return Locale.text("未回収の破損アーカイブで復元する")
 	if maintenance < energy_cost(int(archive.energy)):
-		return "エネルギーが%d不足" % (int(archive.energy)-maintenance)
+		return Locale.text("エネルギーが%d不足") % (int(archive.energy)-maintenance)
 	return ""
 
 ## エネルギーを使い、破損アーカイブの報酬を周期に一度だけ取得候補にする。
@@ -222,7 +223,7 @@ func restore_archive() -> bool:
 	maintenance -= energy_cost(int(archive.energy))
 	underway = true
 	_open_archive(archive.items)
-	_log("破損アーカイブを復元")
+	_log(Locale.text("破損アーカイブを復元"))
 	return true
 
 ## 稼働中かつ生存の解析ユニットが必要レベルに達しているかを返す。
@@ -279,7 +280,7 @@ func can_decide_inheritance() -> bool:
 ## 発信元の継承システムを残し、戦わずに走破する。
 func preserve_system() -> bool:
 	if not can_decide_inheritance():
-		return _reject("信号の発信元で選択する")
+		return _reject(Locale.text("信号の発信元で選択する"))
 	_finish_inheritance("preserved")
 	return true
 
@@ -288,9 +289,9 @@ func _finish_inheritance(outcome: String) -> void:
 	campaign_stage = 5
 	completed = true
 	if outcome == "preserved":
-		story_notice = {"title":"走破完了：継承","detail":data.campaign.narrative.preserved}
+		story_notice = {"title":Locale.text("走破完了：継承"),"detail":data.campaign.narrative.preserved}
 	else:
-		story_notice = {"title":"走破完了：新しい文明","detail":data.campaign.narrative.destroyed}
+		story_notice = {"title":Locale.text("走破完了：新しい文明"),"detail":data.campaign.narrative.destroyed}
 	_log(String(story_notice.title))
 
 func _commit_campaign_site() -> void:
@@ -306,14 +307,14 @@ func _commit_campaign_site() -> void:
 	campaign_stage = maxi(campaign_stage,stage)
 	if stage < 4:
 		var next: String = data.campaign.blocks[stage].name
-		var detail := "%sへの通路が開いた" % next
+		var detail := Locale.text("%sへの通路が開いた") % next
 		for gate in data.campaign.gates:
 			if int(gate.stage) == stage:
 				detail += "　%02d,%02d" % [int(gate.at[0]),int(gate.at[1])]
 				break
-		story_notice = {"title":"ブロック間ゲート開通","detail":detail+"\n"+["モジュール合成を解放","ファストトラベルを解放","アーカイブ復元を解放"][stage-1]}
+		story_notice = {"title":Locale.text("ブロック間ゲート開通"),"detail":detail+"\n"+[Locale.text("モジュール合成を解放"),Locale.text("ファストトラベルを解放"),Locale.text("アーカイブ復元を解放")][stage-1]}
 	elif stage == 4:
-		story_notice = {"title":"リミッター解除","detail":"文明維持AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n各ブロックの管理AIと高出力警備AIが再起動\nだが、廃墟の奥からの信号はまだ続いている"}
+		story_notice = {"title":Locale.text("リミッター解除"),"detail":Locale.text("文明維持AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n各ブロックの管理AIと高出力警備AIが再起動\nだが、廃墟の奥からの信号はまだ続いている")}
 	else:
 		_finish_inheritance("destroyed")
 		return
@@ -325,7 +326,7 @@ func _unlock_capstone(unit: String) -> void:
 		return
 	unlocked_capstones[unit] = true
 	var passive := capstone(unit)
-	story_notice = {"title":"最終パッシブ解放","detail":"%s　%s" % [data.characters[unit].name,passive.name]}
+	story_notice = {"title":Locale.text("最終パッシブ解放"),"detail":"%s　%s" % [data.characters[unit].name,passive.name]}
 	_log(String(story_notice.title))
 
 ## 未撃破の警備機の定義を返す。該当するマスでなければ空の辞書を返す。
@@ -337,7 +338,7 @@ func guard_post(point: Vector2i) -> Dictionary:
 ## ノードの名称を返す。
 func base_name(point: Vector2i) -> String:
 	var site: Dictionary = data.facilities.get(_key(point), {})
-	return site.get("name", "未確保")
+	return Locale.text(site.get("name","未確保"))
 
 ## 現在地の地域データを返す。point は地図上の座標。
 func region_at(point: Vector2i) -> Dictionary:
@@ -392,12 +393,12 @@ func capacity_budget() -> Dictionary:
 ## 予算を適用できない理由を返す。可能なら空文字。
 func capacity_plan_issue(budget: Dictionary) -> String:
 	if not can_edit("allocation"):
-		return "容量配分は接続済みのノードで編集する"
+		return Locale.text("容量配分は接続済みのノードで編集する")
 	var issue := Capacity.budget_issue(total_capacity(),budget,_capacity_commitments())
 	if not issue.is_empty():
 		return issue
 	var storage := Capacity.storage_limit(data,int(budget.storage))
-	return "ストレージを縮小できない（予備 %d 個 / 変更後 %d 枠 / 現在の空き %d 枠）" % [
+	return Locale.text("ストレージを縮小できない（予備 %d 個 / 変更後 %d 枠 / 現在の空き %d 枠）") % [
 		reserve_count(),storage,reserve_free()] if reserve_count() > storage else ""
 
 ## ノードで予算を変更する。拒否時は予算と現在の残量を維持する。
@@ -407,7 +408,7 @@ func apply_capacity_plan(budget: Dictionary) -> bool:
 		return _reject(issue)
 	_budgets = budget.duplicate()
 	maintenance = mini(maintenance,maintenance_limit())
-	_log("容量配分を適用。")
+	_log(Locale.text("容量配分を適用。"))
 	return true
 
 ## 個体採用がカテゴリ予算に収まらない理由を返す。
@@ -452,19 +453,19 @@ func reserve_free() -> int:
 
 ## required 個の追加が収まらない場合の理由を返す。収まる場合は空文字。
 func reserve_issue(required: int) -> String:
-	return "ストレージが不足（空き %d 枠 / 必要 %d 枠）" % [reserve_free(),required] if required > reserve_free() else ""
+	return Locale.text("ストレージが不足（空き %d 枠 / 必要 %d 枠）") % [reserve_free(),required] if required > reserve_free() else ""
 
 ## id で指定した予備品1個を破棄する。採用品は対象外。
 func discard_reserve(id: int) -> bool:
 	if combat != null or completed or not return_alert.is_empty() or not recruitment_notice.is_empty():
-		return _reject("現在は予備品を整理できない")
+		return _reject(Locale.text("現在は予備品を整理できない"))
 	for index in inventory.size():
 		var item: Dictionary = inventory[index]
 		if item.id == id and item.owner.is_empty():
 			inventory.remove_at(index)
-			_log("%s #%d を破棄。" % [data.items[item.key].name,id])
+			_log(Locale.text("%s #%d を破棄。") % [data.items[item.key].name,id])
 			return true
-	return _reject("指定した予備品が見つからない")
+	return _reject(Locale.text("指定した予備品が見つからない"))
 
 ## ノードの接続容量を返す。ノードがないマスは0。
 func facility_cost(point: Vector2i) -> int:
@@ -480,25 +481,25 @@ func connection_capacity() -> int:
 ## 接続できない理由を返す。操作可能なら空文字。
 func connection_issue(point: Vector2i) -> String:
 	if not _can_explore() or position != point or not owned_facilities.has(point):
-		return "確保済みノードの現地で接続する"
+		return Locale.text("確保済みノードの現地で接続する")
 	if connected_facilities.has(point):
-		return "すでに接続済み"
+		return Locale.text("すでに接続済み")
 	var free := int(_budgets.facility) - connection_capacity()
 	var cost := facility_cost(point)
 	if cost > free:
-		return "%s予算の容量が %d 不足（必要 %d / 空き %d）" % [Capacity.LABELS.facility,cost-free,cost,free]
+		return Locale.text("%s予算の容量が %d 不足（必要 %d / 空き %d）") % [Locale.text(Capacity.LABELS.facility),cost-free,cost,free]
 	return ""
 
 ## 接続済みのノードを解除できない理由を返す。操作可能なら空文字。
 func disconnection_issue(point: Vector2i) -> String:
 	if not _can_explore() or not connected_facilities.has(position):
-		return "接続済みのノードで解除する"
+		return Locale.text("接続済みのノードで解除する")
 	if not connected_facilities.has(point):
-		return "接続済みのノードを選ぶ"
+		return Locale.text("接続済みのノードを選ぶ")
 	if connected_facilities.size() <= 1:
-		return "最後の接続は解除できない"
+		return Locale.text("最後の接続は解除できない")
 	if point == registered_base:
-		return "帰還先に登録中のため、接続解除の前に帰還先を変更する"
+		return Locale.text("帰還先に登録中のため、接続解除の前に帰還先を変更する")
 	return ""
 
 ## 現地の確保済みノードに容量を割いて接続する。
@@ -507,7 +508,7 @@ func connect_facility(point: Vector2i) -> bool:
 	if not issue.is_empty():
 		return _reject(issue)
 	connected_facilities[point] = true
-	_log("%s に接続。容量 +%d。" % [base_name(point),facility_cost(point)])
+	_log(Locale.text("%s に接続。容量 +%d。") % [base_name(point),facility_cost(point)])
 	return true
 
 ## 接続済みのノードでノードの接続を解除し、共有容量を返す。
@@ -516,7 +517,7 @@ func disconnect_facility(point: Vector2i) -> bool:
 	if not issue.is_empty():
 		return _reject(issue)
 	connected_facilities.erase(point)
-	_log("%s の接続を解除。空き容量 +%d。" % [base_name(point),facility_cost(point)])
+	_log(Locale.text("%s の接続を解除。空き容量 +%d。") % [base_name(point),facility_cost(point)])
 	return true
 
 ## point にある未確保ノードの定義を返す。対象ノードがなければ空の辞書を返す。
@@ -631,21 +632,21 @@ func action_name(action: String, tactical := false) -> String:
 	if action.begins_with(Combat.SUPPORT_PREFIX):
 		var id := int(action.trim_prefix(Combat.SUPPORT_PREFIX))
 		var item := module_instance(id)
-		return "サポート #%02d" % id if item.is_empty() else module_name(item)
+		return Locale.text("サポート #%02d") % id if item.is_empty() else module_name(item)
 	if action.begins_with(Combat.GEAR_PREFIX) and action != Combat.GEAR_PREFIX:
 		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
 		for instance in inventory:
 			if instance.id == id:
 				var name := module_name(instance)
-				return "攻撃：%s" % name if tactical else "%sで攻撃" % name
-		return "攻撃：ギア #%02d" % id if tactical else "ギア #%02dで攻撃" % id
+				return Locale.text("攻撃：%s") % name if tactical else Locale.text("%sで攻撃") % name
+		return Locale.text("攻撃：ギア #%02d") % id if tactical else Locale.text("ギア #%02dで攻撃") % id
 	return Combat.action_name(action,data)
 
 ## モジュール個体の番号と合成回数を含む表示名を返す。
 func module_name(instance: Dictionary) -> String:
 	var definition: Dictionary = data.items[instance.key]
 	var format := "%s · %02d" if definition.has("variant_index") else "%s #%02d"
-	var name := format % [definition.name,instance.id]
+	var name := format % [Locale.text(definition.name),instance.id]
 	var count := int(instance.get("fusion_count",0))
 	return name if count == 0 else "%s +%d" % [name,count]
 
@@ -695,15 +696,15 @@ func fusion_cost(parent: Dictionary) -> int:
 ## 合成を確定できない理由を返す。可能な場合は空文字を返す。
 func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
 	if not feature_unlocked("fusion"):
-		return "第1ブロックの必須ボス撃破で合成を解放"
+		return Locale.text("第1ブロックの必須ボス撃破で合成を解放")
 	if not _can_explore() or not connected_facilities.has(position) or compute_pending != 0:
-		return "接続済みのノードで合成する"
+		return Locale.text("接続済みのノードで合成する")
 	if parent.is_empty() or fusion_cost(parent) == 0:
-		return "合成できる親を選ぶ"
+		return Locale.text("合成できる親を選ぶ")
 	if material.is_empty() or material.id == parent.id or material.key != parent.key or not material.owner.is_empty():
-		return "同種の予備品を素材に選ぶ"
+		return Locale.text("同種の予備品を素材に選ぶ")
 	if maintenance < energy_cost(fusion_cost(parent)):
-		return "エネルギーが%d不足" % (fusion_cost(parent)-maintenance)
+		return Locale.text("エネルギーが%d不足") % (fusion_cost(parent)-maintenance)
 	return ""
 
 ## 最終合成で効果を付与する武器なら、候補を返す。
@@ -743,7 +744,7 @@ func fuse_module(parent_id: int, material_id: int) -> bool:
 		parent["fusion_effect"] = effects[_fusion_rng.randi_range(0,effects.size()-1)]
 	parent["fusion_gains"] = gains
 	parent["fusion_count"] = int(parent.get("fusion_count",0)) + 1
-	_log("%s に合成" % module_name(parent))
+	_log(Locale.text("%s に合成") % module_name(parent))
 	return true
 
 ## 現在の場所と状態でカテゴリを編集できるか返す。
@@ -769,25 +770,25 @@ func equip(id: int, owner: String) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("このモジュールは接続済みのノードで編集する" if combat == null else "戦闘中は変更できない")
+			return _reject(Locale.text("このモジュールは接続済みのノードで編集する") if combat == null else Locale.text("戦闘中は変更できない"))
 		if not instance.owner.is_empty():
-			return _reject("使用中の個体は取り外してから採用する")
+			return _reject(Locale.text("使用中の個体は取り外してから採用する"))
 		if item.kind == "maintenance":
 			if owner != HOME_OWNER:
-				return _reject("エネルギーセルは共通枠に採用する")
+				return _reject(Locale.text("エネルギーセルは共通枠に採用する"))
 		elif not active.has(owner):
-			return _reject("編成中のキャラを選ぶ")
+			return _reject(Locale.text("編成中のキャラを選ぶ"))
 		if item.kind == "gear" and gear_count(owner) >= Capacity.GEAR_SLOTS:
-			return _reject("ギア枠の上限は%d個のため、先に使用中のギアを外す" % Capacity.GEAR_SLOTS)
+			return _reject(Locale.text("ギア枠の上限は%d個のため、先に使用中のギアを外す") % Capacity.GEAR_SLOTS)
 		var issue := part_budget_issue(instance.key)
 		if not issue.is_empty():
 			return _reject(issue)
 		instance.owner = owner
 		if owner == HOME_OWNER:
 			maintenance = mini(maintenance,maintenance_limit())
-		_log("%s を採用。" % module_name(instance) if instance.has("fusion_count") else "%s #%d を採用。" % [item.name,id])
+		_log(Locale.text("%s を採用。") % module_name(instance) if instance.has("fusion_count") else Locale.text("%s #%d を採用。") % [item.name,id])
 		return true
-	return _reject("個体が見つからない")
+	return _reject(Locale.text("個体が見つからない"))
 
 ## 採用中の個体を外して予備に戻す。
 func unequip(id: int) -> bool:
@@ -796,7 +797,7 @@ func unequip(id: int) -> bool:
 			continue
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
-			return _reject("このモジュールは現在取り外せない")
+			return _reject(Locale.text("このモジュールは現在取り外せない"))
 		var issue := reserve_issue(1)
 		if not issue.is_empty():
 			return _reject(issue)
@@ -806,16 +807,16 @@ func unequip(id: int) -> bool:
 			maintenance = mini(maintenance,maintenance_limit())
 		else:
 			_normalize(owner)
-		_log("%s を予備へ戻した。" % module_name(instance) if instance.has("fusion_count") else "%s #%d を予備へ戻した。" % [item.name,id])
+		_log(Locale.text("%s を予備へ戻した。") % module_name(instance) if instance.has("fusion_count") else Locale.text("%s #%d を予備へ戻した。") % [item.name,id])
 		return true
-	return _reject("採用品が見つからない")
+	return _reject(Locale.text("採用品が見つからない"))
 
 ## 加入済みのユニットを編成に追加できない理由を返す。可能なら空文字。
 func party_add_issue(character: String) -> String:
 	if not can_edit("party_add") or not recruited.has(character) or active.has(character):
-		return "ここでは編成を変更できない"
+		return Locale.text("ここでは編成を変更できない")
 	if active.size() >= int(data.max_party):
-		return "クラスタは最大%dユニット" % int(data.max_party)
+		return Locale.text("クラスタは最大%dユニット") % int(data.max_party)
 	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
 	return Capacity.budget_issue(total_capacity(),_budgets,amounts)
 
@@ -829,9 +830,9 @@ func set_active(character: String, enabled: bool) -> bool:
 		active.append(character)
 	else:
 		if not can_edit("party") or not active.has(character):
-			return _reject("ここでは編成を変更できない")
+			return _reject(Locale.text("ここでは編成を変更できない"))
 		if active.size() == 1:
-			return _reject("稼働するユニットが最低1体必要")
+			return _reject(Locale.text("稼働するユニットが最低1体必要"))
 		var required := inventory.filter(func(item): return item.owner == character).size()
 		var issue := reserve_issue(required)
 		if not issue.is_empty():
@@ -842,7 +843,7 @@ func set_active(character: String, enabled: bool) -> bool:
 				instance.owner = ""
 		_ally_layout = Formation.ally_layout(active,prior_layout)
 	_normalize(character)
-	_log("%s を%s。" % [data.characters[character].name, "クラスタに追加" if enabled else "待機に変更"])
+	_log(Locale.text("%s を%s。") % [data.characters[character].name, Locale.text("クラスタに追加") if enabled else Locale.text("待機に変更")])
 	return true
 
 ## 現在出撃するユニットの表示用位置を、ユニットキーと枠の左上の組で返す。
@@ -859,18 +860,18 @@ func apply_ally_formation(layout: Dictionary) -> bool:
 ## 末尾追加または既存行更新を行う。index は0始まり。
 func set_line(character: String, index: int, target: String, action: String) -> bool:
 	if not can_edit("line") or not recruited.has(character):
-		return _reject("ここではプロトコルを変更できない")
+		return _reject(Locale.text("ここではプロトコルを変更できない"))
 	var lines: Array = protocols[character]
 	if index < 0 or index > lines.size():
-		return _reject("プロトコルの行数上限に達した")
+		return _reject(Locale.text("プロトコルの行数上限に達した"))
 	var values := stats(character)
 	if index >= values.slots:
-		return _reject("プロトコルの行数上限に達した")
+		return _reject(Locale.text("プロトコルの行数上限に達した"))
 	var unchanged_action: bool = index < lines.size() and lines[index].action == action
 	var target_key := Targets.key_for(target)
 	if not protocol_target_visible(target_key) or (not unchanged_action and not actions_from_stats(values).has(action)) \
 			or (not developer.show_collections and not _target_action_valid(target,action,values)):
-		return _reject("対象または行動を設定できない")
+		return _reject(Locale.text("対象または行動を設定できない"))
 	var line := {"target":target,"action":action}
 	if index == lines.size():
 		lines.append(line)
@@ -942,18 +943,18 @@ func _unlock_protocol_on_victory() -> String:
 ## 指定行を削除する。
 func remove_line(character: String, index: int) -> bool:
 	if not can_edit("line") or not recruited.has(character) or index < 0 or index >= protocols[character].size():
-		return _reject("削除できる行がない")
+		return _reject(Locale.text("削除できる行がない"))
 	protocols[character].remove_at(index)
 	return true
 
 ## 指定行を相対位置 direction に移す。
 func move_line(character: String, index: int, direction: int) -> bool:
 	if not can_edit("line") or not recruited.has(character):
-		return _reject("ここではプロトコルを変更できない")
+		return _reject(Locale.text("ここではプロトコルを変更できない"))
 	var lines: Array = protocols[character]
 	var destination := index + direction
 	if index < 0 or index >= lines.size() or destination < 0 or destination >= lines.size():
-		return _reject("行を移動できない")
+		return _reject(Locale.text("行を移動できない"))
 	var line: Dictionary = lines[index]
 	lines.remove_at(index)
 	lines.insert(destination,line)
@@ -962,15 +963,15 @@ func move_line(character: String, index: int, direction: int) -> bool:
 ## トリガーを末尾に追加するか、指定した設定を更新する。
 func set_trigger(character: String, index: int, condition: String, action: String) -> bool:
 	if not can_edit("trigger") or not active.has(character):
-		return _reject("ここではトリガーを変更できない")
+		return _reject(Locale.text("ここではトリガーを変更できない"))
 	var rules: Array = triggers[character]
 	if index < 0 or index > rules.size() or index >= stats(character).triggers:
-		return _reject("トリガーの設定枠が足りない")
+		return _reject(Locale.text("トリガーの設定枠が足りない"))
 	if action not in trigger_actions(character,condition):
-		return _reject("この条件と行動の組は設定できない")
+		return _reject(Locale.text("この条件と行動の組は設定できない"))
 	for other in rules.size():
 		if other != index and Combat.trigger_family(rules[other].condition) == Combat.trigger_family(condition):
-			return _reject("同じ条件はユニットごとに1つまで設定できる")
+			return _reject(Locale.text("同じ条件はユニットごとに1つまで設定できる"))
 	_collected_triggers[Combat.trigger_family(condition)] = true
 	var rule := {"condition":condition,"action":action}
 	if index == rules.size():
@@ -987,7 +988,7 @@ func trigger_actions(character: String, condition: String) -> Array:
 ## 指定したトリガーを外す。
 func remove_trigger(character: String, index: int) -> bool:
 	if not can_edit("trigger") or not active.has(character) or index < 0 or index >= triggers[character].size():
-		return _reject("削除できるトリガーがない")
+		return _reject(Locale.text("削除できるトリガーがない"))
 	triggers[character].remove_at(index)
 	notice = ""
 	return true
@@ -997,17 +998,17 @@ func move(direction: Vector2i) -> bool:
 	if not _can_explore():
 		return false
 	if absi(direction.x) + absi(direction.y) != 1:
-		return _reject("上下左右に1マスずつ進める")
+		return _reject(Locale.text("上下左右に1マスずつ進める"))
 	var next := position + direction
 	var tile := tile_at(next)
 	if tile == "#":
-		return _reject("壁は通れない")
+		return _reject(Locale.text("壁は通れない"))
 	if tile == "L":
-		return _reject("管理者キーが必要" if admin_gate(next) else "ゲートを開くには、先に必須のAI戦を突破する")
+		return _reject(Locale.text("管理者キーが必要") if admin_gate(next) else Locale.text("ゲートを開くには、先に必須のAI戦を突破する"))
 	if tile in ["X","D"] and not opened.has(next):
-		return _reject("隣の障害物・扉を開通させる")
+		return _reject(Locale.text("隣の障害物・扉を開通させる"))
 	var cost := move_cost()
-	if not _spend(cost, "移動"):
+	if not _spend(cost, Locale.text("移動")):
 		return false
 	_count_walk(next,cost)
 	var linked: Variant = admin_link(next)
@@ -1027,7 +1028,7 @@ func _count_walk(next: Vector2i, cost: int) -> void:
 	if _fork_steps >= 10:
 		maintenance = mini(maintenance_limit(),maintenance+2)
 		_fork_reward_cycle = cycles
-		_log("FORK　迂回経路　エネルギー +2")
+		_log(Locale.text("FORK　迂回経路　エネルギー +2"))
 
 func _cross_admin_link(destination: Vector2i) -> bool:
 	_arrive(destination,tile_at(destination),false)
@@ -1050,7 +1051,7 @@ func developer_destination(point: Vector2i) -> bool:
 ## 開発者用の任意移動。エネルギー、ランダム遭遇、周期を進めない。
 func developer_warp(point: Vector2i) -> bool:
 	if not _can_explore() or not developer_destination(point):
-		return _reject("表示済みの進入可能なマスを選ぶ")
+		return _reject(Locale.text("表示済みの進入可能なマスを選ぶ"))
 	return _arrive(point,tile_at(point),false)
 
 func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
@@ -1068,7 +1069,7 @@ func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
 				var key := _key(position)
 				var archive: Array = data.chests.get(key,data.get("campaign",{}).get("release_index",{}).get(key,[]))
 				_open_archive(archive)
-				_log("アーカイブに%d個のモジュール" % loot.size())
+				_log(Locale.text("アーカイブに%d個のモジュール") % loot.size())
 		"F":
 			var site := facility_offer(position)
 			if not site.is_empty():
@@ -1086,18 +1087,18 @@ func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
 ## 現在地に隣接する障害物または扉を開通する。
 func clear_tile(point: Vector2i) -> bool:
 	if not _can_explore() or absi(point.x - position.x) + absi(point.y - position.y) != 1:
-		return _reject("隣接する障害物・扉を選ぶ")
+		return _reject(Locale.text("隣接する障害物・扉を選ぶ"))
 	var tile := tile_at(point)
 	if tile not in ["X","D"] or opened.has(point):
-		return _reject("ここはすでに通行可能")
+		return _reject(Locale.text("ここはすでに通行可能"))
 	var cost := energy_cost(int(data.debris_cost if tile == "X" else data.door_cost))
-	var action := "障害物除去" if tile == "X" else "扉のハック"
+	var action := Locale.text("障害物除去") if tile == "X" else Locale.text("扉のハック")
 	if not _spend(cost, action):
 		return false
 	underway = true
 	opened[point] = true
 	discovered[point] = true
-	_log("%s。通路が開いた。エネルギー −%d。" % [action,cost])
+	_log(Locale.text("%s。通路が開いた。エネルギー −%d。") % [action,cost])
 	_finish_if_empty()
 	return true
 
@@ -1105,7 +1106,7 @@ func _secure_facility(site: Dictionary) -> void:
 	owned_facilities[position] = true
 	var character: String = site.recruit
 	if character.is_empty() or recruited.has(character):
-		_log("%s を確保。" % site.name)
+		_log(Locale.text("%s を確保。") % site.name)
 		return
 	recruited.append(character)
 	var bonus := _recruit_bonus(character)
@@ -1115,7 +1116,7 @@ func _secure_facility(site: Dictionary) -> void:
 		grant(starter,character)
 	_init_character(character)
 	recruitment_notice = {"name":site.name,"recruit":character,"capacity_bonus":bonus}
-	_log("%s を確保。%s が合流。" % [site.name,data.characters[character].name])
+	_log(Locale.text("%s を確保。%s が合流。") % [site.name,data.characters[character].name])
 
 func _recruit_bonus(unit: String) -> int:
 	var campaign: Dictionary = data.get("campaign",{})
@@ -1133,10 +1134,10 @@ func _grow_capacity_budget(bonus: int) -> void:
 func boss_party_issue() -> String:
 	var site := encounter_site(position)
 	if int(site.get("stage",0)) > campaign_stage+1:
-		return "旧区画の認証を先に進める"
+		return Locale.text("旧区画の認証を先に進める")
 	var fallback := 1 if site.get("kind") == "optional" else int(data.get("boss_min_party",1))
 	var required := int(site.get("min_party",fallback))
-	return "稼働中のユニットが%d体必要" % required if active.size() < required else ""
+	return Locale.text("稼働中のユニットが%d体必要") % required if active.size() < required else ""
 
 ## 種別ごとの閲覧用項目と取得状況を返す。装備や設定を外しても履歴は維持する。
 func collection_entries(category: String, preview := false) -> Array[Dictionary]:
@@ -1164,7 +1165,7 @@ func _collect_field_log(record: Dictionary, walking: bool) -> void:
 	_read_field_logs[position] = true
 	_grow_capacity_budget(gain)
 	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain,"resume_walk":walking}
-	_log("探索ログを取得　総容量 +%d" % gain)
+	_log(Locale.text("探索ログを取得　総容量 +%d") % gain)
 
 ## 現在地の管理者転送を使うか、警備AIまたは固定AIとの交戦を開始する。
 func interact() -> bool:
@@ -1172,7 +1173,7 @@ func interact() -> bool:
 		return false
 	var linked: Variant = admin_link(position)
 	if linked != null:
-		return _spend(move_cost(),"移動") and _cross_admin_link(linked)
+		return _spend(move_cost(),Locale.text("移動")) and _cross_admin_link(linked)
 	var site := encounter_site(position)
 	if not site.is_empty():
 		var issue := boss_party_issue()
@@ -1183,7 +1184,7 @@ func interact() -> bool:
 	var post := guard_post(position)
 	if not post.is_empty() and start_battle([post.enemy],false,{},true):
 		return true
-	return _reject("現在地に調べるものがない")
+	return _reject(Locale.text("現在地に調べるものがない"))
 
 ## 初回加入の通知を閉じ、エネルギーが尽きている場合は登録先へ帰還する。
 func dismiss_recruitment() -> bool:
@@ -1217,14 +1218,14 @@ func confirm_loot(decisions: Array) -> bool:
 		var name: String = data.items[key].name
 		if decisions[index]:
 			var id := grant(key)
-			_log("%s #%d を予備に保管。" % [name,id])
+			_log(Locale.text("%s #%d を予備に保管。") % [name,id])
 		else:
-			_log("%s を見送った。" % name)
+			_log(Locale.text("%s を見送った。") % name)
 	var received := compute_claimable()
 	compute_held += received
 	compute_pending = 0
 	if received > 0:
-		_log("演算資源 +%d。" % received)
+		_log(Locale.text("演算資源 +%d。") % received)
 	loot.clear()
 	summary.clear()
 	_finish_if_empty()
@@ -1233,11 +1234,11 @@ func confirm_loot(decisions: Array) -> bool:
 ## 現在地が接続済みなら、帰還先に登録する。
 func register_base() -> bool:
 	if not _can_explore() or not connected_facilities.has(position):
-		return _reject("接続済みのノードで登録する")
+		return _reject(Locale.text("接続済みのノードで登録する"))
 	if registered_base == position:
-		return _reject("このノードは帰還先に登録済み")
+		return _reject(Locale.text("このノードは帰還先に登録済み"))
 	registered_base = position
-	_log("%s を帰還先に登録。" % base_name(position))
+	_log(Locale.text("%s を帰還先に登録。") % base_name(position))
 	return true
 
 ## 自動帰還の通知を閉じ、探索操作を再開する。
@@ -1250,7 +1251,7 @@ func dismiss_return_alert() -> bool:
 ## 同じ探索周期を閉じ、登録済みのノードへ帰還する。
 func return_to_base() -> bool:
 	if not _can_explore() or not underway:
-		return _reject("帰還できる探索がない")
+		return _reject(Locale.text("帰還できる探索がない"))
 	_return(false)
 	return true
 
@@ -1318,7 +1319,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	_battle_site = site if data.has("campaign") else {}
 	_guard_battle = is_guard
 	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng,developer.free_energy)
-	_log("%sと交戦" % site.name if not _battle_site.is_empty() else ("最終 AI と交戦。" if is_boss else "%sで敵に遭遇。" % region_at(position).name))
+	_log(Locale.text("%sと交戦") % site.name if not _battle_site.is_empty() else (Locale.text("最終 AI と交戦。") if is_boss else Locale.text("%sで敵に遭遇。") % region_at(position).name))
 	if developer.skip_battle:
 		combat.skip_as_victory()
 		_settle_battle()
@@ -1397,7 +1398,7 @@ func _log(message: String) -> void:
 
 func _spend(cost: int, title: String) -> bool:
 	if maintenance < cost:
-		_auto_return("%sに必要なエネルギーが足りない" % title,cost)
+		_auto_return(Locale.text("%sに必要なエネルギーが足りない") % title,cost)
 		return false
 	maintenance -= cost
 	notice = ""
@@ -1432,7 +1433,7 @@ func _return(wipe: bool) -> void:
 		compute_held = 0
 	if cycles % int(data.compute.intake_cycles) == 0:
 		_settle_compute_intake()
-	_log("%s へ帰還。エネルギーを補充。探索 %d 周期終了。" % [base_name(registered_base),cycles])
+	_log(Locale.text("%s へ帰還。エネルギーを補充。探索 %d 周期終了。") % [base_name(registered_base),cycles])
 
 func _open_archive(hints: Array) -> void:
 	emptied_chests[position] = true
@@ -1478,18 +1479,18 @@ func _settle_compute_intake() -> void:
 	compute_intake = {"cycle":cycles,"invested":invested,"goal":goal,"lost":lost}
 	if shortfall > 0 and developer.protect_reserves:
 		compute_intake["waived"] = true
-	_log("演算資源を%d取込（目標%d）。予備品を%d個喪失。" % [invested,goal,lost.size()])
+	_log(Locale.text("演算資源を%d取込（目標%d）。予備品を%d個喪失。") % [invested,goal,lost.size()])
 
 func _finish_if_empty() -> void:
 	if combat != null or not summary.is_empty() or not loot.is_empty() or not recruitment_notice.is_empty():
 		return
 	if maintenance <= 0 and underway and not developer.free_energy:
-		_auto_return("エネルギーを使い切った")
+		_auto_return(Locale.text("エネルギーを使い切った"))
 	_commit_campaign_site()
 	if _finish_pending:
 		completed = true
 		_finish_pending = false
-		_log("旧人類 AI を停止。走破完了。")
+		_log(Locale.text("旧人類 AI を停止。走破完了。"))
 
 func _xp_needed(level: int) -> int:
 	var base_cap := int(data.progression.level_cap)
@@ -1623,7 +1624,7 @@ func _settle_battle() -> void:
 		"total_spend":battle_spend + after_spend,"metrics":battle.metrics,"executed":battle.executed,
 		"triggered":battle.triggered,"passed":battle.passed,"ranked_actions":battle.action_rankings(),
 		"last_action":{} if battle.history.is_empty() else battle.history.back()}
-	_log("戦闘終了 | %s · 撃破 %d · 候補 %d · エネルギー −%d。" % [Combat.RESULTS[battle.result],defeated.size(),loot.size(),summary.total_spend])
+	_log(Locale.text("戦闘終了 | %s · 撃破 %d · 候補 %d · エネルギー −%d。") % [Locale.text(Combat.RESULTS[battle.result]),defeated.size(),loot.size(),summary.total_spend])
 
 func _recover() -> int:
 	var cost := energy_cost(int(data.recovery_cost))

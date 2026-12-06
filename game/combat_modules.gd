@@ -1,6 +1,7 @@
 extends RefCounted
 ## 戦闘モジュールの属性、追加効果と表示名を定義する。
 
+const Locale := preload("res://game/localization.gd")
 const ATTRIBUTES := {"cut":"切断","cyber":"電脳","bullet":"貫通","impact":"衝突"}
 const STRONG_AGAINST := {"cut":"cyber","cyber":"bullet","bullet":"impact","impact":"cut"}
 const EFFECTS := {"burn":"炎症","shock":"感電","virus":"ウイルス","delay":"遅延"}
@@ -33,5 +34,5 @@ static func multiplier(attack: String, defense: String, config: Dictionary) -> f
 ## 同じ追加効果を、生体相手の猛毒と機械相手のウイルスに表示し分ける。
 static func effect_name(effect: String, machine := true) -> String:
 	if effect == "virus" and not machine:
-		return "猛毒"
-	return EFFECTS.get(effect,"なし")
+		return Locale.text("猛毒")
+	return Locale.text(EFFECTS.get(effect,"なし"))

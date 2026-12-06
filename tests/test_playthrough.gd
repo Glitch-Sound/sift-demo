@@ -311,6 +311,7 @@ func _check_boot_mark() -> bool:
 
 # REQ-034-S01 / REQ-053-S01
 func _check_startup_prologue() -> void:
+	await _click("StartNewGame")
 	if not _expect(screen.find_child("Prologue",true,false) != null,"起動時にプロローグを表示する"):
 		return
 	_expect(screen.game == null and screen.find_child("ResourceManager",true,false) == null

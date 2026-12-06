@@ -1,6 +1,7 @@
 extends Control
 ## 予算、投入と、エネルギーとストレージの使用状況を3層で描く。
 
+const Locale := preload("res://game/localization.gd")
 const Capacity := preload("res://game/capacity.gd")
 enum Layer { INNER, MIDDLE, OUTER }
 
@@ -27,9 +28,9 @@ func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, s
 	_storage_slots = storage_slots.duplicate()
 	custom_minimum_size = Vector2(230,226)
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	tooltip_text = "内周: HW / SW予算　中周: カテゴリ予算\n外周: 投入容量 / エネルギーは残量"
+	tooltip_text = Locale.text("内周: HW / SW予算　中周: カテゴリ予算\n外周: 投入容量 / エネルギーは残量")
 	if not _storage_slots.is_empty():
-		tooltip_text += "、ストレージは使用枠"
+		tooltip_text += Locale.text("、ストレージは使用枠")
 	_layers = _build_layers(budget,amounts,total,energy)
 	var used := Capacity.total(amounts)
 	var center := CenterContainer.new()
@@ -40,7 +41,7 @@ func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, s
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lines.add_theme_constant_override("separation",2)
 	center.add_child(lines)
-	_add_center_label(lines,"CapacityTitle","総容量",15,15,Color("#e9f2f0"))
+	_add_center_label(lines,"CapacityTitle",Locale.text("総容量"),15,15,Color("#e9f2f0"))
 	_reading = _add_center_label(lines,"CapacityReading","%d / %d" % [used,total],31,18,Color("#e9f2f0"))
 	resized.connect(queue_redraw)
 
@@ -49,13 +50,13 @@ func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: 
 	var next_group := 0
 	for group in Capacity.GROUPS:
 		var group_end := next_group + int(budget[group])
-		_add_sector(layers[0],group,next_group,group_end,total,"%s予算 %d / 総容量 %d" % [
-			Capacity.LABELS[group],budget[group],total])
+		_add_sector(layers[0],group,next_group,group_end,total,Locale.text("%s予算 %d / 総容量 %d") % [
+			Locale.text(Capacity.LABELS[group]),budget[group],total])
 		var next_category := next_group
 		for category in Capacity.GROUPS[group]:
 			var category_end := next_category + int(budget[category])
-			_add_sector(layers[1],category,next_category,category_end,total,"%s 予算 %d" % [
-				Capacity.LABELS[category],budget[category]])
+			_add_sector(layers[1],category,next_category,category_end,total,Locale.text("%s 予算 %d") % [
+				Locale.text(Capacity.LABELS[category]),budget[category]])
 			if category == "maintenance":
 				_add_usage_sectors(layers[2],category,next_category,category_end,total,energy,int(amounts.maintenance))
 				next_category = category_end
@@ -67,8 +68,8 @@ func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: 
 			var next_element := next_category
 			for kind in Capacity.ELEMENTS[category]:
 				var element_end := next_element + int(amounts[kind])
-				_add_sector(layers[2],kind,next_element,element_end,total,"%s %d / 予算 %d" % [
-					Capacity.LABELS[kind],amounts[kind],budget[category]])
+				_add_sector(layers[2],kind,next_element,element_end,total,Locale.text("%s %d / 予算 %d") % [
+					Locale.text(Capacity.LABELS[kind]),amounts[kind],budget[category]])
 				next_element = element_end
 			_add_unused(layers[2],next_element,category_end,total)
 			next_category = category_end
@@ -80,14 +81,14 @@ func _add_usage_sectors(layer: Array, kind: String, start: int, end: int, total:
 	var maximum: int = reading[1] if not reading.is_empty() else 0
 	var portion := clampf(float(current) / maximum,0.0,1.0) if maximum > 0 else 0.0
 	var filled := start + (end - start) * portion
-	var title := "ストレージ" if kind == "storage" else "エネルギー"
-	var unit := " 枠" if kind == "storage" else ""
-	var hint := "%s %d / %d%s\n容量投入 %d / 予算 %d" % [title,current,maximum,unit,invested,end-start]
+	var title := Locale.text("ストレージ") if kind == "storage" else Locale.text("エネルギー")
+	var unit := Locale.text(" 枠") if kind == "storage" else ""
+	var hint := Locale.text("%s %d / %d%s\n容量投入 %d / 予算 %d") % [title,current,maximum,unit,invested,end-start]
 	_add_sector(layer,kind,start,filled,total,hint)
 	_add_sector(layer,"empty",filled,end,total,hint)
 
 func _add_unused(layer: Array, start: int, end: int, total: int) -> void:
-	_add_sector(layer,"empty",start,end,total,"未投入 %d" % (end-start))
+	_add_sector(layer,"empty",start,end,total,Locale.text("未投入 %d") % (end-start))
 
 func _add_sector(layer: Array, kind: String, start: float, end: float, total: int, hint: String) -> void:
 	if start < end:

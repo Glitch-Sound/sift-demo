@@ -1,4 +1,5 @@
 extends RefCounted
+const Locale := preload("res://game/localization.gd")
 const Combat := preload("res://game/combat.gd")
 ## 試遊データを読み込み、起動前に設定の整合を検査する。
 
@@ -20,12 +21,12 @@ const NUMBERS := {
 ## path の JSON を読み、成功時は data、失敗時は error に理由を返す。
 static func read(path := PATH) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		return {"error": "調整ファイルを開けない: " + path}
+		return {"error": Locale.text("調整ファイルを開けない: ") + path}
 	var json := JSON.new()
 	if json.parse(FileAccess.get_file_as_string(path)) != OK:
-		return {"error": "%d 行目: %s" % [json.get_error_line(), json.get_error_message()]}
+		return {"error": Locale.text("%d 行目: %s") % [json.get_error_line(), json.get_error_message()]}
 	if not json.data is Dictionary:
-		return {"error": "調整ファイルの先頭はオブジェクトにする"}
+		return {"error": Locale.text("調整ファイルの先頭はオブジェクトにする")}
 	_upgrade_gear(json.data)
 	_upgrade_tactics(json.data)
 	_upgrade_budget(json.data)
@@ -42,10 +43,10 @@ static func read_campaign(base_path := PATH, campaign_path := CAMPAIGN_PATH) -> 
 	if not base.get("error","").is_empty():
 		return base
 	if not FileAccess.file_exists(campaign_path):
-		return {"error":"ブロック設定を開けない: " + campaign_path}
+		return {"error":Locale.text("ブロック設定を開けない: ") + campaign_path}
 	var parser := JSON.new()
 	if parser.parse(FileAccess.get_file_as_string(campaign_path)) != OK:
-		return {"error":"ブロック設定の%d行目: %s" % [parser.get_error_line(),parser.get_error_message()]}
+		return {"error":Locale.text("ブロック設定の%d行目: %s") % [parser.get_error_line(),parser.get_error_message()]}
 	var result := Campaign.compose(base.data,parser.data)
 	if not result.get("error","").is_empty():
 		return result
@@ -136,11 +137,11 @@ static func _validate_compute(options: Variant, facility_count: int) -> String:
 	if not options is Dictionary or not _numeric_fields(options,{"max_amount":1,"initial_goal":1,
 			"facility_increment":0,"intake_cycles":1,"enemy_drop_percent":0,"enemy_amount":1,
 			"chest_drop_percent":0,"chest_amount":1,"max_reserve_loss":1}):
-		return "演算資源の上限、目標、周期、ドロップと損失の整数設定を確認する"
+		return Locale.text("演算資源の上限、目標、周期、ドロップと損失の整数設定を確認する")
 	if options.enemy_drop_percent > 100 or options.chest_drop_percent > 100:
-		return "演算資源のドロップ率は100%まで"
+		return Locale.text("演算資源のドロップ率は100%まで")
 	if int(options.initial_goal) + maxi(0,facility_count-1) * int(options.facility_increment) > int(options.max_amount):
-		return "全ノードを接続したときの演算資源の目標は上限以下にする"
+		return Locale.text("全ノードを接続したときの演算資源の目標は上限以下にする")
 	return ""
 
 static func _numeric_fields(record: Dictionary, fields: Dictionary) -> bool:
@@ -159,135 +160,135 @@ static func _refs(values: Variant, options: Dictionary, minimum := 1) -> bool:
 
 static func _validate(data: Dictionary) -> String:
 	if not _numeric_fields(data, NUMBERS):
-		return "シード、容量または行動費の整数設定を確認する"
+		return Locale.text("シード、容量または行動費の整数設定を確認する")
 	for key in ["initial_maintenance_allocation","initial_storage_allocation"]:
 		if not data.has("initial_budgets") and data.has(key) and not _integer(data[key],0):
-			return "旧形式の初期配分を確認する"
+			return Locale.text("旧形式の初期配分を確認する")
 	if not _integer(data.get("boss_min_party",1),1) or int(data.get("boss_min_party",1)) > int(data.max_party):
-		return "最終AIの最低稼働数は1以上、最大編成数以下にする"
+		return Locale.text("最終AIの最低稼働数は1以上、最大編成数以下にする")
 	if data.max_party > Formation.ALLY_LIMIT or data.low_hp_percent > 100 or data.trigger_hp_percent > 100:
-		return "最大編成は3人、回復対象の閾値は100%まで"
+		return Locale.text("最大編成は3人、回復対象の閾値は100%まで")
 	if not _seconds(data.get("normal_battle_seconds")) or not _seconds(data.get("fast_battle_seconds")):
-		return "戦闘の表示間隔は正の秒数にする"
+		return Locale.text("戦闘の表示間隔は正の秒数にする")
 	for section in ["facilities","chests","characters","skills","items","enemies","field_heal"]:
 		if not data.get(section) is Dictionary:
-			return section + " の定義がない"
+			return section + Locale.text(" の定義がない")
 	if not data.get("guard_posts",{}) is Dictionary:
-		return "警備機の配置を確認する"
+		return Locale.text("警備機の配置を確認する")
 	var fusion: Variant = data.get("fusion",{})
 	if not fusion is Dictionary:
-		return "モジュール合成の調整値を確認する"
+		return Locale.text("モジュール合成の調整値を確認する")
 	if data.has("fusion"):
 		var costs: Variant = fusion.get("energy_costs")
 		if not costs is Array or costs.size() != 3 or not _numeric_fields(fusion,{"power_step":1}):
-			return "合成の費用と強化量を確認する"
+			return Locale.text("合成の費用と強化量を確認する")
 		var previous := 0
 		for cost in costs:
 			if not _integer(cost,previous+1):
-				return "合成の費用は回数ごとに増やす"
+				return Locale.text("合成の費用は回数ごとに増やす")
 			previous = int(cost)
 	var progression: Variant = data.get("progression")
 	var reliability: Variant = data.get("reliability")
 	if not progression is Dictionary or not _numeric_fields(progression,{"level_cap":1,"xp_per_win":1,"capacity_per_level":0}) or progression.level_cap > 1000:
-		return "レベル上限、経験値と容量増加の設定を確認する"
+		return Locale.text("レベル上限、経験値と容量増加の設定を確認する")
 	var thresholds: Variant = progression.get("xp_by_level")
 	if not thresholds is Array or thresholds.size() != int(progression.level_cap)-1 \
 			or thresholds.any(func(amount): return not _integer(amount,1)):
-		return "必要経験値はLv1から上限の手前まで正の整数で指定する"
+		return Locale.text("必要経験値はLv1から上限の手前まで正の整数で指定する")
 	if not reliability is Dictionary or not _numeric_fields(reliability,{"weapon":0,"enemy":0,"attack_skill":0,"heal":0,"guard":0,"dry_round_limit":2}):
-		return "基礎成功率の設定を確認する"
+		return Locale.text("基礎成功率の設定を確認する")
 	for key in ["weapon","enemy","attack_skill","heal","guard"]:
 		if reliability[key] > 100:
-			return "基礎成功率は100以下にする"
+			return Locale.text("基礎成功率は100以下にする")
 	if int(data.capacity) + maxi(0,data.characters.size()-1)*int(data.recruit_capacity_bonus) + data.characters.size()*(int(progression.level_cap)-1)*int(progression.capacity_per_level) > 2147483647:
-		return "加入後の総容量は整数設定の上限以下にする"
+		return Locale.text("加入後の総容量は整数設定の上限以下にする")
 	var module_drops: Variant = data.get("module_drops")
 	if not module_drops is Dictionary or not _numeric_fields(module_drops,{"one_percent":0,"two_percent":0}) \
 		or module_drops.one_percent + module_drops.two_percent > 100:
-		return "戦闘のモジュールドロップ率は0以上で合計100%まで"
+		return Locale.text("戦闘のモジュールドロップ率は0以上で合計100%まで")
 	var compute_issue := _validate_compute(data.get("compute"),1 if data.has("campaign") else data.facilities.size())
 	if not compute_issue.is_empty():
 		return compute_issue
 	for section in ["map","starting_items","regions","boss_group"]:
 		if not data.get(section) is Array or data[section].is_empty():
-			return section + " を空にできない"
+			return section + Locale.text(" を空にできない")
 	if not _numeric_fields(data.field_heal, {"power":1,"cost":1}):
-		return "回復の威力と消費を確認する"
+		return Locale.text("回復の威力と消費を確認する")
 	for skill in data.skills.values():
 		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal","revive","cleanse"] or not _numeric_fields(skill, {"power":1,"cost":0}):
-			return "スキルの定義を確認する"
+			return Locale.text("スキルの定義を確認する")
 		if skill.has("status") and (skill.effect != "cleanse" or not Modules.STATUS_NAMES.has(skill.status)):
-			return "専用の状態解除は対応する状態を指定する"
+			return Locale.text("専用の状態解除は対応する状態を指定する")
 		if (skill.effect in ["heal","revive","cleanse"] and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
-			return "回復、状態解除、蘇生のエネルギー消費を確認する"
+			return Locale.text("回復、状態解除、蘇生のエネルギー消費を確認する")
 	var blocks: Array = data.get("campaign",{}).get("blocks",[])
 	var final_level := int(progression.level_cap) if blocks.is_empty() else int(blocks.back().level_cap)
 	for character in data.characters.values():
 		if not _actor(character) or not _numeric_fields(character, {"cost":1,"skill_cost":0}) or not character.get("call") is String or (character.get("skill") != "" and not data.skills.has(character.get("skill"))):
-			return "キャラの能力または固有スキルを確認する"
+			return Locale.text("キャラの能力または固有スキルを確認する")
 		if not _growth(character.get("growth"),character,final_level):
-			return "ユニット別の5能力の成長率を確認する"
+			return Locale.text("ユニット別の5能力の成長率を確認する")
 		if character.has("late_growth"):
 			var late: Variant = character.late_growth
 			if not late is Dictionary or not _integer(late.get("after_level"),1) \
 					or int(late.after_level) >= final_level or not _growth(late.get("rates"),character,final_level):
-				return "後半の成長開始レベルと5能力の成長率を確認する"
+				return Locale.text("後半の成長開始レベルと5能力の成長率を確認する")
 		if character.skill.is_empty() and character.skill_cost != 0:
-			return "固有スキルがないユニットのスキル容量は0にする"
+			return Locale.text("固有スキルがないユニットのスキル容量は0にする")
 	if not data.characters.has("sift"):
-		return "初期キャラ sift が必要"
+		return Locale.text("初期キャラ sift が必要")
 	for enemy in data.enemies.values():
 		if not _actor(enemy) or not _numeric_fields(enemy, {"attack_power":1}):
-			return "敵の能力を確認する"
+			return Locale.text("敵の能力を確認する")
 		if enemy.has("footprint"):
 			var size: Variant = enemy.footprint
 			if not size is Array or size.size() != 2 or not _integer(size[0],1) or not _integer(size[1],1) \
 					or size[0] > Formation.ENEMY_SIZE.x or size[1] > Formation.ENEMY_SIZE.y or size[0] * size[1] < 4:
-				return "敵の占有範囲は盤面内の4マス以上にする"
+				return Locale.text("敵の占有範囲は盤面内の4マス以上にする")
 	var control: Variant = data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 	if not control is Dictionary:
-		return "CYBの補正を設定する"
+		return Locale.text("CYBの補正を設定する")
 	for key in ["status_base","support_base","effect_gain"]:
 		if not _percent(control.get(key),100.0):
-			return "CYBの発動率の設定は0〜100とする"
+			return Locale.text("CYBの発動率の設定は0〜100とする")
 	for key in ["damage_gain","heal_gain","disadvantage_relief"]:
 		if not _percent(control.get(key),0.1):
-			return "CYBの効果量と相性の補正は0〜0.1とする"
+			return Locale.text("CYBの効果量と相性の補正は0〜0.1とする")
 	var retreat: Variant = data.get("retreat",{})
 	if not retreat is Dictionary or not _percent(retreat.get("base_percent",75),100.0) \
 			or not _percent(retreat.get("spd_percent_per_point",0.15),1.0):
-		return "逃走率とSPD補正を確認する"
+		return Locale.text("逃走率とSPD補正を確認する")
 	if not _seconds(data.get("patrol_opening_seconds",4.0)):
-		return "強敵戦の開始猶予を確認する"
+		return Locale.text("強敵戦の開始猶予を確認する")
 	var module_rules: Variant = data.get("combat_modules",{})
 	if not module_rules is Dictionary:
-		return "戦闘モジュールの調整を確認する"
+		return Locale.text("戦闘モジュールの調整を確認する")
 	if not module_rules.is_empty():
 		var rates: Variant = module_rules.get("weapon_rates")
 		var statuses: Variant = module_rules.get("statuses")
 		if not rates is Dictionary or not statuses is Dictionary or not _percent(module_rules.get("disadvantage"),1.0) \
 					or not _percent(module_rules.get("advantage"),4.0) or module_rules.advantage < 1.0:
-			return "武器分類、属性倍率と追加効果の調整を確認する"
+			return Locale.text("武器分類、属性倍率と追加効果の調整を確認する")
 		for rate in rates.values():
 			if not _integer(rate,0) or rate > 100:
-				return "武器分類の基礎発動率は0から100までにする"
+				return Locale.text("武器分類の基礎発動率は0から100までにする")
 		for key in Modules.EFFECTS:
 			var status: Variant = statuses.get(key)
 			if not status is Dictionary or not _numeric_fields(status,{"amount":1,"maximum":1}) or status.amount > status.maximum or status.maximum > 99:
-				return "各状態の効果量と上限を確認する"
+				return Locale.text("各状態の効果量と上限を確認する")
 			if key in ["virus","delay"] and (not _numeric_fields(status,{"secondary":1,"secondary_maximum":1}) \
 					or status.secondary > status.secondary_maximum or status.secondary_maximum > 100):
-				return "感染と遅延の追加補正と上限を確認する"
+				return Locale.text("感染と遅延の追加補正と上限を確認する")
 	if not _integer(data.get("protocol_unlock_interval",2),1):
-		return "プロトコルの取得間隔は正の勝利数とする"
+		return Locale.text("プロトコルの取得間隔は正の勝利数とする")
 	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb"],"stat":["hp","attack","armor","speed","cyb"],
 		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
 		if not item is Dictionary or not item.get("name") is String or not _integer(item.get("cost"), 1):
-			return "モジュールの名称と容量を確認する"
+			return Locale.text("モジュールの名称と容量を確認する")
 		var kind: Variant = item.get("kind")
 		if not item_stats.has(kind) or item.get("stat") not in item_stats[kind]:
-			return "モジュールの種別と効果先を確認する"
+			return Locale.text("モジュールの種別と効果先を確認する")
 		if item.has("weapon"):
 			var weapon: Variant = item.weapon
 			if kind != "gear" or item.stat != "power" or not weapon is Dictionary or weapon.get("attribute") not in Modules.ATTRIBUTES \
@@ -295,74 +296,74 @@ static func _validate(data: Dictionary) -> String:
 					or weapon.get("pattern","") not in ["","row","column"] \
 					or not module_rules.get("weapon_rates",{}).has(item.get("catalog_family")) \
 					or (item.get("effect","") != "" and item.effect not in Modules.EFFECTS):
-				return "武器の属性、範囲、回数、分類と効果を確認する"
+				return Locale.text("武器の属性、範囲、回数、分類と効果を確認する")
 		if item.has("armor_attribute"):
 			if kind != "gear" or item.stat != "armor" or item.armor_attribute not in Modules.ATTRIBUTES \
 					or (item.get("resistance","") != "" and item.resistance not in Modules.EFFECTS):
-				return "防具の対属性と耐性を確認する"
+				return Locale.text("防具の対属性と耐性を確認する")
 		if item.has("support"):
 			var action: Variant = item.support
 			if kind != "skill" or not action is Dictionary or action.get("stat") not in ["attack","armor","speed","cyb"] \
 					or not _integer(action.get("duration"),1) or not action.get("label") is String \
 					or not _integer(item.get("amount"),-100) or item.amount == 0 or item.amount > 100:
-				return "サポートの対象能力、期間と効果量を確認する"
+				return Locale.text("サポートの対象能力、期間と効果量を確認する")
 		elif kind == "skill" and not data.skills.has(item.get("value")):
-			return "モジュールスキルの参照先がない"
+			return Locale.text("モジュールスキルの参照先がない")
 		if kind != "skill" and not _integer(item.get("value"), 1):
-			return "モジュールの効果は正の整数にする"
+			return Locale.text("モジュールの効果は正の整数にする")
 	for key in data.characters:
 		var starter: Variant = data.characters[key].get("starting_weapon","")
 		if not starter is String:
-			return "加入時の初期武器を確認する"
+			return Locale.text("加入時の初期武器を確認する")
 		if not starter.is_empty():
 			var definition: Dictionary = data.items.get(starter,{})
 			if key == "sift" or definition.get("kind") != "gear" or definition.get("stat") != "power" \
 					or int(definition.cost) > ceili(float(data.recruit_capacity_bonus)/2.0):
-				return "加入時の初期武器をコンポーネントの増加予算に収める"
+				return Locale.text("加入時の初期武器をコンポーネントの増加予算に収める")
 	var inventory: Array = []
 	var reserves := 0
 	var gear_count := 0
 	for item in data.starting_items:
 		if not item is Dictionary or not data.items.has(item.get("item")) or item.get("owner") not in ["sift","party",""]:
-			return "初期モジュールの参照先と採用先を確認する"
+			return Locale.text("初期モジュールの参照先と採用先を確認する")
 		inventory.append({"key":item.item,"owner":item.owner})
 		if item.owner.is_empty():
 			reserves += 1
 			continue
 		var definition: Dictionary = data.items[item.item]
 		if (item.owner == "party") != (definition.kind == "maintenance"):
-			return "エネルギーセルを共通枠に設定する"
+			return Locale.text("エネルギーセルを共通枠に設定する")
 		if definition.kind == "gear":
 			gear_count += 1
 			if gear_count > Capacity.GEAR_SLOTS:
-				return "初期ギアが共通枠の上限を超える"
+				return Locale.text("初期ギアが共通枠の上限を超える")
 	var starting_amounts := Capacity.distribute(data,["sift"],inventory,0)
 	if data.has("initial_budgets") and not data.initial_budgets is Dictionary:
-		return "初期予算をオブジェクトで指定する"
+		return Locale.text("初期予算をオブジェクトで指定する")
 	if not _refs(data.boss_group, data.enemies) or not data.boss_group.has("ai"):
-		return "最終戦の敵と ai の指定を確認する"
+		return Locale.text("最終戦の敵と ai の指定を確認する")
 	if not _enemy_group_fits(data.boss_group,data.enemies):
-		return "最終戦の敵は配置マス数以下にする"
+		return Locale.text("最終戦の敵は配置マス数以下にする")
 	var previous_x := -1
 	for region in data.regions:
 		if not region is Dictionary or not region.get("name") is String or not _integer(region.get("min_x"), 0):
-			return "地域の名前と開始座標を確認する"
+			return Locale.text("地域の名前と開始座標を確認する")
 		var chance: Variant = region.get("chance")
 		if (not chance is float and not chance is int) or chance < 0 or chance > 1:
-			return "遭遇率は0以上1以下にする"
+			return Locale.text("遭遇率は0以上1以下にする")
 		if ((previous_x < 0 and region.min_x != 0) or region.min_x <= previous_x
 				or not region.get("groups") is Array or region.groups.is_empty()
 				or not _refs(region.get("drops"), data.items)):
-			return "地域の順序、遭遇グループ、報酬表を確認する"
+			return Locale.text("地域の順序、遭遇グループ、報酬表を確認する")
 		for group in region.groups:
 			if not _refs(group, data.enemies):
-				return "遭遇グループの敵が見つからない"
+				return Locale.text("遭遇グループの敵が見つからない")
 			if not _enemy_group_fits(group,data.enemies):
-				return "遭遇グループの敵は配置マス数以下にする"
+				return Locale.text("遭遇グループの敵は配置マス数以下にする")
 		if region.has("patrol_chance") or region.has("patrol_group"):
 			if not _percent(region.get("patrol_chance"),1.0) or not _refs(region.get("patrol_group"),data.enemies) \
 					or not _enemy_group_fits(region.patrol_group,data.enemies):
-				return "強敵の遭遇率と配置を確認する"
+				return Locale.text("強敵の遭遇率と配置を確認する")
 		previous_x = int(region.min_x)
 	return _map_error(data,starting_amounts,reserves)
 
@@ -393,7 +394,7 @@ static func _growth(rates: Variant, base: Dictionary, level_cap: int) -> bool:
 static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves: int) -> String:
 	var rows: Array = data.map
 	if not rows[0] is String or rows[0].is_empty():
-		return "地図の最初の行が不正"
+		return Locale.text("地図の最初の行が不正")
 	var width: int = rows[0].length()
 	var starts := 0
 	var bosses := 0
@@ -403,7 +404,7 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 	var guard_posts: Dictionary = data.get("guard_posts",{})
 	for y in rows.size():
 		if not rows[y] is String or rows[y].length() != width:
-			return "地図の行幅をそろえる"
+			return Locale.text("地図の行幅をそろえる")
 		for x in width:
 			var tile: String = rows[y][x]
 			var key := "%d,%d" % [x,y]
@@ -411,41 +412,41 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 				"B", "F":
 					var site: Variant = data.facilities.get(key)
 					if not site is Dictionary or not site.get("name") is String:
-						return "ノード情報がない: " + key
+						return Locale.text("ノード情報がない: ") + key
 					if not _integer(site.get("connection_cost"),1):
-						return "接続容量は正の整数にする: " + key
+						return Locale.text("接続容量は正の整数にする: ") + key
 					if tile == "B":
 						starting_amounts.facility = int(site.connection_cost)
 						var budget := Capacity.initial_budget(data,starting_amounts,reserves)
 						var issue := Capacity.budget_issue(int(data.capacity),budget,starting_amounts)
 						if not issue.is_empty():
-							return "初期予算: " + issue
+							return Locale.text("初期予算: ") + issue
 						if reserves > Capacity.storage_limit(data,int(budget.storage)):
-							return "初期の予備品がストレージを超える"
+							return Locale.text("初期の予備品がストレージを超える")
 						if site.get("recruit") != "":
-							return "開始ノードの固有キャラは空にする"
+							return Locale.text("開始ノードの固有キャラは空にする")
 						starts += 1
 					elif site.get("recruit") != "" and (site.get("recruit") == "sift" or not data.characters.has(site.get("recruit"))):
-						return "ノードの固有キャラ参照を確認する: " + key
+						return Locale.text("ノードの固有キャラ参照を確認する: ") + key
 					facilities += 1
 				"C":
 					if not _refs(data.chests.get(key), data.items):
-						return "アーカイブの品が見つからない: " + key
+						return Locale.text("アーカイブの品が見つからない: ") + key
 					chests += 1
 				"A":
 					bosses += 1
 				"G":
 					var guard: Variant = guard_posts.get(key)
 					if not guard is Dictionary or not data.enemies.has(guard.get("enemy")) or not guard.get("clue") is String or guard.clue.is_empty():
-						return "警備機の定義を確認する: " + key
+						return Locale.text("警備機の定義を確認する: ") + key
 					guards += 1
 				"#", ".", "R", "X", "D":
 					pass
 				_:
-					return "不明な地図記号: " + tile
+					return Locale.text("不明な地図記号: ") + tile
 	var expected_bosses: int = data.campaign.site_index.size() if data.has("campaign") else 1
 	if starts != 1 or bosses != expected_bosses or facilities != data.facilities.size() or chests != data.chests.size():
-		return "地図とノード、アーカイブ、最終AIの定義を一致させる"
+		return Locale.text("地図とノード、アーカイブ、最終AIの定義を一致させる")
 	if guards != guard_posts.size():
-		return "地図と警備機の配置を一致させる"
+		return Locale.text("地図と警備機の配置を一致させる")
 	return ""

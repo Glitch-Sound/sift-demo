@@ -1,0 +1,109 @@
+extends SceneTree
+## 起動、手動セーブ、設定と言語の表示が同じセッションにつながることを確認する。
+
+const Main := preload("res://game/main.gd")
+const Scene := preload("res://game/main.tscn")
+const Saves := preload("res://game/save_slot.gd")
+var screen: Main
+var failed := 0
+var save_path := "user://settings-check-%d-%d.dat" % [OS.get_process_id(),Time.get_ticks_usec()]
+var options_path := save_path + ".cfg"
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _spawn() -> void:
+	screen = Scene.instantiate()
+	screen._coach_enabled = false
+	screen._save_path = save_path
+	screen._preferences_path = options_path
+	root.add_child(screen)
+	current_scene = screen
+	await _frames()
+
+func _expect(ok: bool, description: String) -> bool:
+	if not ok:
+		failed += 1
+		push_error(description)
+	return ok
+
+func _frames() -> void:
+	for frame in 3:
+		await process_frame
+
+func _button(id: String) -> Button:
+	return screen.find_child(id,true,false) as Button
+
+func _click(id: String) -> void:
+	var button := _button(id)
+	if _expect(button != null and not button.disabled,"押せるボタンがある: " + id):
+		button.pressed.emit()
+	await _frames()
+
+# REQ-062-S01 / REQ-062-S03 / REQ-062-S04
+func _run() -> void:
+	await _spawn()
+	if _expect(_button("EntryLoad") != null,"起動時にロードを表示する"):
+		_expect(_button("EntryLoad").disabled and screen.game == null and screen.find_child("SaveCompatibility",true,false) != null,
+			"未保存のロードを無効にし開発中の注意を表示する")
+	await _click("StartNewGame")
+	await _click("PrologueContinue")
+	await _click("CloseBlockIntro")
+	if not _expect(screen.game != null,"新規開始で探索へ進む"):
+		_finish()
+		return
+	var settings := _button("DemoSettings")
+	var developer := _button("DeveloperTools")
+	_expect(settings != null and developer != null and settings.get_parent() == developer.get_parent()
+		and settings.get_index() == developer.get_index()+1,"設定は最下段、その直上に管理者モードを置く")
+	var game := screen.game
+	var at := Vector2i(3,1)
+	game._arrive(at,"C",false)
+	screen._render()
+	await _frames()
+	_expect(not Saves.can_save(game),"候補の精算前はセーブできない")
+	await _click("ConfirmLoot")
+	await _click("DemoSettings")
+	await _click("DemoSave")
+	_expect(Saves.exists(save_path) and screen.find_child("SaveConfirmPanel",true,false) == null
+		and screen.find_child("SaveFeedback",true,false) != null,"空の枠には確認なしで保存する")
+	var saved_signature := Saves.signature(game)
+	var picker := screen.find_child("DemoLanguage",true,false) as OptionButton
+	if _expect(picker != null and picker.item_count == 3,"言語を3種類から選べる"):
+		picker.item_selected.emit(2)
+	await _frames()
+	_expect(screen._language_mode == "en" and Saves.signature(game) == saved_signature
+		and screen.find_child("DemoSettingsPanel",true,false) != null
+		and _button("DemoLoad").text == "Load","英語にしても探索状態と設定画面を保つ")
+	await _click("DemoSave")
+	_expect(screen.find_child("SaveConfirmPanel",true,false) != null,"上書き前に確認する")
+	await _click("CancelSaveConfirm")
+	await _click("DemoLoad")
+	_expect(screen.find_child("SaveConfirmPanel",true,false) == null and screen.game != game
+		and screen.game.position == at,"未保存の進行がなければ確認なしでロードする")
+	game = screen.game
+	game._arrive(Vector2i(2,1),".",false)
+	screen._render()
+	await _frames()
+	await _click("DemoSettings")
+	await _click("DemoLoad")
+	_expect(screen.find_child("SaveConfirmPanel",true,false) != null,"進行を巻き戻す前に確認する")
+	await _click("CancelSaveConfirm")
+	_expect(screen.game.position == Vector2i(2,1),"取り消しても未保存の移動を残す")
+	await _click("DemoLoad")
+	await _click("AcceptSaveConfirm")
+	_expect(screen.game.position == at and screen.game.emptied_chests.has(at),"ロードで位置と周期の開封を復元する")
+	screen.free()
+	await _spawn()
+	_expect(not _button("EntryLoad").disabled and _button("EntryLoad").text == "Load","次の起動でも保存と英語設定を維持する")
+	await _click("EntryLoad")
+	_expect(screen.game != null and screen.game.position == at
+		and screen.find_child("Prologue",true,false) == null,"起動時のロードはプロローグを飛ばす")
+	_finish()
+
+func _finish() -> void:
+	for path in [save_path,options_path]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	print("デモ設定: %s" % ("成功" if failed == 0 else "失敗"))
+	quit(int(failed != 0))

@@ -4,7 +4,7 @@ set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/sift-check.XXXXXX")
-trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log" "$test_dir/boss_balance.log"; rmdir "$test_dir"' EXIT
+trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log" "$test_dir/boss_balance.log" "$test_dir/save_slot.log" "$test_dir/demo_settings.log"; rmdir "$test_dir"' EXIT
 
 run_case() {
     test_name=$1
@@ -28,6 +28,8 @@ fi
 run_case rules 'ルール検証: .*失敗 0 件' 1800
 run_case campaign '4ブロック検証: 成功' 1800
 run_case campaign_ui '4ブロック画面: 成功' 1800
+run_case save_slot 'セーブ検証: .*失敗 0 件' 1000
+run_case demo_settings 'デモ設定: 成功' 1600
 run_case boss_balance '編成別ボス検証: 成功' 1800
 # 長い最終AI戦を最後まで操作しても、残りの画面検証を実行できるようにする。
 run_case playthrough '起動画面から走破: 成功' 3600

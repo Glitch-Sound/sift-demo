@@ -1,6 +1,7 @@
 extends RefCounted
 ## ゲームの定義と収集履歴を、閲覧用の項目に変換する。
 
+const Locale := preload("res://game/localization.gd")
 const CombatModules := preload("res://game/combat_modules.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
@@ -66,11 +67,11 @@ static func triggers(data: Dictionary, collected: Dictionary, preview := false) 
 	var rows: Array[Dictionary] = []
 	for key: String in Combat.trigger_conditions():
 		if key == Combat.LOW_HP_TRIGGER:
-			rows.append(_condition_entry(key,"ally_hp","味方：HP","%d%% 未満になった瞬間" % int(data.trigger_hp_percent),collected,preview))
+			rows.append(_condition_entry(key,"ally_hp",Locale.text("味方：HP"),Locale.text("%d%% 未満になった瞬間") % int(data.trigger_hp_percent),collected,preview))
 		else:
 			var down := key == Combat.DOWN_TRIGGER
-			var title := "戦闘不能になった瞬間" if down else "%sが付いた瞬間" % Combat.TRIGGER_STATUS_NAMES[Combat.TRIGGER_STATUSES[key]]
-			rows.append(_condition_entry(key,"ally_down" if down else "ally_state","味方：戦闘不能" if down else "味方：状態",title,collected,preview))
+			var title := Locale.text("戦闘不能になった瞬間") if down else Locale.text("%sが付いた瞬間") % Locale.text(Combat.TRIGGER_STATUS_NAMES[Combat.TRIGGER_STATUSES[key]])
+			rows.append(_condition_entry(key,"ally_down" if down else "ally_state",Locale.text("味方：戦闘不能") if down else Locale.text("味方：状態"),title,collected,preview))
 	return rows
 
 static func _condition_entry(key: String, family: String, label: String, title: String, collected: Dictionary, preview: bool) -> Dictionary:
@@ -87,7 +88,7 @@ static func logs(data: Dictionary, collected: Dictionary, preview := false) -> A
 		var xy := point_key.split(",")
 		var read := preview or collected.has(Vector2i(int(xy[0]),int(xy[1])))
 		var record: Dictionary = records[point_key]
-		var title: String = record.title if read else "未取得ログ %02d" % (rows.size()+1)
+		var title: String = record.title if read else Locale.text("未取得ログ %02d") % (rows.size()+1)
 		var row := _entry(str(rows.size()),title,read)
 		row["body"] = record.body if read else ""
 		rows.append(row)
@@ -127,7 +128,7 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 				var blocks: Array = data.get("campaign",{}).get("blocks",[])
 				row.final_level = int(blocks.back().level_cap) if not blocks.is_empty() else int(data.progression.level_cap)
 				row.final_stats = _base_unit_stats(definition,row.final_level)
-			row.skill = data.skills.get(definition.skill,{}).get("name","なし")
+			row.skill = data.skills.get(definition.skill,{}).get("name",Locale.text("なし"))
 			var rules: Dictionary = data.get("campaign",{})
 			row.level_passive = rules.get("level_passives",{}).get(key,{}).duplicate()
 			row.key_passive = rules.get("capstones",{}).get(key,{}).duplicate()
@@ -159,7 +160,7 @@ static func _base_unit_stats(definition: Dictionary, level: int) -> Dictionary:
 static func _unit_entry(key: String, family: String, title: String, known: bool, missing: Dictionary) -> Dictionary:
 	if not known:
 		missing[family] = int(missing.get(family,0)) + 1
-		title = "%s %02d" % ["未加入" if family == "unit" else "未撃破",missing[family]]
+		title = "%s %02d" % [Locale.text("未加入") if family == "unit" else Locale.text("未撃破"),missing[family]]
 	var row := _entry(key,title,known)
 	row.family = family
 	row.family_label = UNIT_FAMILIES[family]
@@ -171,8 +172,8 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 	if row.collected:
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key
-		row.intro = site.get("intro",definition.get("intro","廃墟に残る自律戦力"))
-		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),"なし")
-		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),"なし")
-		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait","標準個体")))
+		row.intro = site.get("intro",definition.get("intro",Locale.text("廃墟に残る自律戦力")))
+		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),Locale.text("なし"))
+		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),Locale.text("なし"))
+		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait",Locale.text("標準個体"))))
 	return row

@@ -3,6 +3,10 @@ extends Control
 
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
+const SaveSlot := preload("res://game/save_slot.gd")
+const DemoLocale := preload("res://game/localization.gd")
+const LANGUAGE_MODES := ["system","ja","en"]
+const SETTINGS_ICON := preload("res://assets/branding/settings-gear.svg")
 const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
 const Formation := preload("res://game/battle_formation.gd")
@@ -243,7 +247,15 @@ var _battle_lines: VBoxContainer
 var _battle_log_offset := -1 # -1 は末尾に追従する。
 var _logo_textures := {}
 var _startup_error := ""
-var _prologue_open := true
+var _entry_open := true
+var _prologue_open := false
+var _settings_open := false
+var _settings_result := ""
+var _save_prompt := ""
+var _save_signature := ""
+var _save_path := SaveSlot.PATH
+var _preferences_path := "user://sift-settings.cfg"
+var _language_mode := "system"
 var _editor_scroll := 0
 var _protocol_picker: Control
 var _protocol_picker_scroll: ScrollContainer
@@ -258,6 +270,7 @@ var _draft_budget := {}
 var _drag_budget := {}
 
 func _ready() -> void:
+	_read_preferences()
 	theme = _game_theme()
 	_configure_window()
 	_render()
@@ -300,6 +313,14 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or game == null:
 		return
 	if is_instance_valid(_coach_overlay):
+		return
+	if _settings_open:
+		if event.keycode == KEY_ESCAPE:
+			if _save_prompt.is_empty():
+				_close_settings()
+			else:
+				_close_save_prompt()
+			get_viewport().set_input_as_handled()
 		return
 	if not _block_intro.is_empty():
 		return
@@ -356,7 +377,11 @@ func _input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 
-func _start() -> void:
+func _start(restored: Session = null) -> void:
+	_entry_open = false
+	_settings_open = false
+	_settings_result = ""
+	_save_prompt = ""
 	_map_zoom = 1.0
 	_map_camera_owner = Vector2i(-999,-999)
 	_prologue_open = false
@@ -394,9 +419,11 @@ func _start() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--seed=") and arg.trim_prefix("--seed=").is_valid_int():
 				chosen_seed = arg.trim_prefix("--seed=").to_int()
-		game = Session.new(config,chosen_seed)
+		game = restored if restored != null else Session.new(config,chosen_seed)
+		_save_signature = SaveSlot.signature(game)
 	else:
 		game = null
+		_save_signature = ""
 	_render()
 
 
@@ -483,6 +510,9 @@ func _render() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _entry_open:
+		_show_entry()
+		return
 	if _prologue_open:
 		_show_prologue()
 		return
@@ -491,14 +521,14 @@ func _render() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
+			or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _settings_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
 		_label(layout, "SIFT", 46, TEXT)
-		_label(layout, "調整ファイルを確認する", 24, AMBER)
+		_label(layout, DemoLocale.text("調整ファイルを確認する"), 24, AMBER)
 		_wrap(layout, _startup_error, 17, TEXT)
-		_button(layout, "再読み込み", _start, "Retry", ButtonRole.PRIMARY)
+		_button(layout, DemoLocale.text("再読み込み"), _start, "Retry", ButtonRole.PRIMARY)
 		return
 	_field_header(layout)
 	_field(layout)
@@ -521,6 +551,11 @@ func _render() -> void:
 		_show_block_intro()
 	elif not _collection_open.is_empty():
 		_collection_panel()
+	elif _settings_open:
+		if _save_prompt.is_empty():
+			_settings_panel()
+		else:
+			_save_confirmation()
 	elif _developer_open:
 		_developer_panel()
 	elif _archive_restore_open:
@@ -625,7 +660,7 @@ func _show_prologue() -> void:
 		passages.add_theme_constant_override("separation",54 if portrait else 29)
 		_fit_sift_logo(title,PORTRAIT_LOGO_HEIGHT if portrait else PROLOGUE_LOGO_HEIGHT)
 		for i in range(labels.size()):
-			labels[i].text = PROLOGUE_PARAGRAPHS[i].replace("|","\n" if portrait else "")
+			labels[i].text = DemoLocale.text(PROLOGUE_PARAGRAPHS[i]).replace("|","\n" if portrait else (" " if DemoLocale.language() == "en" else ""))
 			labels[i].add_theme_font_size_override("font_size",40 if portrait else 20)
 			labels[i].add_theme_constant_override("line_spacing",10 if portrait else 7)
 	screen.resized.connect(fit)
@@ -633,7 +668,7 @@ func _show_prologue() -> void:
 	next.grab_focus()
 
 func _show_coach() -> void:
-	if not _collection_open.is_empty():
+	if _settings_open or not _collection_open.is_empty():
 		return
 	if not _coach_enabled or not _block_intro.is_empty():
 		return
@@ -643,25 +678,25 @@ func _show_coach() -> void:
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
 		key = "resources"
-		message = "総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える"
+		message = DemoLocale.text("総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える")
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif _facilities_open:
 		key = "nodes"
-		message = "確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる"
+		message = DemoLocale.text("確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる")
 		target_names = ["FacilityStatus_%d_%d" % [game.position.x,game.position.y]]
 		restore = "CloseFacilities"
 	elif _editor and not (_organize or _formation_open or _fusion_open):
 		var joined: bool = _editor_return.get("entry","") == "recruit"
 		if _tab == "parts" or (joined and not _coach_seen.has("loadout")):
 			key = "loadout"
-			var entry_hint := "左のスイッチをオンにすると新ユニットが稼働する" if joined else "左でユニットを選ぶ"
-			message = entry_hint + "\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる"
+			var entry_hint := DemoLocale.text("左のスイッチをオンにすると新ユニットが稼働する") if joined else DemoLocale.text("左でユニットを選ぶ")
+			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる")
 			target_names.append(("Active_" if joined else "RosterEntry_") + _member)
 			restore = target_names[0] if joined else "PartsTab"
 		else:
 			key = "tactical"
-			message = "分類と条件で対象を選び、行は上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ"
+			message = DemoLocale.text("分類と条件で対象を選び、行は上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ")
 			if game.protocols[_member].is_empty():
 				target_names = ["AddLine"]
 			else:
@@ -670,18 +705,18 @@ func _show_coach() -> void:
 	elif game.combat != null:
 		if _coach_seen.has("battle"):
 			key = "retreat"
-			message = "不利なときは「逃走」を試せる"
+			message = DemoLocale.text("不利なときは「逃走」を試せる")
 			target_names = ["RetreatBattle"]
 		else:
 			key = "battle"
-			message = "戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる"
+			message = DemoLocale.text("戦闘は事前に設定したプロトコルとトリガーに従って自動で進む\n探索中は編成管理からいつでも設定を変えられる")
 			target_names = ["BattleFormation"]
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
 		if not _coach_seen.has("map"):
 			key = "map"
-			message = "明るい枠で示された隣のマスに進む\n信号の発信源を見つけることが目標"
+			message = DemoLocale.text("明るい枠で示された隣のマスに進む\n信号の発信源を見つけることが目標")
 			var current := game.position
 			target_names = ["Tile_%d_%d" % [current.x,current.y]]
 			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
@@ -691,11 +726,11 @@ func _show_coach() -> void:
 					break
 		elif not _coach_seen.has("compute"):
 			key = "compute"
-			message = "演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる"
+			message = DemoLocale.text("演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる")
 			target_names = ["ComputeReadings"]
 		else:
 			key = "capacity"
-			message = "総容量のグラフで配分と使用量を確認できる"
+			message = DemoLocale.text("総容量のグラフで配分と使用量を確認できる")
 			target_names = ["CapacityGauge","CapacityLegend"]
 	if key.is_empty() or _coach_seen.has(key):
 		return
@@ -774,7 +809,7 @@ func _finish_coach() -> void:
 
 func _freight_advice(cost: int) -> String:
 	var destination: Vector2i = game.data.campaign.freight_passage.destination
-	return "%sまで片道目安 %d EN" % [game.base_name(destination),cost]
+	return DemoLocale.text("%sまで片道目安 %d EN") % [game.base_name(destination),cost]
 
 func _field(parent: Control) -> void:
 	var field := _row(parent,10)
@@ -842,12 +877,12 @@ func _field_header(parent: Control) -> void:
 	var highlight := frame.duplicate() as StyleBoxFlat
 	highlight.set_border_width_all(1)
 	for key: String in game.active:
-		var unit_name: String = game.data.characters[key].name
+		var unit_name := DemoLocale.text(game.data.characters[key].name)
 		var button := _button(roster,unit_name,_open_editor.bind(key),"FieldUnit_" + key)
 		button.disabled = not _can_open_editor()
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.clip_text = true
-		button.tooltip_text = "%sのタクティカルを開く" % unit_name
+		button.tooltip_text = DemoLocale.text("%sのタクティカルを開く") % unit_name
 		button.accessibility_name = button.tooltip_text
 		button.add_theme_font_size_override("font_size",16)
 		var font := button.get_theme_font("font")
@@ -869,17 +904,17 @@ func _field_tools(parent: Control) -> void:
 	var tools := _column(sidebar,8)
 	tools.name = "FieldTools"
 	tools.custom_minimum_size.x = FIELD_TOOLS_WIDTH
-	var finished := "走破を完了しました" if game.completed else ""
-	_field_tool(tools,"Resources","リソース管理","cpu",_open_resources,finished)
-	_field_tool(tools,"Loadout","編成管理","settings-2",_open_editor,finished)
+	var finished := DemoLocale.text("走破を完了しました") if game.completed else ""
+	_field_tool(tools,"Resources",DemoLocale.text("リソース管理"),"cpu",_open_resources,finished)
+	_field_tool(tools,"Loadout",DemoLocale.text("編成管理"),"settings-2",_open_editor,finished)
 	var facility_lock := finished
 	if facility_lock.is_empty() and not game.owned_facilities.has(game.position):
-		facility_lock = "確保済みノードの現地で開けます"
-	_field_tool(tools,"Facilities","ノード管理","network",_open_facilities,facility_lock)
+		facility_lock = DemoLocale.text("確保済みノードの現地で開けます")
+	_field_tool(tools,"Facilities",DemoLocale.text("ノード管理"),"network",_open_facilities,facility_lock)
 	var return_lock := finished
 	if return_lock.is_empty() and not game.underway:
-		return_lock = "探索に出発すると帰還できます"
-	_field_tool(tools,"Return","帰還","undo-2",func(): _act(game.return_to_base),return_lock)
+		return_lock = DemoLocale.text("探索に出発すると帰還できます")
+	_field_tool(tools,"Return",DemoLocale.text("帰還"),"undo-2",func(): _act(game.return_to_base),return_lock)
 	var divider_margin := MarginContainer.new()
 	divider_margin.add_theme_constant_override("margin_top",COLLECTION_DIVIDER_MARGIN)
 	divider_margin.add_theme_constant_override("margin_bottom",COLLECTION_DIVIDER_MARGIN)
@@ -902,19 +937,20 @@ func _field_tools(parent: Control) -> void:
 	var space := Control.new()
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sidebar.add_child(space)
-	var developer := _field_tool(sidebar,"DeveloperTools","開発者モード","construction",func():
+	var developer := _field_tool(sidebar,"DeveloperTools",DemoLocale.text("開発者モード"),"construction",func():
 		_developer_open = true
 		_render(),finished)
 	if game.developer.values().has(true):
 		developer.add_theme_color_override("icon_normal_color",LIME)
+	_field_tool(sidebar,"DemoSettings",_settings_text("設定","Settings"),"settings-2",_open_settings,"")
 
 func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable, disabled_reason: String) -> Button:
 	var button := _button(parent,"",action,key)
 	button.custom_minimum_size.y = 40
-	button.tooltip_text = title if disabled_reason.is_empty() else title + "\n" + disabled_reason
-	button.accessibility_name = title
+	button.tooltip_text = DemoLocale.display(title if disabled_reason.is_empty() else title + "\n" + disabled_reason)
+	button.accessibility_name = DemoLocale.display(title)
 	button.disabled = not disabled_reason.is_empty()
-	button.icon = Lucide.texture(icon)
+	button.icon = SETTINGS_ICON if key == "DemoSettings" else Lucide.texture(icon)
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_constant_override("icon_max_width",22)
 	button.add_theme_color_override("icon_normal_color",MUTED)
@@ -970,7 +1006,7 @@ func _collection_panel() -> void:
 	_fit_orientation_control(title,36,68,26,46)
 	var obtained := actual.filter(func(row): return row.collected).size()
 	if preview:
-		_fit_orientation_control(_label(heading,"全件表示",14,AMBER),36,68,14,24)
+		_fit_orientation_control(_label(heading,DemoLocale.text("全件表示"),14,AMBER),36,68,14,24)
 	var count := _label(heading,"%d / %d" % [obtained,actual.size()],18,LIME)
 	count.name = "CollectionCount"
 	_fit_orientation_control(count,36,68,18,34)
@@ -987,13 +1023,13 @@ func _collection_panel() -> void:
 		class_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		class_box.get_parent().name = "CollectionClassification"
 		class_box.get_parent().size_flags_stretch_ratio = 0.30 if is_module else (0.73 if is_unit else 0.83)
-		_collection_column_title(class_box,"分類")
+		_collection_column_title(class_box,DemoLocale.text("分類"))
 		classifications = _scroll(class_box,0,is_unit)
 	if is_module:
 		_module_collection(panes,classifications,rows)
 	else:
 		_collection_content(panes,classifications,rows,is_condition,is_unit,obtained)
-	var close := _button(_dialog_actions(panel),"閉じる",_close_collection,"CloseCollection")
+	var close := _button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_collection,"CloseCollection")
 	_fit_orientation_control(close,40,72,17,30)
 	close.grab_focus()
 
@@ -1007,7 +1043,7 @@ func _collection_content(panes: Control, classifications: Control, rows: Array[D
 	elif is_unit:
 		list_box.get_parent().size_flags_stretch_ratio = 0.92
 	if classifications != null:
-		_collection_column_title(list_box,"名称" if is_unit else "条件")
+		_collection_column_title(list_box,DemoLocale.text("名称") if is_unit else DemoLocale.text("条件"))
 	var list := _scroll(list_box,0,is_unit)
 	if is_condition:
 		_classified_collection(classifications,list,rows,"ConditionCategory_",_condition_catalog_entry)
@@ -1017,7 +1053,7 @@ func _collection_content(panes: Control, classifications: Control, rows: Array[D
 		detail_box.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		detail_box.get_parent().size_flags_stretch_ratio = 1.65 if is_unit else 1.25
 		if is_unit:
-			_collection_column_title(detail_box,"情報")
+			_collection_column_title(detail_box,DemoLocale.text("情報"))
 		var detail := _scroll(detail_box,0,is_unit)
 		if is_unit:
 			_unit_collection(classifications,list,detail,rows)
@@ -1025,14 +1061,14 @@ func _collection_content(panes: Control, classifications: Control, rows: Array[D
 			var detail_title := _wrap(detail,"",21,TEXT)
 			detail_title.name = "CollectionDetailTitle"
 			_fit_orientation_control(detail_title,31,55,21,36)
-			var detail_body := _wrap(detail,"取得後に内容を確認できる" if obtained == 0 else "取得済みの項目を選ぶ",17,MUTED)
+			var detail_body := _wrap(detail,DemoLocale.text("取得後に内容を確認できる") if obtained == 0 else DemoLocale.text("取得済みの項目を選ぶ"),17,MUTED)
 			detail_body.name = "CollectionDetailBody"
 			_fit_orientation_control(detail_body,27,47,17,30)
 			var entries := ButtonGroup.new()
 			for row in rows:
 				_collection_entry(list,entries,row,_show_collection_detail.bind(detail_title,detail_body,row))
 	if rows.is_empty():
-		_wrap(list,"この区画に記録はない",16,MUTED)
+		_wrap(list,DemoLocale.text("この区画に記録はない"),16,MUTED)
 
 func _collection_column_title(parent: Control, title: String) -> void:
 	_fit_orientation_control(_label(parent,title,16,MUTED),26,43,16,26)
@@ -1050,7 +1086,7 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	button.disabled = not row.collected
 	button.add_theme_color_override("font_disabled_color",Color("#727981"))
 	_fit_collection_row(button,17,27)
-	button.accessibility_name = row.title + ("、未取得" if button.disabled and _collection_open != "logs" else "")
+	button.accessibility_name = DemoLocale.display(row.title) + (DemoLocale.text("、未取得") if button.disabled and _collection_open != "logs" else "")
 
 func _module_collection(panes: Control, classifications: Control, rows: Array[Dictionary]) -> void:
 	var pane := _card(panes,PANEL,EDGE,14)
@@ -1095,20 +1131,20 @@ func _module_collection(panes: Control, classifications: Control, rows: Array[Di
 			button.set_pressed_no_signal(true)
 			choose.call()
 	if rows.is_empty():
-		_wrap(list,"この区画に記録はない",16,MUTED)
+		_wrap(list,DemoLocale.text("この区画に記録はない"),16,MUTED)
 
 func _show_module_family(family: String, entries: Array, title: Label, intro: Label, profile: RichTextLabel, list: Control) -> void:
 	if title.has_meta("family") and title.get_meta("family") == family:
 		return
 	title.set_meta("family",family)
-	title.text = entries[0].family_label
-	intro.text = MODULE_FAMILY_NOTES.get(family,"同じ系統のモジュールを比較する")
+	title.text = DemoLocale.display(entries[0].family_label)
+	intro.text = DemoLocale.text(MODULE_FAMILY_NOTES.get(family,"同じ系統のモジュールを比較する"))
 	var shared_weapon: bool = game.data.get("weapon_families",{}).has(family)
 	var base: Dictionary = game.data.items[entries[0].key]
 	var weapon: bool = base.has("weapon")
 	var armor: bool = base.has("armor_attribute")
 	profile.visible = shared_weapon or armor
-	profile.text = _module_fixed_note(base,true) if profile.visible else ""
+	profile.text = DemoLocale.display(_module_fixed_note(base,true)) if profile.visible else ""
 	profile.accessibility_name = profile.get_parsed_text()
 	for child in list.get_children():
 		list.remove_child(child)
@@ -1116,14 +1152,14 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	_collection_scroller(list).set_deferred("scroll_vertical",0)
 	var header := _row(list,10)
 	header.name = "ModuleComparisonColumns"
-	_module_name_cell(header,"モジュール",MUTED,true)
+	_module_name_cell(header,DemoLocale.text("モジュール"),MUTED,true)
 	if weapon:
-		_module_comparison_cell(header,"CatalogAttackHeading","攻撃",76,MUTED,true)
-		_module_comparison_cell(header,"CatalogSuccessHeading","成功率",95,MUTED,true)
+		_module_comparison_cell(header,"CatalogAttackHeading",DemoLocale.text("攻撃"),76,MUTED,true)
+		_module_comparison_cell(header,"CatalogSuccessHeading",DemoLocale.text("成功率"),95,MUTED,true)
 	if armor:
-		_module_comparison_cell(header,"CatalogDefenseHeading","防御",76,MUTED,true)
-	_module_comparison_cell(header,"CatalogEffectHeading","耐性" if armor else "効果",116 if weapon or armor else 255,MUTED,true)
-	_module_comparison_cell(header,"CatalogCostHeading","コスト",98,MUTED,true)
+		_module_comparison_cell(header,"CatalogDefenseHeading",DemoLocale.text("防御"),76,MUTED,true)
+	_module_comparison_cell(header,"CatalogEffectHeading",DemoLocale.text("耐性") if armor else DemoLocale.text("効果"),116 if weapon or armor else 255,MUTED,true)
+	_module_comparison_cell(header,"CatalogCostHeading",DemoLocale.text("コスト"),98,MUTED,true)
 	var lines: Array[HBoxContainer] = [header]
 	for row: Dictionary in entries:
 		lines.append(_module_comparison_entry(list,row,weapon,armor))
@@ -1165,7 +1201,7 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armo
 	var effect := _weapon_effect_value(item) if weapon else _effect_note(item,"",true)
 	if armor:
 		_module_comparison_cell(line,"CatalogDefense","%+d" % int(item.value),76,TEXT)
-		effect = Modules.STATUS_NAMES.get(item.get("resistance",""),"なし")
+		effect = Modules.STATUS_NAMES.get(item.get("resistance",""),DemoLocale.text("なし"))
 	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon or armor else 255,TEXT)
 	_module_comparison_cell(line,"CatalogCost",str(int(item.cost)),98,TEXT)
 	var note: String = item.get("description","")
@@ -1278,29 +1314,29 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	_fit_orientation_control(title,38,56,19,28)
 	_unit_collection_text(detail,row.intro,false).name = "UnitCatalogIntro"
 	if ally:
-		_unit_collection_text(detail,"初期ステータス  Lv.%d" % row.level,true)
+		_unit_collection_text(detail,DemoLocale.text("初期ステータス  Lv.%d") % row.level,true)
 		_unit_stat_bars(detail,row.stats,true)
 		if row.has("final_stats"):
-			_unit_collection_text(detail,"最終ステータス  Lv.%d" % row.final_level,true)
+			_unit_collection_text(detail,DemoLocale.text("最終ステータス  Lv.%d") % row.final_level,true)
 			_unit_stat_bars(detail,row.final_stats,true).name = "FinalUnitStats"
-		_unit_collection_text(detail,"固有スキル",true)
-		if row.skill != "なし" or not row.level_passive.has("id"):
+		_unit_collection_text(detail,DemoLocale.text("固有スキル"),true)
+		if row.skill != DemoLocale.text("なし") or not row.level_passive.has("id"):
 			var innate := _unit_collection_text(detail,row.skill,false)
-			if row.skill != "なし":
+			if row.skill != DemoLocale.text("なし"):
 				_emphasize_skill_name(innate)
-		for tier in [["Lv.20",row.level_passive],["隠し区画",row.key_passive]]:
+		for tier in [["Lv.20",row.level_passive],[DemoLocale.text("隠し区画"),row.key_passive]]:
 			var passive: Dictionary = tier[1]
 			if not passive.has("id"):
 				continue
-			_unit_collection_text(detail,"%s　%s" % [tier[0],"習得済み" if passive.learned else "未習得"],true)
+			_unit_collection_text(detail,"%s　%s" % [tier[0],DemoLocale.text("習得済み") if passive.learned else DemoLocale.text("未習得")],true)
 			var skill_name := _unit_collection_text(detail,passive.name,false)
 			skill_name.name = "CatalogSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
 			_unit_collection_text(detail,passive.detail,false).name = "CatalogSkillDetail_" + String(passive.id)
 	else:
-		_unit_collection_text(detail,"属性",true)
+		_unit_collection_text(detail,DemoLocale.text("属性"),true)
 		_unit_collection_attributes(detail,row)
-		_unit_collection_text(detail,"特性",true)
+		_unit_collection_text(detail,DemoLocale.text("特性"),true)
 		_unit_collection_text(detail,row.trait,false)
 
 func _unit_collection_attributes(parent: Control, row: Dictionary) -> void:
@@ -1309,7 +1345,7 @@ func _unit_collection_attributes(parent: Control, row: Dictionary) -> void:
 	grid.add_theme_constant_override("h_separation",12)
 	grid.add_theme_constant_override("v_separation",2)
 	parent.add_child(grid)
-	for entry: Array in [["攻撃属性",row.attack,"CatalogAttackAttribute"],["耐属性",row.defense,"CatalogDefenseAttribute"]]:
+	for entry: Array in [[DemoLocale.text("攻撃属性"),row.attack,"CatalogAttackAttribute"],[DemoLocale.text("耐属性"),row.defense,"CatalogDefenseAttribute"]]:
 		var caption := _label(grid,entry[0],16,TEXT)
 		var value := _label(grid,entry[1],16,TEXT)
 		value.name = entry[2]
@@ -1334,8 +1370,8 @@ func _skill_bold_font() -> FontVariation:
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
 		return
-	title.text = row.title
-	body.text = row.body
+	title.text = DemoLocale.display(row.title)
+	body.text = DemoLocale.display(row.body)
 
 func _resource_readings(parent: Control) -> void:
 	var amounts := game.capacity_breakdown()
@@ -1364,13 +1400,13 @@ func _compute_readings(parent: Control) -> void:
 	var numbers := _column(row,4)
 	numbers.name = "ComputeNumbers"
 	numbers.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label(numbers,"演算資源",16,ACCENT).name = "ComputeTitle"
+	_label(numbers,DemoLocale.text("演算資源"),16,ACCENT).name = "ComputeTitle"
 	var amount := _label(numbers,"%d / %d" % [game.compute_held,goal],18,TEXT)
 	amount.name = "ComputeAmount"
-	var deadline := _label(numbers,"残周期 %d" % game.compute_cycles_left(),14,MUTED)
+	var deadline := _label(numbers,DemoLocale.text("残周期 %d") % game.compute_cycles_left(),14,MUTED)
 	deadline.name = "ComputeDeadline"
 	_reserve_reading_width(amount,"%d / %d" % [maximum,maximum])
-	_reserve_reading_width(deadline,"残周期 %d" % int(game.data.compute.intake_cycles))
+	_reserve_reading_width(deadline,DemoLocale.text("残周期 %d") % int(game.data.compute.intake_cycles))
 	var chart := ComputeCircle.new(game.compute_held,maximum,goal)
 	chart.name = "ComputeCircle"
 	row.add_child(chart)
@@ -1381,17 +1417,17 @@ func _compute_readings(parent: Control) -> void:
 	if not game.compute_intake.is_empty() and game.compute_intake.cycle == game.cycles and not game.underway:
 		var result := game.compute_intake
 		var tint := AMBER if result.invested < result.goal and not result.get("waived",false) else LIME
-		var title := "取込 %d / 目標 %d" % [result.invested,result.goal]
+		var title := DemoLocale.text("取込 %d / 目標 %d") % [result.invested,result.goal]
 		if result.get("waived",false):
-			title += "　喪失免除"
+			title += DemoLocale.text("　喪失免除")
 		if not result.lost.is_empty():
-			title += "　予備 −%d" % result.lost.size()
+			title += DemoLocale.text("　予備 −%d") % result.lost.size()
 		var receipt := _label(block,title,13,tint)
 		receipt.name = "ComputeIntakeResult"
 		receipt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if not result.lost.is_empty():
 			receipt.mouse_filter = Control.MOUSE_FILTER_PASS
-			receipt.tooltip_text = "失った予備品: " + "、".join(result.lost)
+			receipt.tooltip_text = DemoLocale.text("失った予備品: ") + DemoLocale.text("、").join(result.lost.map(func(title): return DemoLocale.display(title)))
 
 func _align_compute_chart(row: Control, chart: Control, numbers: Control) -> void:
 	var reading_size := numbers.get_combined_minimum_size().ceil()
@@ -1444,7 +1480,7 @@ func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) 
 		"maintenance":
 			reading = "%d / %d" % [amount,limit]
 		"storage":
-			reading = "%d / %d 枠" % [amount,limit]
+			reading = DemoLocale.text("%d / %d 枠") % [amount,limit]
 		_:
 			reading = "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
 	var value := _label(entry,reading,15,MUTED)
@@ -1453,11 +1489,11 @@ func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) 
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	entry.mouse_filter = Control.MOUSE_FILTER_PASS
 	if key == "maintenance":
-		entry.tooltip_text = "エネルギー " + reading
+		entry.tooltip_text = DemoLocale.text("エネルギー ") + reading
 	elif key == "storage":
-		entry.tooltip_text = "ストレージ " + reading
+		entry.tooltip_text = DemoLocale.text("ストレージ ") + reading
 	else:
-		entry.tooltip_text = "投入 %d / 予算 %d" % [amount,limit] if limit > 0 else "予算なし"
+		entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
 
 func _capacity_legend_items(parent: Control) -> VBoxContainer:
 	var indent := MarginContainer.new()
@@ -1488,9 +1524,9 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	var point := _label(top,"%s   %02d,%02d" % [caption,game.position.x,game.position.y],15,ACCENT)
 	point.name = "MapBlockName"
 	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var status := "走破完了" if game.completed else ("探索中" if game.underway else "待機中")
+	var status := DemoLocale.text("走破完了") if game.completed else (DemoLocale.text("探索中") if game.underway else DemoLocale.text("待機中"))
 	if game.campaign_stage == 4:
-		status += "  ·  解除後"
+		status += DemoLocale.text("  ·  解除後")
 	var state := _label(top,status,14,LIME)
 	state.name = "RunState"
 	state.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -1498,7 +1534,7 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	var passage_cost := game.freight_passage_cost()
 	if passage_cost >= 0:
 		var color := AMBER if game.maintenance <= passage_cost and not game.developer.free_energy else MUTED
-		_wrap(parent,_freight_advice(passage_cost)+"　移動のみ",14,color).name = "FreightPassage"
+		_wrap(parent,_freight_advice(passage_cost)+DemoLocale.text("　移動のみ"),14,color).name = "FreightPassage"
 	var area := Control.new()
 	area.name = "MapArea"
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1539,13 +1575,13 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 		marker.draw.connect(func():
 			MapMarkers.draw_inheritance(marker,marker.size*0.5,marker.size.x))
 		_inheritance_marker = marker
-	var recenter := _button(area,"現在地",_recenter_map,"MapRecenter")
+	var recenter := _button(area,DemoLocale.text("現在地"),_recenter_map,"MapRecenter")
 	recenter.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	recenter.offset_left = -87.0
 	recenter.offset_right = -7.0
 	recenter.offset_top = 7.0
 	recenter.offset_bottom = 45.0
-	recenter.tooltip_text = "現在地を地図の中央に戻す"
+	recenter.tooltip_text = DemoLocale.text("現在地を地図の中央に戻す")
 	_map_recenter = recenter
 	if not game.data.has("campaign"):
 		_map_rows = game.data.map.size()
@@ -1570,13 +1606,13 @@ func _map_legend(parent: Control) -> void:
 		_map_legend_item(terrain,kind)
 	var locations := _row(legend,20)
 	locations.alignment = BoxContainer.ALIGNMENT_CENTER
-	_map_legend_item(locations,"current","現在地")
-	_map_legend_item(locations,"return","帰還先")
+	_map_legend_item(locations,"current",DemoLocale.text("現在地"))
+	_map_legend_item(locations,"return",DemoLocale.text("帰還先"))
 	var network := _row(locations,12)
 	network.name = "Legend_network"
-	_map_legend_item(network,"site","ノード：未確保")
-	_map_legend_item(network,"offline","未接続")
-	_map_legend_item(network,"base","接続済")
+	_map_legend_item(network,"site",DemoLocale.text("ノード：未確保"))
+	_map_legend_item(network,"offline",DemoLocale.text("未接続"))
+	_map_legend_item(network,"base",DemoLocale.text("接続済"))
 
 func _map_legend_item(parent: Control, kind: String, caption_first := "") -> HBoxContainer:
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
@@ -1843,17 +1879,17 @@ func _exploration_actions(parent: Control) -> void:
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.mouse_filter = Control.MOUSE_FILTER_PASS
-	status.tooltip_text = message
+	status.tooltip_text = DemoLocale.display(message)
 	if game.admin_link(game.position) != null and game.can_edit("line"):
-		_button(actions,"隠し区画へ" if game.admin_gate(game.position) else "本編へ戻る",
+		_button(actions,DemoLocale.text("隠し区画へ") if game.admin_gate(game.position) else DemoLocale.text("本編へ戻る"),
 			_interact,"AdminTransfer")
 
 func _facility_tip(site: Dictionary) -> String:
-	var tip := "\n入ると自動で確保\n接続は現地で行う（容量 %d）" % int(site.connection_cost)
-	tip += "\n現在の帰還先 %s\n接続後に別途登録できる" % game.base_name(game.registered_base)
+	var tip := DemoLocale.text("\n入ると自動で確保\n接続は現地で行う（容量 %d）") % int(site.connection_cost)
+	tip += DemoLocale.text("\n現在の帰還先 %s\n接続後に別途登録できる") % game.base_name(game.registered_base)
 	var key: String = site.recruit
 	if not key.is_empty():
-		tip += "\n加入済み  %s" % game.data.characters[key].name if game.recruited.has(key) else "\n加入  %s" % _recruit_name(key)
+		tip += DemoLocale.text("\n加入済み  %s") % game.data.characters[key].name if game.recruited.has(key) else DemoLocale.text("\n加入  %s") % _recruit_name(key)
 	return tip
 
 func _interact() -> void:
@@ -1877,28 +1913,28 @@ func _encounter_confirmation() -> void:
 	var boss := post.is_empty()
 	var kind := "Boss" if boss else "Guard"
 	panel.get_parent().name = kind + "Confirmation"
-	_label(panel,str(game.encounter_site(game.position).get("name","最終AI")) if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
+	_label(panel,str(game.encounter_site(game.position).get("name",DemoLocale.text("最終AI"))) if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
 	if not boss:
 		_wrap(panel,post.clue,17,AMBER)
 	else:
 		var site := game.encounter_site(game.position)
 		if site.get("kind") == "relay":
-			_wrap(panel,"このAIを倒すと次のブロックへ進める",16,MUTED).name = "BlockGuardHint"
+			_wrap(panel,DemoLocale.text("このAIを倒すと次のブロックへ進める"),16,MUTED).name = "BlockGuardHint"
 		if site.get("kind") == "capstone":
-			_wrap(panel,"解放　%s / %s" % [game.data.characters[site.unit].name,_passive_text(game.data.campaign.capstones[site.unit])],15,ACCENT)
+			_wrap(panel,DemoLocale.text("解放　%s / %s") % [game.data.characters[site.unit].name,_passive_text(game.data.campaign.capstones[site.unit])],15,ACCENT)
 		if game.analysis_ready():
 			_wrap(panel,_analysis_hint(site),15,MUTED)
 	var issue := game.boss_party_issue() if boss else ""
-	var detail := _wrap(panel,"交戦を開始するか" if issue.is_empty() else issue,17,TEXT if issue.is_empty() else AMBER)
+	var detail := _wrap(panel,DemoLocale.text("交戦を開始するか") if issue.is_empty() else issue,17,TEXT if issue.is_empty() else AMBER)
 	detail.name = kind + "ConfirmationText"
 	var actions := _dialog_actions(panel)
-	var decline := _button(actions,"見送る",_close_encounter_confirmation,"Decline" + kind)
-	var fight := _button(actions,"交戦する",_confirm_encounter,"Confirm" + kind,ButtonRole.PRIMARY)
+	var decline := _button(actions,DemoLocale.text("見送る"),_close_encounter_confirmation,"Decline" + kind)
+	var fight := _button(actions,DemoLocale.text("交戦する"),_confirm_encounter,"Confirm" + kind,ButtonRole.PRIMARY)
 	fight.disabled = not issue.is_empty()
 	decline.grab_focus()
 
 func _passive_text(passive: Dictionary) -> String:
-	return "%s　%s" % [passive.name,passive.detail]
+	return ("%s: %s" if DemoLocale.language() == "en" else "%s　%s") % [DemoLocale.text(passive.name),DemoLocale.text(passive.detail)]
 
 func _analysis_hint(site: Dictionary) -> String:
 	var strongest := 0
@@ -1908,7 +1944,7 @@ func _analysis_hint(site: Dictionary) -> String:
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
 		strongest = maxi(strongest,int(primary.get("armor",armor)))
 	var key: String = game.data.campaign.analysis.unit
-	return "%s解析　敵の最大DEF %d" % [game.data.characters[key].name,strongest]
+	return DemoLocale.text("%s解析　敵の最大DEF %d") % [game.data.characters[key].name,strongest]
 
 func _close_archive_restore() -> void:
 	_archive_restore_open = false
@@ -1917,18 +1953,18 @@ func _close_archive_restore() -> void:
 func _archive_restore() -> void:
 	var panel := _overlay(505,0)
 	panel.get_parent().name = "ArchiveRestore"
-	_label(panel,"破損アーカイブ",26,TEXT)
+	_label(panel,DemoLocale.text("破損アーカイブ"),26,TEXT)
 	var archive := game.damaged_archive(game.position)
 	var reason := game.restore_issue()
 	if game.feature_unlocked("restore") and not archive.is_empty():
 		var cost := game.energy_cost(int(archive.energy))
-		var line := "エネルギーを消費せず内部のモジュールを復元する" if cost == 0 else "エネルギー %d を消費して内部のモジュールを復元する" % cost
+		var line := DemoLocale.text("エネルギーを消費せず内部のモジュールを復元する") if cost == 0 else DemoLocale.text("エネルギー %d を消費して内部のモジュールを復元する") % cost
 		_wrap(panel,line,16,TEXT)
 	if not reason.is_empty():
 		_wrap(panel,reason,15,AMBER)
 	var actions := _dialog_actions(panel)
-	var close := _button(actions,"閉じる",_close_archive_restore,"CloseArchiveRestore")
-	var apply := _button(actions,"復元",func():
+	var close := _button(actions,DemoLocale.text("閉じる"),_close_archive_restore,"CloseArchiveRestore")
+	var apply := _button(actions,DemoLocale.text("復元"),func():
 		_archive_restore_open = false
 		_act(game.restore_archive),"RestoreArchive",ButtonRole.PRIMARY)
 	apply.disabled = not reason.is_empty()
@@ -1937,8 +1973,8 @@ func _archive_restore() -> void:
 func _inheritance_choice() -> void:
 	var panel := _overlay(600,0)
 	panel.get_parent().name = "InheritanceChoice"
-	_label(panel,"継承システム",26,TEXT)
-	var intro := _wrap(panel,String(game.data.campaign.narrative.inheritance)+"\nすでに次のAIの起動準備が始まっている",16,TEXT)
+	_label(panel,DemoLocale.text("継承システム"),26,TEXT)
+	var intro := _wrap(panel,String(game.data.campaign.narrative.inheritance)+DemoLocale.text("\nすでに次のAIの起動準備が始まっている"),16,TEXT)
 	intro.name = "InheritanceIntro"
 	var inset := MarginContainer.new()
 	inset.name = "InheritanceOptions"
@@ -1946,18 +1982,18 @@ func _inheritance_choice() -> void:
 	inset.add_theme_constant_override("margin_left",32)
 	panel.add_child(inset)
 	var descriptions := _column(inset,6)
-	_wrap(descriptions,"残す　一部ノードの補助電力は続くが、次のAIが起動する",15,MUTED)
-	_wrap(descriptions,"壊す　AIの統制を断ち、残ったノードから新しい文明を始める",15,MUTED)
+	_wrap(descriptions,DemoLocale.text("残す　一部ノードの補助電力は続くが、次のAIが起動する"),15,MUTED)
+	_wrap(descriptions,DemoLocale.text("壊す　AIの統制を断ち、残ったノードから新しい文明を始める"),15,MUTED)
 	var issue := game.boss_party_issue()
 	if not issue.is_empty():
-		_wrap(panel,"交戦には"+issue,14,AMBER)
+		_wrap(panel,DemoLocale.text("交戦には")+issue,14,AMBER)
 	var footer := MarginContainer.new()
 	footer.add_theme_constant_override("margin_top",18)
 	panel.add_child(footer)
 	var actions := _dialog_actions(footer)
-	var back := _button(actions,"戻る",_close_encounter_confirmation,"BackInheritance")
-	_button(actions,"残す",_preserve_inheritance,"PreserveSystem")
-	var fight := _button(actions,"壊す",_confirm_encounter,"FightSystem",ButtonRole.DANGER)
+	var back := _button(actions,DemoLocale.text("戻る"),_close_encounter_confirmation,"BackInheritance")
+	_button(actions,DemoLocale.text("残す"),_preserve_inheritance,"PreserveSystem")
+	var fight := _button(actions,DemoLocale.text("壊す"),_confirm_encounter,"FightSystem",ButtonRole.DANGER)
 	fight.disabled = not issue.is_empty()
 	back.grab_focus()
 
@@ -1986,7 +2022,7 @@ func _close_facilities() -> void:
 func _facility_panel() -> void:
 	var panel := _overlay(570,0)
 	panel.get_parent().name = "FacilityPanel"
-	_label(panel,"ノード管理",26,TEXT)
+	_label(panel,DemoLocale.text("ノード管理"),26,TEXT)
 	var gap := Control.new()
 	gap.name = "FacilityHeaderGap"
 	gap.custom_minimum_size.y = 14
@@ -2005,11 +2041,11 @@ func _facility_panel() -> void:
 		var color := LIME if connected else TEXT
 		var item := _column(table,3)
 		_label(item,game.base_name(point),16,color).name = "FacilityName_%d_%d" % [point.x,point.y]
-		_label(item,"容量 %d" % game.facility_cost(point),14,MUTED).name = "FacilityCost_%d_%d" % [point.x,point.y]
+		_label(item,DemoLocale.text("容量 %d") % game.facility_cost(point),14,MUTED).name = "FacilityCost_%d_%d" % [point.x,point.y]
 		var status_column := _column(table,3)
-		_label(status_column,"接続済み" if connected else "未接続",16,color).name = "FacilityStatus_%d_%d" % [point.x,point.y]
+		_label(status_column,DemoLocale.text("接続済み") if connected else DemoLocale.text("未接続"),16,color).name = "FacilityStatus_%d_%d" % [point.x,point.y]
 		if point == game.position:
-			_label(status_column,"現在地",14,MUTED)
+			_label(status_column,DemoLocale.text("現在地"),14,MUTED)
 		var spacer := Control.new()
 		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2018,29 +2054,29 @@ func _facility_panel() -> void:
 		var reason := game.disconnection_issue(point) if connected else game.connection_issue(point)
 		var verb := "Disconnect" if connected else "Connect"
 		var action := game.disconnect_facility if connected else game.connect_facility
-		var button := _button(row,"解除" if connected else "接続",_act.bind(action.bind(point)),
+		var button := _button(row,DemoLocale.text("解除") if connected else DemoLocale.text("接続"),_act.bind(action.bind(point)),
 			"Facility%s_%d_%d" % [verb,point.x,point.y])
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = not reason.is_empty()
-		button.tooltip_text = reason
+		button.tooltip_text = DemoLocale.display(reason)
 		if game.feature_unlocked("travel") and connected and point != game.position:
-			var travel := _button(row,"転送",func():
+			var travel := _button(row,DemoLocale.text("転送"),func():
 				if game.fast_travel(point):
 					_facilities_open = false
 				_render(),"FastTravel_%d_%d" % [point.x,point.y])
 			travel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			travel.tooltip_text = game.travel_issue(point)
+			travel.tooltip_text = DemoLocale.display(game.travel_issue(point))
 			travel.disabled = not travel.tooltip_text.is_empty()
 		var destination := _row(table,5)
 		var register := _item_switch(destination,"FacilityRegister_%d_%d" % [point.x,point.y],
-			game.base_name(point),"帰還先",is_return)
+			game.base_name(point),DemoLocale.text("帰還先"),is_return)
 		register.text = ""
 		register.custom_minimum_size.x = 40
-		var caption := _label(destination,"帰還先" if is_return else "",14,ACCENT)
+		var caption := _label(destination,DemoLocale.text("帰還先") if is_return else "",14,ACCENT)
 		caption.name = "FacilityReturnLabel_%d_%d" % [point.x,point.y]
 		caption.custom_minimum_size.x = 48
 		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		register.accessibility_name = "%sを帰還先に設定" % game.base_name(point)
+		register.accessibility_name = DemoLocale.text("%sを帰還先に設定") % DemoLocale.display(game.base_name(point))
 		register.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		register.disabled = is_return or not connected or point != game.position
 		register.add_theme_icon_override("checked_disabled",register.get_theme_icon("checked"))
@@ -2055,31 +2091,31 @@ func _facility_panel() -> void:
 		register.toggled.connect(func(selected: bool):
 			if selected:
 				_act(game.register_base))
-	_button(_dialog_actions(panel),"閉じる",_close_facilities,"CloseFacilities")
+	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_facilities,"CloseFacilities")
 
 func _recruit_name(key: String) -> String:
 	var definition: Dictionary = game.data.characters[key]
 	var name: String = definition.name
 	if not definition.skill.is_empty():
-		name += "（%s）" % game.data.skills[definition.skill].name
+		name += DemoLocale.text("（%s）") % DemoLocale.text(game.data.skills[definition.skill].name)
 	return name
 
 func _recruitment() -> void:
 	var notice := game.recruitment_notice
 	var panel := _overlay(555,0)
 	panel.get_parent().name = "RecruitmentPanel"
-	_label(panel,"ユニットが加入",27,LIME)
-	_wrap(panel,"%sを確保" % notice.name,16,ACCENT).name = "ConfirmedFacility"
+	_label(panel,DemoLocale.text("ユニットが加入"),27,LIME)
+	_wrap(panel,DemoLocale.text("%sを確保") % notice.name,16,ACCENT).name = "ConfirmedFacility"
 	var row := _row(panel,8)
 	_crest(row,notice.recruit,Crest.Kind.UNIT,"JoinedCrest",24)
 	var label := _wrap(row,_recruit_name(notice.recruit),19,TEXT)
 	label.name = "JoinedMember"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label(panel,"総容量 +%d" % int(notice.capacity_bonus),16,ACCENT).name = "JoinedCapacity"
+	_label(panel,DemoLocale.text("総容量 +%d") % int(notice.capacity_bonus),16,ACCENT).name = "JoinedCapacity"
 	var actions := _dialog_actions(panel)
-	_button(actions,"編成管理を開く",_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout")
-	_button(actions,"閉じる",func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
+	_button(actions,DemoLocale.text("編成管理を開く"),_open_joined_tactical.bind(notice.recruit),"OpenJoinedLoadout")
+	_button(actions,DemoLocale.text("閉じる"),func(): _act(game.dismiss_recruitment),"DismissRecruitment",ButtonRole.PRIMARY)
 
 func _open_joined_tactical(key: String) -> void:
 	if not game.dismiss_recruitment():
@@ -2111,84 +2147,84 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	var near := absi(point.x - game.position.x) + absi(point.y - game.position.y) == 1
 	var tile := game.tile_at(point) if known else "?"
 	var kind := "unknown"
-	var description := "未踏"
+	var description := DemoLocale.text("未踏")
 	match tile:
 		"#":
 			kind = "wall"
-			description = "壁 / 通行不可"
+			description = DemoLocale.text("壁 / 通行不可")
 		".", "R":
 			kind = "trail"
-			description = "通路"
+			description = DemoLocale.text("通路")
 			if not game.field_log(point).is_empty():
 				kind = "field_log"
 				description = MapMarkers.STYLE.field_log.name
 		"X", "D":
 			if game.opened.has(point):
 				kind = "trail"
-				description = "開通済み"
+				description = DemoLocale.text("開通済み")
 			else:
 				kind = "barrier" if tile == "X" else "door"
-				description = "障害物除去 %d" % game.energy_cost(game.data.debris_cost) if tile == "X" else "扉のハック %d" % game.energy_cost(game.data.door_cost)
+				description = DemoLocale.text("障害物除去 %d") % game.energy_cost(game.data.debris_cost) if tile == "X" else DemoLocale.text("扉のハック %d") % game.energy_cost(game.data.door_cost)
 		"B", "F":
 			description = game.base_name(point)
 			if point == game.registered_base:
 				kind = "return"
-				description += " / 帰還先"
+				description += DemoLocale.text(" / 帰還先")
 			elif game.connected_facilities.has(point):
 				kind = "base"
-				description += " / 接続済み"
+				description += DemoLocale.text(" / 接続済み")
 			elif game.owned_facilities.has(point):
 				kind = "offline"
-				description += " / 確保済み・未接続 / 接続容量 %d" % game.facility_cost(point)
+				description += DemoLocale.text(" / 確保済み・未接続 / 接続容量 %d") % game.facility_cost(point)
 			else:
 				kind = "site"
-				description += " / 未確保" + _facility_tip(game.facility_offer(point))
+				description += DemoLocale.text(" / 未確保") + _facility_tip(game.facility_offer(point))
 		"C":
 			var emptied := game.emptied_chests.has(point)
 			kind = "trail" if emptied else "crate"
-			description = "回収済みのアーカイブ" if emptied else MapMarkers.STYLE.crate.name
+			description = DemoLocale.text("回収済みのアーカイブ") if emptied else MapMarkers.STYLE.crate.name
 		"G":
 			var rematch := game.encounter_site(point)
 			var post := game.guard_post(point)
 			kind = "trail" if post.is_empty() and rematch.is_empty() else "ai"
-			description = String(rematch.name) if not rematch.is_empty() else ("通路" if post.is_empty() else str(game.data.enemies[post.enemy].name))
+			description = String(rematch.name) if not rematch.is_empty() else (DemoLocale.text("通路") if post.is_empty() else str(game.data.enemies[post.enemy].name))
 		"P":
 			var emptied := game.emptied_chests.has(point)
 			kind = "trail" if emptied else "damaged"
-			description = "復元済みのアーカイブ" if emptied else "破損アーカイブ / 復元"
+			description = DemoLocale.text("復元済みのアーカイブ") if emptied else DemoLocale.text("破損アーカイブ / 復元")
 		"L":
 			kind = "admin_key" if game.admin_gate(point) else "locked_passage"
-			description = "管理者キーが必要" if game.admin_gate(point) else "未開通のブロック間ゲート"
+			description = DemoLocale.text("管理者キーが必要") if game.admin_gate(point) else DemoLocale.text("未開通のブロック間ゲート")
 		"A":
 			var encounter := game.encounter_site(point)
 			var inheritance: bool = game.data.has("campaign") and encounter.get("kind") == "final"
 			if inheritance:
 				kind = "trail"
-				description = "信号源" if point == _inheritance_point else "通路"
+				description = DemoLocale.text("信号源") if point == _inheritance_point else DemoLocale.text("通路")
 			else:
 				kind = "trail" if encounter.is_empty() else "ai"
-				description = ("戦闘済み" if encounter.is_empty() else encounter.name) if game.data.has("campaign") else "旧人類 AI"
+				description = (DemoLocale.text("戦闘済み") if encounter.is_empty() else encounter.name) if game.data.has("campaign") else DemoLocale.text("旧人類 AI")
 	if game.admin_gate(point) and known and tile != "L":
 		kind = "admin_entrance"
-		description = "管理者ゲート / 開通済み"
+		description = DemoLocale.text("管理者ゲート / 開通済み")
 	elif known and game.admin_link(point) != null:
 		kind = "admin_entrance"
-		description = "本編への転送点"
+		description = DemoLocale.text("本編への転送点")
 	if player:
 		kind = "current"
-		description = "現在地 / " + description
+		description = DemoLocale.text("現在地 / ") + description
 	elif near and tile in [".","R","B","F","C","A","G"]:
-		description += " / 移動 %d" % game.move_cost()
+		description += DemoLocale.text(" / 移動 %d") % game.move_cost()
 	var warp := not near and game.developer_destination(point)
 	if warp:
-		description += " / 任意移動"
+		description += DemoLocale.text(" / 任意移動")
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
 	var fill: Color = appearance.fill
 	var color: Color = appearance.ink
 	var cell := Button.new()
 	cell.name = "Tile_%d_%d" % [point.x,point.y]
 	cell.text = appearance.get("glyph","")
-	cell.tooltip_text = description
+	cell.tooltip_text = DemoLocale.display(description)
 	cell.custom_minimum_size = Vector2.ONE*_map_edge
 	cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if near or player or warp else Control.CURSOR_ARROW
 	cell.add_theme_font_size_override("font_size",22)
@@ -2225,7 +2261,7 @@ func _campaign_notice() -> void:
 		_story_copy(log_body,String(game.story_notice.title),28,46,TEXT)
 		_story_copy(log_body,String(game.story_notice.detail),20,38,MUTED)
 		var bonus := int(game.story_notice.capacity_bonus)
-		_story_copy(log_body,"総容量  +%d" % bonus,16,32,ACCENT).name = "FieldLogCapacity"
+		_story_copy(log_body,DemoLocale.text("総容量  +%d") % bonus,16,32,ACCENT).name = "FieldLogCapacity"
 		_story_continue(log_body,func(): _act(game.dismiss_story),"CloseCampaignNotice").grab_focus()
 		return
 	var question: String = game.story_notice.get("question","")
@@ -2247,12 +2283,12 @@ func _campaign_notice() -> void:
 func _forced_return() -> void:
 	var alert := game.return_alert
 	var panel := _overlay(535,0)
-	_label(panel,"自動帰還",27,LIME)
+	_label(panel,DemoLocale.text("自動帰還"),27,LIME)
 	_wrap(panel,alert.reason,17,TEXT).name = "ForcedReturnReason"
 	if alert.needed > 0:
-		_label(panel,"必要 %d   ·   残り %d" % [alert.needed,alert.available],15,AMBER).name = "ForcedReturnBudget"
-	_wrap(panel,"帰還先  %s" % game.base_name(alert.destination),16,ACCENT).name = "ForcedReturnDestination"
-	_button(_dialog_actions(panel),"確認",_dismiss_return_alert,"DismissReturn",ButtonRole.PRIMARY)
+		_label(panel,DemoLocale.text("必要 %d   ·   残り %d") % [alert.needed,alert.available],15,AMBER).name = "ForcedReturnBudget"
+	_wrap(panel,DemoLocale.text("帰還先  %s") % game.base_name(alert.destination),16,ACCENT).name = "ForcedReturnDestination"
+	_button(_dialog_actions(panel),DemoLocale.text("確認"),_dismiss_return_alert,"DismissReturn",ButtonRole.PRIMARY)
 
 func _dismiss_return_alert() -> void:
 	game.dismiss_return_alert()
@@ -2277,9 +2313,9 @@ func _compute_reward(parent: Control) -> void:
 	if game.compute_pending <= 0:
 		return
 	var received := game.compute_claimable()
-	var title := "演算資源 +%d" % received if received > 0 else "演算資源は上限に到達"
+	var title := DemoLocale.text("演算資源 +%d") % received if received > 0 else DemoLocale.text("演算資源は上限に到達")
 	if 0 < received and received < game.compute_pending:
-		title += "（上限まで）"
+		title += DemoLocale.text("（上限まで）")
 	_label(parent,title,15,LIME).name = "ComputeReward"
 
 func _reward_count(parent: Control) -> Label:
@@ -2292,8 +2328,8 @@ func _reward_count(parent: Control) -> Label:
 
 func _reward_count_text() -> String:
 	if game.loot.is_empty():
-		return "獲得候補なし"
-	return "獲得候補 %d 個中 %d 個を取得予定" % [game.loot.size(),_loot_selection.count(true)]
+		return DemoLocale.text("獲得候補なし")
+	return DemoLocale.text("獲得候補 %d 個中 %d 個を取得予定") % [game.loot.size(),_loot_selection.count(true)]
 
 func _reward_rows(list: Control, count: Label) -> void:
 	for index in game.loot.size():
@@ -2303,16 +2339,16 @@ func _reward_rows(list: Control, count: Label) -> void:
 		var description := _column(row,1)
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_wrap(description,item.name,17,TEXT).name = "LootItem_%d" % index
-		_wrap(description,"%s  ·  %s  ·  容量 %d" % [_module_kind(item),_effect_note(item),item.cost],
+		_wrap(description,DemoLocale.text("%s  ·  %s  ·  容量 %d") % [_module_kind(item),_effect_note(item),item.cost],
 			14,MUTED).name = "LootEffect_%d" % index
-		var choice := _item_switch(row,"LootChoice_%d" % index,item.name,"取得",_loot_selection[index])
+		var choice := _item_switch(row,"LootChoice_%d" % index,item.name,DemoLocale.text("取得"),_loot_selection[index])
 		choice.toggled.connect(_choose_reward.bind(index,choice,count))
 
 func _item_switch(parent: Control, identifier: String, item: String, verb: String, selected: bool) -> CheckButton:
 	var choice := CheckButton.new()
 	choice.name = identifier
 	choice.custom_minimum_size = Vector2(104,38)
-	choice.accessibility_name = "%sを%s" % [item,verb]
+	choice.accessibility_name = DemoLocale.text("%sを%s") % [DemoLocale.display(item),verb]
 	choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	choice.add_theme_stylebox_override("focus",StyleBoxEmpty.new())
 	choice.add_theme_stylebox_override("normal",_style(LIFT,Color.TRANSPARENT,5,0,9))
@@ -2326,11 +2362,11 @@ func _item_switch(parent: Control, identifier: String, item: String, verb: Strin
 func _refresh_item_switch(choice: CheckButton, selected: bool, verb: String) -> void:
 	choice.set_pressed_no_signal(selected)
 	choice.text = verb if selected else ""
-	choice.tooltip_text = "%s予定" % verb if selected else ("見送り予定" if verb == "取得" else "破棄しない")
+	choice.tooltip_text = DemoLocale.text("%s予定") % verb if selected else (DemoLocale.text("見送り予定") if verb == DemoLocale.text("取得") else DemoLocale.text("破棄しない"))
 
 func _choose_reward(keep: bool, index: int, choice: CheckButton, count: Label) -> void:
 	_loot_selection[index] = keep
-	_refresh_item_switch(choice,keep,"取得")
+	_refresh_item_switch(choice,keep,DemoLocale.text("取得"))
 	count.text = _reward_count_text()
 	_update_reward_space()
 
@@ -2345,9 +2381,9 @@ func _reward_actions(parent: Control, confirm_id: String, stacked := false) -> v
 		actions.alignment = BoxContainer.ALIGNMENT_END
 		hint.visible = not game.loot.is_empty()
 	if not game.loot.is_empty():
-		_button(actions,"予備品を整理",_open_storage,"RewardStorage").disabled = game.reserve_count() == 0
-		_button(actions,"全取得",_confirm_rewards.bind(true),"ClaimAllLoot").custom_minimum_size.x = 96
-	_button(actions,"次へ",_confirm_rewards,confirm_id,ButtonRole.PRIMARY).custom_minimum_size.x = 96
+		_button(actions,DemoLocale.text("予備品を整理"),_open_storage,"RewardStorage").disabled = game.reserve_count() == 0
+		_button(actions,DemoLocale.text("全取得"),_confirm_rewards.bind(true),"ClaimAllLoot").custom_minimum_size.x = 96
+	_button(actions,DemoLocale.text("次へ"),_confirm_rewards,confirm_id,ButtonRole.PRIMARY).custom_minimum_size.x = 96
 	_update_reward_space()
 
 func _update_reward_space() -> void:
@@ -2362,8 +2398,8 @@ func _update_reward_space() -> void:
 	var all_issue := game.reserve_issue(game.loot.size())
 	var guidance := selected_issue
 	if guidance.is_empty() and not all_issue.is_empty():
-		guidance = "全取得には %d 枠必要" % game.loot.size()
-	message.text = "ストレージの空き %d / %d 枠" % [game.reserve_free(),game.reserve_limit()]
+		guidance = DemoLocale.text("全取得には %d 枠必要") % game.loot.size()
+	message.text = DemoLocale.text("ストレージの空き %d / %d 枠") % [game.reserve_free(),game.reserve_limit()]
 	if not guidance.is_empty():
 		message.text += "\n" + guidance
 	message.add_theme_color_override("font_color",AMBER if not all_issue.is_empty() else MUTED)
@@ -2393,16 +2429,16 @@ func _close_storage_step() -> void:
 
 func _storage() -> void:
 	var panel := _overlay(690,390)
-	_label(panel,"予備品の整理",24,TEXT)
-	_label(panel,"ストレージ %d / %d  ·  空き %d 枠" % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
+	_label(panel,DemoLocale.text("予備品の整理"),24,TEXT)
+	_label(panel,DemoLocale.text("ストレージ %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
 	var items := _scroll(panel)
 	var footer := _row(panel,8)
 	var target := _wrap(footer,"",15,AMBER)
 	target.name = "DiscardTarget"
 	target.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var confirm := _button(footer,"この個体を破棄",_discard_confirm,"ConfirmDiscard",ButtonRole.DANGER)
-	var close := _button(footer,"閉じる",_close_storage_step,"CloseStorage")
+	var confirm := _button(footer,DemoLocale.text("この個体を破棄"),_discard_confirm,"ConfirmDiscard",ButtonRole.DANGER)
+	var close := _button(footer,DemoLocale.text("閉じる"),_close_storage_step,"CloseStorage")
 	var choices := {}
 	for item in game.inventory:
 		if not item.owner.is_empty():
@@ -2410,7 +2446,7 @@ func _storage() -> void:
 		var title := game.module_name(item)
 		var row := _row(items,8)
 		_label(row,title,16,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var choice := _item_switch(row,"Discard_%d" % item.id,title,"破棄",item.id == _discard_id)
+		var choice := _item_switch(row,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),item.id == _discard_id)
 		choices[item.id] = {"button":choice,"title":title}
 		choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
 	_review_discard(choices,target,confirm,close)
@@ -2421,11 +2457,11 @@ func _choose_discard(selected: bool, id: int, choices: Dictionary, target: Label
 
 func _review_discard(choices: Dictionary, target: Label, confirm: Button, close: Button) -> void:
 	for id in choices:
-		_refresh_item_switch(choices[id].button,id == _discard_id,"破棄")
+		_refresh_item_switch(choices[id].button,id == _discard_id,DemoLocale.text("破棄"))
 	var selected := choices.has(_discard_id)
-	target.text = "%s を破棄する" % choices[_discard_id].title if selected else ""
+	target.text = DemoLocale.text("%s を破棄する") % DemoLocale.display(choices[_discard_id].title) if selected else ""
 	confirm.disabled = not selected
-	close.text = "選択を解除" if selected else "閉じる"
+	close.text = DemoLocale.text("選択を解除") if selected else DemoLocale.text("閉じる")
 
 func _discard_confirm() -> void:
 	game.discard_reserve(_discard_id)
@@ -2439,26 +2475,26 @@ func _module_fixed_note(item: Dictionary, color_values := false) -> String:
 	var fields := {}
 	if item.has("weapon"):
 		var weapon: Dictionary = item.weapon
-		var scope: String = {"row":"横一列","column":"縦一列"}.get(weapon.get("pattern",""),"単体")
+		var scope: String = {"row":DemoLocale.text("横一列"),"column":DemoLocale.text("縦一列")}.get(weapon.get("pattern",""),DemoLocale.text("単体"))
 		fields = {"属性":Modules.ATTRIBUTES[weapon.attribute],"範囲":scope,"回数":str(int(weapon.hits))}
 	elif item.has("armor_attribute"):
 		fields = {"対属性":Modules.ATTRIBUTES[item.armor_attribute]}
 	elif item.has("support"):
-		return "%s · %dラウンド" % [item.support.label,item.support.duration]
+		return DemoLocale.text("%s · %dラウンド") % [item.support.label,item.support.duration]
 	var parts := PackedStringArray()
 	for label: String in fields:
-		var value: String = fields[label]
+		var value := DemoLocale.text(String(fields[label]))
 		if color_values:
 			value = "[color=#%s]%s[/color]" % [MODULE_PROFILE_VALUE.to_html(false),value]
-		parts.append("%s: %s" % [label,value])
-	return "・".join(parts)
+		parts.append("%s: %s" % [DemoLocale.text(label),value])
+	return DemoLocale.text("・").join(parts)
 
 func _module_kind(item: Dictionary) -> String:
 	if item.kind == "gear" and item.stat == "power":
-		return "武器"
+		return DemoLocale.text("武器")
 	if item.kind == "gear" and item.stat == "armor":
-		return "防具"
-	return "サポート" if item.has("support") else KIND[item.kind]
+		return DemoLocale.text("防具")
+	return DemoLocale.text("サポート") if item.has("support") else KIND[item.kind]
 
 func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
 	var name := _effect_value(Modules.effect_name(str(item.get("effect",""))),"effect",highlighted)
@@ -2468,49 +2504,49 @@ func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
 
 func _effect_note(item: Dictionary, highlighted := "", compact := false) -> String:
 	if item.has("support"):
-		return "効果量 %s" % _effect_value("%+d" % int(item.amount),"amount",highlighted)
+		return DemoLocale.text("効果量 %s") % _effect_value("%+d" % int(item.amount),"amount",highlighted)
 	if item.kind == "skill":
 		var skill: Dictionary = game.data.skills[item.value]
 		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
 		var power_label := _effect_value(str(power),"skill_power_bonus",highlighted)
-		var effect := "威力 %s" % power_label
+		var effect := DemoLocale.text("威力 %s") % power_label
 		if skill.effect == "cleanse":
-			var status: String = Modules.STATUS_NAMES.get(skill.get("status",""),"状態")
-			effect = "%s解除 · エネルギー %d" % [status,Combat.trigger_cost(game.data,"skill:"+str(item.value))]
+			var status := DemoLocale.text(Modules.STATUS_NAMES.get(skill.get("status",""),"状態"))
+			effect = DemoLocale.text("%s解除 · エネルギー %d") % [status,Combat.trigger_cost(game.data,"skill:"+str(item.value))]
 		elif skill.effect in ["heal","revive"]:
-			effect = "%s %s · エネルギー %d" % ["蘇生" if skill.effect == "revive" else "回復",power_label,skill.cost]
+			effect = DemoLocale.text("%s %s · エネルギー %d") % [DemoLocale.text("蘇生") if skill.effect == "revive" else DemoLocale.text("回復"),power_label,skill.cost]
 		if not compact:
 			effect = "%s  ·  %s" % [skill.name,effect]
 		return effect
 	if item.kind == "maintenance":
-		return "最大量 %s" % _effect_value("%+d" % Capacity.energy_cell_bonus(game.data,item),"value",highlighted)
+		return DemoLocale.text("最大量 %s") % _effect_value("%+d" % Capacity.energy_cell_bonus(game.data,item),"value",highlighted)
 	var value := _effect_value("+%d" % int(item.value),"value",highlighted)
 	if item.kind == "gear":
 		if item.stat == "power":
-			return "攻撃 %s · 効果 %s" % [value,_weapon_effect_value(item,highlighted)]
+			return DemoLocale.text("攻撃 %s · 効果 %s") % [value,_weapon_effect_value(item,highlighted)]
 		if item.stat == "armor":
 			var resistance := str(item.get("resistance",""))
-			return "防御 %s · 耐性 %s" % [value,Modules.effect_name(resistance)]
-		return "補助 %s %s" % [STAT[item.stat],value]
-	return "%s %s" % [STAT[item.stat],value]
+			return DemoLocale.text("防御 %s · 耐性 %s") % [value,Modules.effect_name(resistance)]
+		return DemoLocale.text("補助 %s %s") % [DemoLocale.text(STAT[item.stat]),value]
+	return "%s %s" % [DemoLocale.text(STAT[item.stat]),value]
 
 func _loadout() -> void:
 	var panel := _overlay(1060,645)
 	panel.get_parent().name = "LoadoutPanel"
 	var head := _row(panel,10)
-	var title := _label(head,"編成管理",26,TEXT)
+	var title := _label(head,DemoLocale.text("編成管理"),26,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var limit := game.total_capacity()
 	var used := game.used_capacity()
 	var shared := _column(head,4)
 	_meter(shared,used,limit,ACCENT,8)
-	_label(shared,"総容量  %d / %d   ·   未投入 %d" % [used,limit,limit-used],16,LIME)
+	_label(shared,DemoLocale.text("総容量  %d / %d   ·   未投入 %d") % [used,limit,limit-used],16,LIME)
 	var line := _row(panel,8)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var party := _card(line,PANEL,EDGE,12)
 	party.get_parent().custom_minimum_size.x = 232
-	_button(party,"ユニット配置",_open_unit_formation,"OpenUnitFormation").disabled = not game.can_edit("formation")
-	_label(party,"ユニット   %d / %d" % [game.active.size(),game.data.max_party],17,ACCENT)
+	_button(party,DemoLocale.text("ユニット配置"),_open_unit_formation,"OpenUnitFormation").disabled = not game.can_edit("formation")
+	_label(party,DemoLocale.text("ユニット   %d / %d") % [game.active.size(),game.data.max_party],17,ACCENT)
 	var roster := party
 	if game.recruited.size() > 3:
 		roster = _scroll(party,_roster_scroll)
@@ -2534,14 +2570,14 @@ func _loadout() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
 	var tabs := _row(middle,8)
-	_button(tabs,"モジュールと採用",func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
-	_button(tabs,"タクティカル",func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
+	_button(tabs,DemoLocale.text("モジュールと採用"),func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
+	_button(tabs,DemoLocale.text("タクティカル"),func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
 		"parts": _parts(middle)
 		_: _protocols(middle)
-	_button(_dialog_actions(panel),"閉じる",_close_editor,"CloseLoadout")
+	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_editor,"CloseLoadout")
 
 func _open_unit_formation() -> void:
 	if not game.can_edit("formation"):
@@ -2573,8 +2609,8 @@ func _unit_formation() -> void:
 		shell.add_theme_stylebox_override("panel",_style(LIFT,DIALOG_EDGE,14,1,48))
 		panel.add_theme_constant_override("separation",28)
 	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
-	_label(panel,"ユニット配置",20 * zoom if portrait else 26,TEXT)
-	var hint := _label(panel,"ユニットを選んで配置を変更" if _formation_selected.is_empty() else "光るマスへ移動／別のユニットと入れ替え",(14 if portrait else 16) * zoom,MUTED)
+	_label(panel,DemoLocale.text("ユニット配置"),20 * zoom if portrait else 26,TEXT)
+	var hint := _label(panel,DemoLocale.text("ユニットを選んで配置を変更") if _formation_selected.is_empty() else DemoLocale.text("光るマスへ移動／別のユニットと入れ替え"),(14 if portrait else 16) * zoom,MUTED)
 	hint.name = "FormationHint"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var stage := CenterContainer.new()
@@ -2608,7 +2644,7 @@ func _unit_formation() -> void:
 			tile.add_theme_stylebox_override("hover",_style(LIFT,DIALOG_EDGE,2))
 			tile.add_theme_stylebox_override("pressed",_style(LIFT,DIALOG_EDGE,2))
 			if not occupant.is_empty():
-				tile.tooltip_text = game.data.characters[occupant].name
+				tile.tooltip_text = DemoLocale.text(game.data.characters[occupant].name)
 			if not draft.is_empty():
 				targets.append(cell)
 	for key in game.active:
@@ -2623,9 +2659,9 @@ func _unit_formation() -> void:
 		mark.add_theme_stylebox_override("panel",_style(ACCENT,ACCENT,3,0))
 		field.add_child(mark)
 	var actions := _dialog_actions(panel)
-	var apply := _button(actions,"適用",_apply_unit_formation,"ApplyUnitFormation",ButtonRole.PRIMARY)
+	var apply := _button(actions,DemoLocale.text("適用"),_apply_unit_formation,"ApplyUnitFormation",ButtonRole.PRIMARY)
 	apply.disabled = _formation_draft == game.ally_formation()
-	var close := _button(actions,"閉じる",_close_unit_formation,"CloseUnitFormation")
+	var close := _button(actions,DemoLocale.text("閉じる"),_close_unit_formation,"CloseUnitFormation")
 	if portrait:
 		actions.add_theme_constant_override("separation",24)
 		for action in [apply,close]:
@@ -2683,8 +2719,8 @@ func _member_card(parent: Control, key: String) -> void:
 	select_button.add_theme_color_override("font_hover_color",ACCENT)
 	var tip: String = def.call
 	if not def.skill.is_empty():
-		tip += "\n固有  " + String(game.data.skills[def.skill].name)
-	select_button.tooltip_text = tip
+		tip += DemoLocale.text("\n固有  ") + DemoLocale.text(String(game.data.skills[def.skill].name))
+	select_button.tooltip_text = DemoLocale.display(tip)
 	var stats := game.stats(key)
 	var level := _label(selection,"Lv.%d" % stats.level,15,MUTED)
 	level.name = "RosterLevel_" + key
@@ -2696,7 +2732,7 @@ func _member_card(parent: Control, key: String) -> void:
 	lower.add_theme_constant_override("margin_left",27)
 	member.add_child(lower)
 	var comparison := _row(lower,6)
-	var change := _item_switch(comparison,"Active_" + key,def.name,"稼働",in_party)
+	var change := _item_switch(comparison,"Active_" + key,def.name,DemoLocale.text("稼働"),in_party)
 	change.text = ""
 	change.custom_minimum_size = Vector2(42,32)
 	change.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2706,20 +2742,20 @@ func _member_card(parent: Control, key: String) -> void:
 	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
 		change.add_theme_stylebox_override(state,plain)
 	change.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,FAINT,5))
-	var caption := _label(comparison,"稼働" if in_party else "",13,ACCENT)
+	var caption := _label(comparison,DemoLocale.text("稼働") if in_party else "",13,ACCENT)
 	caption.name = "SortieLabel_" + key
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var issue := ""
 	if in_party:
 		if not game.can_edit("party"):
-			issue = "待機への変更は接続済みのノードで行う"
+			issue = DemoLocale.text("待機への変更は接続済みのノードで行う")
 		elif game.active.size() == 1:
-			issue = "稼働するユニットが最低1体必要"
+			issue = DemoLocale.text("稼働するユニットが最低1体必要")
 	else:
 		issue = game.party_add_issue(key)
 	change.disabled = not issue.is_empty()
-	change.tooltip_text = issue if change.disabled else ("待機にする" if in_party else "稼働させる")
+	change.tooltip_text = issue if change.disabled else (DemoLocale.text("待機にする") if in_party else DemoLocale.text("稼働させる"))
 	change.toggled.connect(func(enabled: bool): _act(game.set_active.bind(key,enabled)))
 	_roster_stat_bars(comparison,key,stats)
 
@@ -2755,7 +2791,7 @@ func _editor_character(parent: Control) -> void:
 	var unit_name := _label(heading,String(stats.name),16,TEXT)
 	unit_name.name = "DetailUnitName"
 	unit_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var experience := "上限" if stats.xp_next == 0 else "EXP %d / %d" % [stats.xp,stats.xp_next]
+	var experience := DemoLocale.text("上限") if stats.xp_next == 0 else "EXP %d / %d" % [stats.xp,stats.xp_next]
 	var readout := _label(heading,"Lv.%d   HP %d/%d   ·   %s" % [stats.level,game.hp[_member],stats.hp,experience],16,TEXT)
 	readout.name = "UnitReadout"
 	readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2769,8 +2805,8 @@ func _editor_character(parent: Control) -> void:
 	var name_width := 0.0
 	for skill_tier in ["level_passives","capstones"]:
 		for passive: Dictionary in campaign.get(skill_tier,{}).values():
-			name_width = maxf(name_width,_skill_bold_font().get_string_size(passive.name,HORIZONTAL_ALIGNMENT_LEFT,-1,SKILL_FONT_SIZE).x)
-	for tier in [["Lv.20","level_passives",game.level_passive(_member)],["隠し区画","capstones",game.capstone(_member)]]:
+			name_width = maxf(name_width,_skill_bold_font().get_string_size(DemoLocale.text(passive.name),HORIZONTAL_ALIGNMENT_LEFT,-1,SKILL_FONT_SIZE).x)
+	for tier in [["Lv.20","level_passives",game.level_passive(_member)],[DemoLocale.text("隠し区画"),"capstones",game.capstone(_member)]]:
 		var passive: Dictionary = campaign.get(tier[1],{}).get(_member,{})
 		if not passive.is_empty():
 			var skill_row := _row(body,10)
@@ -2783,7 +2819,7 @@ func _editor_character(parent: Control) -> void:
 			_wrap(skill_row,passive.detail,14,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _member == game.data.get("campaign",{}).get("analysis",{}).get("unit",""):
 		var unlock := int(game.data.campaign.analysis.level)
-		_label(body,"敵解析" if int(stats.level) >= unlock else "敵解析　Lv.%dで習得" % unlock,14,MUTED)
+		_label(body,DemoLocale.text("敵解析") if int(stats.level) >= unlock else DemoLocale.text("敵解析　Lv.%dで習得") % unlock,14,MUTED)
 
 func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> BoxContainer:
 	var chart: BoxContainer = _column(parent,5) if catalog else _row(parent,12)
@@ -2795,14 +2831,14 @@ func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> Bo
 		var cell := _column(chart,3)
 		cell.name = code
 		cell.custom_minimum_size.x = 0 if catalog else 70
-		cell.tooltip_text = "%s %d  /  表示基準 %d" % [code,amount,Combat.UNIT_STAT_MAX]
+		cell.tooltip_text = DemoLocale.text("%s %d  /  表示基準 %d") % [code,amount,Combat.UNIT_STAT_MAX]
 		var readout := _row(cell,6)
 		readout.name = "Readout"
 		var title := _label(readout,code,12,MUTED)
 		title.name = "Title"
 		if code == "CYB":
 			title.mouse_filter = Control.MOUSE_FILTER_PASS
-			title.tooltip_text = "電脳制御｜追加効果とサポートの発動率を上げ、攻撃と回復、不利相性をわずかに補正"
+			title.tooltip_text = DemoLocale.text("電脳制御｜追加効果とサポートの発動率を上げ、攻撃と回復、不利相性をわずかに補正")
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var value := _label(readout,str(amount),15,TEXT)
 		value.name = "Value"
@@ -2852,12 +2888,12 @@ func _resource_panel() -> void:
 	var panel := _overlay(1030,560)
 	panel.get_parent().name = "ResourceManager"
 	var title := _row(panel,10)
-	var heading := _label(title,"リソース管理",26,TEXT)
+	var heading := _label(title,DemoLocale.text("リソース管理"),26,TEXT)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var editable := game.can_edit("allocation")
 	var passage_cost := game.freight_passage_cost()
 	if passage_cost >= 0:
-		_wrap(panel,_freight_advice(passage_cost)+"　移動のみ・配分変更後は帰還して補充",15,MUTED).name = "FreightPassageBudget"
+		_wrap(panel,_freight_advice(passage_cost)+DemoLocale.text("　移動のみ・配分変更後は帰還して補充"),15,MUTED).name = "FreightPassageBudget"
 	var content := _row(panel,18)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
@@ -2865,10 +2901,10 @@ func _resource_panel() -> void:
 	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),game.total_capacity(),_draft_energy(),editable)
 	ring.name = "BudgetRing"
 	chart.add_child(ring)
-	var guide := _label(chart,"内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入",14,MUTED)
+	var guide := _label(chart,DemoLocale.text("内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入"),14,MUTED)
 	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if editable:
-		var hint := _label(chart,"□ 内周   ○ 中周   境界をドラッグ",14,ACCENT)
+		var hint := _label(chart,DemoLocale.text("□ 内周   ○ 中周   境界をドラッグ"),14,ACCENT)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var list := _scroll(content)
@@ -2877,9 +2913,9 @@ func _resource_panel() -> void:
 	var message := _wrap(footer,"",14,AMBER)
 	message.name = "BudgetMessage"
 	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var apply := _button(footer,"適用",_apply_budget_edit,"ApplyBudget",ButtonRole.PRIMARY)
+	var apply := _button(footer,DemoLocale.text("適用"),_apply_budget_edit,"ApplyBudget",ButtonRole.PRIMARY)
 	apply.custom_minimum_size.x = 76
-	_button(footer,"閉じる",_close_resources,"CloseResources")
+	_button(footer,DemoLocale.text("閉じる"),_close_resources,"CloseResources")
 
 	var inputs := {}
 	var preview := _review_budget.bind(ring,inputs,message,apply)
@@ -2942,7 +2978,7 @@ func _budget_input(parent: Control, key: String, title: String, editable: bool,
 	input.step = 1
 	input.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	input.editable = editable
-	input.get_line_edit().accessibility_name = title
+	input.get_line_edit().accessibility_name = DemoLocale.display(title)
 	row.add_child(input)
 	inputs[key] = input
 	input.value_changed.connect(_change_budget_input.bind(key,preview))
@@ -2989,7 +3025,7 @@ func _review_budget(ring: BudgetRing, inputs: Dictionary, message: Label, apply:
 		_refresh_budget_input(inputs[key],int(_draft_budget[key]))
 	var issue := game.capacity_plan_issue(_draft_budget)
 	var dirty := _draft_budget != game.capacity_budget()
-	message.text = issue
+	message.text = DemoLocale.display(issue)
 	apply.disabled = not issue.is_empty() or not dirty
 
 func _refresh_budget_input(input: SpinBox, value: int) -> void:
@@ -3023,13 +3059,13 @@ func _module_fusion() -> void:
 	var material := game.module_instance(_fusion_material)
 	var issue := game.fusion_issue(parent,material)
 	var cost := game.energy_cost(game.fusion_cost(parent))
-	_label(panel,"モジュール合成",24,TEXT)
+	_label(panel,DemoLocale.text("モジュール合成"),24,TEXT)
 	if not parent.is_empty():
-		_wrap(panel,"%s の性能をランダムで1項目強化する" % game.module_name(parent),15,TEXT)
+		_wrap(panel,DemoLocale.text("%s の性能をランダムで1項目強化する") % game.module_name(parent),15,TEXT)
 	if not material.is_empty():
-		_wrap(panel,"%s とエネルギー %d を消費する" % [game.module_name(material),cost],14,MUTED)
+		_wrap(panel,DemoLocale.text("%s とエネルギー %d を消費する") % [game.module_name(material),cost],14,MUTED)
 	if not game.developer.free_energy:
-		_wrap(panel,"探索に使えるエネルギーが減るため、演算資源の不足に注意",14,AMBER).name = "FusionComputeWarning"
+		_wrap(panel,DemoLocale.text("探索に使えるエネルギーが減るため、演算資源の不足に注意"),14,AMBER).name = "FusionComputeWarning"
 	var reading_block := MarginContainer.new()
 	reading_block.add_theme_constant_override("margin_top",18)
 	reading_block.add_theme_constant_override("margin_left",32)
@@ -3039,8 +3075,8 @@ func _module_fusion() -> void:
 	grid.add_theme_constant_override("h_separation",16)
 	grid.add_theme_constant_override("v_separation",3)
 	reading_block.add_child(grid)
-	_fusion_reading(grid,"エネルギー","FusionEnergyReading","%d → %d" % [game.maintenance,maxi(0,game.maintenance-cost)],AMBER)
-	_fusion_reading(grid,"演算資源","FusionComputeReading","%d / %d (残周期%d)" % [game.compute_held,game.compute_goal(),game.compute_cycles_left()])
+	_fusion_reading(grid,DemoLocale.text("エネルギー"),"FusionEnergyReading","%d → %d" % [game.maintenance,maxi(0,game.maintenance-cost)],AMBER)
+	_fusion_reading(grid,DemoLocale.text("演算資源"),"FusionComputeReading",DemoLocale.text("%d / %d (残周期%d)") % [game.compute_held,game.compute_goal(),game.compute_cycles_left()])
 	if not issue.is_empty():
 		_wrap(panel,issue,14,AMBER)
 	var spacer := Control.new()
@@ -3048,8 +3084,8 @@ func _module_fusion() -> void:
 	panel.add_child(spacer)
 	var actions := _row(panel,8)
 	actions.alignment = BoxContainer.ALIGNMENT_END
-	_button(actions,"戻る",_close_fusion,"CloseFusion")
-	var apply := _button(actions,"合成",_confirm_fusion,"ConfirmFusion",ButtonRole.PRIMARY)
+	_button(actions,DemoLocale.text("戻る"),_close_fusion,"CloseFusion")
+	var apply := _button(actions,DemoLocale.text("合成"),_confirm_fusion,"ConfirmFusion",ButtonRole.PRIMARY)
 	apply.disabled = not issue.is_empty()
 
 func _fusion_reading(grid: GridContainer, heading: String, id: String, value: String, color := TEXT) -> void:
@@ -3072,9 +3108,9 @@ func _confirm_fusion() -> void:
 
 func _parts(parent: VBoxContainer) -> void:
 	var toolbar := _row(parent,8)
-	var reserve := _label(toolbar,"予備 %d / %d  ·  空き %d 枠" % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],14,MUTED)
+	var reserve := _label(toolbar,DemoLocale.text("予備 %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],14,MUTED)
 	reserve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_button(toolbar,"予備品を整理",_open_storage,"PartsStorage").disabled = game.reserve_count() == 0
+	_button(toolbar,DemoLocale.text("予備品を整理"),_open_storage,"PartsStorage").disabled = game.reserve_count() == 0
 	var list := _scroll(parent,_editor_scroll)
 	list.get_parent().name = "PartsScroll"
 	list.get_parent().horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -3104,19 +3140,19 @@ func _parts(parent: VBoxContainer) -> void:
 		for instance in game.inventory:
 			if game.fusion_cost(instance) > 0 and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty():
 				fusion_ids[instance.id] = true
-	_parts_group(table,"採用中：%s" % game.stats(_member).name,"SelectedPartsTitle",selected,fusion_ids,effect_width)
+	_parts_group(table,DemoLocale.text("採用中：%s") % game.stats(_member).name,"SelectedPartsTitle",selected,fusion_ids,effect_width)
 	if not common.is_empty():
-		_parts_group(table,"採用中：共通","CommonPartsTitle",common,fusion_ids,effect_width)
+		_parts_group(table,DemoLocale.text("採用中：共通"),"CommonPartsTitle",common,fusion_ids,effect_width)
 	if not other.is_empty():
-		_parts_group(table,"ほかのユニットの採用中モジュール","OtherPartsTitle",other,fusion_ids,effect_width)
-	_parts_group(table,"予備品","ReservePartsTitle",reserves,fusion_ids,effect_width)
+		_parts_group(table,DemoLocale.text("ほかのユニットの採用中モジュール"),"OtherPartsTitle",other,fusion_ids,effect_width)
+	_parts_group(table,DemoLocale.text("予備品"),"ReservePartsTitle",reserves,fusion_ids,effect_width)
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
 func _parts_group(table: Control, title: String, identifier: String, entries: Array, fusion_ids: Dictionary, effect_width: float) -> void:
 	_label(table,title,16,ACCENT).name = identifier
 	if entries.is_empty():
-		_label(table,"なし",14,FAINT)
+		_label(table,DemoLocale.text("なし"),14,FAINT)
 	for instance in entries:
 		_part_row(table,instance,fusion_ids,effect_width)
 
@@ -3129,52 +3165,52 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 	_part_cell(row,"Kind",instance.id,_module_kind(item),66.0,MUTED)
 	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
 	var effect := _part_effect(row,int(instance.id),item,highlighted,effect_width)
-	effect.tooltip_text = _module_fixed_note(item)
+	effect.tooltip_text = DemoLocale.display(_module_fixed_note(item))
 	var owner_key: String = _member if instance.owner.is_empty() else instance.owner
 	if game.data.characters.has(owner_key):
 		var stats := game.stats(owner_key)
 		var control: Dictionary = game.data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 		if item.stat == "power":
-			effect.tooltip_text += "\n成功率: %d%%" % game.weapon_rate(item)
+			effect.tooltip_text += DemoLocale.text("\n成功率: %d%%") % game.weapon_rate(item)
 			if not str(item.get("effect","")).is_empty():
-				effect.tooltip_text += "\n%sの追加効果発動率: %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
+				effect.tooltip_text += DemoLocale.text("\n%sの追加効果発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):
-			effect.tooltip_text += "\n%sの発動率: %d%%" % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
+			effect.tooltip_text += DemoLocale.text("\n%sの発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
 	var owner_name := ""
 	if adopted:
-		owner_name = "共通" if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
-	_part_cell(row,"Capacity",instance.id,"容量 %d" % int(item.cost),52.0,RED if not issue.is_empty() else MUTED)
+		owner_name = DemoLocale.text("共通") if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
+	_part_cell(row,"Capacity",instance.id,DemoLocale.text("容量 %d") % int(item.cost),52.0,RED if not issue.is_empty() else MUTED)
 	_part_cell(row,"Owner",instance.id,owner_name,48.0,LIME)
 	if not fusion_ids.is_empty():
 		var fusion_cell: Control
 		if fusion_ids.has(instance.id):
-			fusion_cell = _button(row,"合成",_open_fusion.bind(int(instance.id)),"Fuse_%d" % instance.id)
+			fusion_cell = _button(row,DemoLocale.text("合成"),_open_fusion.bind(int(instance.id)),"Fuse_%d" % instance.id)
 			fusion_cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		else:
 			fusion_cell = Control.new()
 			row.add_child(fusion_cell)
 		fusion_cell.custom_minimum_size.x = PART_FUSION_WIDTH
 	if adopted:
-		var remove := _button(row,"外す",func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id)
+		var remove := _button(row,DemoLocale.text("外す"),func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id)
 		_layout_part_action(remove)
 		remove.disabled = not game.can_edit(item.kind)
 	else:
 		var owner := Session.HOME_OWNER if item.kind == "maintenance" else _member
-		var adopt := _button(row,"採用",func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
+		var adopt := _button(row,DemoLocale.text("採用"),func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
 		_layout_part_action(adopt)
 		var can_edit := game.can_edit(item.kind)
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = "このモジュールは接続済みのノードで採用する"
+			adopt.tooltip_text = DemoLocale.text("このモジュールは接続済みのノードで採用する")
 		elif not valid_owner:
-			adopt.tooltip_text = "稼働中のユニットを選ぶ"
+			adopt.tooltip_text = DemoLocale.text("稼働中のユニットを選ぶ")
 		elif not issue.is_empty():
-			adopt.tooltip_text = issue
+			adopt.tooltip_text = DemoLocale.display(issue)
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
-			adopt.tooltip_text = "ギアの共通枠は%d個まで" % Capacity.GEAR_SLOTS
+			adopt.tooltip_text = DemoLocale.text("ギアの共通枠は%d個まで") % Capacity.GEAR_SLOTS
 
 func _part_effect(row: Control, id: int, item: Dictionary, highlighted: String, width: float) -> Control:
 	if highlighted.is_empty():
@@ -3192,7 +3228,7 @@ func _part_effect(row: Control, id: int, item: Dictionary, highlighted: String, 
 	effect.add_theme_color_override("default_color",MUTED)
 	effect.add_theme_font_override("normal_font",get_theme_default_font())
 	effect.add_theme_font_size_override("normal_font_size",13)
-	effect.text = _effect_note(item,highlighted,true)
+	effect.text = DemoLocale.display(_effect_note(item,highlighted,true))
 	row.add_child(effect)
 	return effect
 
@@ -3223,7 +3259,7 @@ func _protocols(parent: VBoxContainer) -> void:
 	var attack: Array = stats.gear_attacks.keys()
 	var action: String = "guard" if attack.is_empty() else attack[0]
 	var target := "self" if attack.is_empty() else "enemy"
-	_button(list,"行を追加",func(): _act(game.set_line.bind(_member,lines.size(),target,action)),"AddLine").disabled = lines.size() >= stats.slots
+	_button(list,DemoLocale.text("行を追加"),func(): _act(game.set_line.bind(_member,lines.size(),target,action)),"AddLine").disabled = lines.size() >= stats.slots
 
 	if game.active.has(_member):
 		_trigger_editor(list,stats.triggers)
@@ -3239,20 +3275,20 @@ func _attack_setup_hint(stats: Dictionary, lines: Array) -> String:
 			if stats.skills.has(key) and game.data.skills[key].effect == "attack":
 				return ""
 	if not stats.gear_attacks.is_empty():
-		return "対象は「%s」、行動は「%s」を選ぶ" % [
+		return DemoLocale.text("対象は「%s」、行動は「%s」を選ぶ") % [
 			Combat.target_name("enemy",game.data),game.action_name(stats.gear_attacks.keys()[0],true)]
 	var innate: String = game.data.characters[_member].skill
 	if innate.is_empty() or game.data.skills[innate].effect != "attack" or not stats.skills.has(innate):
 		return ""
-	return "攻撃行が未設定なら「%s → %s」を設定する" % [
+	return DemoLocale.text("攻撃行が未設定なら「%s → %s」を設定する") % [
 		Combat.target_name("enemy",game.data),game.action_name("skill:" + innate)]
 
 func _trigger_editor(parent: Control, limit: int) -> void:
 	var member := _member
 	var rules: Array = game.triggers[member]
 	var box := _card(parent,PANEL,EDGE,8)
-	_label(box,"トリガー  %d / %d" % [rules.size(),limit],15,ACCENT).name = "TriggerCount"
-	_wrap(box,"1ユニットにつき1ラウンド1回 · エネルギー +%d" % Combat.TRIGGER_SURCHARGE,13,MUTED)
+	_label(box,DemoLocale.text("トリガー  %d / %d") % [rules.size(),limit],15,ACCENT).name = "TriggerCount"
+	_wrap(box,DemoLocale.text("1ユニットにつき1ラウンド1回 · エネルギー +%d") % Combat.TRIGGER_SURCHARGE,13,MUTED)
 	var available := Combat.trigger_conditions().filter(func(key): return not game.trigger_actions(member,key).is_empty())
 	for index in rules.size():
 		var rule: Dictionary = rules[index]
@@ -3262,35 +3298,35 @@ func _trigger_editor(parent: Control, limit: int) -> void:
 		var adopted: bool = action in game.trigger_actions(member,rule.condition)
 		var pair := "%s → %s" % [Combat.trigger_condition_name(game.data,rule.condition),game.action_name(action)]
 		if not adopted:
-			pair += "（対応モジュール未採用）"
+			pair += DemoLocale.text("（対応モジュール未採用）")
 		_wrap(row,pair,14,TEXT if adopted else MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if family == Combat.LOW_HP_TRIGGER:
 			var keys := Targets.THRESHOLDS.map(func(value): return Combat.LOW_HP_TRIGGER + ":%d" % value)
 			_option(row,keys,Targets.THRESHOLDS.map(func(value): return "%d%%" % value),
 				Combat.LOW_HP_TRIGGER + ":%d" % Combat.trigger_threshold(game.data,rule.condition),
 				func(key): _act(game.set_trigger.bind(member,index,key,action)),"Threshold_Trigger_%d" % index)
-		_label(row,"−%d" % Combat.trigger_cost(game.data,action),13,MUTED).tooltip_text = "発動時のエネルギー消費"
-		_button(row,"削除",func(): _act(game.remove_trigger.bind(member,index)),
+		_label(row,"−%d" % Combat.trigger_cost(game.data,action),13,MUTED).tooltip_text = DemoLocale.text("発動時のエネルギー消費")
+		_button(row,DemoLocale.text("削除"),func(): _act(game.remove_trigger.bind(member,index)),
 			"RemoveTrigger" if index == 0 else "RemoveTrigger_%d" % index)
 	available = available.filter(func(key): return not rules.any(func(rule): return Combat.trigger_family(rule.condition) == key))
 	if available.is_empty() or (not rules.is_empty() and rules.size() >= limit):
 		return
 	if available == [Combat.LOW_HP_TRIGGER]:
-		var pair := Combat.trigger_condition_name(game.data) + " → 回復"
-		_button(box,pair + " を設定",func(): _act(game.set_trigger.bind(member,rules.size(),Combat.LOW_HP_TRIGGER,"heal")),
+		var pair := Combat.trigger_condition_name(game.data) + DemoLocale.text(" → 回復")
+		_button(box,pair + DemoLocale.text(" を設定"),func(): _act(game.set_trigger.bind(member,rules.size(),Combat.LOW_HP_TRIGGER,"heal")),
 			"AddTrigger").disabled = rules.size() >= limit
 		return
-	var add := _button(box,"トリガーを追加",Callable(),"AddTrigger")
+	var add := _button(box,DemoLocale.text("トリガーを追加"),Callable(),"AddTrigger")
 	add.disabled = rules.size() >= limit
 	add.pressed.connect(func():
-		_open_protocol_picker("味方の発動条件を選ぶ",available,
+		_open_protocol_picker(DemoLocale.text("味方の発動条件を選ぶ"),available,
 			available.map(func(key): return Combat.trigger_condition_name(game.data,key)),"",
 			func(key):
 				var actions: Array = game.trigger_actions(member,key)
 				if actions.size() == 1:
 					_act(game.set_trigger.bind(member,rules.size(),key,actions[0]))
 				elif not actions.is_empty():
-					_open_protocol_picker("行動を選ぶ",actions,actions.map(func(id): return game.action_name(id)),"",
+					_open_protocol_picker(DemoLocale.text("行動を選ぶ"),actions,actions.map(func(id): return game.action_name(id)),"",
 						func(id): _act(game.set_trigger.bind(member,rules.size(),key,id)),add),add))
 
 func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, action_keys: Array, action_labels: Array) -> void:
@@ -3311,8 +3347,8 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 		var label := Combat.target_name(key,game.data)
 		if game.protocol_action_for(_member,key,line.action).is_empty():
 			unavailable_targets.append(key)
-			var required: String = {"enemy_row":"横列攻撃","enemy_column":"縦列攻撃","ally_down":"蘇生"}.get(key,"")
-			label += "（対応モジュールなし）" if required.is_empty() else "（%sモジュールが必要）" % required
+			var required: String = {"enemy_row":DemoLocale.text("横列攻撃"),"enemy_column":DemoLocale.text("縦列攻撃"),"ally_down":DemoLocale.text("蘇生")}.get(key,"")
+			label += DemoLocale.text("（対応モジュールなし）") if required.is_empty() else DemoLocale.text("（%sモジュールが必要）") % required
 		labels[key] = label
 	var group_keys := groups.keys()
 	var known := targets.has(current_key)
@@ -3325,11 +3361,11 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 		var members: Array = groups[group]
 		_open_protocol_picker(group_names[group],members,members.map(func(key): return labels[key]),
 			current_key,choose_target,opener,unavailable_targets)
-	var category := _picker_field(row,group_names[current_group] if known else "分類を選ぶ","TargetCategory_%d" % index,0.85)
+	var category := _picker_field(row,group_names[current_group] if known else DemoLocale.text("分類を選ぶ"),"TargetCategory_%d" % index,0.85)
 	category.pressed.connect(func():
-		_open_protocol_picker("分類を選ぶ",group_keys,group_keys.map(func(key): return group_names[key]),
+		_open_protocol_picker(DemoLocale.text("分類を選ぶ"),group_keys,group_keys.map(func(key): return group_names[key]),
 			current_group,func(key): pick_conditions.call(key,category),category))
-	var condition := _picker_field(row,Combat.target_name(line.target,game.data) if known else "条件を選ぶ","Target_%d" % index,1.05)
+	var condition := _picker_field(row,Combat.target_name(line.target,game.data) if known else DemoLocale.text("条件を選ぶ"),"Target_%d" % index,1.05)
 	condition.pressed.connect(func():
 		if known:
 			pick_conditions.call(current_group,condition)
@@ -3339,7 +3375,7 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 	if not unavailable.is_empty():
 		# 外したギアはその行にだけ残し、ほかの行の候補には追加しない。
 		action_keys = action_keys + [unavailable]
-		action_labels = action_labels + [game.action_name(unavailable,true) + "（使用不可）"]
+		action_labels = action_labels + [game.action_name(unavailable,true) + DemoLocale.text("（使用不可）")]
 	if current_key == "low":
 		var thresholds := Targets.THRESHOLDS.map(func(value): return "low:%d" % value)
 		_option(row,thresholds,Targets.THRESHOLDS.map(func(value): return "%d%%" % value),
@@ -3358,15 +3394,15 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 		"Action_%d" % index,unavailable)
 	_button(row,"↑",func(): _act(game.move_line.bind(_member,index,-1)),"LineUp_%d" % index).disabled = index == 0
 	_button(row,"↓",func(): _act(game.move_line.bind(_member,index,1)),"LineDown_%d" % index).disabled = index == count-1
-	_button(row,"削除",func(): _act(game.remove_line.bind(_member,index)),"DeleteLine_%d" % index)
+	_button(row,DemoLocale.text("削除"),func(): _act(game.remove_line.bind(_member,index)),"DeleteLine_%d" % index)
 
 func _option(parent: Control, keys: Array, names: Array, selected: String, action: Callable, identifier: String, unavailable := "") -> void:
 	var index := keys.find(selected)
-	var label: String = names[index] if index >= 0 else "選ぶ"
+	var label: String = names[index] if index >= 0 else DemoLocale.text("選ぶ")
 	var field := _picker_field(parent,label,identifier,0.40 if identifier.begins_with("Threshold_") else 1.25)
 	field.set_meta("option_labels",names)
 	field.set_meta("option_disabled",keys.find(unavailable))
-	var title := "HPの割合を選ぶ" if identifier.begins_with("Threshold_") else "行動を選ぶ"
+	var title := DemoLocale.text("HPの割合を選ぶ") if identifier.begins_with("Threshold_") else DemoLocale.text("行動を選ぶ")
 	field.pressed.connect(func(): _open_protocol_picker(title,keys,names,selected,action,field,[unavailable]))
 
 func _picker_field(parent: Control, label: String, identifier: String, stretch: float) -> Button:
@@ -3376,7 +3412,7 @@ func _picker_field(parent: Control, label: String, identifier: String, stretch: 
 	field.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	field.clip_text = true
 	field.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	field.tooltip_text = label
+	field.tooltip_text = DemoLocale.display(label)
 	field.icon = field.get_theme_icon("arrow","OptionButton")
 	field.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	return field
@@ -3414,7 +3450,7 @@ func _open_protocol_picker(title: String, keys: Array, names: Array, selected: S
 		_fit_protocol_picker_control(item,44,122,16,37)
 		if not item.disabled and (focus == null or key == selected):
 			focus = item
-	var close := _button(_dialog_actions(panel),"閉じる",_close_protocol_picker,"CloseProtocolPicker")
+	var close := _button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_protocol_picker,"CloseProtocolPicker")
 	_fit_protocol_picker_control(close,38,100,16,37)
 	(focus if focus != null else close).grab_focus()
 
@@ -3483,9 +3519,9 @@ func _battle() -> void:
 	var panel := _overlay(945,590)
 	panel.get_parent().name = "BattlePanel"
 	var heading := _row(panel,12)
-	var title := _label(heading,"交戦   /   ROUND %02d" % battle.round_number,25,TEXT)
+	var title := _label(heading,DemoLocale.text("交戦   /   ROUND %02d") % battle.round_number,25,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_label(heading,"エネルギー %d" % game.maintenance,16,LIME)
+	_label(heading,DemoLocale.text("エネルギー %d") % game.maintenance,16,LIME)
 	var stage := CenterContainer.new()
 	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stage.size_flags_stretch_ratio = BATTLE_STAGE_WEIGHT
@@ -3504,21 +3540,21 @@ func _battle() -> void:
 	var card := _card(panel,PANEL,EDGE,12)
 	card.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
 	if battle.history.is_empty():
-		_label(_battle_log_row(card,Color.TRANSPARENT),"交戦開始",16,MUTED).name = "BattleLogStart"
+		_label(_battle_log_row(card,Color.TRANSPARENT),DemoLocale.text("交戦開始"),16,MUTED).name = "BattleLogStart"
 	_append_battle_log(card,battle)
 	var controls := _row(panel,8)
-	var retreat := _button(controls,"逃走",func(): _act(game.try_retreat),"RetreatBattle",ButtonRole.DANGER)
+	var retreat := _button(controls,DemoLocale.text("逃走"),func(): _act(game.try_retreat),"RetreatBattle",ButtonRole.DANGER)
 	retreat.disabled = not battle.can_retreat()
-	retreat.tooltip_text = "成功率 %s%%" % str(snappedf(battle.retreat_chance(),0.1))
+	retreat.tooltip_text = DemoLocale.text("成功率 %s%%") % str(snappedf(battle.retreat_chance(),0.1))
 	if battle.retreat_failed:
-		_label(controls,"逃走失敗" if battle.can_retreat() else "逃走失敗 / 次ラウンドで再試行",14,RED).name = "RetreatFeedback"
+		_label(controls,DemoLocale.text("逃走失敗") if battle.can_retreat() else DemoLocale.text("逃走失敗 / 次ラウンドで再試行"),14,RED).name = "RetreatFeedback"
 	var space := Control.new()
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.add_child(space)
-	_button(controls,"標準速度" if _fast else "高速",func(): _fast = not _fast; _render(),"BattleSpeed")
-	_button(controls,"再開" if _paused else "一時停止",func(): _paused = not _paused; _render(),"PauseBattle",
+	_button(controls,DemoLocale.text("標準速度") if _fast else DemoLocale.text("高速"),func(): _fast = not _fast; _render(),"BattleSpeed")
+	_button(controls,DemoLocale.text("再開") if _paused else DemoLocale.text("一時停止"),func(): _paused = not _paused; _render(),"PauseBattle",
 		ButtonRole.PRIMARY if _paused else ButtonRole.STANDARD)
-	_button(controls,"1 行動進める",_step_battle,"StepBattle").disabled = not _paused
+	_button(controls,DemoLocale.text("1 行動進める"),_step_battle,"StepBattle").disabled = not _paused
 
 func _save_battle_log_position() -> void:
 	if not is_instance_valid(_battle_log):
@@ -3553,7 +3589,7 @@ func _append_battle_log(parent: VBoxContainer, battle: Combat) -> void:
 		var name_width := 32.0
 		var font := parent.get_theme_font("font","Label")
 		for actor: Dictionary in battle.allies + battle.enemies:
-			name_width = maxf(name_width,ceilf(font.get_string_size(actor.name,HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x))
+			name_width = maxf(name_width,ceilf(font.get_string_size(DemoLocale.display(actor.name),HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x))
 		name_width = minf(name_width,LOG_NAME_MAX_WIDTH)
 		for index in range(count,battle.history.size()):
 			_battle_event(_battle_lines,battle.history[index],index == battle.history.size() - 1,name_width)
@@ -3646,7 +3682,7 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		var armor_attribute: String = actor.get("armor_attribute","")
 		if Modules.ATTRIBUTES.has(armor_attribute):
-			_label(list,"対属性 " + Modules.ATTRIBUTES[armor_attribute],BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
+			_label(list,DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[armor_attribute]),BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
 		_meter(list,actor.hp,actor.max_hp,color)
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
@@ -3656,38 +3692,38 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	match event.kind:
 		"pass":
 			action = ""
-			outcome = "行動なし"
-			extra = "順番送り"
+			outcome = DemoLocale.text("行動なし")
+			extra = DemoLocale.text("順番送り")
 		"attack":
-			outcome = "ダメージ %d" % event.damage
+			outcome = DemoLocale.text("ダメージ %d") % event.damage
 			if int(event.get("defeated_count",0)) > 0:
-				extra = "%d体撃破" % event.defeated_count
+				extra = DemoLocale.text("%d体撃破") % event.defeated_count
 			elif event.get("defeated",false):
-				extra = "撃破"
+				extra = DemoLocale.text("撃破")
 			elif event.damage == 0:
-				extra = "効果なし"
+				extra = DemoLocale.text("効果なし")
 			elif event.get("guarded",false):
-				extra = "防御で軽減"
+				extra = DemoLocale.text("防御で軽減")
 		"status":
-			outcome = "ダメージ %d" % event.damage
-			extra = "撃破" if event.get("defeated",false) else ""
+			outcome = DemoLocale.text("ダメージ %d") % event.damage
+			extra = DemoLocale.text("撃破") if event.get("defeated",false) else ""
 		"support":
 			if not event.get("failed",false):
 				outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat],event.amount]
 		"cleanse":
-			action = "トリガー · " + action
-			outcome = "%s解除" % event.get("cleared_status","")
-			extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
+			action = DemoLocale.text("トリガー · ") + action
+			outcome = DemoLocale.text("%s解除") % event.get("cleared_status","")
+			extra = DemoLocale.text("エネルギー −%d") % event.spend if event.spend > 0 else ""
 		"heal", "revive":
 			if event.get("source") == "trigger":
-				action = "トリガー · " + action
-			outcome = ("蘇生 +%d" if event.kind == "revive" else "回復 +%d") % event.heal
-			extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
+				action = DemoLocale.text("トリガー · ") + action
+			outcome = (DemoLocale.text("蘇生 +%d") if event.kind == "revive" else DemoLocale.text("回復 +%d")) % event.heal
+			extra = DemoLocale.text("エネルギー −%d") % event.spend if event.spend > 0 else ""
 		"guard":
-			outcome = "防御態勢"
+			outcome = DemoLocale.text("防御態勢")
 	if event.get("failed",false):
-		outcome = "失敗"
-		extra = "エネルギー −%d" % event.spend if event.spend > 0 else ""
+		outcome = DemoLocale.text("失敗")
+		extra = DemoLocale.text("エネルギー −%d") % event.spend if event.spend > 0 else ""
 	elif event.kind == "attack":
 		var details: Array[String] = []
 		if not extra.is_empty():
@@ -3697,13 +3733,13 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 		if not str(event.get("affinity","")).is_empty():
 			details.append(event.affinity)
 		if event.has("resisted_status"):
-			details.append("%sを防いだ" % event.resisted_status)
+			details.append(DemoLocale.text("%sを防いだ") % event.resisted_status)
 		elif event.has("status_name"):
 			var count: int = event.get("status_count",1)
-			details.append(event.status_name + (" ×%d" % count if count > 1 else "") + ("軽減" if event.get("resisted",false) else ""))
+			details.append(event.status_name + (" ×%d" % count if count > 1 else "") + (DemoLocale.text("軽減") if event.get("resisted",false) else ""))
 		extra = " · ".join(details)
 	if event.has("passive_names"):
-		extra = " · ".join([extra,"・".join(event.passive_names)].filter(func(value): return not value.is_empty()))
+		extra = " · ".join([extra,DemoLocale.text("・").join(event.passive_names)].filter(func(value): return not value.is_empty()))
 	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
 	var color := (RED if is_enemy_attack else ACCENT) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
@@ -3756,25 +3792,25 @@ func _summary() -> void:
 	var report := game.summary
 	var panel := _overlay(930,540)
 	panel.get_parent().name = "ReportPanel"
-	var title: String = Combat.RESULTS[report.result]
+	var title := DemoLocale.text(Combat.RESULTS[report.result])
 	if report.result == "win":
 		if report.get("campaign_kind") == "final":
-			title = "継承システム停止"
+			title = DemoLocale.text("継承システム停止")
 		elif report.get("campaign_kind") == "probe":
-			title = "%s 停止" % report.campaign_name
+			title = DemoLocale.text("%s 停止") % report.campaign_name
 		elif report.boss:
-			title = "旧人類 AI 停止"
+			title = DemoLocale.text("旧人類 AI 停止")
 	var banner := _row(panel,10)
 	_label(banner,title,32,LIME if report.result == "win" else AMBER).name = "BattleResult"
 	var summary := _column(banner,2)
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rounds := "戦闘スキップ" if report.get("developer_skip",false) else "交戦結果  /  %02d ラウンド" % report.round
+	var rounds := DemoLocale.text("戦闘スキップ") if report.get("developer_skip",false) else DemoLocale.text("交戦結果  /  %02d ラウンド") % report.round
 	_label(summary,rounds,15,ACCENT).name = "ReportRound"
-	_label(summary,"撃破 %d" % report.defeated.size(),14,TEXT)
+	_label(summary,DemoLocale.text("撃破 %d") % report.defeated.size(),14,TEXT)
 	_battle_supplies(panel,report)
 	var new_protocol: String = report.get("protocol_unlocked","")
 	if not new_protocol.is_empty():
-		_wrap(panel,"プロトコル解放："+new_protocol,14,LIME).name = "ProtocolUnlock"
+		_wrap(panel,DemoLocale.text("プロトコル解放：")+new_protocol,14,LIME).name = "ProtocolUnlock"
 
 	var columns := _row(panel,12)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3794,7 +3830,7 @@ func _summary() -> void:
 	reward_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_compute_reward(rewards)
 	if report.result == "wipe":
-		_wrap(rewards,"ユニットのリストアで演算資源を消費し、保有0",14,AMBER).name = "ComputeRestore"
+		_wrap(rewards,DemoLocale.text("ユニットのリストアで演算資源を消費し、保有0"),14,AMBER).name = "ComputeRestore"
 	var count := _reward_count(rewards)
 	var list := _scroll(rewards)
 	list.get_parent().name = "ReportRewardScroll"
@@ -3805,22 +3841,22 @@ func _growth_report(parent: Control, report: Dictionary) -> void:
 	for award in report.get("xp_awards",{}).values():
 		_label(parent,"%s   EXP +%d" % [award.name,award.xp],14,MUTED)
 	for entry in report.get("level_ups",[]):
-		_label(parent,"%s   レベルアップ   Lv.%d" % [entry.name,entry.level],15,LIME)
+		_label(parent,DemoLocale.text("%s   レベルアップ   Lv.%d") % [entry.name,entry.level],15,LIME)
 		if entry.has("learned_passive"):
-			_label(parent,"習得　%s" % entry.learned_passive,14,LIME)
+			_label(parent,DemoLocale.text("習得　%s") % entry.learned_passive,14,LIME)
 	var gained := int(report.get("capacity_gained",0))
 	if gained > 0:
-		_label(parent,"総容量 +%d" % gained,14,LIME)
+		_label(parent,DemoLocale.text("総容量 +%d") % gained,14,LIME)
 
 func _battle_supplies(parent: Control, report: Dictionary) -> void:
 	var left := int(report.starting_maintenance - report.total_spend)
-	_wrap(parent,"エネルギー   戦闘中回復 %d   /   戦後回復 %d   /   合計 %d   ·   残り %d" %
+	_wrap(parent,DemoLocale.text("エネルギー   戦闘中回復 %d   /   戦後回復 %d   /   合計 %d   ·   残り %d") %
 		[report.battle_spend,report.after_spend,report.total_spend,left],14,MUTED).name = "ExpenseBreakdown"
 
 func _team_performance(parent: Control, metrics: Dictionary) -> void:
 	var team := _card(parent,PANEL,EDGE,8)
 	team.get_parent().name = "ReportTeam"
-	_label(team,"実績",16,ACCENT)
+	_label(team,DemoLocale.text("実績"),16,ACCENT)
 	var layout := _row(team,12)
 	var ring := BattleReportRing.new(metrics)
 	ring.name = "ReportTeamRing"
@@ -3843,8 +3879,8 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 		heading.name = "ReportMetricHeading_" + field
 		if field == "healing":
 			heading.mouse_filter = Control.MOUSE_FILTER_PASS
-			heading.tooltip_text = "戦闘中にユニットが回復した量"
-	var total_heading := _label(table,"合計",15,TEXT)
+			heading.tooltip_text = DemoLocale.text("戦闘中にユニットが回復した量")
+	var total_heading := _label(table,DemoLocale.text("合計"),15,TEXT)
 	total_heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for field in BattleReportRing.METRICS:
 		_report_metric_cell(table,str(ring.totals[field]),23,TEXT).name = "ReportTotal_" + field
@@ -3864,7 +3900,7 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 			var cell := _report_metric_cell(table,share,15,TEXT if total > 0 else MUTED)
 			cell.name = "ReportShare_%s_%s" % [key,field]
 			cell.mouse_filter = Control.MOUSE_FILTER_PASS
-			cell.tooltip_text = "%s · %s %d / %d" % [actor.name,BattleReportRing.METRICS[field][0],amount,total]
+			cell.tooltip_text = "%s · %s %d / %d" % [DemoLocale.display(actor.name),DemoLocale.text(BattleReportRing.METRICS[field][0]),amount,total]
 
 func _report_swatch(parent: Control, identifier: String, color: Color) -> void:
 	var swatch := ColorRect.new()
@@ -3882,7 +3918,7 @@ func _report_metric_cell(parent: Control, value: String, font_size: int, color: 
 	return cell
 
 func _report_actions(parent: Control, report: Dictionary) -> void:
-	_label(parent,"行動の集計",16,ACCENT).name = "ReportActionsHeading"
+	_label(parent,DemoLocale.text("行動の集計"),16,ACCENT).name = "ReportActionsHeading"
 	for key in report.metrics:
 		var body := _card(parent,PANEL,EDGE,8)
 		var identity := _row(body,6)
@@ -3892,7 +3928,7 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 
 		var rows: Array = report.ranked_actions[key]
 		if rows.is_empty():
-			_label(body,"実行なし",14,MUTED).name = "ReportNoActions_" + key
+			_label(body,DemoLocale.text("実行なし"),14,MUTED).name = "ReportNoActions_" + key
 			continue
 		var table := GridContainer.new()
 		table.name = "ReportActionTable_" + key
@@ -3900,36 +3936,36 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 		table.add_theme_constant_override("h_separation",10)
 		table.add_theme_constant_override("v_separation",4)
 		body.add_child(table)
-		_label(table,"種別",13,MUTED)
-		_label(table,"内容",13,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_label(table,"回数",13,MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_label(table,DemoLocale.text("種別"),13,MUTED)
+		_label(table,DemoLocale.text("内容"),13,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_label(table,DemoLocale.text("回数"),13,MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		for entry in rows:
 			var trigger: bool = entry.source == "trigger"
-			var kind := _label(table,"トリガー" if trigger else "プロトコル",14,ACCENT if trigger else MUTED)
+			var kind := _label(table,DemoLocale.text("トリガー") if trigger else DemoLocale.text("プロトコル"),14,ACCENT if trigger else MUTED)
 			kind.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			var content := _wrap(table,entry.content,14,TEXT)
 			content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var count := _label(table,"%d 回" % entry.count,14,TEXT)
+			var count := _label(table,DemoLocale.text("%d 回") % entry.count,14,TEXT)
 			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			count.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 
 func _outcome_details(parent: Control, report: Dictionary) -> void:
 	if report.result == "wipe":
-		_wrap(parent,"味方が全滅したため帰還",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,DemoLocale.text("味方が全滅したため帰還"),15,AMBER).name = "OutcomeDetails"
 		var last: Dictionary = report.last_action
 		if last.get("kind") == "attack" and last.team == "enemy":
 			var hit := _row(parent,6)
-			_label(hit,"最後の被弾",15,AMBER).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			_label(hit,DemoLocale.text("最後の被弾"),15,AMBER).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			_crest(hit,last.actor_key,Crest.Kind.ENEMY,"LastAttackerCrest",22)
-			var detail := _wrap(hit,"%s → %s  ダメージ %d" % [last.actor,last.target,last.damage],15,AMBER)
+			var detail := _wrap(hit,DemoLocale.text("%s → %s  ダメージ %d") % [last.actor,last.target,last.damage],15,AMBER)
 			detail.name = "LastHit"
 			detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			detail.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_label(parent,"帰還先  %s" % game.base_name(game.registered_base),14,MUTED)
+		_label(parent,DemoLocale.text("帰還先  %s") % game.base_name(game.registered_base),14,MUTED)
 	elif report.result == "retreat":
-		_wrap(parent,"逃走時の報酬は撃破済みの敵だけが対象",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,DemoLocale.text("逃走時の報酬は撃破済みの敵だけが対象"),15,AMBER).name = "OutcomeDetails"
 	elif report.result == "escape":
-		_wrap(parent,"HPとエネルギーが変わらず敵が逃走し、撃破済みの敵だけが報酬の対象",15,AMBER).name = "OutcomeDetails"
+		_wrap(parent,DemoLocale.text("HPとエネルギーが変わらず敵が逃走し、撃破済みの敵だけが報酬の対象"),15,AMBER).name = "OutcomeDetails"
 
 func _dialog_actions(panel: Control) -> HBoxContainer:
 	var actions := _row(panel,8)
@@ -4004,7 +4040,7 @@ func _card(parent: Control, fill: Color, border: Color, padding: int) -> VBoxCon
 
 func _label(parent: Control, value: String, size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.text = value
+	label.text = DemoLocale.display(value)
 	label.add_theme_font_size_override("font_size",size)
 	label.add_theme_color_override("font_color",color)
 	parent.add_child(label)
@@ -4028,7 +4064,7 @@ func _meter(parent: Control, current: float, maximum: float, color: Color, heigh
 
 func _button(parent: Control, title: String, action: Callable, identifier := "", role: ButtonRole = ButtonRole.STANDARD) -> Button:
 	var button := Button.new()
-	button.text = title
+	button.text = DemoLocale.display(title)
 	if not identifier.is_empty():
 		button.name = identifier
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -4135,6 +4171,179 @@ func _game_theme() -> Theme:
 	palette.set_stylebox("grabber_pressed","VScrollBar",_style(FAINT,FAINT,2))
 	return palette
 
+func _settings_text(ja: String, en: String) -> String:
+	return en if DemoLocale.language() == "en" else ja
+
+func _read_preferences() -> void:
+	var config := ConfigFile.new()
+	if config.load(_preferences_path) == OK:
+		var value: Variant = config.get_value("display","language","system")
+		if value in LANGUAGE_MODES:
+			_language_mode = value
+	DemoLocale.apply(_language_mode)
+
+func _set_language(index: int) -> void:
+	if index < 0 or index >= LANGUAGE_MODES.size():
+		return
+	var mode: String = LANGUAGE_MODES[index]
+	if mode == _language_mode:
+		return
+	_language_mode = mode
+	DemoLocale.apply(mode)
+	var config := ConfigFile.new()
+	config.set_value("display","language",mode)
+	_settings_result = "" if config.save(_preferences_path) == OK else "preferences"
+	_render()
+	var picker := _screen.find_child("DemoLanguage",true,false) as OptionButton
+	if picker != null:
+		picker.grab_focus()
+
+func _save_warning(parent: Control) -> void:
+	var warning := _story_copy(parent,_settings_text(
+		"開発中のため、更新後のセーブデータの動作は保証されない",
+		"This demo is in development. Updates may make saves unusable."),15,26,MUTED)
+	warning.name = "SaveCompatibility"
+
+func _show_entry() -> void:
+	var panel := _overlay(520,0)
+	_fit_portrait_panel_width(panel,560)
+	panel.get_parent().name = "DemoEntry"
+	_fit_sift_logo(_sift_logo(panel,"EntryLogo",PROLOGUE_LOGO_HEIGHT),PROLOGUE_LOGO_HEIGHT)
+	_save_warning(panel)
+	if not _settings_result.is_empty():
+		_settings_feedback(panel)
+	var actions := _dialog_actions(panel)
+	var resume := _settings_button(actions,_settings_text("ロード","Load"),_request_load,"EntryLoad")
+	resume.disabled = not SaveSlot.exists(_save_path)
+	var new_run := _settings_button(actions,_settings_text("はじめから","New game"),_begin_prologue,"StartNewGame",ButtonRole.PRIMARY)
+	new_run.grab_focus()
+
+func _begin_prologue() -> void:
+	_entry_open = false
+	_prologue_open = true
+	_settings_result = ""
+	_render()
+
+func _settings_button(parent: Control, title: String, action: Callable, key: String,
+		role := ButtonRole.STANDARD) -> Button:
+	var button := _button(parent,title,action,key,role)
+	_fit_orientation_control(button,38,78,16,29)
+	return button
+
+func _open_settings() -> void:
+	_settings_open = true
+	_settings_result = ""
+	_render()
+
+func _close_settings() -> void:
+	_settings_open = false
+	_settings_result = ""
+	_save_prompt = ""
+	_render()
+	var button := _screen.find_child("DemoSettings",true,false) as Button
+	if button != null:
+		button.grab_focus()
+
+func _settings_panel() -> void:
+	var panel := _overlay(520,0)
+	panel.get_parent().name = "DemoSettingsPanel"
+	_fit_portrait_panel_width(panel,560)
+	_story_copy(panel,_settings_text("設定","Settings"),25,46,TEXT)
+	var slot := _row(panel,12)
+	var slot_label := _story_copy(slot,_settings_text("セーブデータ　1枠","Save data · 1 slot"),17,29,ACCENT)
+	slot_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var save := _settings_button(slot,_settings_text("セーブ","Save"),_request_save,"DemoSave")
+	save.disabled = not SaveSlot.can_save(game)
+	var load_button := _settings_button(slot,_settings_text("ロード","Load"),_request_load,"DemoLoad")
+	load_button.disabled = not SaveSlot.exists(_save_path)
+	_story_copy(panel,_settings_text("セーブ先はこのブラウザ内のみ","Saves stay in this browser on this device."),14,25,MUTED)
+	_save_warning(panel)
+	var language := _row(panel,12)
+	var caption := _story_copy(language,_settings_text("言語","Language"),17,29,ACCENT)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var picker := OptionButton.new()
+	picker.name = "DemoLanguage"
+	picker.add_item(_settings_text("システム設定","System"))
+	picker.add_item("日本語")
+	picker.add_item(_settings_text("英語","English"))
+	picker.select(LANGUAGE_MODES.find(_language_mode))
+	picker.item_selected.connect(_set_language)
+	language.add_child(picker)
+	_fit_orientation_control(picker,38,78,16,29)
+	picker.get_popup().add_theme_font_size_override("font_size",29 if _screen.size.x < _screen.size.y else 16)
+	if not _settings_result.is_empty():
+		_settings_feedback(panel)
+	var close := _settings_button(_dialog_actions(panel),_settings_text("閉じる","Close"),_close_settings,
+		"CloseDemoSettings",ButtonRole.PRIMARY)
+	close.grab_focus()
+
+func _settings_feedback(parent: Control) -> void:
+	var line := ""
+	match _settings_result:
+		"saved": line = _settings_text("セーブした","Saved")
+		"incompatible": line = _settings_text("このセーブデータは読み込めない","This save cannot be loaded")
+		"preferences": line = _settings_text("言語設定を保存できなかった","Could not save the language preference")
+		"error": line = _settings_text("セーブデータを保存できなかった","Could not save the game")
+	_story_copy(parent,line,15,26,LIME if _settings_result == "saved" else AMBER).name = "SaveFeedback"
+
+func _request_save() -> void:
+	if not SaveSlot.can_save(game):
+		return
+	if SaveSlot.exists(_save_path):
+		_save_prompt = "save"
+		_render()
+	else:
+		_commit_save()
+
+func _request_load() -> void:
+	if not SaveSlot.exists(_save_path):
+		return
+	if game != null and SaveSlot.signature(game) != _save_signature:
+		_save_prompt = "load"
+		_render()
+	else:
+		_commit_load()
+
+func _close_save_prompt() -> void:
+	_save_prompt = ""
+	_render()
+
+func _save_confirmation() -> void:
+	var panel := _overlay(480,0)
+	panel.get_parent().name = "SaveConfirmPanel"
+	_fit_portrait_panel_width(panel,560)
+	var saving := _save_prompt == "save"
+	var title := _settings_text("セーブを上書き","Overwrite save") if saving else _settings_text("セーブをロード","Load save")
+	var message := _settings_text("既存のセーブデータを上書きする","Replace the existing save?") if saving else (
+		_settings_text("保存していない進行は失われる","Unsaved progress will be lost."))
+	_story_copy(panel,title,23,43,TEXT)
+	_story_copy(panel,message,16,28,MUTED)
+	var actions := _dialog_actions(panel)
+	var cancel := _settings_button(actions,_settings_text("戻る","Back"),_close_save_prompt,"CancelSaveConfirm")
+	_settings_button(actions,title,_commit_save if saving else _commit_load,"AcceptSaveConfirm",ButtonRole.DANGER)
+	cancel.grab_focus()
+
+func _commit_save() -> void:
+	var status := SaveSlot.write(game,_save_path)
+	_save_prompt = ""
+	_settings_result = "saved" if status == OK else "error"
+	if status == OK:
+		_save_signature = SaveSlot.signature(game)
+	_render()
+
+func _commit_load() -> void:
+	_save_prompt = ""
+	var loaded := Tuning.read_campaign() if _campaign_enabled else Tuning.read()
+	var result: Dictionary = SaveSlot.read(loaded.data,_save_path) if loaded.get("error","").is_empty() else {}
+	if result.get("error",ERR_FILE_CORRUPT) != OK or result.get("game") == null:
+		_settings_result = "incompatible"
+		_render()
+		return
+	var restored: Session = result.game
+	if result.get("adjusted",false):
+		restored.notice = _settings_text("一部の再開情報を現在のデモに合わせて調整した","Some resume details were adjusted for this version")
+	_start(restored)
+
 func _close_developer_layer() -> void:
 	_developer_open = false
 	_render()
@@ -4146,14 +4355,14 @@ func _developer_panel() -> void:
 	var panel := _overlay(460,0)
 	panel.get_parent().name = "DeveloperPanel"
 	_fit_portrait_panel_width(panel,460)
-	_story_copy(panel,"開発者モード",24,48,TEXT)
-	_story_copy(panel,"動作確認用の設定　このプレイ内だけで有効",14,30,MUTED)
+	_story_copy(panel,DemoLocale.text("開発者モード"),24,48,TEXT)
+	_story_copy(panel,DemoLocale.text("動作確認用の設定　このプレイ内だけで有効"),14,30,MUTED)
 	for key: String in DEVELOPER_OPTIONS:
 		var section := _column(panel,1)
 		var option: Array = DEVELOPER_OPTIONS[key]
 		var toggle := CheckButton.new()
 		toggle.name = "DeveloperToggle_"+key
-		toggle.text = option[0]
+		toggle.text = DemoLocale.text(option[0])
 		toggle.button_pressed = game.developer[key]
 		_fit_orientation_control(toggle,34,92,DEVELOPER_TOGGLE_FONTS.x,DEVELOPER_TOGGLE_FONTS.y)
 		var viewport := _screen
@@ -4166,7 +4375,7 @@ func _developer_panel() -> void:
 		_story_copy(section,option[1],13,32,MUTED)
 		toggle.toggled.connect(func(on: bool): game.developer[key] = on)
 	var actions := _dialog_actions(panel)
-	var close := _button(actions,"閉じる",_close_developer_layer,"CloseDeveloperTools",ButtonRole.PRIMARY)
+	var close := _button(actions,DemoLocale.text("閉じる"),_close_developer_layer,"CloseDeveloperTools",ButtonRole.PRIMARY)
 	_fit_orientation_control(close,38,96,15,40)
 	close.grab_focus()
 

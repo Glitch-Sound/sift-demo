@@ -1,6 +1,7 @@
 extends RefCounted
 ## 行動を一刻みずつ実行し、描画と独立した戦闘ログを返す。
 
+const Locale := preload("res://game/localization.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 const Modules := preload("res://game/combat_modules.gd")
 
@@ -159,12 +160,12 @@ func step() -> Dictionary:
 static func action_name(action: String, config: Dictionary) -> String:
 	if action.begins_with("skill:"):
 		var skill: Dictionary = config.skills.get(action.trim_prefix("skill:"), {})
-		return skill.get("name", action)
+		return Locale.text(skill.get("name",action))
 	if action == ENEMY_ATTACK:
-		return "攻撃"
+		return Locale.text("攻撃")
 	if action == GEAR_PREFIX:
-		return "攻撃ギア未設定"
-	return ACTIONS.get(action, action)
+		return Locale.text("攻撃ギア未設定")
+	return Locale.text(ACTIONS.get(action,action))
 
 ## 判定対象を表示用に変換する。回復の閾値は調整値に合わせる。
 static func target_name(target: String, config: Dictionary) -> String:
@@ -174,11 +175,11 @@ static func target_name(target: String, config: Dictionary) -> String:
 static func trigger_condition_name(config: Dictionary, condition := LOW_HP_TRIGGER) -> String:
 	var family := trigger_family(condition)
 	if family == LOW_HP_TRIGGER:
-		return "味方 HP が %d%% 未満になった瞬間" % trigger_threshold(config,condition)
+		return Locale.text("味方 HP が %d%% 未満になった瞬間") % trigger_threshold(config,condition)
 	if family == DOWN_TRIGGER:
-		return "味方が戦闘不能になった瞬間"
+		return Locale.text("味方が戦闘不能になった瞬間")
 	if TRIGGER_STATUSES.has(family):
-		return "味方に%sが付いた瞬間" % TRIGGER_STATUS_NAMES[TRIGGER_STATUSES[family]]
+		return Locale.text("味方に%sが付いた瞬間") % Locale.text(TRIGGER_STATUS_NAMES[TRIGGER_STATUSES[family]])
 	return condition
 
 static func trigger_conditions() -> Array:
@@ -288,10 +289,10 @@ func _choose_targets(actor: Dictionary, rule: String, effect: Dictionary, action
 	var key := Targets.key_for(rule)
 	var info: Dictionary = Targets.definitions().get(key,{})
 	if info.is_empty():
-		return {"targets":[],"reason":"対象なし"}
+		return {"targets":[],"reason":Locale.text("対象なし")}
 	var special: String = Targets.SPECIAL.get(key,"")
 	if not special.is_empty() and special != effect.get("pattern",effect.get("effect","")):
-		return {"targets":[],"reason":"対応するモジュールなし"}
+		return {"targets":[],"reason":Locale.text("対応するモジュールなし")}
 	var friendly: bool = info.side == "ally"
 	var side := allies if (actor.team == "ally") == friendly else enemies
 	var candidates := []
@@ -310,7 +311,7 @@ func _choose_targets(actor: Dictionary, rule: String, effect: Dictionary, action
 		return {"targets":[],"reason":rejection if not rejection.is_empty() else _cannot_act(actor,{},key,action,effect)}
 	if info.op == "strip":
 		var strip := _best_strip(candidates,info.arg)
-		return {"targets":strip,"reason":"並んだ敵なし" if strip.is_empty() else ""}
+		return {"targets":strip,"reason":Locale.text("並んだ敵なし") if strip.is_empty() else ""}
 	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		var left := _rank_target(actor,a,info)
 		var right := _rank_target(actor,b,info)
@@ -398,47 +399,47 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 
 func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, action: String, effect: Dictionary) -> String:
 	if target.is_empty():
-		return "範囲内に敵なし" if not data.has("weapon_families") and target_rule == "enemy" and int(effect.get("reach",0)) > 0 else ("瀕死の味方なし" if target_rule == "low" else "対象なし")
+		return Locale.text("範囲内に敵なし") if not data.has("weapon_families") and target_rule == "enemy" and int(effect.get("reach",0)) > 0 else (Locale.text("瀕死の味方なし") if target_rule == "low" else Locale.text("対象なし"))
 	if effect.is_empty():
 		if action.begins_with(GEAR_PREFIX):
-			return "攻撃ギア未設定" if action == GEAR_PREFIX else "攻撃ギア未採用"
-		return "サポート未採用" if action.begins_with(SUPPORT_PREFIX) else "スキル未採用"
+			return Locale.text("攻撃ギア未設定") if action == GEAR_PREFIX else Locale.text("攻撃ギア未採用")
+		return Locale.text("サポート未採用") if action.begins_with(SUPPORT_PREFIX) else Locale.text("スキル未採用")
 	match effect.effect:
 		"attack":
 			if target.team == actor.team:
-				return "攻撃は敵のみ"
+				return Locale.text("攻撃は敵のみ")
 			if not data.has("weapon_families") and int(effect.get("reach",0)) > 0 and _distance(actor,target) > int(effect.reach):
-				return "範囲内に敵なし"
+				return Locale.text("範囲内に敵なし")
 		"support":
 			if (int(effect.amount) > 0) != (actor.team == target.team):
-				return "サポートの対象外"
+				return Locale.text("サポートの対象外")
 			var current: Dictionary = target.modifiers.get(_modifier_key(effect),{})
 			if not current.is_empty() and absi(int(current.amount)) >= absi(int(effect.amount)):
-				return "同等以上の効果が適用中"
+				return Locale.text("同等以上の効果が適用中")
 		"guard":
 			if target != actor:
-				return "防御は自身のみ"
+				return Locale.text("防御は自身のみ")
 		"cleanse":
 			if target.team != actor.team or target.hp <= 0 or not target.statuses.has(effect.get("status","")):
-				return "解除できる状態なし"
+				return Locale.text("解除できる状態なし")
 			if not _free_energy and maintenance < int(effect.cost):
-				return "エネルギー不足"
+				return Locale.text("エネルギー不足")
 		"heal", "revive":
 			if target.team != actor.team:
-				return "回復は味方のみ"
+				return Locale.text("回復は味方のみ")
 			if effect.effect == "revive" and target.hp > 0:
-				return "戦闘不能の味方なし"
+				return Locale.text("戦闘不能の味方なし")
 			if target.hp >= target.max_hp:
-				return "HP満タン"
+				return Locale.text("HP満タン")
 			if not _free_energy and maintenance < int(effect.cost):
-				return "エネルギー不足"
+				return Locale.text("エネルギー不足")
 	return ""
 
 func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	var event := {"kind":"pass","actor":actor.name,"actor_key":actor.key,"team":actor.team,"round":round_number,
 		"target":"","line":0,"action":"","damage":0,"heal":0,"spend":0,"skips":[]}
 	if actor.lines.is_empty():
-		_add_skip(event, 0, {}, "", "", "設定行なし")
+		_add_skip(event, 0, {}, "", "", Locale.text("設定行なし"))
 	for index in actor.lines.size():
 		var line: Dictionary = actor.lines[index]
 		var effect := _effect(actor, line.action)
@@ -568,7 +569,7 @@ func _triage_rescue(target: Dictionary) -> Dictionary:
 		metrics[actor.key].healing += amount
 		_round_changed = true
 		var event := {"kind":"revive","source":"passive","actor":actor.name,"actor_key":actor.key,"team":actor.team,
-			"round":round_number,"target":target.name,"line":0,"action":"救命介入","damage":0,"heal":amount,"spend":0,"skips":[]}
+			"round":round_number,"target":target.name,"line":0,"action":Locale.text("救命介入"),"damage":0,"heal":amount,"spend":0,"skips":[]}
 		_mark_passive(event,"triage_revive")
 		return event
 	return {}
@@ -607,8 +608,8 @@ func _restore_life(target: Dictionary, hp: int) -> void:
 
 func _line_label(number: int, target: String, action: String) -> String:
 	if number == 0:
-		return "設定行なし"
-	return "%d行  %s" % [number,_protocol_content(target,action)]
+		return Locale.text("設定行なし")
+	return Locale.text("%d行  %s") % [number,_protocol_content(target,action)]
 
 func _protocol_content(target: String, action: String) -> String:
 	return "%s / %s" % [target_name(target,data),_gear_names.get(action,action_name(action,data))]
@@ -619,7 +620,7 @@ func _add_skip(event: Dictionary, number: int, target: Dictionary, rule: String,
 func _record_pass(actor: String, skips: Array) -> void:
 	var reasons: Array[String] = []
 	for skip in skips:
-		reasons.append(skip.reason if skip.line == 0 else "%d行 %s" % [skip.line, skip.reason])
+		reasons.append(skip.reason if skip.line == 0 else Locale.text("%d行 %s") % [skip.line, skip.reason])
 	var label := " / ".join(reasons)
 	var counts: Dictionary = passed[actor]
 	counts[label] = counts.get(label, 0) + 1
@@ -817,7 +818,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 	event.hits = mini(hits,1+ceili(float(maxi(0,int(target.hp)-first))/per_hit)) if per_hit > 0 else hits
 	if bonus > 0:
 		event.hits += 1
-	event.affinity = "有利" if ratio > 1.0 else ("不利" if ratio < 1.0 else "")
+	event.affinity = Locale.text("有利") if ratio > 1.0 else (Locale.text("不利") if ratio < 1.0 else "")
 	event.guarded = reduction > 0
 	_damage(actor,target,first+per_hit*(hits-1)+bonus,event)
 
@@ -869,7 +870,7 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 	var state: Dictionary = target.passive_state
 	if target.team == "ally" and not state.get("gate_screened",false) and _living(allies).any(func(unit): return _has_passive(unit,"gate_screen")):
 		state.gate_screened = true
-		event.resisted_status = Modules.STATUS_NAMES[kind]
+		event.resisted_status = Locale.text(Modules.STATUS_NAMES[kind])
 		_mark_passive(event,"gate_screen")
 		return
 	if _has_passive(target,"gate_relief") and not state.get("gate_checked",false):
@@ -885,7 +886,7 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 		"secondary":int(rule.get("secondary",0)) * factor,"source":{"team":actor.team,"key":actor.key}})
 	event.resisted = resistant
 	event.status = kind
-	event.status_name = Modules.STATUS_NAMES[kind]
+	event.status_name = Locale.text(Modules.STATUS_NAMES[kind])
 	event.status_count = layers.size()
 	if kind == "burn":
 		_round_changed = true
@@ -908,7 +909,7 @@ func _tick_damage(target: Dictionary) -> Dictionary:
 	if layers.is_empty():
 		return {}
 	var event := {"kind":"status","actor":target.name,"actor_key":target.key,"team":target.team,
-		"round":round_number,"target":"","line":0,"action":Modules.STATUS_NAMES.burn,"damage":0,"heal":0,"spend":0,"skips":[]}
+		"round":round_number,"target":"","line":0,"action":Locale.text(Modules.STATUS_NAMES.burn),"damage":0,"heal":0,"spend":0,"skips":[]}
 	var cap := float(_status_rule("burn").maximum)
 	var total := 0.0
 	var applied := 0

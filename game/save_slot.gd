@@ -1,0 +1,400 @@
+extends RefCounted
+## 走破の状態を、探索中にだけ使えるローカルの手動保存枠へ読み書きする。
+
+const Session := preload("res://game/session.gd")
+const Formation := preload("res://game/battle_formation.gd")
+const Capacity := preload("res://game/capacity.gd")
+const Targets := preload("res://game/protocol_targets.gd")
+
+const PATH := "user://sift-save-v1.dat"
+const _FORMAT := "SIFT"
+const _VERSION := 2
+const _MAX_BYTES := 1024 * 1024 * 4
+const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
+	"_fork_reward_cycle","_protocol_wins","_furthest_block","_id"]
+const _TILES := ["_walked_tiles","_read_field_logs","_cleared_sites","_cleared_rematches","owned_facilities",
+	"connected_facilities","discovered","opened","emptied_chests","_archive_compute_rolls","_defeated_guard_posts"]
+const _COLLECTIONS := ["unlocked_capstones","_collected_modules","_collected_enemies",
+	"_collected_protocols","_collected_triggers","_read_block_intros"]
+const _FIELDS := _COUNTERS + _TILES + _COLLECTIONS + ["seed","position","registered_base","underway",
+	"compute_intake","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers"]
+const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake",
+	"_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
+	"_budgets","active","_ally_layout","hp","protocols","triggers"]
+
+const _RNGS := ["_encounter_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
+	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng"]
+
+## 保存可能な探索中か返す。画面だけのモーダルは呼び出し元で扱う。
+static func can_save(game: Session) -> bool:
+	return game != null and game._can_explore() and game.compute_pending == 0 \
+		and game._pending_site.is_empty() and game._battle_site.is_empty() and game.ending.is_empty()
+
+## 手動保存枠のファイルが存在するか返す。内容の検証は読込時に行う。
+static func exists(path := PATH) -> bool:
+	return FileAccess.file_exists(path)
+
+## 探索状態と乱数の全状態を比較する署名。表示上の履歴や案内は除く。
+static func signature(game: Session) -> String:
+	if game == null:
+		return ""
+	return _digest([_state(game),_random_states(game)])
+
+## 探索中の走破を上書きする。新しいファイルの書込に失敗しても直前の保存を残す。
+static func write(game: Session, path := PATH) -> Error:
+	if not can_save(game):
+		return ERR_BUSY
+	var core := _state(game)
+	var optional := {}
+	for key in _OPTIONAL:
+		optional[key] = core[key]
+		core.erase(key)
+	var payload := {"format":_FORMAT,"version":_VERSION,"core":core,"optional":optional,"rng":_random_states(game)}
+	var temporary := path + ".tmp"
+	var file := FileAccess.open(temporary,FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_var({"payload":payload,"checksum":_digest(payload)},false)
+	file.flush()
+	var error := file.get_error()
+	if error == OK and file.get_position() > _MAX_BYTES:
+		error = ERR_OUT_OF_MEMORY
+	file.close()
+	if error == OK:
+		error = DirAccess.rename_absolute(temporary,path)
+	if error != OK:
+		DirAccess.remove_absolute(temporary)
+	return error
+
+## 保存枠を検証し、新しいセッションとエラーコードを返す。不正時の game は null。
+static func read(config: Dictionary, path := PATH) -> Dictionary:
+	var file := FileAccess.open(path,FileAccess.READ)
+	if file == null:
+		return _result(FileAccess.get_open_error())
+	var length := file.get_length()
+	if length < 8 or length > _MAX_BYTES or file.get_32() != length - 4:
+		return _result(ERR_FILE_CORRUPT)
+	file.seek(0)
+	var envelope: Variant = file.get_var(false)
+	file.close()
+	if not envelope is Dictionary or not _exact_keys(envelope,["payload","checksum"]):
+		return _result(ERR_FILE_CORRUPT)
+	var payload: Variant = envelope.payload
+	if not payload is Dictionary or payload.get("format") != _FORMAT:
+		return _result(ERR_FILE_CORRUPT)
+	if payload.get("version") not in [1,_VERSION] or not payload.get("version") is int:
+		return _result(ERR_FILE_UNRECOGNIZED)
+	if envelope.checksum != _digest(payload):
+		return _result(ERR_FILE_CORRUPT)
+	var sections := _sections(payload)
+	var core: Dictionary = sections.core
+	var optional: Dictionary = sections.optional
+	for key in _FIELDS:
+		if key not in _OPTIONAL and not core.has(key):
+			return _result(ERR_FILE_CORRUPT)
+	if not core.get("seed") is int:
+		return _result(ERR_FILE_CORRUPT)
+	var game := Session.new(config,core.seed)
+	var original := _state(game)
+	var state := {}
+	for key in _FIELDS:
+		state[key] = optional.get(key,{} if key in ["hp","protocols","triggers"] else original[key]) if key in _OPTIONAL else core[key]
+	var before := _digest(state)
+	_normalize_optional(config,state,original)
+	if not _valid_state(config,state):
+		return _result(ERR_FILE_CORRUPT)
+	for key in _FIELDS:
+		game.set(key,state[key])
+	for unit in game.recruited:
+		game.hp[unit] = mini(int(game.hp[unit]),int(game.stats(unit).hp))
+	for key in _RNGS:
+		var random: Variant = sections.rng.get(key)
+		if random is int:
+			game.get(key).state = random
+	var load_error := _restore_capacity(game,original.registered_base)
+	if load_error != OK:
+		return _result(load_error)
+	if game.tile_at(game.position) in ["#","L"] or game.gate_locked(game.position):
+		game.position = game.registered_base
+		game.underway = false
+		game._reveal()
+	game.maintenance = mini(game.maintenance,game.maintenance_limit())
+	return {"game":game,"error":OK,"adjusted":before != _digest(_state(game))}
+
+# レイアウトの追加・削除はスキーマ版を増やさず許容する。必須データの改訂だけをここで順送りする。
+static func _sections(payload: Dictionary) -> Dictionary:
+	var core := {}
+	var optional := {}
+	if payload.version == 1 and payload.get("state") is Dictionary:
+		for key in payload.state:
+			if key in _OPTIONAL:
+				optional[key] = payload.state[key]
+			else:
+				core[key] = payload.state[key]
+	elif payload.version == _VERSION:
+		if payload.get("core") is Dictionary:
+			core = payload.core
+		if payload.get("optional") is Dictionary:
+			optional = payload.optional
+	return {"core":core,"optional":optional,"rng":payload.get("rng") if payload.get("rng") is Dictionary else {}}
+
+static func _normalize_optional(config: Dictionary, state: Dictionary, original: Dictionary) -> void:
+	if not state.recruited is Array or not state.recruited.all(func(unit): return unit is String and config.characters.has(unit)) \
+			or not state.cycles is int:
+		return
+	var start: Vector2i = original.registered_base
+	var node := func(p): return _map_point(config,p) and (p == start or config.facilities.has("%d,%d" % [p.x,p.y]))
+	state.owned_facilities = _filter_flags(state.owned_facilities,node)
+	state.connected_facilities = _filter_flags(state.connected_facilities,func(p): return state.owned_facilities.has(p))
+	if state.connected_facilities.is_empty():
+		state.connected_facilities[start] = true
+		state.owned_facilities[start] = true
+	if not state.connected_facilities.has(state.registered_base):
+		state.registered_base = state.connected_facilities.keys()[0]
+	if not _map_point(config,state.position):
+		state.position = state.registered_base
+		state.underway = false
+	if not state.underway is bool:
+		state.underway = false
+	for key in _OPTIONAL:
+		if key in _TILES:
+			state[key] = _filter_flags(state[key],func(p): return _map_point(config,p))
+	var blocks: int = config.get("campaign",{}).get("blocks",[{}]).size()
+	state._read_block_intros = _filter_flags(state._read_block_intros,func(p): return _range(p,1,blocks))
+	state.maintenance = state.maintenance if _range(state.maintenance,0,2147483647) else original.maintenance
+	state.compute_held = clampi(state.compute_held,0,int(config.compute.max_amount)) if state.compute_held is int else 0
+	if not _valid_intake(state.compute_intake,state.cycles):
+		state.compute_intake = {}
+	var active: Array = []
+	if state.active is Array:
+		for unit in state.active:
+			if unit in state.recruited and unit not in active and active.size() < int(config.max_party):
+				active.append(unit)
+	state.active = active if not active.is_empty() else ["sift"]
+	if not state._ally_layout is Dictionary or (not state._ally_layout.is_empty() and not Formation.valid_ally_layout(state.active,state._ally_layout)):
+		state._ally_layout = {}
+	for key in ["hp","protocols","triggers"]:
+		var old: Dictionary = state[key] if state[key] is Dictionary else {}
+		state[key] = {}
+		for unit in state.recruited:
+			var value: Variant = old.get(unit)
+			if key == "hp":
+				var base_hp := 2147483647 # 未保存時は装備込みの現在の最大HPに丸める
+				state[key][unit] = value if _range(value,0,2147483647) else base_hp
+			else:
+				var lines: Array = value if value is Array else ([{"target":"self","action":"guard"}] if key == "protocols" else [])
+				state[key][unit] = lines.slice(0,1024).filter(func(line): return _valid_lines([line],"target" if key == "protocols" else "condition"))
+	if not state._budgets is Dictionary:
+		state._budgets = {}
+
+static func _filter_flags(value: Variant, valid: Callable) -> Dictionary:
+	var kept := {}
+	if value is Dictionary:
+		for key in value:
+			if value[key] is bool and value[key] and valid.call(key):
+				kept[key] = true
+	return kept
+
+# 容量が変わっても所持品は消さない。必要なら採用を解除し、ストレージ超過中は追加取得だけを止める。
+static func _restore_capacity(game: Session,start: Vector2i) -> Error:
+	var total := game.total_capacity()
+	var commitments := game._capacity_commitments()
+	if Capacity.budget_issue(total,game._budgets,commitments).is_empty():
+		return OK
+	var minimum: Dictionary
+	if Capacity.total(commitments) > total:
+		for i in range(game.inventory.size()-1,-1,-1):
+			if not game.inventory[i].owner.is_empty():
+				game.inventory[i].owner = ""
+				if Capacity.total(game._capacity_commitments()) <= total:
+					break
+	if Capacity.total(game._capacity_commitments()) > total:
+		game.active = ["sift"]
+		game._ally_layout = {}
+		game.owned_facilities[start] = true
+		game.connected_facilities = {start:true}
+		game.registered_base = start
+		game.position = start
+		game.underway = false
+		game._reveal()
+	commitments = game._capacity_commitments()
+	if Capacity.total(commitments) > total:
+		return ERR_FILE_UNRECOGNIZED
+	minimum = Capacity.minimum_budget(commitments)
+	var free := total - Capacity.total(commitments)
+	for category in ["storage","maintenance","facility","components","skill","tactical"]:
+		var old: Variant = game._budgets.get(category,game.data.get("initial_budgets",{}).get(category,0))
+		var requested := int(old) if _range(old,0,2147483647) else 0
+		if category == "storage":
+			requested = maxi(requested,Capacity.storage_needed(game.data,game.reserve_count()))
+		var extra := mini(free,maxi(0,requested-int(minimum[category])))
+		minimum[category] += extra
+		free -= extra
+	minimum.components += free
+	minimum.hardware = minimum.maintenance + minimum.components + minimum.storage + minimum.facility
+	minimum.software = minimum.skill + minimum.tactical
+	game._budgets = minimum
+	for unit in game.recruited:
+		game._normalize(unit)
+	return OK
+
+static func _digest(value: Variant) -> String:
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(var_to_bytes(value))
+	return context.finish().hex_encode()
+
+static func _result(error: Error, game: Session = null) -> Dictionary:
+	return {"game":game,"error":error}
+
+static func _state(game: Session) -> Dictionary:
+	var state := {}
+	for key in _FIELDS:
+		state[key] = game.get(key)
+	return state
+
+static func _random_states(game: Session) -> Dictionary:
+	var states := {}
+	for key in _RNGS:
+		states[key] = game.get(key).state
+	return states
+
+static func _exact_keys(value: Dictionary, keys: Array) -> bool:
+	return value.size() == keys.size() and value.has_all(keys)
+
+static func _strings(value: Array, limit: int) -> bool:
+	return value.size() <= limit and value.all(func(entry): return entry is String and entry.length() <= 4096)
+
+static func _range(value: Variant, low: int, high: int) -> bool:
+	return value is int and value >= low and value <= high
+
+static func _flag_set(value: Variant, valid_key: Callable) -> bool:
+	if not value is Dictionary:
+		return false
+	for key in value:
+		if not value[key] is bool or not value[key] or not valid_key.call(key):
+			return false
+	return true
+
+static func _map_point(config: Dictionary, point: Variant) -> bool:
+	if not point is Vector2i:
+		return false
+	return (point.y >= 0 and point.y < config.map.size() and point.x >= 0 \
+		and point.x < config.map[point.y].length()) or config.get("campaign",{}).get("exterior_tiles",{}).has(point)
+
+static func _valid_state(config: Dictionary, state: Dictionary) -> bool:
+	var blocks: int = config.get("campaign",{}).get("blocks",[{}]).size()
+	var max_level := 9999 # セーブの型制約。今の区画のレベル上限とは別。
+	for key in _COUNTERS:
+		if not _range(state[key],0 if key != "_fork_reward_cycle" else -1,2147483647):
+			return false
+	if not state.seed is int or not state.underway is bool \
+			or not _range(state.campaign_stage,0,4) or not _range(state._furthest_block,1,blocks) \
+			or not _range(state.compute_held,0,int(config.compute.max_amount)) or state._fork_reward_cycle > state.cycles:
+		return false
+	if not _map_point(config,state.position) or not _map_point(config,state.registered_base):
+		return false
+	var coordinate := func(point): return point is Vector2i
+	for key in _TILES:
+		if not _flag_set(state[key],coordinate):
+			return false
+	for key in _COLLECTIONS:
+		if key == "_read_block_intros":
+			if not _flag_set(state[key],func(index): return _range(index,1,blocks)):
+				return false
+		elif not _flag_set(state[key],func(entry): return entry is String and not entry.is_empty() and entry.length() <= 128):
+			return false
+	if not _valid_roster(config,state,max_level):
+		return false
+	if not state._ally_layout is Dictionary or (not state._ally_layout.is_empty() \
+			and not Formation.valid_ally_layout(state.active,state._ally_layout)):
+		return false
+	if not _valid_inventory(config,state) or not _valid_intake(state.compute_intake,state.cycles):
+		return false
+	return true
+
+static func _valid_roster(config: Dictionary, state: Dictionary, max_level: int) -> bool:
+	if not state.recruited is Array or not state.active is Array or state.recruited.is_empty() or state.active.is_empty():
+		return false
+	if state.active.size() > int(config.max_party) or not state.recruited.has("sift"):
+		return false
+	var seen := {}
+	for key in state.recruited:
+		if not key is String or not config.characters.has(key) or seen.has(key):
+			return false
+		seen[key] = true
+	seen.clear()
+	for key in state.active:
+		if not key is String or not state.recruited.has(key) or seen.has(key):
+			return false
+		seen[key] = true
+	for field in ["hp","_levels","_experience","protocols","triggers"]:
+		if not state[field] is Dictionary or not _exact_keys(state[field],state.recruited):
+			return false
+	for key in state.recruited:
+		if not _range(state.hp[key],0,2147483647) or not _range(state._levels[key],1,max_level) \
+				or not _range(state._experience[key],0,2147483647):
+			return false
+		if not _valid_lines(state.protocols[key],"target") or not _valid_lines(state.triggers[key],"condition"):
+			return false
+	return true
+
+static func _valid_lines(lines: Variant, subject: String) -> bool:
+	if not lines is Array or lines.size() > 1024:
+		return false
+	for line in lines:
+		if not line is Dictionary or not _exact_keys(line,[subject,"action"]):
+			return false
+		for entry in line.values():
+			if not entry is String or entry.is_empty() or entry.length() > 128:
+				return false
+		if subject == "target" and not Targets.definitions().has(Targets.key_for(line.target)):
+			return false
+	return true
+
+static func _valid_inventory(config: Dictionary, state: Dictionary) -> bool:
+	if not state.inventory is Array:
+		return false
+	var seen := {}
+	var valid_fields := ["id","key","owner","fusion_count","fusion_effect","fusion_gains"]
+	for instance in state.inventory:
+		if not instance is Dictionary or not instance.has_all(["id","key","owner"]) \
+				or instance.keys().any(func(key): return key not in valid_fields):
+			return false
+		if not _range(instance.id,1,state._id) or seen.has(instance.id) \
+				or not instance.key is String or not config.items.has(instance.key) or not instance.owner is String:
+			return false
+		seen[instance.id] = true
+		if not instance.owner.is_empty():
+			if instance.owner == Session.HOME_OWNER:
+				if config.items[instance.key].kind != "maintenance":
+					return false
+			elif instance.owner not in state.recruited or config.items[instance.key].kind == "maintenance":
+				return false
+		if instance.has("fusion_count"):
+			var cap: int = config.get("fusion",{}).get("energy_costs",[]).size()
+			if not _range(instance.fusion_count,1,cap) or not instance.get("fusion_gains") is Dictionary:
+				return false
+			for key in instance.fusion_gains:
+				if key not in ["value","amount","skill_power_bonus","effect_bonus"] \
+						or not _range(instance.fusion_gains[key],-2147483647,2147483647):
+					return false
+			if instance.has("fusion_effect") and (not instance.fusion_effect is String or instance.fusion_effect.length() > 128):
+				return false
+		elif instance.has("fusion_effect") or instance.has("fusion_gains"):
+			return false
+	return true
+
+static func _valid_intake(intake: Variant, cycles: int) -> bool:
+	if not intake is Dictionary:
+		return false
+	if intake.is_empty():
+		return true
+	var keys := ["cycle","invested","goal","lost"]
+	if intake.has("waived"):
+		keys.append("waived")
+		if not intake.waived is bool:
+			return false
+	return _exact_keys(intake,keys) and _range(intake.cycle,1,cycles) \
+		and _range(intake.invested,0,2147483647) and _range(intake.goal,1,2147483647) \
+		and intake.lost is Array and _strings(intake.lost,1024)

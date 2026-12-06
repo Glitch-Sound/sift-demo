@@ -2,6 +2,7 @@ extends RefCounted
 ## 総容量の種別と配分を、調整データの検証とセッションで共有する。
 
 # 中・外周の時計回りと、凡例・内訳で使う順序。
+const Locale := preload("res://game/localization.gd")
 const GROUPS := {"hardware":["maintenance","components","storage","facility"],"software":["skill","tactical"]}
 const ELEMENTS := {
 	"maintenance":["maintenance"],"components":["stat","gear"],"storage":["storage"],"facility":["facility"],
@@ -84,15 +85,15 @@ static func initial_budget(data: Dictionary, amounts: Dictionary, reserves: int)
 ## 全額配分と投入の上限を満たすなら空文字、それ以外は理由を返す。
 static func budget_issue(limit: int, budget: Dictionary, amounts: Dictionary) -> String:
 	if budget.size() != GROUPS.size() + ELEMENTS.size():
-		return "HW、SWと全カテゴリの予算を指定する"
+		return Locale.text("HW、SWと全カテゴリの予算を指定する")
 	for key in GROUPS.keys() + ELEMENTS.keys():
 		if not _valid_amount(budget.get(key),limit):
-			return "%s予算は0〜%dの整数で指定する" % [LABELS[key],limit]
-	var split_issue := _split_issue("総容量",int(budget.hardware)+int(budget.software),limit)
+			return Locale.text("%s予算は0〜%dの整数で指定する") % [Locale.text(LABELS[key]),limit]
+	var split_issue := _split_issue(Locale.text("総容量"),int(budget.hardware)+int(budget.software),limit)
 	if not split_issue.is_empty():
 		return split_issue
 	for group in GROUPS:
-		split_issue = _split_issue(LABELS[group]+"予算",_category_budget_sum(budget,group),int(budget[group]))
+		split_issue = _split_issue(LABELS[group]+Locale.text("予算"),_category_budget_sum(budget,group),int(budget[group]))
 		if not split_issue.is_empty():
 			return split_issue
 	for category in ELEMENTS:
@@ -109,9 +110,9 @@ static func _category_budget_sum(budget: Dictionary, group: String) -> int:
 
 static func _split_issue(title: String, assigned: int, limit: int) -> String:
 	if assigned < limit:
-		return "%sに %d 未配分（配分 %d / %d）" % [title,limit-assigned,assigned,limit]
+		return Locale.text("%sに %d 未配分（配分 %d / %d）") % [title,limit-assigned,assigned,limit]
 	if assigned > limit:
-		return "%sを %d 超過（配分 %d / %d）" % [title,assigned-limit,assigned,limit]
+		return Locale.text("%sを %d 超過（配分 %d / %d）") % [title,assigned-limit,assigned,limit]
 	return ""
 
 
@@ -119,13 +120,13 @@ static func _split_issue(title: String, assigned: int, limit: int) -> String:
 static func category_issue(budget: Dictionary, amounts: Dictionary, category: String, extra := 0) -> String:
 	var needed := category_total(amounts,category) + extra
 	var available := int(budget[category])
-	return _shortage(LABELS[category]+"予算",needed,available) if needed > available else ""
+	return _shortage(Locale.text(LABELS[category])+Locale.text("予算"),needed,available) if needed > available else ""
 
 static func _valid_amount(value: Variant, limit: int) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= limit and value == floor(value)
 
 static func _shortage(title: String, needed: int, available: int) -> String:
-	return "%sが %d 不足（必要 %d / 予算 %d）" % [title,needed-available,needed,available]
+	return Locale.text("%sが %d 不足（必要 %d / 予算 %d）") % [title,needed-available,needed,available]
 
 ## ストレージ予算に対応する保管枠数を返す。
 static func storage_limit(data: Dictionary, budget: int) -> int:
