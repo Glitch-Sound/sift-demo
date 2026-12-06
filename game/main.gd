@@ -613,7 +613,7 @@ func _show_compute_intake() -> void:
 		title.hide()
 		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"
 		var report := DemoLocale.text("取込 %d  /  目標 %d  /  次の目標 %d") % [result.invested,result.goal,game.compute_goal()]
-		var tint := AMBER if result.invested < result.goal and not result.get("waived",false) else TEXT
+		var tint := AMBER if result.invested < result.goal and not result.get("waived",false) else Color("a6a6a6")
 		_story_copy(body,report,19,32,tint,true).name = "ComputeIntakeReport"
 		_story_continue(body,func():
 			_seen_compute_intake_cycle = int(result.cycle)
