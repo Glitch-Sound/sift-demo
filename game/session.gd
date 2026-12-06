@@ -8,6 +8,7 @@ const Modules := preload("res://game/combat_modules.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 const Collections := preload("res://game/collection_catalog.gd")
 const Campaign := preload("res://game/campaign.gd")
+const Rewards := preload("res://game/reward_pools.gd")
 const HOME_OWNER := "party"
 
 var data: Dictionary
@@ -48,6 +49,7 @@ var recruitment_notice := {}
 var discovered := {}
 var opened := {}
 var emptied_chests := {}
+var _archive_compute_rolls := {}
 var _defeated_guard_posts := {}
 var _guard_battle := false
 var inventory: Array = []
@@ -75,6 +77,8 @@ var _patrol_rng := RandomNumberGenerator.new()
 var _retreat_rng := RandomNumberGenerator.new()
 var _formation_rng := RandomNumberGenerator.new()
 var _loot_rng := RandomNumberGenerator.new()
+var _archive_reward_rng := RandomNumberGenerator.new()
+var _battle_reward_rng := RandomNumberGenerator.new()
 var _combat_rng := RandomNumberGenerator.new()
 var _compute_drop_rng := RandomNumberGenerator.new()
 var _compute_loss_rng := RandomNumberGenerator.new()
@@ -91,6 +95,8 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	_retreat_rng.seed = seed ^ 0x3E71
 	_formation_rng.seed = seed ^ 0xF04D
 	_loot_rng.seed = seed ^ 0x51F7
+	_archive_reward_rng.seed = seed ^ 0xA2C6
+	_battle_reward_rng.seed = seed ^ 0xB6D3
 	_combat_rng.seed = seed ^ 0xB477
 	_compute_drop_rng.seed = seed ^ 0xC034
 	_compute_loss_rng.seed = seed ^ 0x1095
@@ -207,7 +213,7 @@ func restore_issue() -> String:
 		return "エネルギーが%d不足" % (int(archive.energy)-maintenance)
 	return ""
 
-## エネルギーを使い、破損アーカイブの報酬を一度だけ取得候補にする。
+## エネルギーを使い、破損アーカイブの報酬を周期に一度だけ取得候補にする。
 func restore_archive() -> bool:
 	var issue := restore_issue()
 	if not issue.is_empty():
@@ -215,9 +221,7 @@ func restore_archive() -> bool:
 	var archive := damaged_archive(position)
 	maintenance -= energy_cost(int(archive.energy))
 	underway = true
-	emptied_chests[position] = true
-	loot = archive.items.duplicate()
-	compute_pending = _roll_compute("chest")
+	_open_archive(archive.items)
 	_log("破損アーカイブを復元")
 	return true
 
@@ -1061,12 +1065,10 @@ func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
 	match tile:
 		"C":
 			if not emptied_chests.has(position):
-				emptied_chests[position] = true
 				var key := _key(position)
 				var archive: Array = data.chests.get(key,data.get("campaign",{}).get("release_index",{}).get(key,[]))
-				loot = archive.duplicate()
-				compute_pending = _roll_compute("chest")
-				_log("固定アーカイブに%d個のモジュール。" % loot.size())
+				_open_archive(archive)
+				_log("アーカイブに%d個のモジュール" % loot.size())
 		"F":
 			var site := facility_offer(position)
 			if not site.is_empty():
@@ -1418,6 +1420,8 @@ func _return(wipe: bool) -> void:
 	maintenance = maintenance_limit()
 	underway = false
 	cycles += 1
+	if data.has("campaign"):
+		emptied_chests.clear()
 	_fork_steps = 0
 	if wipe:
 		for character in recruited:
@@ -1426,6 +1430,26 @@ func _return(wipe: bool) -> void:
 	if cycles % int(data.compute.intake_cycles) == 0:
 		_settle_compute_intake()
 	_log("%s へ帰還。エネルギーを補充。探索 %d 周期終了。" % [base_name(registered_base),cycles])
+
+func _open_archive(hints: Array) -> void:
+	emptied_chests[position] = true
+	loot = hints.map(func(hint: String): return _pick_module_reward(hint,_archive_reward_rng))
+	compute_pending = _roll_compute("chest") if not _archive_compute_rolls.has(position) else 0
+	_archive_compute_rolls[position] = true
+
+func _pick_module_reward(hint: String, rng: RandomNumberGenerator, regional_drop := false) -> String:
+	if not data.has("reward_pools"):
+		return hint
+	var rules: Dictionary = data.campaign.reward_sampling
+	var first_block := sector_number(position) == 1
+	var cheap := first_block and rng.randi_range(1,100) <= int(rules.block_1_low_percent)
+	var any_group := regional_drop and rng.randi_range(1,100) <= int(rules.battle_any_group_percent)
+	var definition: Dictionary = data.items[hint]
+	# 対策武器の探索先を残し、必須AIへの火力が抽選だけでなくなるのを防ぐ。
+	if first_block and not regional_drop and definition.has("weapon") and int(definition.cost) > int(rules.block_1_low_capacity):
+		var minimum := maxi(1,int(definition.value)-int(rules.block_1_placed_power_margin))
+		return Rewards.pick_weapon_power(data.reward_pools,hint,data.items,minimum,rng)
+	return Rewards.pick(data.reward_pools,hint,cheap,any_group,rng)
 
 func _roll_compute(source: String) -> int:
 	var local: Dictionary = region_at(position).get("compute",{})
@@ -1537,7 +1561,8 @@ func _roll_module_drops(defeated_count: int) -> void:
 	var amount := 2 if roll <= two else (1 if roll <= two + int(settings.one_percent) else 0)
 	var drops: Array = region_at(position).drops
 	for index in mini(amount,defeated_count):
-		loot.append(drops[_loot_rng.randi_range(0,drops.size()-1)])
+		var hint: String = drops[_loot_rng.randi_range(0,drops.size()-1)]
+		loot.append(_pick_module_reward(hint,_battle_reward_rng,true))
 
 func _settle_battle() -> void:
 	var battle := combat
@@ -1581,7 +1606,8 @@ func _settle_battle() -> void:
 			else:
 				_cleared_sites[position] = true
 			_pending_site = site
-			loot.append_array(site.get("reward",[]))
+			for hint: String in site.get("reward",[]):
+				loot.append(_pick_module_reward(hint,_battle_reward_rng))
 		elif _boss_battle:
 			_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance

@@ -4,6 +4,7 @@ extends RefCounted
 const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
 const Modules := preload("res://game/combat_modules.gd")
+const Rewards := preload("res://game/reward_pools.gd")
 
 const ENEMY_STAT_INPUT_MAX := 10000
 const SIDE := 100
@@ -213,6 +214,13 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	if not freight_issue.is_empty():
 		return _error(freight_issue)
 	config["legacy_extent"] = Vector2i(String(base.map[0]).length(),base.map.size())
+	var sampling: Variant = config.get("reward_sampling")
+	if not sampling is Dictionary or not _int_between(sampling.get("block_1_low_capacity"),1,999) \
+			or not _int_between(sampling.get("block_1_low_percent"),0,100) \
+			or not _int_between(sampling.get("battle_any_group_percent"),0,100) \
+			or not _int_between(sampling.get("block_1_placed_power_margin"),0,99):
+		return _error("ブロック1の低容量と戦闘の報酬抽選率を指定する")
+	data["reward_pools"] = Rewards.build(data.items,data.skills,int(sampling.block_1_low_capacity))
 	config["site_index"] = sites
 	config["gate_index"] = gates
 	config["release_index"] = release_archives

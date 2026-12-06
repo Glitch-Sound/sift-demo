@@ -24,6 +24,8 @@ func _run() -> void:
 	var campaign: Dictionary = config.campaign
 	_check_weapon_families(config)
 	_check_module_copy(config)
+	_check_repeatable_archives(config)
+	_check_reward_sampling(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_weapon_success(config)
 	_check_defense_and_support(config)
@@ -279,8 +281,10 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 		"戦闘に勝っただけでは報酬・進行・完了を確定しない: %d" % next_stage)
 	if next_stage == 4 and before < next_stage:
 		_expect(game.summary.get("campaign_name") == "文明維持AI","戦闘結果でも中枢のAI固有名を保持する")
-	for module in guaranteed_rewards:
-		_expect(game.loot.has(module),"追加強敵は定義済みの報酬候補を出す: " + String(module))
+	_expect(game.loot.size() == guaranteed_rewards.size(),"追加強敵は設定数の報酬候補を抽選する")
+	for index in guaranteed_rewards.size():
+		_expect(game.data.items[game.loot[index]].kind == game.data.items[guaranteed_rewards[index]].kind,
+			"追加強敵の報酬は設定した分類に沿う")
 	var reserve_before := game.reserve_count()
 	if not _expect(_confirm(game,not guaranteed_rewards.is_empty()) and game.campaign_stage == next_stage,"結果を確定して進行を更新する: %d" % next_stage):
 		return false
@@ -513,10 +517,14 @@ func _check_progression_features(config: Dictionary) -> void:
 	game.maintenance = 7
 	_expect(not game.restore_archive() and game.maintenance == 7,"エネルギーが足りない場合は復元しない")
 	game.maintenance = 8
-	_expect(game.restore_archive() and game.maintenance == 0 and game.loot == ["precision_edge"],"復元で設定の費用を払い、候補を開く")
+	_expect(game.restore_archive() and game.maintenance == 0 and game.loot.size() == 1
+		and config.items[game.loot[0]].weapon.attribute == "cut","復元で設定の費用を払い、候補を開く")
 	_expect(_confirm(game) and game.position == home and game.cycles == 1,"復元で使い切った場合は報酬の精算後に帰還する")
-	_expect(game.damaged_archive(Vector2i(10,30)).is_empty(),"復元の精算後に再取得できない")
-	_expect(game.dismiss_return_alert(),"自動帰還の確認を閉じる")
+	game.position = Vector2i(10,30)
+	_expect(not game.damaged_archive(Vector2i(10,30)).is_empty(),"自動帰還で破損アーカイブも未復元に戻る")
+	game.dismiss_return_alert()
+	_expect(game.restore_archive() and game.compute_pending == 0 and _confirm(game)
+		and game.damaged_archive(Vector2i(10,30)).is_empty(),"費用を再度払い復元し、同じ周期には再取得できない")
 	game.position = Vector2i(51,25)
 	var before := game.total_capacity()
 	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPROXYが加入する")
@@ -1240,6 +1248,77 @@ func _check_weapon_families(config: Dictionary) -> void:
 			var equivalent: Array = by_cost[capacity]
 			_expect(float(equivalent.max())-float(equivalent.min()) <= float(config.campaign.weapon_capacity_basis.damage_per_capacity),
 				"同じ容量の期待性能は容量1段階の幅に収まる: "+str(capacity))
+
+
+# REQ-007-S01
+# REQ-032-S01
+func _check_repeatable_archives(config: Dictionary) -> void:
+	var test_config := _deterministic_config(config)
+	test_config.compute.chest_drop_percent = 100
+	var game := Session.new(test_config,7419)
+	game.developer.free_energy = true
+	var a := Vector2i(3,1)
+	var b := Vector2i(3,3)
+	game._arrive(a,"C",false)
+	var initial := game.loot.duplicate()
+	_expect(initial.size() == 2 and game.compute_pending > 0 and _confirm(game),
+		"初回の同じ位置で報酬数を保ち、演算資源を抽選する")
+	game._arrive(b,"C",false)
+	_expect(game.loot.size() == 1 and _confirm(game),"別のアーカイブも開封できる")
+	game._arrive(a,"C",false)
+	_expect(game.loot.is_empty() and game.compute_pending == 0,"同じ周期では開け直さない")
+	if not _expect(game.return_to_base() and game.emptied_chests.is_empty(),"帰還一度で両方のアーカイブを補充する"):
+		return
+	game._arrive(a,"C",false)
+	_expect(game.loot.size() == 2 and game.compute_pending == 0 and _confirm(game),
+		"補充後はモジュールだけ抽選する")
+	game._arrive(b,"C",false)
+	_expect(game.loot.size() == 1 and game.compute_pending == 0 and _confirm(game),
+		"別のアーカイブも再回収でき、演算資源は再抽選しない")
+	var site_trials := {str(initial):true}
+	var first_compute := game.compute_held
+	var intake_cycle := int(config.compute.intake_cycles)
+	while game.cycles < intake_cycle:
+		if not _expect(game.return_to_base(),"補充のたびに探索周期を進める"):
+			return
+		if game.cycles < intake_cycle:
+			game._arrive(a,"C",false)
+			site_trials[str(game.loot)] = true
+			_expect(game.compute_pending == 0 and _confirm(game),"同じアーカイブから演算資源を再取得しない")
+	_expect(site_trials.size() > 1,"同じアーカイブの内容は初回に固定せず抽選する")
+	_expect(game.compute_intake.invested == first_compute and game.compute_intake.invested < game.compute_intake.goal,
+		"同じアーカイブの回収だけを続けても定期取込に不足する")
+
+
+# REQ-007-S03
+func _check_reward_sampling(config: Dictionary) -> void:
+	var sample := _deterministic_config(config)
+	sample.campaign.reward_sampling.block_1_low_percent = 100
+	sample.campaign.reward_sampling.battle_any_group_percent = 100
+	var game := Session.new(sample,7419)
+	var replay := Session.new(sample,7419)
+	var choices := {}
+	var low_cap := int(sample.campaign.reward_sampling.block_1_low_capacity)
+	var early_ok := true
+	for trial in 2000:
+		game.position = Vector2i(3,1)
+		replay.position = game.position
+		game._open_archive(["cutter"])
+		replay._open_archive(["cutter"])
+		var item: Dictionary = sample.items[game.loot[0]]
+		early_ok = early_ok and game.loot == replay.loot and item.weapon.attribute == "cut" and int(item.cost) <= low_cap
+		choices[game.loot[0]] = true
+	_expect(early_ok and choices.size() > 1,"同シードで再現でき、序盤の低容量枠でも複数の武器を抽選する")
+	game.position = Vector2i(58,8)
+	sample.campaign.blocks[1].normal.module_drops.one_percent = 100
+	choices.clear()
+	for trial in 3000:
+		game.loot.clear()
+		game._roll_module_drops(1)
+		if game.loot.size() == 1:
+			choices[game.loot[0]] = true
+	_expect(choices.size() == sample.items.size() and choices.keys().any(func(key): return int(sample.items[key].cost) > low_cap),
+		"第2ブロックの全分類枠は高容量を含む全モジュールから抽選する")
 
 
 # REQ-058-S03
