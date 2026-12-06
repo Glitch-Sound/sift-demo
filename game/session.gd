@@ -1291,6 +1291,9 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	var scale := float(site.get("enemy_scale",region.get("enemy_scale",1.0)))
 	# 道中の脅威だけを上げ、敵のHPと防御や既存の専用戦の閾値に波及させない。
 	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if site.is_empty() and not is_guard else 0
+	var opening: Dictionary = {}
+	if data.has("campaign") and campaign_stage < 4 and site.is_empty() and not is_guard and region == data.regions[0]:
+		opening = data.campaign.early_progression.get("opening_enemies",{})
 	for index in group.size():
 		var key: String = group[index]
 		var def: Dictionary = data.enemies[key]
@@ -1301,14 +1304,15 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			title = "%s %02d" % [title,index+1]
 		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
 		var values := Combat.enemy_stats(def,primary,scale,data.has("campaign"))
-		var maximum := int(values.hp)
+		var opening_enemy: Dictionary = opening.get(key,{})
+		var maximum := int(opening_enemy.get("hp",values.hp))
 		var attack_attribute: String = def.get("attack_attribute","")
 		if index == 0:
 			attack_attribute = site.get("attack_attribute",attack_attribute)
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":int(values.attack)+attack_bonus,"armor":values.armor,"speed":values.speed,
+			"attack":int(values.attack)+attack_bonus+int(opening_enemy.get("attack_bonus",0)),"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),

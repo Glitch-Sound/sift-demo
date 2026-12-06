@@ -50,6 +50,15 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 			or not _int_between(early.get("legacy_xp_per_win"),1,10000) \
 			or not _int_between(early.get("sweep_gap"),1,int(base.progression.level_cap)-1):
 		return _error(Locale.text("本編序盤の経験値、報酬と区画攻略の到達目安を指定する"))
+	var opening: Variant = early.get("opening_enemies",{})
+	if not opening is Dictionary:
+		return _error(Locale.text("外周区の通常敵の調整は敵種別ごとに指定する"))
+	for key in opening:
+		var row: Variant = opening[key]
+		if not data.enemies.has(key) or not row is Dictionary \
+				or not _int_between(row.get("hp"),1,ENEMY_STAT_INPUT_MAX) \
+				or not _int_between(row.get("attack_bonus"),0,ENEMY_STAT_INPUT_MAX):
+			return _error(Locale.text("外周区の通常敵に有効なHPと攻撃加算を指定する"))
 	var weapon_issue := _compose_weapons(data,config.get("weapon_families"),config.get("weapon_capacity_basis"))
 	if not weapon_issue.is_empty():
 		return _error(weapon_issue)

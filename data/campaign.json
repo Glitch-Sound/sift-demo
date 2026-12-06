@@ -591,7 +591,12 @@
     {"at":[5,84],"name":"侵入排除AI","kind":"optional","intro":"中枢の奥へ入ろうとする者を排除する","stage":0,"group":["patrol","drone"],"enemy_scale":2.14,"reward":["repair_cache"],"min_stage":4,"xp_bonus":24},
     {"at":[23,93],"name":"最終隔離AI","kind":"optional","intro":"中枢深部を外部から切り離す","stage":0,"group":["patrol","warden"],"enemy_scale":2.18,"reward":["capacitor"],"min_stage":4,"xp_bonus":24}
   ],
-  "early_progression": {"xp_before_10":[4,5,6,7,9,13,25,30,36],"legacy_xp_per_win":2,"sweep_gap":3},
+  "early_progression": {
+    "xp_before_10":[4,5,6,7,9,13,25,30,36],
+    "legacy_xp_per_win":2,
+    "sweep_gap":3,
+    "opening_enemies":{"scout":{"hp":29,"attack_bonus":5},"runner":{"hp":31,"attack_bonus":2}}
+  },
   "xp_after_10": [8,8,8,8,9,9,9,9,10,10,10,10,11,11,11,11,12,12,12,12,13,13,13,13,14,14,14,14,15,15,15,15,16,16,16,16,17,17,17,17],
   "rematches": [
     {"name":"居住認証AI・再起動","group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":93,"attack":51,"armor":79,"speed":88,"cyb":38},"xp_bonus":35,"reward":["phase_lance"]},

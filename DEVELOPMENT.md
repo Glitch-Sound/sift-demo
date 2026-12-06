@@ -26,7 +26,9 @@ PowerShell 5.1で配列引数を渡せない場合は、`npx --no-install opensp
 | 本編の配置、育成、モジュール、敵、報酬と進行 | [campaign.json](data/campaign.json) |
 | プレイ中の操作 | [プレイガイドのソース](manual/index.html) |
 
-本編は共通データに `campaign.json` を重ねる。共通データだけの値を本編の値として扱わない。同じ設定版、シード、操作順で再現できる。開始シードを変えるには `godot --path . -- --seed=12345` を使う。
+本編は共通データに `campaign.json` を重ねる。共通データだけの値を本編の値として扱わない。開始地点付近の通常敵は `campaign.json` の `early_progression.opening_enemies` で調整する。
+
+同じ設定版、シード、操作順で再現できる。開始シードを変えるには `godot --path . -- --seed=12345` を使う。
 
 ## 検証
 

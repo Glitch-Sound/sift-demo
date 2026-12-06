@@ -43,6 +43,7 @@ func _run() -> void:
 	_check_developer_energy(config)
 	_check_freight_passage(config)
 	_check_level_and_rematches(_deterministic_config(config))
+	_check_first_encounters(config)
 	_check_regional_pressure(config)
 	_check_reference_xp(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
@@ -765,6 +766,55 @@ func _check_block_sweep(config: Dictionary, block: int) -> void:
 		game.step_battle()
 	_expect(game.summary.get("result") == "win" and game.stats("sift").level == cap-3 and game.stats("sift").xp_next > 0,
 		"専用戦を一通り攻略しても追加育成を残す: %d" % block)
+
+
+# REQ-007-S04
+func _check_first_encounters(config: Dictionary) -> void:
+	var outcomes := []
+	for group: Array in config.regions[0].groups:
+		var wins := 0
+		var single_hits := 0
+		var min_hp := 100
+		var max_hp := 0
+		for seed in range(7419,7479):
+			var game := Session.new(config,seed)
+			game.position = Vector2i(2,1)
+			if not _expect(game.start_battle(group,false),"開始地点付近の通常戦を開始: "+str(group)):
+				return
+			var battle := game.combat
+			var first_hit := true
+			for _step in range(80):
+				if not battle.result.is_empty():
+					break
+				var event := battle.step()
+				if first_hit and event.get("actor","") == game.stats("sift").name and int(event.get("damage",0)) > 0:
+					first_hit = false
+					single_hits += int(event.defeated)
+			wins += int(battle.result == "win")
+			var remaining := int(battle.allies[0].hp)
+			min_hp = mini(min_hp,remaining)
+			max_hp = maxi(max_hp,remaining)
+		_expect(single_hits == 0,"GLITCHの初期装備は開始地点付近の通常敵を一撃で倒さない: "+str(group))
+		_expect(wins == 60 and min_hp >= 12,"満HPから始めた序盤戦では初期編成が勝ち、半分以上のHPが残る: "+str(group))
+		outcomes.append({"group":group,"wins":wins,"one_hit_kills":single_hits,"end_hp":[min_hp,max_hp]})
+	var outside := Session.new(config,7419)
+	outside.position = Vector2i(5,1)
+	outside.start_battle(["scout","runner"],false)
+	for enemy in outside.combat.enemies:
+		var region := outside.region_at(outside.position)
+		var expected := Combat.enemy_stats(config.enemies[enemy.key],{},region.get("enemy_scale",1.0),true)
+		_expect(enemy.max_hp == expected.hp and enemy.attack == expected.attack+int(region.get("enemy_attack_bonus",0)),
+			"隣の制御区では同じ敵でも開始地点付近の補正を適用しない")
+	for mode in ["patrol","guard","released"]:
+		var game := Session.new(config,7419)
+		game.position = Vector2i(2,1)
+		game.campaign_stage = 4 if mode == "released" else 0
+		var key := "patrol" if mode == "patrol" else "scout"
+		var region := game.region_at(game.position)
+		var expected := Combat.enemy_stats(config.enemies[key],{},region.get("enemy_scale",1.0),true)
+		if _expect(game.start_battle([key],false,{},mode == "guard"),"補正対象外の戦闘を開始する: "+mode):
+			_expect(game.combat.enemies[0].max_hp == expected.hp,"外周区用のHP補正を使わない: "+mode)
+	print("外周区の初期戦闘: "+JSON.stringify(outcomes))
 
 
 # REQ-051-S04
