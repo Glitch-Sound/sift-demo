@@ -618,9 +618,9 @@ func gear_count(character: String) -> int:
 			count += 1
 	return count
 
-## 武器の分類ごとの基礎命中率を返す。旧定義は共通の武器値を使う。
+## 装備や図鑑に使う武器の基礎成功率を返す。
 func weapon_rate(item: Dictionary) -> int:
-	return int(data.get("combat_modules",{}).get("weapon_rates",{}).get(item.get("catalog_family",""),data.reliability.weapon))
+	return Modules.weapon_rate(data,item)
 
 ## 行動の表記を返す。攻撃とサポートは個体名と番号を表示する。
 func action_name(action: String, tactical := false) -> String:

@@ -14,6 +14,12 @@ const DEFAULT_STATUSES := {
 	"delay":{"amount":20,"maximum":80,"secondary":10,"secondary_maximum":30},
 }
 
+## 武器の基礎成功率を0〜100で返す。個別値がなければ分類値、旧定義は共通値を使う。
+static func weapon_rate(data: Dictionary, item: Dictionary) -> int:
+	var profile: Dictionary = item.get("weapon",{})
+	var rates: Dictionary = data.get("combat_modules",{}).get("weapon_rates",{})
+	return int(profile.get("rate",rates.get(item.get("catalog_family",""),data.reliability.weapon)))
+
 ## 攻撃属性と対属性からダメージの倍率を返す。未定義の属性は等倍とする。
 static func multiplier(attack: String, defense: String, config: Dictionary) -> float:
 	if not ATTRIBUTES.has(attack) or not ATTRIBUTES.has(defense):

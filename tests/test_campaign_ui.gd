@@ -1043,18 +1043,20 @@ func _check_module_catalog() -> void:
 		var base: Dictionary = game.data.items.cutter
 		_expect(blade.text == "刀" and blade.button_pressed and list.get_child_count() == 11
 			and intro != null and not intro.text.is_empty() and fixed != null
-			and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d · 成功率 %d%%" % [base.weapon.hits,game.data.combat_modules.weapon_rates.blade],
+			and fixed.text == "属性 切断 · 範囲 単体 · 回数 %d" % base.weapon.hits,
 			"分類の説明と共通値の下に同系統だけを並べる")
 		if _expect(cutter != null and locked != null,"名前とパラメータを同じ行に並べる"):
 			var attack := cutter.find_child("CatalogAttack",true,false) as Label
+			var rate := cutter.find_child("CatalogSuccess",true,false) as Label
 			var effect := cutter.find_child("CatalogEffect",true,false) as Label
 			var cost := cutter.find_child("CatalogCost",true,false) as Label
 			var note := cutter.find_child("CatalogModuleNote",true,false) as Label
-			_expect(attack != null and attack.text == "%+d" % base.value and effect.text == "なし" and cost.text == str(base.cost)
+			_expect(attack != null and attack.text == "%+d" % base.value and rate != null
+				and rate.text == "%d%%" % game.data.combat_modules.weapon_rates.blade and effect.text == "なし" and cost.text == str(base.cost)
 				and note != null and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
 				"個体の合成値は使わず、固有の補足は小さく分けて表示する")
 			_expect(not locked.get_meta("collected") and locked.find_child("CatalogAttack",true,false) == null
-				and locked.find_child("CatalogModuleNote",true,false) == null,"未取得は個別の値と補足を出さない")
+				and locked.find_child("CatalogSuccess",true,false) == null and locked.find_child("CatalogModuleNote",true,false) == null,"未取得は個別の値と補足を出さない")
 		await _capture("module-catalog")
 		drive.pressed.emit()
 		await _frames()
@@ -1077,8 +1079,8 @@ func _check_module_catalog() -> void:
 	var shown := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
 	if _expect(shown != null and shown.get_child_count() == 11,"全件表示で10点の武器を並べる"):
 		var profile := screen.find_child("ModuleFamilyProfile",true,false) as Label
-		_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1 · 成功率 %d%%" % game.data.combat_modules.weapon_rates.wide_node,
-			"属性と範囲、回数、成功率をまとめ、射程は表示しない")
+		_expect(profile.text == "属性 電脳 · 範囲 横一列 · 回数 1",
+			"属性と範囲、回数だけを共通情報に出し、射程は表示しない")
 		var more := shown.get_node("CollectionItem_wide_node_9") as VBoxContainer
 		var last := shown.get_node("CollectionItem_wide_node_10") as VBoxContainer
 		var left := more.find_child("CatalogAttack",true,false) as Label
@@ -1086,6 +1088,16 @@ func _check_module_catalog() -> void:
 		_expect(more.get_meta("collected") and last.get_meta("collected") and left.text == "%+d" % game.data.items.wide_node_9.value
 			and is_equal_approx(left.global_position.x,right.global_position.x)
 			and not is_equal_approx(left.global_position.y,right.global_position.y),"取得済みと全件表示の行では攻撃の列を揃える")
+		var success_a := more.find_child("CatalogSuccess",true,false) as Label
+		var success_b := last.find_child("CatalogSuccess",true,false) as Label
+		var effect := more.find_child("CatalogEffect",true,false) as Label
+		_expect(success_a != null and success_b != null
+			and success_a.text == "%d%%" % game.data.items.wide_node_9.weapon.rate
+			and success_b.text == "%d%%" % game.data.items.wide_node_10.weapon.rate
+			and success_a.text != success_b.text
+			and left.position.x < success_a.position.x and success_a.position.x < effect.position.x
+			and is_equal_approx(success_a.global_position.x,success_b.global_position.x),
+			"個別の成功率を攻撃と効果の間に揃えて表示する")
 		(screen.find_child("ModuleCategory_scattergun",true,false) as Button).pressed.emit()
 		await _frames()
 		_expect(profile.text.begins_with("属性 貫通 · 範囲 横一列"),"投射器の属性は貫通と表示する")

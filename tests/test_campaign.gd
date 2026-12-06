@@ -24,6 +24,7 @@ func _run() -> void:
 	var campaign: Dictionary = config.campaign
 	_check_weapon_families(config)
 	_check_weapon_scope_and_fusion(config)
+	_check_weapon_success(config)
 	_check_unit_passives(config)
 	_check_log_locations(config)
 	_check_read_log(config)
@@ -1198,8 +1199,8 @@ func _check_weapon_families(config: Dictionary) -> void:
 	_expect(families.size() == 16 and weapons.size() == 160,"4属性16分類の武器を10点ずつ定義する")
 	var by_cost := {}
 	var accuracy: Array = []
+	var same_cost_choices := {}
 	for key: String in families:
-		accuracy.append(int(config.combat_modules.weapon_rates[key]))
 		var definition: Dictionary = families[key]
 		var variants := weapons.filter(func(item): return item.catalog_family == key)
 		_expect(variants.size() == 10 and variants.all(func(item):
@@ -1211,18 +1212,25 @@ func _check_weapon_families(config: Dictionary) -> void:
 		for effect: String in ["","burn","shock","virus","delay"]:
 			var pair := variants.filter(func(item): return item.effect == effect)
 			if _expect(pair.size() == 2,"各分類で同じ効果の武器を2点にする: "+key+" "+effect):
-				_expect(absi(int(pair[0].value)-int(pair[1].value)) >= 5
-					and (int(pair[0].value)-int(pair[1].value))*(int(pair[0].cost)-int(pair[1].cost)) > 0,
-					"同じ効果の武器で威力と容量に差がある: "+key+" "+effect)
+				_expect(absi(int(pair[0].value)-int(pair[1].value)) >= 2
+					and (int(pair[0].value)-int(pair[1].value))*(int(pair[0].cost)-int(pair[1].cost)) >= 0,
+					"同じ効果でも威力に差があり、強い一撃の武器が安くはならない: "+key+" "+effect)
+				var rate_a := int(pair[0].weapon.get("rate",config.combat_modules.weapon_rates[key]))
+				var rate_b := int(pair[1].weapon.get("rate",config.combat_modules.weapon_rates[key]))
+				if pair[0].cost == pair[1].cost and absi(rate_a-rate_b) >= 12 and (rate_a-rate_b)*(int(pair[0].value)-int(pair[1].value)) < 0:
+					same_cost_choices[definition.attribute] = true
 		for item: Dictionary in variants:
 			var on_hit := maxf(0.0,float(item.value)+float(rates.attack_margin))*float(definition.hits)
-			var likelihood := float(config.combat_modules.weapon_rates[key])/100.0
+			var rate := int(item.weapon.get("rate",config.combat_modules.weapon_rates[key]))
+			accuracy.append(rate)
+			var likelihood := float(rate)/100.0
 			var targets := 1.0 if definition.pattern.is_empty() else float(rates.strip_targets)
 			var expected := on_hit*likelihood*targets
 			var effect_cost := 0 if String(item.effect).is_empty() else int(rates.effect)
 			var capacity := int(rates.base)+ceili(expected/float(rates.damage_per_capacity))+effect_cost
-			_expect(int(item.cost) == capacity,"分類の命中率と見込み対象数を含めた基礎容量: "+String(item.name))
+			_expect(int(item.cost) == capacity,"個別の成功率と見込み対象数を含めた基礎容量: "+String(item.name))
 			by_cost.get_or_add(capacity,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
+	_expect(same_cost_choices.size() == 4,"4属性それぞれに同コスト同効果で成功率と威力を選べる組がある")
 	if not accuracy.is_empty():
 		_expect(int(accuracy.max())-int(accuracy.min()) >= 20,"安定型と低命中型の基礎命中率を20ポイント以上離す")
 	if not by_cost.is_empty():
@@ -1266,7 +1274,7 @@ func _check_weapon_scope_and_fusion(config: Dictionary) -> void:
 		var after := game.module_values(parent)
 		if count == 2:
 			_expect(after.effect in config.weapon_families.blade.fusion_effects and after.value == before.value
-				and after.cost == before.cost,"効果なし武器の+3は攻撃と容量を変えず効果を付与する")
+				and after.cost == before.cost and game.weapon_rate(after) == game.weapon_rate(before),"効果なし武器の+3は攻撃と容量を変えず効果を付与する")
 		else:
 			_expect(after.effect == "" and after.value > before.value,"+1と+2では通常の強化のみ")
 	var with_effect := game.module_instance(game.grant("precision_edge"))
@@ -1275,3 +1283,41 @@ func _check_weapon_scope_and_fusion(config: Dictionary) -> void:
 	var defense := game.module_instance(game.grant("mesh"))
 	defense["fusion_count"] = 2
 	_expect(game.fusion_effect_options(defense).is_empty(),"防具に武器の効果は付与しない")
+
+
+# REQ-061-S05
+func _check_weapon_success(config: Dictionary) -> void:
+	var game := Session.new(config,7419)
+	for key: String in ["cutter","precision_edge","scatter","coil","phase_lance"]:
+		var item: Dictionary = config.items[key]
+		_expect(not item.weapon.has("rate") and game.weapon_rate(item) == int(config.combat_modules.weapon_rates[item.catalog_family]),
+			"個別成功率がない既存武器には分類値を使う: "+key)
+	var ids := [game.grant("blade_3"),game.grant("blade_8")]
+	var profiles := []
+	for id: int in ids:
+		var instance := game.module_instance(id)
+		instance.owner = "sift"
+		instance["fusion_gains"] = {"value":1}
+		instance["fusion_count"] = 1
+		var profile: Dictionary = game.stats("sift").weapon_profiles["gear:"+str(id)]
+		var expected := int(config.items[instance.key].weapon.get("rate",-1))
+		_expect(expected >= 0 and profile.rate == expected,"装備と合成後も個別の基礎成功率を使う")
+		profiles.append(profile)
+	_expect(profiles[0].rate > profiles[1].rate,"同分類の武器の実戦成功率が異なる")
+	var differing := false
+	for seed in range(100,132):
+		var results := []
+		for profile: Dictionary in profiles:
+			var attack := _passive_actor("attacker")
+			attack.weapon_profiles = {"gear:1":profile}
+			var target := _passive_actor("target",[],1)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = seed
+			var fight := Combat.new(config,[attack],[target],10,{},rng)
+			var event := fight.step()
+			_expect(event.get("success_percent") == profile.rate,"戦闘判定が個別武器の成功率を使う")
+			results.append(not event.failed)
+		if results == [true,false]:
+			differing = true
+			break
+	_expect(differing,"同じ乱数でも安定型は当たり低成功率型は失敗する場合がある")

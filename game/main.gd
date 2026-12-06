@@ -1092,7 +1092,7 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	var base: Dictionary = game.data.items[entries[0].key]
 	var weapon: bool = base.has("weapon")
 	profile.visible = shared_weapon
-	profile.text = "%s · 成功率 %d%%" % [_module_fixed_note(base),game.weapon_rate(base)] if shared_weapon else ""
+	profile.text = _module_fixed_note(base) if shared_weapon else ""
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
@@ -1101,8 +1101,9 @@ func _show_module_family(family: String, entries: Array, title: Label, intro: La
 	header.name = "ModuleComparisonColumns"
 	_module_name_cell(header,"モジュール",MUTED,true)
 	if weapon:
-		_module_comparison_cell(header,"CatalogAttackHeading","攻撃",90,MUTED,true)
-	_module_comparison_cell(header,"CatalogEffectHeading","効果",126 if weapon else 255,MUTED,true)
+		_module_comparison_cell(header,"CatalogAttackHeading","攻撃",76,MUTED,true)
+		_module_comparison_cell(header,"CatalogSuccessHeading","成功率",95,MUTED,true)
+	_module_comparison_cell(header,"CatalogEffectHeading","効果",116 if weapon else 255,MUTED,true)
 	_module_comparison_cell(header,"CatalogCostHeading","コスト",98,MUTED,true)
 	for row: Dictionary in entries:
 		_module_comparison_entry(list,row,weapon,shared_weapon)
@@ -1127,9 +1128,10 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, shar
 		caption.name = "CatalogModuleNote"
 		_fit_orientation_control(caption,16,23,13,18)
 	if weapon:
-		_module_comparison_cell(line,"CatalogAttack","%+d" % int(item.value),90,TEXT)
+		_module_comparison_cell(line,"CatalogAttack","%+d" % int(item.value),76,TEXT)
+		_module_comparison_cell(line,"CatalogSuccess","%d%%" % game.weapon_rate(item),95,TEXT)
 	var effect := _weapon_effect_value(item) if weapon else _effect_note(item,"",true)
-	_module_comparison_cell(line,"CatalogEffect",effect,126 if weapon else 255,TEXT)
+	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon else 255,TEXT)
 	_module_comparison_cell(line,"CatalogCost",str(item.cost),98,TEXT)
 
 func _module_name_cell(row: Control, title: String, color: Color, heading := false) -> VBoxContainer:

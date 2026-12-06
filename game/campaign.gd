@@ -670,21 +670,25 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			var variant: Variant = entry.variants[index]
 			if not variant is Dictionary or not variant.get("key") is String or String(variant.key).is_empty() \
 					or registered.has(variant.key) or not _int_between(variant.get("attack"),1,99) \
+					or (variant.has("rate") and not _int_between(variant.rate,0,100)) \
 					or (variant.get("effect") != "" and not Modules.EFFECTS.has(variant.get("effect"))):
 				return "分類ごとに10点の武器の名称、攻撃と効果を指定する: " + key
 			if data.items.has(variant.key) and not data.items[variant.key].has("weapon"):
 				return "既存の武器以外と名前が重複: " + String(variant.key)
 			registered[variant.key] = true
 			by_effect[variant.effect] = int(by_effect.get(variant.effect,0))+1
+			var item := {"name":"%s#%d" % [entry.label,index+1],"catalog_family":key,"kind":"gear","stat":"power",
+				"variant_index":index+1,"value":int(variant.attack),"effect":variant.effect,
+				"weapon":{"attribute":entry.attribute,"pattern":entry.pattern,"hits":int(entry.hits)}}
+			if variant.has("rate"):
+				item.weapon.rate = int(variant.rate)
 			# 等倍、基準のATKとDEFの差で、使用者の行動1回あたりを比較する。
 			var per_hit := maxf(0.0,float(variant.attack)+float(capacity.attack_margin))
 			var target_count := 1.0 if String(entry.pattern).is_empty() else float(capacity.strip_targets)
-			var damage := per_hit*int(entry.hits)*(float(entry.rate)/100.0)*target_count
+			var damage := per_hit*int(entry.hits)*(float(Modules.weapon_rate(data,item))/100.0)*target_count
 			var cost := int(capacity.base)+ceili(damage/float(capacity.damage_per_capacity))
-			cost += int(capacity.effect) if not String(variant.effect).is_empty() else 0
-			data.items[variant.key] = {"name":"%s#%d" % [entry.label,index+1],"catalog_family":key,"kind":"gear","stat":"power",
-				"variant_index":index+1,"cost":cost,"value":int(variant.attack),"effect":variant.effect,
-				"weapon":{"attribute":entry.attribute,"pattern":entry.pattern,"hits":int(entry.hits)}}
+			item.cost = cost + (int(capacity.effect) if not String(variant.effect).is_empty() else 0)
+			data.items[variant.key] = item
 		for effect in [""]+Modules.EFFECTS.keys():
 			if by_effect.get(effect,0) != 2:
 				return "各武器分類は効果なしと4効果を2点ずつにする: " + key
