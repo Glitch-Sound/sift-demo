@@ -146,7 +146,8 @@ func _check_protocol_options() -> void:
 	category.pressed.emit()
 	await _frames()
 	var scroll := screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
-	_expect(scroll.get_child(0).get_child_count() == 3,"開始時の分類には取得済みの条件だけを含める")
+	var initial_groups := scroll.get_child(0).get_children().map(func(item: Button): return item.get_meta("picker_value"))
+	_expect(initial_groups == ["enemy_placement","ally_target","ally_parameters"],"開始時は取得済みの敵の分類、味方の分類の順に表示する")
 	(screen.find_child("CloseProtocolPicker",true,false) as Button).pressed.emit()
 	target.pressed.emit()
 	await _frames()
@@ -174,6 +175,9 @@ func _check_protocol_options() -> void:
 	(preview.find_child("TargetCategory_0",true,false) as Button).pressed.emit()
 	await _frames()
 	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	var all_groups := scroll.get_child(0).get_children().map(func(item: Button): return item.get_meta("picker_value"))
+	_expect(all_groups == ["enemy_placement","enemy_target","enemy_parameters","enemy_traits","enemy_states",
+		"ally_target","ally_parameters","ally_traits","ally_states"],"全件表示でも敵の分類を先にまとめ、続けて味方の分類を表示する")
 	for option: Button in scroll.get_child(0).get_children():
 		if option.get_meta("picker_value") == "enemy_parameters":
 			option.pressed.emit()

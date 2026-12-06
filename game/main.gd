@@ -3063,8 +3063,7 @@ func _protocol_row(parent: Control, index: int, line: Dictionary, count: int, ac
 	var row := _row(parent,6)
 	_label(row,"%02d" % (index+1),14,ACCENT)
 	var current_key := Targets.key_for(line.target)
-	var targets := Targets.START + Targets.definitions().keys().filter(func(key):
-		return key not in Targets.START and game.protocol_target_visible(key))
+	var targets := Targets.definitions().keys().filter(game.protocol_target_visible)
 	var groups := {}
 	var group_names := {}
 	var labels := {}
