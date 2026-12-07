@@ -2511,14 +2511,20 @@ func _check_loadout_capacity_bar(selected: String) -> void:
 		and (storage.get_theme_stylebox("fill") as StyleBoxFlat).bg_color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].storage,
 		"持ち物の予備枠を使用数 / 上限で示す")
 	var component := reading.find_child("LoadoutUsage_components",true,false) as Control
+	_expect(component != null and storage != null
+		and component.get_global_rect().end.x < storage.global_position.x
+		and is_equal_approx(component.get_global_rect().get_center().y,storage.get_global_rect().get_center().y),
+		"コンポーネントとストレージを同じ高さで1行に並べる")
 	var stat := reading.find_child("LoadoutUsageSegment_stat",true,false) as ColorRect
 	var gear := reading.find_child("LoadoutUsageSegment_gear",true,false) as ColorRect
 	var total := int(amounts.stat) + int(amounts.gear)
 	var limit := int(budgets.components)
-	_expect(_label("LoadoutUsageNumbers_components") == "%d / %d" % [total,limit]
-		and _label("LoadoutUsageBreakdown_stat") == "ステータス %d" % int(amounts.stat)
-		and _label("LoadoutUsageBreakdown_gear") == "ギア %d" % int(amounts.gear),
-		"コンポーネントの使用量と上限およびステータスとギアの内訳を示す")
+	_expect(_label("LoadoutUsageNumbers_components") == " / %d" % limit
+		and _label("LoadoutUsageBreakdown_stat") == str(int(amounts.stat))
+		and _label("LoadoutUsageBreakdown_gear") == str(int(amounts.gear))
+		and component != null and component.tooltip_text.contains("ステータス %d" % int(amounts.stat))
+		and component.tooltip_text.contains("ギア %d" % int(amounts.gear)),
+		"内訳を色付きの数字で併記し、正式な名前はバーのヒントに残す")
 	_expect(component != null and stat != null and gear != null
 		and stat.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].stat
 		and gear.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].gear
