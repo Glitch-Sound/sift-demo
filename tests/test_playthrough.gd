@@ -3055,16 +3055,16 @@ func _check_attack_cue(index: int) -> void:
 	var team := "enemy" if index == 1 else "ally"
 	_expect(event.team == team and event.kind == "attack","味方、敵、味方の順に攻撃する")
 	var cue := rows.get_child(-1).get_node("BattleEventMarker") as ColorRect
-	var expected := Color("#ff9b91") if team == "enemy" else Color("#a5a5a5")
-	_expect(cue.color == expected,"最新攻撃の罫線は敵攻撃だけ赤で、その他は共通のグレー")
+	var expected := Color("#d9dfe4") if team == "enemy" else Color("#a5a5a5")
+	_expect(cue.color == expected,"最新攻撃の罫線は敵が白系、味方が共通のグレー")
 	if team == "enemy":
 		var hp := screen.find_child("FighterHp_enemy_0",true,false) as Label
 		var ink := hp.get_theme_color("font_color")
 		var lightest := maxf(ink.r,maxf(ink.g,ink.b))
 		var darkest := minf(ink.r,minf(ink.g,ink.b))
 		_expect(darkest >= 0.8 and lightest - darkest <= 0.06
-			and ink == _crest_ink("EnemyCrest_0") and ink == _crest_ink("FormationCrest_enemy_0"),
-			"敵の HP と紋を白系で揃え、攻撃の警告色とは区別する")
+			and ink == cue.color and ink == _crest_ink("EnemyCrest_0") and ink == _crest_ink("FormationCrest_enemy_0"),
+			"敵の HP と紋と罫線を同じ白系で揃える")
 
 func _legend_uses_svg(kind: String, asset: String) -> bool:
 	var badge := screen.find_child("Legend_" + kind,true,false) as Control

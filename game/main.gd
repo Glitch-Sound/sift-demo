@@ -158,6 +158,7 @@ const OVERLAY_VERTICAL_INSET := 56.0
 const MIN_WINDOW_SIZE := Vector2i(800,540)
 const TILE_GAP := 2
 const MAP_ZOOM_STEP := 1.15
+const MAP_ZOOM_SENSITIVITY := 0.5
 const MAP_ZOOM_MIN := 0.25
 const MAP_COMPACT_BELOW := 0.60
 const MAP_CACHE_PADDING := Vector2i(4,4)
@@ -1818,6 +1819,9 @@ func _recenter_map() -> void:
 	_map_camera = Vector2(game.position)
 	_place_map()
 
+func _zoom_map_input(factor: float) -> void:
+	_zoom_map(pow(factor,MAP_ZOOM_SENSITIVITY))
+
 func _zoom_map(factor: float) -> void:
 	# 操作時は現在の実表示倍率を起点にし、上限に達しても逆向きですぐ戻せる。
 	_map_zoom = clampf(_map_grid.scale.x*factor,MAP_ZOOM_MIN,_map_zoom_limit())
@@ -1844,7 +1848,7 @@ func _handle_map_input(event: InputEvent) -> bool:
 	var area := _map_area.get_global_rect()
 	if event is InputEventMouseButton:
 		if area.has_point(event.position) and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			_zoom_map(MAP_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/MAP_ZOOM_STEP)
+			_zoom_map_input(MAP_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/MAP_ZOOM_STEP)
 			return true
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and _map_accepts_pointer(event.position):
@@ -1866,7 +1870,7 @@ func _handle_map_input(event: InputEvent) -> bool:
 		return true
 	elif event is InputEventMagnifyGesture and area.has_point(event.position):
 		if _map_touches.is_empty() and event.factor > 0.0:
-			_zoom_map(event.factor)
+			_zoom_map_input(event.factor)
 		return true
 	elif event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
@@ -1893,7 +1897,7 @@ func _handle_map_input(event: InputEvent) -> bool:
 		_map_touches[event.index] = event.position
 		var span := _map_pinch_span()
 		if previous_span > 1.0 and span > 1.0:
-			_zoom_map(span/previous_span)
+			_zoom_map_input(span/previous_span)
 		elif not _map_touch_multi and (_map_touch_dragging or event.position.distance_to(_map_touch_start) > MAP_TAP_SLOP):
 			_pan_map(event.position-(previous_point if _map_touch_dragging else _map_touch_start))
 			_map_touch_dragging = true
@@ -3736,12 +3740,13 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var hp := _row(line,3)
 		var color := _identity_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY)
-		var health := _label(hp,"HP",BATTLE_INFO_FONT,color)
+		var hp_ink := ACCENT if allied and actor.key == "sift" else color
+		var health := _label(hp,"HP",BATTLE_INFO_FONT,hp_ink)
 		health.name = "FighterHp_" + suffix
 		health.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for value_key in ["Current","Divider","Max"]:
 			var number := "/" if value_key == "Divider" else str(actor.hp if value_key == "Current" else actor.max_hp)
-			var value := _label(hp,number,BATTLE_INFO_FONT,color)
+			var value := _label(hp,number,BATTLE_INFO_FONT,hp_ink)
 			value.name = "FighterHp%s_%s" % [value_key,suffix]
 			value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			if value_key != "Divider":
@@ -3825,8 +3830,7 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 		extra = mark if extra.is_empty() else extra + " · " + mark
 	if event.has("passive_names"):
 		extra = " · ".join([extra,DemoLocale.text("・").join(event.passive_names)].filter(func(value): return not value.is_empty()))
-	var is_enemy_attack: bool = event.team == "enemy" and event.kind == "attack"
-	var color := (RED if is_enemy_attack else ACCENT) if latest else Color.TRANSPARENT
+	var color := (ENEMY_WHITE if event.team == "enemy" else ACCENT) if latest else Color.TRANSPARENT
 	var body := _battle_log_row(parent,color,event)
 	var columns := _row(body,LOG_COLUMN_GAP)
 	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
