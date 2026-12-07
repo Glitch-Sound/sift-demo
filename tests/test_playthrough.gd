@@ -2487,26 +2487,45 @@ func _check_part_columns() -> void:
 
 
 # REQ-018-S04
-func _check_loadout_capacity_bar(category: String) -> void:
+func _check_loadout_capacity_bar(selected: String) -> void:
 	var budgets: Dictionary = screen.game.capacity_budget()
 	var amounts: Dictionary = screen.game.capacity_breakdown()
 	var parts := screen.find_child("PartsTab",true,false) as Button
 	var tactical := screen.find_child("LinesTab",true,false) as Button
 	var reading := screen.find_child("LoadoutUsage",true,false) as Control
-	if not _expect(parts != null and tactical != null and reading != null, "編成の切替と同じ行に容量のバーを置く"):
+	if not _expect(parts != null and tactical != null and reading != null, "編成の切替行に容量を表示する"):
 		return
 	_expect(parts.get_parent() == reading.get_parent() and tactical.get_parent() == reading.get_parent()
-		and is_equal_approx(reading.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x),
-		"容量バーを切替と同じ行の右端に揃える")
-	_check_loadout_switch_colors(parts,tactical,category == "storage")
-	var used: int = screen.game.reserve_count() if category == "storage" else int(amounts.slots)+int(amounts.triggers)
-	var limit: int = screen.game.reserve_limit() if category == "storage" else int(budgets.tactical)
-	var bar := reading.get_node_or_null("LoadoutUsage_" + category) as ProgressBar
-	var numbers := reading.get_node_or_null("LoadoutUsageNumbers") as Label
-	_expect(reading.get_child_count() == 2 and bar != null and numbers != null
-		and bar.value == used and bar.max_value == maxi(1,limit) and not bar.show_percentage
-		and numbers.text == "%d / %d" % [used,limit] and numbers.global_position.x >= bar.get_global_rect().end.x,
-		"選択中だけのバーに使用量と上限を示し、タイトルなしで数値を右に置く: " + category)
+		and is_equal_approx(reading.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x)
+		and tactical.get_global_rect().end.x <= reading.global_position.x,
+		"切替ボタンと重ならず、容量表示を右端に揃える")
+	_check_loadout_switch_colors(parts,tactical,selected == "storage")
+	_expect(screen.find_child("LoadoutUsage_tactical",true,false) == null
+		and _label("LoadoutUsageLabel_components") == "コンポーネント"
+		and _label("LoadoutUsageLabel_storage") == "ストレージ","切替先にかかわらず名前付きの2本を表示する")
+	var storage := reading.find_child("LoadoutUsage_storage",true,false) as ProgressBar
+	var storage_used: int = screen.game.reserve_count()
+	var storage_limit: int = screen.game.reserve_limit()
+	_expect(storage != null and storage.value == storage_used and storage.max_value == maxi(1,storage_limit)
+		and _label("LoadoutUsageNumbers_storage") == "%d / %d" % [storage_used,storage_limit]
+		and (storage.get_theme_stylebox("fill") as StyleBoxFlat).bg_color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].storage,
+		"持ち物の予備枠を使用数 / 上限で示す")
+	var component := reading.find_child("LoadoutUsage_components",true,false) as Control
+	var stat := reading.find_child("LoadoutUsageSegment_stat",true,false) as ColorRect
+	var gear := reading.find_child("LoadoutUsageSegment_gear",true,false) as ColorRect
+	var total := int(amounts.stat) + int(amounts.gear)
+	var limit := int(budgets.components)
+	_expect(_label("LoadoutUsageNumbers_components") == "%d / %d" % [total,limit]
+		and _label("LoadoutUsageBreakdown_stat") == "ステータス %d" % int(amounts.stat)
+		and _label("LoadoutUsageBreakdown_gear") == "ギア %d" % int(amounts.gear),
+		"コンポーネントの使用量と上限およびステータスとギアの内訳を示す")
+	_expect(component != null and stat != null and gear != null
+		and stat.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].stat
+		and gear.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].gear
+		and stat.anchor_left == 0.0 and is_equal_approx(stat.anchor_right,float(amounts.stat)/maxi(1,limit))
+		and is_equal_approx(gear.anchor_left,stat.anchor_right)
+		and is_equal_approx(gear.anchor_right,float(total)/maxi(1,limit)),
+		"ステータスとギアの色を分け、配分済み上限に対する長さを積み上げる")
 
 
 # REQ-036-S01

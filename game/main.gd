@@ -2888,7 +2888,7 @@ func _loadout() -> void:
 	var tabs := _row(middle,8)
 	_loadout_tab(tabs,"モジュール","parts","PartsTab")
 	_loadout_tab(tabs,"タクティカル","lines","LinesTab")
-	_loadout_usage_bar(tabs)
+	_loadout_usage_bars(tabs)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
@@ -2905,28 +2905,77 @@ func _loadout_tab(parent: Control, title: String, tab: String, identifier: Strin
 		style.bg_color = style.bg_color.lightened(0.105)
 		button.add_theme_stylebox_override(state,style)
 
-func _loadout_usage_bar(toolbar: HBoxContainer) -> void:
+func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(spacer)
-	var reading := _row(toolbar,10)
+	var reading := GridContainer.new()
 	reading.name = "LoadoutUsage"
+	reading.columns = 3
 	reading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var is_storage := _tab == "parts"
-	var category := "storage" if is_storage else "tactical"
-	var limit := game.reserve_limit() if is_storage else int(game.capacity_budget().tactical)
-	var used := game.reserve_count() if is_storage else Capacity.category_total(game.capacity_breakdown(),"tactical")
-	var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][category]
-	var bar := _meter(reading,used,maxi(1,limit),color,6)
-	bar.name = "LoadoutUsage_" + category
-	bar.custom_minimum_size.x = 134
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.mouse_filter = Control.MOUSE_FILTER_PASS
-	bar.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
-	bar.accessibility_name = "%s: %s" % [DemoLocale.text(Capacity.LABELS[category]),bar.tooltip_text]
-	var numbers := _label(reading,"%d / %d" % [used,limit],13,TEXT)
-	numbers.name = "LoadoutUsageNumbers"
+	reading.add_theme_constant_override("h_separation",12)
+	reading.add_theme_constant_override("v_separation",4)
+	toolbar.add_child(reading)
+	var amounts := game.capacity_breakdown()
+	var component_used := int(amounts.stat) + int(amounts.gear)
+	var component_limit := int(game.capacity_budget().components)
+	_loadout_usage_label(reading,"components")
+	var component := Panel.new()
+	component.name = "LoadoutUsage_components"
+	component.custom_minimum_size = Vector2(136,7)
+	component.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	component.mouse_filter = Control.MOUSE_FILTER_PASS
+	component.add_theme_stylebox_override("panel",_style(INK,EDGE,2))
+	reading.add_child(component)
+	_loadout_usage_numbers(reading,component,"components",component_used,component_limit)
+	reading.add_child(Control.new())
+	var breakdown := _row(reading,12)
+	var offset := 0
+	for key: String in Capacity.ELEMENTS.components:
+		var amount := int(amounts[key])
+		_loadout_component_segment(component,key,offset,amount,component_limit)
+		var caption := _label(breakdown,"%s %d" % [DemoLocale.text(Capacity.LABELS[key]),amount],12,CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key])
+		caption.name = "LoadoutUsageBreakdown_" + key
+		_fit_orientation_control(caption,15,23,12,18)
+		offset += amount
+	reading.add_child(Control.new())
+	var reserve_used := game.reserve_count()
+	var reserve_limit := game.reserve_limit()
+	_loadout_usage_label(reading,"storage")
+	var storage := _meter(reading,reserve_used,maxi(1,reserve_limit),CapacityRing.PALETTES[CapacityRing.Layer.OUTER].storage,7)
+	storage.name = "LoadoutUsage_storage"
+	storage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	storage.mouse_filter = Control.MOUSE_FILTER_PASS
+	_loadout_usage_numbers(reading,storage,"storage",reserve_used,reserve_limit)
+
+func _loadout_usage_label(parent: Control, category: String) -> void:
+	var caption := _label(parent,DemoLocale.text(Capacity.LABELS[category]),13,MUTED)
+	caption.name = "LoadoutUsageLabel_" + category
+	_fit_orientation_control(caption,16,26,13,20)
+
+func _loadout_usage_numbers(parent: Control, meter: Control, category: String, used: int, limit: int) -> void:
+	meter.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
+	meter.accessibility_name = "%s: %s" % [DemoLocale.text(Capacity.LABELS[category]),meter.tooltip_text]
+	var numbers := _label(parent,"%d / %d" % [used,limit],13,TEXT)
+	numbers.name = "LoadoutUsageNumbers_" + category
+	numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_fit_orientation_control(numbers,16,26,13,20)
+
+func _loadout_component_segment(meter: Control, key: String, offset: int, amount: int, limit: int) -> void:
+	var segment := ColorRect.new()
+	segment.name = "LoadoutUsageSegment_" + key
+	segment.color = CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key]
+	segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter.add_child(segment)
+	segment.anchor_left = clampf(float(offset)/maxi(1,limit),0.0,1.0)
+	segment.anchor_right = clampf(float(offset+amount)/maxi(1,limit),0.0,1.0)
+	segment.anchor_bottom = 1.0
+	segment.offset_left = 0.0
+	segment.offset_right = 0.0
+	segment.offset_top = 1.0
+	segment.offset_bottom = -1.0
+
 
 func _open_unit_formation() -> void:
 
