@@ -22,6 +22,7 @@ const Crest := preload("res://game/crest.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
+const Collections := preload("res://game/collection_catalog.gd")
 enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
 
 const WEB_FONT := preload("res://assets/fonts/JapaneseFallback.tres")
@@ -128,7 +129,7 @@ const UNIT_STAT_AXES := [
 	["SPD","speed",Color("#4f77a1")],
 	["CYB","cyb",Color("#9a8146")],
 ]
-const PART_COLUMN_GAP := 6
+const PART_COLUMN_GAP := 9
 const PART_ACTION_WIDTH := 68.0
 const PART_FUSION_WIDTH := 52.0
 const LOG_COLUMN_GAP := 16
@@ -274,6 +275,7 @@ var _manual_opener: Callable = _launch_manual
 var _metrics := preload("res://game/demo_metrics.gd").new()
 var _metrics_enabled := true
 var _editor_scroll := 0
+var _parts_family := ""
 var _protocol_picker: Control
 var _protocol_picker_scroll: ScrollContainer
 var _protocol_picker_rows: VBoxContainer
@@ -431,6 +433,7 @@ func _start(restored: Session = null) -> void:
 	_draft_budget.clear()
 	_drag_budget.clear()
 	_editor_scroll = 0
+	_parts_family = ""
 	if _startup_error.is_empty():
 		var config: Dictionary = loaded.data
 		var chosen_seed := int(config.seed)
@@ -2662,7 +2665,7 @@ func _loadout() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
 	var tabs := _row(middle,8)
-	_button(tabs,DemoLocale.text("モジュールと採用"),func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
+	_button(tabs,DemoLocale.text("モジュール"),func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
 	_button(tabs,DemoLocale.text("タクティカル"),func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
@@ -2905,17 +2908,17 @@ func _editor_character(parent: Control) -> void:
 	for skill_tier in ["level_passives","capstones"]:
 		for passive: Dictionary in campaign.get(skill_tier,{}).values():
 			name_width = maxf(name_width,_skill_bold_font().get_string_size(DemoLocale.text(passive.name),HORIZONTAL_ALIGNMENT_LEFT,-1,SKILL_FONT_SIZE).x)
-	for tier in [["Lv.20","level_passives",game.level_passive(_member)],[DemoLocale.text("隠し区画"),"capstones",game.capstone(_member)]]:
-		var passive: Dictionary = campaign.get(tier[1],{}).get(_member,{})
+	for tier in [["level_passives",game.level_passive(_member)],["capstones",game.capstone(_member)]]:
+		var passive: Dictionary = campaign.get(tier[0],{}).get(_member,{})
 		if not passive.is_empty():
 			var skill_row := _row(body,10)
-			var condition := _label(skill_row,tier[0],14,MUTED)
-			condition.custom_minimum_size.x = 66
-			var skill_name := _label(skill_row,passive.name,SKILL_FONT_SIZE,TEXT if not tier[2].is_empty() else MUTED)
+			var unlocked: bool = not tier[1].is_empty()
+			var unavailable := Color("#727981")
+			var skill_name := _label(skill_row,passive.name,SKILL_FONT_SIZE,TEXT if unlocked else unavailable)
 			skill_name.custom_minimum_size.x = ceilf(name_width)
 			skill_name.name = "LoadoutSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
-			_wrap(skill_row,passive.detail,14,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_wrap(skill_row,passive.detail,14,MUTED if unlocked else unavailable).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if _member == game.data.get("campaign",{}).get("analysis",{}).get("unit",""):
 		var unlock := int(game.data.campaign.analysis.level)
 		_label(body,DemoLocale.text("敵解析") if int(stats.level) >= unlock else DemoLocale.text("敵解析　Lv.%dで習得") % unlock,14,MUTED)
@@ -3203,9 +3206,22 @@ func _confirm_fusion() -> void:
 
 func _parts(parent: VBoxContainer) -> void:
 	var toolbar := _row(parent,8)
-	var reserve := _label(toolbar,DemoLocale.text("予備 %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],14,MUTED)
-	reserve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var names := Collections.module_family_names(game.data)
+	var grouped := {}
+	for instance: Dictionary in game.inventory:
+		var family := Collections.module_family(game.data.items[instance.key],names)
+		var entries: Array = grouped.get_or_add(family,[])
+		entries.append(instance)
+	if not grouped.has(_parts_family):
+		_parts_family = ""
+	_parts_family_tabs(toolbar,names,grouped)
 	_button(toolbar,DemoLocale.text("予備品を整理"),_open_storage,"PartsStorage").disabled = game.reserve_count() == 0
+	var entries: Array = game.inventory if _parts_family.is_empty() else grouped[_parts_family]
+	var common_profile := _parts_common_profile(entries) if not _parts_family.is_empty() else ""
+	if not _parts_family.is_empty():
+		_wrap(parent,DemoLocale.text(MODULE_FAMILY_NOTES.get(_parts_family,"同じ系統のモジュールを比較する")),15,TEXT).name = "PartFamilyIntro"
+		var reading := common_profile if not common_profile.is_empty() else DemoLocale.text("効果と容量は個体ごとに比較する")
+		_wrap(parent,reading,13,MUTED).name = "PartFamilyProfile"
 	var list := _scroll(parent,_editor_scroll)
 	list.get_parent().name = "PartsScroll"
 	list.get_parent().horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -3215,7 +3231,7 @@ func _parts(parent: VBoxContainer) -> void:
 	var common: Array = []
 	var other: Array = []
 	var reserves: Array = []
-	for instance in game.inventory:
+	for instance in entries:
 		match instance.owner:
 			var owner when owner == _member:
 				selected.append(instance)
@@ -3227,36 +3243,79 @@ func _parts(parent: VBoxContainer) -> void:
 				other.append(instance)
 	var effect_width := 112.0
 	var font := get_theme_default_font()
-	for instance in game.inventory:
+	for instance in entries:
 		var text := _effect_note(game.module_values(instance),"",true)
 		effect_width = maxf(effect_width,ceilf(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+4.0)
 	var fusion_ids := {}
 	if game.can_edit("fusion"):
-		for instance in game.inventory:
+		for instance in entries:
 			if game.fusion_cost(instance) > 0 and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty():
 				fusion_ids[instance.id] = true
-	_parts_group(table,DemoLocale.text("採用中：%s") % game.stats(_member).name,"SelectedPartsTitle",selected,fusion_ids,effect_width)
+	var show_profile := common_profile.is_empty()
+	_parts_group(table,DemoLocale.text("採用中：%s") % game.stats(_member).name,"SelectedPartsTitle",selected,fusion_ids,effect_width,show_profile)
 	if not common.is_empty():
-		_parts_group(table,DemoLocale.text("採用中：共通"),"CommonPartsTitle",common,fusion_ids,effect_width)
+		_parts_group(table,DemoLocale.text("採用中：共通"),"CommonPartsTitle",common,fusion_ids,effect_width,show_profile)
 	if not other.is_empty():
-		_parts_group(table,DemoLocale.text("ほかのユニットの採用中モジュール"),"OtherPartsTitle",other,fusion_ids,effect_width)
-	_parts_group(table,DemoLocale.text("予備品"),"ReservePartsTitle",reserves,fusion_ids,effect_width)
+		_parts_group(table,DemoLocale.text("ほかのユニットの採用中モジュール"),"OtherPartsTitle",other,fusion_ids,effect_width,show_profile)
+	_parts_group(table,DemoLocale.text("予備品"),"ReservePartsTitle",reserves,fusion_ids,effect_width,show_profile)
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
-func _parts_group(table: Control, title: String, identifier: String, entries: Array, fusion_ids: Dictionary, effect_width: float) -> void:
+func _parts_family_tabs(parent: Control, names: Dictionary, groups: Dictionary) -> void:
+	var tabs := TabBar.new()
+	tabs.name = "PartFamilyTabs"
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.clip_tabs = true
+	tabs.scrolling_enabled = true
+	tabs.add_theme_font_size_override("font_size",15)
+	tabs.add_theme_stylebox_override("tab_selected",_style(Color("#1b1b1b"),DIALOG_EDGE,4,1,7))
+	tabs.add_theme_stylebox_override("tab_unselected",_style(BUTTON_FILL,BUTTON_EDGE,4,1,7))
+	tabs.add_theme_stylebox_override("tab_hovered",_style(Color("#171717"),DIALOG_EDGE,4,1,7))
+	tabs.add_tab(DemoLocale.text("すべて"))
+	tabs.set_tab_metadata(0,"")
+	var selected := 0
+	for family: String in names:
+		if not groups.has(family):
+			continue
+		var index := tabs.tab_count
+		tabs.add_tab(DemoLocale.display(names[family]))
+		tabs.set_tab_metadata(index,family)
+		if family == _parts_family:
+			selected = index
+	parent.add_child(tabs)
+	tabs.current_tab = selected
+	tabs.tab_changed.connect(func(index: int):
+		_parts_family = tabs.get_tab_metadata(index)
+		_editor_scroll = 0
+		_render()
+		var current_tabs := _screen.find_child("PartFamilyTabs",true,false) as TabBar
+		if current_tabs != null:
+			current_tabs.grab_focus())
+
+func _parts_common_profile(entries: Array) -> String:
+	var profile := _module_fixed_note(game.data.items[entries[0].key])
+	for instance: Dictionary in entries:
+		if _module_fixed_note(game.data.items[instance.key]) != profile:
+			return ""
+	return profile
+
+func _parts_group(table: Control, title: String, identifier: String, entries: Array, fusion_ids: Dictionary,
+		effect_width: float, show_profile: bool) -> void:
 	_label(table,title,16,ACCENT).name = identifier
 	if entries.is_empty():
 		_label(table,DemoLocale.text("なし"),14,FAINT)
 	for instance in entries:
-		_part_row(table,instance,fusion_ids,effect_width)
+		_part_row(table,instance,fusion_ids,effect_width,show_profile)
 
-func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, effect_width: float) -> void:
+func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, effect_width: float, show_profile: bool) -> void:
 	var item := game.module_values(instance)
 	var row := _row(parent,PART_COLUMN_GAP)
 	var name_width := 146.0 if fusion_ids.is_empty() else 146.0 - PART_FUSION_WIDTH - PART_COLUMN_GAP
-	var label := _part_cell(row,"Name",instance.id,game.module_name(instance),name_width,TEXT,15)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var identity := _column(row,2)
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_part_cell(identity,"Name",instance.id,game.module_name(instance),name_width,TEXT,15)
+	if show_profile and item.has("weapon"):
+		_label(identity,_module_fixed_note(item),12,MUTED).name = "PartProfile_%d" % instance.id
 	_part_cell(row,"Kind",instance.id,_module_kind(item),66.0,MUTED)
 	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
 	var effect := _part_effect(row,int(instance.id),item,highlighted,effect_width)

@@ -1465,11 +1465,31 @@ func _check_unit_catalog() -> void:
 		"編成管理でもパッシブ名を説明と分けて太字にする")
 	var paired_skill := screen.find_child("LoadoutSkillName_glitch_retry",true,false) as Label
 	if roster_skill != null and paired_skill != null:
-		var level_description := roster_skill.get_parent().get_child(2) as Label
-		var key_description := paired_skill.get_parent().get_child(2) as Label
+		var first := roster_skill.get_parent()
+		var second := paired_skill.get_parent()
+		var level_description := first.get_child(1) as Label
+		var key_description := second.get_child(1) as Label
+		var unavailable := Color("#727981")
+		_expect(first.get_child_count() == 2 and second.get_child_count() == 2
+			and roster_skill.get_index() == 0 and paired_skill.get_index() == 0,
+			"編成ではスキル名の左に解放条件を置かない")
 		_expect(level_description != null and key_description != null
 			and is_equal_approx(level_description.global_position.x,key_description.global_position.x),
 			"名前の長さが違っても編成管理の説明の左端を揃える")
+		_expect(roster_skill.get_theme_color("font_color") == unavailable
+			and paired_skill.get_theme_color("font_color") == unavailable
+			and level_description.get_theme_color("font_color") == unavailable
+			and key_description.get_theme_color("font_color") == unavailable,
+			"未解放のスキル名と説明を暗く表示する")
+		var saved_level: int = game._levels.sift
+		game._levels.sift = 20
+		screen._render()
+		await _frames()
+		var learned := screen.find_child("LoadoutSkillName_glitch_switch",true,false) as Label
+		var locked := screen.find_child("LoadoutSkillName_glitch_retry",true,false) as Label
+		_expect(learned != null and locked != null and learned.get_theme_color("font_color") != unavailable
+			and locked.get_theme_color("font_color") == unavailable,"解放済みのスキルだけ通常の明るさにする")
+		game._levels.sift = saved_level
 	game.data.campaign.capstones.sift.name = saved_skill_name
 	screen._close_editor()
 	await _frames()

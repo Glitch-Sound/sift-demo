@@ -145,6 +145,7 @@ func _play() -> void:
 	await _check_unit_formation_editor()
 	_check_first_part_preview()
 	_check_part_columns()
+	await _check_part_family_tabs()
 	_check_unit_stat_bars()
 	await _check_allocation_ui()
 	game = screen.game
@@ -2418,6 +2419,34 @@ func _check_part_columns() -> void:
 		and _label("PartEffect_2") == "防御 +%d · 耐性 炎症" % armor.value
 		and _label("PartOwner_1") == "GLITCH" and _label("PartOwner_3").is_empty(),
 		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
+
+# REQ-018-S03
+func _check_part_family_tabs() -> void:
+	var tabs := screen.find_child("PartFamilyTabs",true,false) as TabBar
+	var main_tab := screen.find_child("PartsTab",true,false) as Button
+	var profile := screen.find_child("PartProfile_1",true,false) as Label
+	_expect(main_tab != null and main_tab.text == "モジュール","編成管理のタブ名はモジュール")
+	_expect(profile != null and profile.text.contains("範囲: 単体") and profile.text.contains("回数: 1"),
+		"全体一覧に武器ごとの攻撃範囲と回数を表示する")
+	if not _expect(tabs != null and tabs.tab_count >= 3,"手持ちの分類をタブで切り替える"):
+		return
+	var weapon := -1
+	for index in tabs.tab_count:
+		if tabs.get_tab_metadata(index) == "blade":
+			weapon = index
+	if not _expect(weapon > 0,"刀の分類タブがある"):
+		return
+	tabs.current_tab = weapon
+	await _frames()
+	var common := screen.find_child("PartFamilyProfile",true,false) as Label
+	var features := screen.find_child("PartFamilyIntro",true,false) as Label
+	_expect(features != null and not features.text.is_empty() and common != null and common.text.contains("回数: 1"),
+		"分類タブの直下に特徴と共通の攻撃範囲・回数を示す")
+	_expect(screen.find_child("Remove_1",true,false) != null and screen.find_child("PartName_2",true,false) == null,
+		"分類に合う採用品だけを表示し、解除操作を維持する")
+	tabs = screen.find_child("PartFamilyTabs",true,false) as TabBar
+	tabs.current_tab = 0
+	await _frames()
 
 # REQ-042-S02
 func _check_roster_selection(selected: String, other: String, unit_name: String) -> void:

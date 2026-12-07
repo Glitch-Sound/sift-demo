@@ -30,21 +30,30 @@ const MODULE_FAMILIES := {
 
 const FieldEncounters := preload("res://game/field_encounters.gd")
 
-## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
-static func modules(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
+## 図鑑と編成で使う分類IDと表示名を定義順で返す。
+static func module_family_names(data: Dictionary) -> Dictionary:
 	var names := {}
 	var weapons: Dictionary = data.get("weapon_families",{})
 	for family: String in weapons:
 		names[family] = weapons[family].label
 	names.merge(MODULE_FAMILIES)
+	return names
+
+## item の定義が names に無い場合は未分類とする。
+static func module_family(item: Dictionary, names: Dictionary) -> String:
+	var family: String = item.get("catalog_family","")
+	return family if names.has(family) else "unclassified"
+
+## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
+static func modules(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
+	var names := module_family_names(data)
+	var weapons: Dictionary = data.get("weapon_families",{})
 	var groups := {}
 	for family: String in names:
 		groups[family] = []
 	for key: String in data.items:
 		var item: Dictionary = data.items[key]
-		var family: String = str(item.get("catalog_family",""))
-		if not names.has(family):
-			family = "unclassified"
+		var family := module_family(item,names)
 		var row := _entry(key,item.name,preview or collected.has(key))
 		row["family"] = family
 		row["family_label"] = names[family]
