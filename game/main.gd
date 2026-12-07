@@ -3779,8 +3779,9 @@ func _battle() -> void:
 	var heading := _row(panel,12)
 	var title := _label(heading,DemoLocale.text("交戦   /   ROUND %02d") % battle.round_number,25,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_battle_glyph_legend(heading)
-	_label(heading,DemoLocale.text("エネルギー %d") % game.maintenance,16,LIME)
+	var indicators := _row(heading,32)
+	_battle_glyph_legend(indicators)
+	_label(indicators,DemoLocale.text("エネルギー %d") % game.maintenance,16,LIME)
 	var formation := _row(panel,8)
 	formation.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	formation.size_flags_stretch_ratio = BATTLE_STAGE_WEIGHT
@@ -3817,14 +3818,14 @@ func _battle_glyph_legend(parent: HBoxContainer) -> void:
 	var legend := _column(parent,3)
 	legend.name = "BattleGlyphLegend"
 	legend.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var attributes := _row(legend,9)
+	var attributes := _row(legend,16)
 	attributes.alignment = BoxContainer.ALIGNMENT_END
 	for key: String in Modules.ATTRIBUTES:
 		_battle_legend_item(attributes,key,DemoLocale.text(Modules.ATTRIBUTES[key]))
 	_battle_legend_item(attributes,"cut",DemoLocale.text("対属性"),true)
 	_battle_legend_item(attributes,"armor",DemoLocale.text("装甲"))
 	_battle_legend_item(attributes,"extreme",DemoLocale.text("極大"))
-	var effects := _row(legend,9)
+	var effects := _row(legend,16)
 	effects.alignment = BoxContainer.ALIGNMENT_END
 	for key: String in Modules.STATUS_NAMES:
 		_battle_legend_item(effects,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
