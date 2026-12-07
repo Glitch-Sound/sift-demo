@@ -144,7 +144,7 @@ func _play() -> void:
 		await _click("Loadout")
 	await _check_unit_formation_editor()
 	await _check_part_family_tabs()
-	_check_loadout_capacity_bars()
+	_check_loadout_capacity_bar("storage")
 	await _choose_part_family("blade")
 	await _check_part_columns()
 	await _check_first_part_preview()
@@ -179,9 +179,9 @@ func _play() -> void:
 	await _click("Equip_%d" % _module_id("force"))
 	await _choose_part_family_for_item(_module_id("actions"))
 	await _click("Equip_%d" % _module_id("actions"))
-	_check_loadout_capacity_bars()
+	_check_loadout_capacity_bar("storage")
 	await _click("LinesTab")
-	_check_loadout_capacity_bars()
+	_check_loadout_capacity_bar("tactical")
 	await _click("PartsTab")
 	await _capture("02-loadout")
 	await _click("CloseLoadout")
@@ -2450,22 +2450,25 @@ func _check_part_columns() -> void:
 
 
 # REQ-018-S04
-func _check_loadout_capacity_bars() -> void:
+func _check_loadout_capacity_bar(category: String) -> void:
 	var budgets: Dictionary = screen.game.capacity_budget()
 	var amounts: Dictionary = screen.game.capacity_breakdown()
 	var parts := screen.find_child("PartsTab",true,false) as Button
 	var tactical := screen.find_child("LinesTab",true,false) as Button
-	var pair := screen.find_child("LoadoutUsage",true,false) as Control
-	if not _expect(parts != null and tactical != null and pair != null, "編成の切替と同じ行に容量のバーを置く"):
+	var reading := screen.find_child("LoadoutUsage",true,false) as Control
+	if not _expect(parts != null and tactical != null and reading != null, "編成の切替と同じ行に容量のバーを置く"):
 		return
-	_expect(parts.get_parent() == pair.get_parent() and tactical.get_parent() == pair.get_parent()
-		and is_equal_approx(pair.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x),
-		"容量の二つのバーを切替と同じ行の右端に揃える")
-	var expected := {"components":int(amounts.stat)+int(amounts.gear),"tactical":int(amounts.slots)+int(amounts.triggers)}
-	for key in expected:
-		var bar := screen.find_child("LoadoutUsage_" + key,true,false) as ProgressBar
-		_expect(bar != null and bar.value == expected[key] and bar.max_value == budgets[key]
-			and not bar.show_percentage,"正しい共有予算を全幅にし、投入後の使用量をバーに反映する: " + key)
+	_expect(parts.get_parent() == reading.get_parent() and tactical.get_parent() == reading.get_parent()
+		and is_equal_approx(reading.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x),
+		"容量バーを切替と同じ行の右端に揃える")
+	var used: int = screen.game.reserve_count() if category == "storage" else int(amounts.slots)+int(amounts.triggers)
+	var limit: int = screen.game.reserve_limit() if category == "storage" else int(budgets.tactical)
+	var bar := reading.get_node_or_null("LoadoutUsage_" + category) as ProgressBar
+	var numbers := reading.get_node_or_null("LoadoutUsageNumbers") as Label
+	_expect(reading.get_child_count() == 2 and bar != null and numbers != null
+		and bar.value == used and bar.max_value == maxi(1,limit) and not bar.show_percentage
+		and numbers.text == "%d / %d" % [used,limit] and numbers.global_position.x >= bar.get_global_rect().end.x,
+		"選択中だけのバーに使用量と上限を示し、タイトルなしで数値を右に置く: " + category)
 
 
 # REQ-018-S03

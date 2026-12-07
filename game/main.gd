@@ -2669,7 +2669,7 @@ func _loadout() -> void:
 	var tabs := _row(middle,8)
 	_button(tabs,DemoLocale.text("モジュール"),func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
 	_button(tabs,DemoLocale.text("タクティカル"),func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
-	_loadout_usage_bars(tabs)
+	_loadout_usage_bar(tabs)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
@@ -2677,32 +2677,28 @@ func _loadout() -> void:
 		_: _protocols(middle)
 	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_editor,"CloseLoadout")
 
-func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
+func _loadout_usage_bar(toolbar: HBoxContainer) -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(spacer)
-	var pair := _row(toolbar,18)
-	pair.name = "LoadoutUsage"
-	pair.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var budgets := game.capacity_budget()
-	var amounts := game.capacity_breakdown()
-	for category: String in ["components","tactical"]:
-		var block := _column(pair,3)
-		block.custom_minimum_size.x = 120
-		var limit := int(budgets[category])
-		var used := Capacity.category_total(amounts,category)
-		var reading := _row(block,8)
-		var title := _label(reading,DemoLocale.text(Capacity.LABELS[category]),12,MUTED)
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var numbers := _label(reading,"%d / %d" % [used,limit],12,TEXT)
-		numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][category]
-		var bar := _meter(block,used,maxi(1,limit),color,6)
-		bar.name = "LoadoutUsage_" + category
-		bar.mouse_filter = Control.MOUSE_FILTER_PASS
-		bar.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
-		bar.accessibility_name = "%s: %s" % [title.text,bar.tooltip_text]
+	var reading := _row(toolbar,10)
+	reading.name = "LoadoutUsage"
+	reading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var is_storage := _tab == "parts"
+	var category := "storage" if is_storage else "tactical"
+	var limit := game.reserve_limit() if is_storage else int(game.capacity_budget().tactical)
+	var used := game.reserve_count() if is_storage else Capacity.category_total(game.capacity_breakdown(),"tactical")
+	var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][category]
+	var bar := _meter(reading,used,maxi(1,limit),color,6)
+	bar.name = "LoadoutUsage_" + category
+	bar.custom_minimum_size.x = 134
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	bar.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
+	bar.accessibility_name = "%s: %s" % [DemoLocale.text(Capacity.LABELS[category]),bar.tooltip_text]
+	var numbers := _label(reading,"%d / %d" % [used,limit],13,TEXT)
+	numbers.name = "LoadoutUsageNumbers"
 
 func _open_unit_formation() -> void:
 
