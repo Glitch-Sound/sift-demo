@@ -3997,6 +3997,9 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 		var name := _label(identity,actor.name,15,TEXT)
 		name.name = "ReportUnit_" + key
 		name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var level := _label(identity,"Lv.%d" % game.stats(key).level,13,MUTED)
+		level.name = "ReportLevel_" + key
+		level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for field in BattleReportRing.METRICS:
 			var total := ring.totals[field]
 			var amount := int(actor[field])

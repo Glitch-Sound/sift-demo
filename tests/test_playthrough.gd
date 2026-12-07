@@ -2246,6 +2246,11 @@ func _check_report_metrics(report: Dictionary) -> void:
 			colors.append(swatch.color)
 		_expect(_label("ReportUnit_" + key) == report.metrics[key].name
 			and _crest_shape("ReportCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),"ユニットの名前と家紋を凡例に表示する: " + key)
+		var level := screen.find_child("ReportLevel_" + key,true,false) as Label
+		var name := screen.find_child("ReportUnit_" + key,true,false) as Label
+		_expect(level != null and level.text == "Lv.%d" % screen.game.stats(key).level and name != null
+			and level.get_parent() == name.get_parent() and level.get_index() == name.get_index()+1,
+			"実績表の名前の右に戦闘後のレベルを表示する: " + key)
 	var metric_colors := []
 	var category := 0
 	for field in headings:
@@ -2294,7 +2299,7 @@ func _check_initial_report_metrics() -> void:
 	for field in ["damage","taken","healing"]:
 		ids.append_array(["ReportTotal_" + field,"ReportMetricSwatch_" + field,"ReportMetricHeading_" + field])
 	for key in screen.game.summary.metrics:
-		ids.append("ReportUnit_" + key)
+		ids.append_array(["ReportUnit_" + key,"ReportLevel_" + key])
 		for field in ["damage","taken","healing"]:
 			ids.append("ReportShare_%s_%s" % [key,field])
 	for id in ids:
