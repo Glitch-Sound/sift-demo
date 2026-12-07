@@ -10,6 +10,7 @@ const PATH := "user://sift-save-v1.dat"
 const _FORMAT := "SIFT"
 const _VERSION := 2
 const _MAX_BYTES := 1024 * 1024 * 4
+const _COACH_KEYS := ["map","compute","capacity","resources","nodes","loadout","tactical","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
 	"_fork_reward_cycle","_protocol_wins","_furthest_block","_id"]
 const _TILES := ["_walked_tiles","_released_walked_tiles","_read_field_logs","_cleared_sites","_cleared_rematches","owned_facilities",
@@ -41,7 +42,8 @@ static func signature(game: Session) -> String:
 	return _digest([_state(game),_random_states(game)])
 
 ## 探索中の走破を上書きする。新しいファイルの書込に失敗しても直前の保存を残す。
-static func write(game: Session, path := PATH) -> Error:
+## coach_seen は読込時に引き継ぐ表示済み案内の補助情報。
+static func write(game: Session, path := PATH, coach_seen := {}) -> Error:
 	if not can_save(game):
 		return ERR_BUSY
 	var core := _state(game)
@@ -49,6 +51,7 @@ static func write(game: Session, path := PATH) -> Error:
 	for key in _OPTIONAL:
 		optional[key] = core[key]
 		core.erase(key)
+	optional.coach_seen = _coach_flags(coach_seen)
 	var payload := {"format":_FORMAT,"version":_VERSION,"core":core,"optional":optional,"rng":_random_states(game)}
 	var temporary := path + ".tmp"
 	var file := FileAccess.open(temporary,FileAccess.WRITE)
@@ -119,7 +122,8 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 		game.underway = false
 		game._reveal()
 	game.maintenance = mini(game.maintenance,game.maintenance_limit())
-	return {"game":game,"error":OK,"adjusted":before != _digest(_state(game))}
+	return {"game":game,"error":OK,"adjusted":before != _digest(_state(game)),
+		"coach_seen":_coach_flags(optional.get("coach_seen"))}
 
 # レイアウトの追加・削除はスキーマ版を増やさず許容する。必須データの改訂だけをここで順送りする。
 static func _sections(payload: Dictionary) -> Dictionary:
@@ -137,6 +141,14 @@ static func _sections(payload: Dictionary) -> Dictionary:
 		if payload.get("optional") is Dictionary:
 			optional = payload.optional
 	return {"core":core,"optional":optional,"rng":payload.get("rng") if payload.get("rng") is Dictionary else {}}
+
+static func _coach_flags(value: Variant) -> Dictionary:
+	var flags := {}
+	if value is Dictionary:
+		for key: String in _COACH_KEYS:
+			if value.get(key) is bool and value[key]:
+				flags[key] = true
+	return flags
 
 static func _normalize_optional(config: Dictionary, state: Dictionary, original: Dictionary) -> void:
 	if not state.recruited is Array or not state.recruited.all(func(unit): return unit is String and config.characters.has(unit)) \

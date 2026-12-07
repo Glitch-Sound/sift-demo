@@ -128,9 +128,11 @@ func _update_compatibility(config: Dictionary) -> void:
 	var unmodified := Save.read(config,path)
 	_expect(unmodified.error == OK and Save.signature(unmodified.game) == Save.signature(sample),"初期形式を新しい読み込み処理で移行できる")
 	current.optional.erase("_compute_window")
+	current.optional.erase("coach_seen")
 	_write_envelope({"payload":current,"checksum":Save._digest(current)})
 	var before_window := Save.read(config,path)
-	_expect(before_window.error == OK and before_window.game.compute_goal() == int(config.compute.initial_goal),
+	_expect(before_window.error == OK and before_window.game.compute_goal() == int(config.compute.initial_goal)
+		and before_window.coach_seen.is_empty(),
 		"接続履歴が無い旧v2セーブも既存の目標で再開する")
 	current.optional.position = Vector2i(100000,100000)
 	current.optional.registered_base = current.optional.position
@@ -140,11 +142,13 @@ func _update_compatibility(config: Dictionary) -> void:
 	current.optional.erase("hp")
 	current.optional._budgets = {"old_category":20}
 	current.optional["future_extra"] = 5
+	current.optional.coach_seen = {"map":true,"future_guide":true,"tactical":"invalid","loadout":false}
 	current.erase("rng")
 	_write_envelope({"payload":current,"checksum":Save._digest(current)})
 	var adjusted := Save.read(config,path)
 	if _expect(adjusted.error == OK and adjusted.adjusted,"旧配置や無い補助情報を吸収して続きから遊べる"):
 		var restored: Session = adjusted.game
+		_expect(adjusted.coach_seen == {"map":true},"未知・不正な案内だけを除き、有効な履歴を残す")
 		_expect(restored.campaign_stage == 2 and restored._levels.sift == 7 and restored._experience.sift == 8 and restored.inventory == sample.inventory,
 			"進行、成長、所持品・合成の記録は更新で変わらない")
 		_expect(restored.position == restored.registered_base and restored.connected_facilities.has(restored.position) and restored._ally_layout.is_empty()

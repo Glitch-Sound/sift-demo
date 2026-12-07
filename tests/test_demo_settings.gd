@@ -12,9 +12,9 @@ var options_path := save_path + ".cfg"
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _spawn() -> void:
+func _spawn(enable_coach := false) -> void:
 	screen = Scene.instantiate()
-	screen._coach_enabled = false
+	screen._coach_enabled = enable_coach
 	screen._save_path = save_path
 	screen._preferences_path = options_path
 	root.add_child(screen)
@@ -88,6 +88,7 @@ func _run() -> void:
 	_expect(not Saves.can_save(game),"候補の精算前はセーブできない")
 	await _click("ConfirmLoot")
 	await _click("DemoSettings")
+	screen._coach_seen = {"map":true,"compute":true,"capacity":true,"loadout":true}
 	await _click("DemoSave")
 	_expect(Saves.exists(save_path) and screen.find_child("SaveConfirmPanel",true,false) == null
 		and screen.find_child("SaveFeedback",true,false) != null,"空の枠には確認なしで保存する")
@@ -118,12 +119,24 @@ func _run() -> void:
 	await _click("AcceptSaveConfirm")
 	_expect(screen.game.position == at and screen.game.emptied_chests.has(at),"ロードで位置と周期の開封を復元する")
 	screen.free()
-	await _spawn()
+	await _spawn(true)
 	_expect(not _button("EntryLoad").disabled and _button("EntryLoad").text == "Load","次の起動でも保存と英語設定を維持する")
 	await _click("EntryLoad")
 	_expect(screen.game != null and screen.game.position == at
 		and screen.find_child("Prologue",true,false) == null,"起動時のロードはプロローグを飛ばす")
+	await _check_restored_guides()
 	_finish()
+
+# REQ-033-S01 / REQ-062-S02
+func _check_restored_guides() -> void:
+	if not _expect(screen._coach_overlay == null and screen._coach_seen.has_all(["map","compute","capacity","loadout"]),
+			"ロードで表示済みのガイドを繰り返さない"):
+		return
+	await _click("Loadout")
+	_expect(screen._coach_overlay == null,"確認済みの編成ガイドは開き直しても出さない")
+	await _click("LinesTab")
+	_expect(screen._coach_overlay != null and screen._coach_overlay.get_meta("screen") == "tactical",
+		"未確認のタクティカルだけを案内する")
 
 func _finish() -> void:
 	for path in [save_path,options_path]:

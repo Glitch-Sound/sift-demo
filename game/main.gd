@@ -4482,7 +4482,7 @@ func _save_confirmation() -> void:
 	cancel.grab_focus()
 
 func _commit_save() -> void:
-	var status := SaveSlot.write(game,_save_path)
+	var status := SaveSlot.write(game,_save_path,_coach_seen)
 	_save_prompt = ""
 	_settings_result = "saved" if status == OK else "error"
 	if status == OK:
@@ -4500,6 +4500,7 @@ func _commit_load() -> void:
 	var restored: Session = result.game
 	if result.get("adjusted",false):
 		restored.notice = _settings_text("一部の再開情報を現在のデモに合わせて調整した","Some resume details were adjusted for this version")
+	_coach_seen.merge(result.get("coach_seen",{}),true)
 	_start(restored)
 
 func _can_hold_capacity_gauge() -> bool:
