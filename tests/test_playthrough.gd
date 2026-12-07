@@ -2951,6 +2951,7 @@ func _check_enemy_identity() -> void:
 	_check_battle_formation()
 	_check_fighter_icons()
 	await _check_formation_status_effects(icon_actor)
+	await _check_attack_visuals()
 	_expect(_label("FighterName_ally_0") == "GLITCH" and _label("FighterName_enemy_0") == "追跡兵",
 		"味方と敵が防御中でも情報欄はユニット名だけを表示する")
 	if display_probe:
@@ -3003,6 +3004,29 @@ func _check_formation_status_effects(actor: Dictionary) -> void:
 	actor.hp = hp
 	screen._render()
 	await _frames()
+
+# REQ-017-S01
+func _check_attack_visuals() -> void:
+	var event := {"kind":"attack","attack_attribute":"cut","attack_impacts":[{"team":"enemy","row":0,"armored":true}]}
+	if not _expect(screen.has_method("_queue_battle_attack_effects"),"標準速度の命中を演出へ渡す"):
+		return
+	screen._fast = false
+	screen.call("_queue_battle_attack_effects",[event])
+	screen._render()
+	await _frames()
+	var fx := screen.find_child("BattleAttackFx_enemy_0",true,false) as Control
+	_expect(fx != null and fx.get("attribute") == "cut" and fx.get("armored"),"命中した枠で攻撃属性と装甲軽減を表示する")
+	_expect(screen.find_child("BattleAttackFx_enemy_1",true,false) == null,"別のユニットには命中演出を出さない")
+	screen._fast = true
+	screen.call("_queue_battle_attack_effects",[event])
+	screen._render()
+	await _frames()
+	_expect(screen.find_child("BattleAttackFx_enemy_0",true,false) == null,"高速時は命中演出を生成しない")
+	screen._fast = false
+	screen.call("_queue_battle_attack_effects",[{"kind":"attack","attack_attribute":"cut","failed":true,"attack_impacts":[]}])
+	screen._render()
+	await _frames()
+	_expect(screen.find_child("BattleAttackFx_enemy_0",true,false) == null,"外れた攻撃に命中演出を出さない")
 
 # REQ-037-S01
 func _check_fighter_icons() -> void:

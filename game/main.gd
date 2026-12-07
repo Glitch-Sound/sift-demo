@@ -20,6 +20,7 @@ const BudgetRing := preload("res://game/budget_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
+const BattleAttackFx := preload("res://game/battle_attack_fx.gd")
 const BattleStatusFx := preload("res://game/battle_status_fx.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
@@ -511,11 +512,31 @@ func _close_editor() -> void:
 		elif not entry.disabled:
 			entry.grab_focus()
 
+var _battle_attack_effects := {}
+
 func _step_battle() -> void:
 	_clock = 0.0
-	var settle := _paused or (game.combat != null and not game.combat.result.is_empty())
+	var battle := game.combat
+	var before := battle.history.size() if battle != null else 0
+	var settle := _paused or (battle != null and not battle.result.is_empty())
 	game.step_battle(settle)
+	if battle != null and game.combat == battle:
+		_queue_battle_attack_effects(battle.history.slice(before))
+	else:
+		_battle_attack_effects.clear()
 	_render()
+
+func _queue_battle_attack_effects(events: Array) -> void:
+	_battle_attack_effects.clear()
+	if _fast:
+		return
+	for event: Dictionary in events:
+		if event.get("kind","") != "attack" or event.get("failed",false):
+			continue
+		var attribute: String = event.get("attack_attribute","")
+		for hit: Dictionary in event.get("attack_impacts",[]):
+			if hit.armored or Modules.ATTRIBUTES.has(attribute):
+				_battle_attack_effects["%s_%d" % [hit.team,hit.row]] = [attribute,hit.armored]
 
 func _render() -> void:
 	_cancel_developer_hold()
@@ -3795,6 +3816,7 @@ func _battle() -> void:
 	_fighters(formation,battle.allies,hp_width,true)
 	_formation_board(formation,battle.allies,true)
 	_formation_board(formation,battle.enemies,false)
+	_battle_attack_effects.clear()
 	_fighters(formation,battle.enemies,hp_width)
 	var card := _card(panel,PANEL,EDGE,12)
 	card.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3906,6 +3928,13 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive,false,footprint)
 		if alive and not actor.statuses.is_empty():
 			_formation_status_layers(frame,actor,allied)
+		var side := "%s_%d" % [actor.team,actor.row]
+		if not _fast and _battle_attack_effects.has(side):
+			var hit: Array = _battle_attack_effects[side]
+			var attack_fx := BattleAttackFx.new(hit[0],hit[1],not allied)
+			attack_fx.name = "BattleAttackFx_" + side
+			frame.add_child(attack_fx)
+			attack_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _formation_status_layers(frame: Control, actor: Dictionary, allied: bool) -> void:
 	for behind: bool in [true,false]:

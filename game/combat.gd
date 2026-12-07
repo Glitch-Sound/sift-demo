@@ -771,6 +771,8 @@ func _apply_strip(actor: Dictionary, targets: Array, effect: Dictionary, event: 
 		var hit := {"damage":0}
 		_apply(actor,targets[index],effect,hit,true)
 		event.damage += int(hit.damage)
+		if hit.has("attack_impacts"):
+			event.get_or_add("attack_impacts",[]).append_array(hit.attack_impacts)
 		for name in hit.get("passive_names",[]):
 			var names: Array = event.get_or_add("passive_names",[])
 			if not names.has(name):
@@ -895,6 +897,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 	if protection < 1.0 and ratio <= 1.0 and not target.statuses.has("shock") and not target.statuses.has("delay"):
 		affinity *= protection
 		event.field_protected = true
+	event.attack_impacts = [{"team":target.team,"row":target.row,"armored":event.get("field_protected",false)}]
 	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
 	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
 		power *= 1.25
