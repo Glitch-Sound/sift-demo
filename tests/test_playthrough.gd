@@ -1585,16 +1585,15 @@ func _check_recruit_weapons_across_connection() -> void:
 		and game.inventory[0].owner == "sift","加入直後のTRIAGEは#06を使用し、#01はGLITCHの武器のまま")
 	# REQ-018-S02 / REQ-041-S02: 添付と同じ加入直後の装備と表示対象。
 	await _click("PartsTab")
-	var selected_heading := screen.find_child("SelectedPartsTitle",true,false) as Label
-	var other_heading := screen.find_child("OtherPartsTitle",true,false) as Label
 	var selected_blade := screen.find_child("PartName_6",true,false) as Label
 	var other_blade := screen.find_child("PartName_1",true,false) as Label
-	_expect(selected_heading != null and other_heading != null and selected_blade != null and other_blade != null
-		and selected_heading.text == "採用中：TRIAGE" and other_heading.text == "ほかのユニットの採用中モジュール"
-		and selected_heading.global_position.y < selected_blade.global_position.y
-		and selected_blade.global_position.y < other_heading.global_position.y
-		and other_heading.global_position.y < other_blade.global_position.y,
-		"加入直後の一覧ではTRIAGEの#06を先に示し、GLITCHの#01を別の見出しに分ける")
+	_expect(selected_blade != null and other_blade != null
+		and _label("PartOwner_6") == "TRIAGE" and _label("PartOwner_1") == "GLITCH"
+		and selected_blade.global_position.y < other_blade.global_position.y
+		and screen.find_child("SelectedPartsTitle",true,false) == null
+		and screen.find_child("CommonPartsTitle",true,false) == null
+		and screen.find_child("OtherPartsTitle",true,false) == null,
+		"採用見出しを挟まずTRIAGEの#06を先にし、各行に装着先を表示する")
 	var detail_name := screen.find_child("DetailUnitName",true,false) as Label
 	var detail_crest := screen.find_child("DetailCrest_patch",true,false) as Control
 	var detail_hp := screen.find_child("UnitReadout",true,false) as Control
@@ -2391,7 +2390,7 @@ func _check_part_columns() -> void:
 	var table := screen.find_child("PartsTable",true,false) as Control
 	if _expect(table != null,"モジュールをひとつの一覧にまとめる"):
 		var content := table.get_parent() as Control
-		var title := table.get_child(0) as Label
+		var title := table.get_node("ReservePartsTitle") as Label
 		var first := screen.find_child("PartName_1",true,false) as Label
 		var action := screen.find_child("Remove_1",true,false) as Button
 		_expect(is_equal_approx(title.global_position.x,content.global_position.x)

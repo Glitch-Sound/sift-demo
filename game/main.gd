@@ -3251,12 +3251,13 @@ func _parts(parent: VBoxContainer) -> void:
 			if game.fusion_cost(instance) > 0 and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty():
 				fusion_ids[instance.id] = true
 	var show_profile := common_profile.is_empty()
-	_parts_group(table,DemoLocale.text("採用中：%s") % game.stats(_member).name,"SelectedPartsTitle",selected,fusion_ids,effect_width,show_profile)
-	if not common.is_empty():
-		_parts_group(table,DemoLocale.text("採用中：共通"),"CommonPartsTitle",common,fusion_ids,effect_width,show_profile)
-	if not other.is_empty():
-		_parts_group(table,DemoLocale.text("ほかのユニットの採用中モジュール"),"OtherPartsTitle",other,fusion_ids,effect_width,show_profile)
-	_parts_group(table,DemoLocale.text("予備品"),"ReservePartsTitle",reserves,fusion_ids,effect_width,show_profile)
+	for instance: Dictionary in selected + common + other:
+		_part_row(table,instance,fusion_ids,effect_width,show_profile)
+	_label(table,DemoLocale.text("予備品"),16,ACCENT).name = "ReservePartsTitle"
+	if reserves.is_empty():
+		_label(table,DemoLocale.text("なし"),14,FAINT)
+	for instance: Dictionary in reserves:
+		_part_row(table,instance,fusion_ids,effect_width,show_profile)
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
@@ -3297,14 +3298,6 @@ func _parts_common_profile(entries: Array) -> String:
 		if _module_fixed_note(game.data.items[instance.key]) != profile:
 			return ""
 	return profile
-
-func _parts_group(table: Control, title: String, identifier: String, entries: Array, fusion_ids: Dictionary,
-		effect_width: float, show_profile: bool) -> void:
-	_label(table,title,16,ACCENT).name = identifier
-	if entries.is_empty():
-		_label(table,DemoLocale.text("なし"),14,FAINT)
-	for instance in entries:
-		_part_row(table,instance,fusion_ids,effect_width,show_profile)
 
 func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, effect_width: float, show_profile: bool) -> void:
 	var item := game.module_values(instance)
