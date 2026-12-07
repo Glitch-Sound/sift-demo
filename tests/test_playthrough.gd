@@ -2461,6 +2461,16 @@ func _check_loadout_capacity_bar(category: String) -> void:
 	_expect(parts.get_parent() == reading.get_parent() and tactical.get_parent() == reading.get_parent()
 		and is_equal_approx(reading.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x),
 		"容量バーを切替と同じ行の右端に揃える")
+	var chosen := parts if category == "storage" else tactical
+	var other := tactical if category == "storage" else parts
+	for state in ["normal","hover","pressed"]:
+		var selected_style := chosen.get_theme_stylebox(state) as StyleBoxFlat
+		var other_style := other.get_theme_stylebox(state) as StyleBoxFlat
+		_expect(selected_style != null and other_style != null
+			and selected_style.border_width_bottom > other_style.border_width_bottom,
+			"選択中のタブだけを下線で見分けられる: " + category)
+	_expect(chosen.get_theme_color("font_color").get_luminance() > other.get_theme_color("font_color").get_luminance(),
+		"選択中のタブの文字を明るく見せる")
 	var used: int = screen.game.reserve_count() if category == "storage" else int(amounts.slots)+int(amounts.triggers)
 	var limit: int = screen.game.reserve_limit() if category == "storage" else int(budgets.tactical)
 	var bar := reading.get_node_or_null("LoadoutUsage_" + category) as ProgressBar

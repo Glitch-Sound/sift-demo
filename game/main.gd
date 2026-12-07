@@ -2667,8 +2667,8 @@ func _loadout() -> void:
 	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_character(middle)
 	var tabs := _row(middle,8)
-	_button(tabs,DemoLocale.text("モジュール"),func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
-	_button(tabs,DemoLocale.text("タクティカル"),func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
+	_loadout_tab(tabs,"モジュール","parts","PartsTab")
+	_loadout_tab(tabs,"タクティカル","lines","LinesTab")
 	_loadout_usage_bar(tabs)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
@@ -2676,6 +2676,20 @@ func _loadout() -> void:
 		"parts": _parts(middle)
 		_: _protocols(middle)
 	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_editor,"CloseLoadout")
+
+func _loadout_tab(parent: Control, title: String, tab: String, identifier: String) -> void:
+	var selected := _tab == tab
+	var button := _button(parent,DemoLocale.text(title),_switch_tab.bind(tab),identifier,
+		ButtonRole.SELECTED if selected else ButtonRole.STANDARD)
+	button.add_theme_color_override("font_color",TEXT if selected else MUTED)
+	if not selected:
+		return
+	for state in ["normal","hover","pressed"]:
+		var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+		style.set_border_width_all(0)
+		style.border_width_bottom = 3
+		style.border_color = ACCENT
+		button.add_theme_stylebox_override(state,style)
 
 func _loadout_usage_bar(toolbar: HBoxContainer) -> void:
 	var spacer := Control.new()
