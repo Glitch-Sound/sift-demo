@@ -144,6 +144,7 @@ func _play() -> void:
 		await _click("Loadout")
 	await _check_unit_formation_editor()
 	await _check_part_family_tabs()
+	_check_loadout_capacity_bars()
 	await _choose_part_family("blade")
 	await _check_part_columns()
 	await _check_first_part_preview()
@@ -178,6 +179,10 @@ func _play() -> void:
 	await _click("Equip_%d" % _module_id("force"))
 	await _choose_part_family_for_item(_module_id("actions"))
 	await _click("Equip_%d" % _module_id("actions"))
+	_check_loadout_capacity_bars()
+	await _click("LinesTab")
+	_check_loadout_capacity_bars()
+	await _click("PartsTab")
 	await _capture("02-loadout")
 	await _click("CloseLoadout")
 	_expect(game.stats("sift").attack == int(game.data.characters.sift.attack + game.data.items.force.value) and game.stats("sift").triggers == int(game.data.base_trigger_slots + game.data.items.actions.value),"ノードで能力値とトリガー枠を組み替える")
@@ -1735,10 +1740,10 @@ func _capture_hardware_panels() -> void:
 	await _click("Member_sift")
 	await _click("PartsTab")
 	await _choose_part_family("armor_cut")
-	_expect(_label("PartEffect_2").begins_with("防御 +2"),"同じギア枠を使う防具の効果を表示する")
+	_expect(_label("PartPower_2").begins_with("防御 +2"),"同じギア枠を使う防具の効果を表示する")
 	_check_visible_controls(["UnitStats","Remove_2","CloseLoadout"])
 	await _choose_part_family("blade")
-	_expect(_label("PartEffect_1").begins_with("攻撃 +5")
+	_expect(_label("PartPower_1").begins_with("攻撃 +5")
 		and game.gear_count("sift") == Capacity.GEAR_SLOTS,"同じギア枠を使う武器の効果を表示する")
 	_check_visible_controls(["UnitStats","Remove_1","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
@@ -2424,13 +2429,43 @@ func _check_part_columns() -> void:
 	var tuning: Dictionary = screen.game.data
 	var blade: Dictionary = tuning.items.cutter
 	var armor: Dictionary = tuning.items.mesh
-	_expect(_label("PartKind_1") == "武器"
-		and _label("PartEffect_1") == "攻撃 +%d · 効果 なし" % blade.value
-		and _label("PartOwner_1") == "GLITCH","武器の種別、効果、装着先を別々の列で確認できる")
+	var attack := screen.find_child("PartPower_1",true,false) as Label
+	var success := screen.find_child("PartSuccess_1",true,false) as Label
+	var effect := screen.find_child("PartEffect_1",true,false) as Label
+	var capacity := screen.find_child("PartCapacity_1",true,false) as Label
+	_expect(screen.find_child("PartKind_1",true,false) == null and attack != null and success != null
+		and effect != null and capacity != null and attack.text == "攻撃 +%d" % blade.value
+		and success.text == "成功率 %d%%" % int(blade.weapon.get("rate",tuning.reliability.weapon))
+		and effect.text == "効果 なし" and _label("PartOwner_1") == "GLITCH",
+		"武器種別を繰り返さず、攻撃、個体の基礎成功率、効果、装着先を表示する")
+	if attack != null and success != null and effect != null and capacity != null:
+		_expect(attack.get_index()+1 == success.get_index() and success.get_index()+1 == effect.get_index()
+			and effect.get_index()+1 == capacity.get_index(), "武器の成功率を攻撃と効果の間に並べる")
 	await _choose_part_family("armor_cut")
-	_expect(_label("PartEffect_2") == "防御 +%d · 耐性 炎症" % armor.value,"防具の効果も確認できる")
+	_expect(screen.find_child("PartKind_2",true,false) == null and screen.find_child("PartSuccess_2",true,false) == null
+		and _label("PartPower_2") == "防御 +%d" % armor.value and _label("PartEffect_2") == "耐性 炎症",
+		"防具には防御と耐性だけを出し、武器用の成功率を出さない")
 	await _choose_part_family("power")
-	_expect(_label("PartKind_3") == "エネルギー" and _label("PartOwner_3").is_empty(),"予備品の装着先は空欄にする")
+	_expect(screen.find_child("PartKind_3",true,false) == null and _label("PartOwner_3").is_empty(),"予備品の装着先は空欄にする")
+
+
+# REQ-018-S04
+func _check_loadout_capacity_bars() -> void:
+	var budgets: Dictionary = screen.game.capacity_budget()
+	var amounts: Dictionary = screen.game.capacity_breakdown()
+	var parts := screen.find_child("PartsTab",true,false) as Button
+	var tactical := screen.find_child("LinesTab",true,false) as Button
+	var pair := screen.find_child("LoadoutUsage",true,false) as Control
+	if not _expect(parts != null and tactical != null and pair != null, "編成の切替と同じ行に容量のバーを置く"):
+		return
+	_expect(parts.get_parent() == pair.get_parent() and tactical.get_parent() == pair.get_parent()
+		and is_equal_approx(pair.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x),
+		"容量の二つのバーを切替と同じ行の右端に揃える")
+	var expected := {"components":int(amounts.stat)+int(amounts.gear),"tactical":int(amounts.slots)+int(amounts.triggers)}
+	for key in expected:
+		var bar := screen.find_child("LoadoutUsage_" + key,true,false) as ProgressBar
+		_expect(bar != null and bar.value == expected[key] and bar.max_value == budgets[key]
+			and not bar.show_percentage,"正しい共有予算を全幅にし、投入後の使用量をバーに反映する: " + key)
 
 
 # REQ-018-S03
@@ -4048,6 +4083,7 @@ func _check_fusion_panel() -> void:
 	var data: Dictionary = original.data.duplicate(true)
 	# 同じタブ内に長い効果を持つ比較対象も置く。
 	data.items.repair_cache.catalog_family = "blade"
+	data.items.cutter.weapon.rate = 67
 	var fixture = preload("res://game/session.gd").new(data,original.seed)
 	var upgraded: int = fixture.grant("cutter")
 	fixture.fuse_module(upgraded,fixture.grant("cutter"))
@@ -4069,6 +4105,10 @@ func _check_fusion_panel() -> void:
 		and screen.find_child("OpenFusion",true,false) == null,"合成可能な個体の行だけにボタンを表示する"):
 		var remove := screen.find_child("Remove_1",true,false) as Button
 		var reserve_fuse := screen.find_child("Fuse_%d" % material,true,false) as Button
+		var rate_a := screen.find_child("PartSuccess_1",true,false) as Label
+		var rate_b := screen.find_child("PartSuccess_%d" % material,true,false) as Label
+		_expect(rate_a != null and rate_b != null and rate_a.text == "成功率 67%" and rate_b.text == rate_a.text
+			and is_equal_approx(rate_a.global_position.x,rate_b.global_position.x),"採用済みと予備の武器を個別設定の成功率で比較し、列を揃える")
 		var adopt := screen.find_child("Equip_%d" % material,true,false) as Button
 		var effect_a := screen.find_child("PartEffect_1",true,false) as Control
 		var effect_b := screen.find_child("PartEffect_%d" % material,true,false) as Control
@@ -4101,7 +4141,7 @@ func _check_fusion_panel() -> void:
 		_expect(fixture.maintenance == energy_before and not fixture.module_instance(material).is_empty(),"戻るだけでは消費しない")
 		await _click("Fuse_1")
 		await _click("ConfirmFusion")
-		var effect := screen.find_child("PartEffect_1",true,false) as RichTextLabel
+		var effect := screen.find_child("PartPower_1",true,false) as RichTextLabel
 		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("継鞘刀 #01 +1")
 			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("攻撃 ")
 			and effect.get_line_count() == 1

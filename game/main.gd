@@ -130,7 +130,8 @@ const UNIT_STAT_AXES := [
 	["SPD","speed",Color("#4f77a1")],
 	["CYB","cyb",Color("#9a8146")],
 ]
-const PART_COLUMN_GAP := 9
+const PART_COLUMN_GAP := 14
+const PART_PARAMETER_COLUMNS := ["Power","Success","Effect","Capacity"]
 const PART_ACTION_WIDTH := 68.0
 const PART_FUSION_WIDTH := 52.0
 const LOG_COLUMN_GAP := 16
@@ -2668,6 +2669,7 @@ func _loadout() -> void:
 	var tabs := _row(middle,8)
 	_button(tabs,DemoLocale.text("モジュール"),func(): _switch_tab("parts"),"PartsTab",ButtonRole.SELECTED if _tab == "parts" else ButtonRole.STANDARD)
 	_button(tabs,DemoLocale.text("タクティカル"),func(): _switch_tab("lines"),"LinesTab",ButtonRole.SELECTED if _tab == "lines" else ButtonRole.STANDARD)
+	_loadout_usage_bars(tabs)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
@@ -2675,7 +2677,35 @@ func _loadout() -> void:
 		_: _protocols(middle)
 	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_editor,"CloseLoadout")
 
+func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toolbar.add_child(spacer)
+	var pair := _row(toolbar,18)
+	pair.name = "LoadoutUsage"
+	pair.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var budgets := game.capacity_budget()
+	var amounts := game.capacity_breakdown()
+	for category: String in ["components","tactical"]:
+		var block := _column(pair,3)
+		block.custom_minimum_size.x = 120
+		var limit := int(budgets[category])
+		var used := Capacity.category_total(amounts,category)
+		var reading := _row(block,8)
+		var title := _label(reading,DemoLocale.text(Capacity.LABELS[category]),12,MUTED)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var numbers := _label(reading,"%d / %d" % [used,limit],12,TEXT)
+		numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][category]
+		var bar := _meter(block,used,maxi(1,limit),color,6)
+		bar.name = "LoadoutUsage_" + category
+		bar.mouse_filter = Control.MOUSE_FILTER_PASS
+		bar.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
+		bar.accessibility_name = "%s: %s" % [title.text,bar.tooltip_text]
+
 func _open_unit_formation() -> void:
+
 	if not game.can_edit("formation"):
 		return
 	_formation_open = true
@@ -3276,11 +3306,7 @@ func _parts(parent: VBoxContainer) -> void:
 				reserves.append(instance)
 			_:
 				other.append(instance)
-	var effect_width := 112.0
-	var font := get_theme_default_font()
-	for instance in entries:
-		var text := _effect_note(game.module_values(instance),"",true)
-		effect_width = maxf(effect_width,ceilf(font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+4.0)
+	var widths := _part_parameter_widths(entries)
 	var fusion_ids := {}
 	if game.can_edit("fusion"):
 		for instance in entries:
@@ -3288,12 +3314,12 @@ func _parts(parent: VBoxContainer) -> void:
 				fusion_ids[instance.id] = true
 	var show_profile := common_profile.is_empty()
 	for instance: Dictionary in selected + common + other:
-		_part_row(table,instance,fusion_ids,effect_width,show_profile)
+		_part_row(table,instance,fusion_ids,widths,show_profile)
 	_label(table,DemoLocale.text("予備品"),16,ACCENT).name = "ReservePartsTitle"
 	if reserves.is_empty():
 		_label(table,DemoLocale.text("なし"),14,FAINT)
 	for instance: Dictionary in reserves:
-		_part_row(table,instance,fusion_ids,effect_width,show_profile)
+		_part_row(table,instance,fusion_ids,widths,show_profile)
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
@@ -3340,7 +3366,7 @@ func _parts_common_profile(entries: Array) -> String:
 			return ""
 	return profile
 
-func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, effect_width: float, show_profile: bool) -> void:
+func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, widths: Dictionary, show_profile: bool) -> void:
 	var item := game.module_values(instance)
 	var row := _row(parent,PART_COLUMN_GAP)
 	var name_width := 146.0 if fusion_ids.is_empty() else 146.0 - PART_FUSION_WIDTH - PART_COLUMN_GAP
@@ -3350,29 +3376,36 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 	_part_cell(identity,"Name",instance.id,game.module_name(instance),name_width,TEXT,15)
 	if show_profile and item.has("weapon"):
 		_label(identity,_module_fixed_note(item),12,MUTED).name = "PartProfile_%d" % instance.id
-	_part_cell(row,"Kind",instance.id,_module_kind(item),66.0,MUTED)
 	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
-	var effect := _part_effect(row,int(instance.id),item,highlighted,effect_width)
-	effect.tooltip_text = DemoLocale.display(_module_fixed_note(item))
+	var adopted: bool = not instance.owner.is_empty()
+	var issue := "" if adopted else game.part_budget_issue(instance.key)
+	var values := _part_parameters(item,highlighted)
+	var cells := {}
+	for column in PART_PARAMETER_COLUMNS:
+		if widths.has(column):
+			var color := RED if column == "Capacity" and not issue.is_empty() else MUTED
+			cells[column] = _part_parameter_cell(row,column,instance.id,values.get(column,""),widths[column],color)
+	var tooltip := DemoLocale.display(_module_fixed_note(item))
 	var owner_key: String = _member if instance.owner.is_empty() else instance.owner
 	if game.data.characters.has(owner_key):
 		var stats := game.stats(owner_key)
 		var control: Dictionary = game.data.get("cyb_rules",Combat.DEFAULT_CYB_RULES)
 		if item.stat == "power":
 			var base_rate := game.weapon_rate(item)
-			effect.tooltip_text += DemoLocale.text("\n成功率: %d%%") % base_rate
+			tooltip += DemoLocale.text("\n成功率: %d%%") % base_rate
 			if int(stats.accuracy) > 0:
-				effect.tooltip_text += DemoLocale.text("\n照準補正込み: %d%%") % mini(100,base_rate+int(stats.accuracy))
+				tooltip += DemoLocale.text("\n照準補正込み: %d%%") % mini(100,base_rate+int(stats.accuracy))
 			if not str(item.get("effect","")).is_empty():
-				effect.tooltip_text += DemoLocale.text("\n%sの追加効果発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
+				tooltip += DemoLocale.text("\n%sの追加効果発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):
-			effect.tooltip_text += DemoLocale.text("\n%sの発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
-	var adopted: bool = not instance.owner.is_empty()
-	var issue := "" if adopted else game.part_budget_issue(instance.key)
+			tooltip += DemoLocale.text("\n%sの発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"support_base")]
+	if cells.has("Effect"):
+		cells.Effect.tooltip_text = tooltip
+	if cells.has("Success"):
+		cells.Success.tooltip_text = tooltip
 	var owner_name := ""
 	if adopted:
 		owner_name = DemoLocale.text("共通") if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
-	_part_cell(row,"Capacity",instance.id,DemoLocale.text("容量 %d") % int(item.cost),52.0,RED if not issue.is_empty() else MUTED)
 	_part_cell(row,"Owner",instance.id,owner_name,48.0,LIME)
 	if not fusion_ids.is_empty():
 		var fusion_cell: Control
@@ -3403,25 +3436,50 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
 			adopt.tooltip_text = DemoLocale.text("ギアの共通枠は%d個まで") % Capacity.GEAR_SLOTS
 
-func _part_effect(row: Control, id: int, item: Dictionary, highlighted: String, width: float) -> Control:
-	if highlighted.is_empty():
-		var label := _part_cell(row,"Effect",id,_effect_note(item,"",true),width,MUTED)
+func _part_parameters(item: Dictionary, highlight := "") -> Dictionary:
+	var values := {"Capacity":DemoLocale.text("容量 %d") % int(item.cost)}
+	if item.kind == "gear" and item.stat == "power":
+		values.Power = DemoLocale.text("攻撃 %s") % _effect_value("%+d" % int(item.value),"value",highlight)
+		values.Success = DemoLocale.text("成功率 %d%%") % game.weapon_rate(item)
+		values.Effect = "%s %s" % [DemoLocale.text("効果"),_weapon_effect_value(item,highlight)]
+	elif item.kind == "gear" and item.stat == "armor":
+		values.Power = DemoLocale.text("防御 %s") % _effect_value("%+d" % int(item.value),"value",highlight)
+		values.Effect = "%s %s" % [DemoLocale.text("耐性"),Modules.effect_name(str(item.get("resistance","")))]
+	else:
+		values.Effect = _effect_note(item,highlight,true)
+	return values
+
+func _part_parameter_widths(entries: Array) -> Dictionary:
+	var widths := {}
+	var font := get_theme_default_font()
+	for instance in entries:
+		var values := _part_parameters(game.module_values(instance))
+		for column in values:
+			var value: String = DemoLocale.display(values[column])
+			var width := ceilf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+4.0
+			widths[column] = maxf(widths.get(column,0.0),width)
+	return widths
+
+func _part_parameter_cell(row: Control, column: String, id: int, value: String, width: float, color: Color) -> Control:
+	if not value.contains("[color="):
+		var label := _part_cell(row,column,id,value,width,color)
 		label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		return label
-	var effect := RichTextLabel.new()
-	effect.name = "PartEffect_%d" % id
-	effect.bbcode_enabled = true
-	effect.fit_content = true
-	effect.scroll_active = false
-	effect.custom_minimum_size.x = width
-	effect.autowrap_mode = TextServer.AUTOWRAP_OFF
-	effect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	effect.add_theme_color_override("default_color",MUTED)
-	effect.add_theme_font_override("normal_font",get_theme_default_font())
-	effect.add_theme_font_size_override("normal_font_size",13)
-	effect.text = DemoLocale.display(_effect_note(item,highlighted,true))
-	row.add_child(effect)
-	return effect
+	var label := RichTextLabel.new()
+	label.name = "Part%s_%d" % [column,id]
+	label.bbcode_enabled = true
+	label.fit_content = true
+	label.scroll_active = false
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	label.custom_minimum_size.x = width
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.add_theme_color_override("default_color",color)
+	label.add_theme_font_override("normal_font",get_theme_default_font())
+	label.add_theme_font_size_override("normal_font_size",13)
+	label.text = DemoLocale.display(value)
+	row.add_child(label)
+	return label
 
 func _part_cell(row: Control, column: String, id: int, value: String, width: float, color: Color, text_size := 13) -> Label:
 	var cell := _wrap(row,value,text_size,color)
@@ -4270,7 +4328,7 @@ func _wrap(parent: Control, value: String, size: int, color: Color) -> Label:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
 
-func _meter(parent: Control, current: float, maximum: float, color: Color, height := 5) -> void:
+func _meter(parent: Control, current: float, maximum: float, color: Color, height := 5) -> ProgressBar:
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
 	bar.max_value = maximum
@@ -4280,6 +4338,7 @@ func _meter(parent: Control, current: float, maximum: float, color: Color, heigh
 	bar.add_theme_stylebox_override("background",_style(INK,EDGE,2))
 	bar.add_theme_stylebox_override("fill",_style(color,color,2,0))
 	parent.add_child(bar)
+	return bar
 
 func _button(parent: Control, title: String, action: Callable, identifier := "", role: ButtonRole = ButtonRole.STANDARD) -> Button:
 	var button := Button.new()
