@@ -4114,16 +4114,17 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
 	var list := _scroll(card)
-	var icon_lanes: Array[HBoxContainer] = []
-	var lane_width := 0.0
 	for actor: Dictionary in actors:
 		var unit := _column(list,1)
 		var suffix := "%s_%d" % [actor.team,actor.row]
 		var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 		var color := _identity_ink(actor.key,kind)
-		var header := _row(unit,6)
-		var identity := _row(header,4)
-		identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var rows := GridContainer.new()
+		rows.columns = 2
+		rows.add_theme_constant_override("h_separation",6)
+		rows.add_theme_constant_override("v_separation",1)
+		unit.add_child(rows)
+		var identity := _row(rows,4)
 		var crest_name: String = "BattleCrest_" + actor.key if allied else "EnemyCrest_%d" % actor.row
 		var emblem := _crest(identity,actor.key,kind,crest_name,BATTLE_INFO_CREST_EDGE)
 		if not allied and int(actor.hp) <= 0:
@@ -4137,13 +4138,12 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		var text_width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,BATTLE_INFO_FONT).x
 		label.resized.connect(func(): label.tooltip_text = label.text if text_width > label.size.x else "")
 
-		var offense_lane := _row(header,0)
+		var offense_lane := _row(rows,0)
+		offense_lane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fighter_offense(offense_lane,actor,suffix)
-		var vitals := _row(unit,0)
-		var indent := Control.new()
-		indent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vitals.add_child(indent)
-		var defense_lane := _row(vitals,0)
+		rows.add_child(Control.new())
+		var defense_lane := _row(rows,0)
+		defense_lane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var defense := _fighter_icons(defense_lane,actor,suffix)
 		var gap := Control.new()
 		gap.custom_minimum_size.x = 7 if defense.visible else 0
@@ -4152,12 +4152,14 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		var hp_ink := ACCENT if allied and actor.key == "sift" else color
 		_fighter_hp(defense_lane,actor,suffix,hp_width,hp_ink)
 		_meter(unit,actor.hp,actor.max_hp,color).name = "FighterBar_" + suffix
-		icon_lanes.append(offense_lane)
-		icon_lanes.append(defense_lane)
-		lane_width = maxf(lane_width,maxf(offense_lane.get_combined_minimum_size().x,defense_lane.get_combined_minimum_size().x))
-	# 上下のアイコン列を、情報ペインごとに同じ右側の領域へ揃える。
-	for lane in icon_lanes:
-		lane.custom_minimum_size.x = lane_width
+		# 上下で左から2列目を揃え、1列目は名前に必要な幅だけ使う。
+		var badge_width := maxf(offense_lane.get_combined_minimum_size().x,defense_lane.get_combined_minimum_size().x)
+		var fixed_width := BATTLE_INFO_CREST_EDGE+identity.get_theme_constant("separation")+rows.get_theme_constant("h_separation")+badge_width
+		var fit_name := func():
+			var available := unit.size.x if unit.size.x > 0.0 else BATTLE_INFO_WIDTH-24.0
+			label.custom_minimum_size.x = minf(ceilf(text_width)+1.0,maxf(0.0,floorf(available-fixed_width)))
+		unit.resized.connect(fit_name)
+		fit_name.call()
 
 func _fighter_hp(parent: Control, actor: Dictionary, suffix: String, hp_width: float, ink: Color) -> void:
 	var hp := _row(parent,3)

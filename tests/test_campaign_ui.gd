@@ -624,6 +624,9 @@ func _check_offensive_badges() -> void:
 			continue
 		var expected := ["cut","cyber","burn","delay"] if suffix == "ally_0" else ["impact","burn","shock"]
 		var keys := offense.get_children().map(func(child): return str(child.name))
+		var text_width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+		var gap := offense.global_position.x-label.global_position.x-text_width
+		_expect(gap >= 0.0 and gap <= 9.0,"名前の実際の文字幅のすぐ後ろに攻撃アイコンを置く: "+suffix)
 		_expect(keys == expected and label.get_global_rect().end.x <= offense.global_position.x
 			and absf(label.get_global_rect().get_center().y-offense.get_global_rect().get_center().y) <= 1.0,
 			"未使用の攻撃を含め実際に使える属性と付与効果だけを並べる")
