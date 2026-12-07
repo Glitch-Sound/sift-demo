@@ -1333,7 +1333,7 @@ func _check_crest_families() -> void:
 			and Geometry2D.intersect_polygons(tomoe[0],tomoe[1]).is_empty(),"元の巴の形は中心や隣の巴に重ならない")
 		var mark := Crest.new("sift",Crest.Kind.UNIT,Crest.unit_color("sift"),34)
 		var texture: Variant = mark.get("_knockout")
-		if _expect(texture is Texture2D and mark.get("_ink") == Color("#696969"),"GLITCHは黒寄りのグレーの円から巴を抜いて描く"):
+		if _expect(texture is Texture2D and mark.get("_ink") == Color("#b35f73"),"GLITCHはボルドーの円から巴を抜いて描く"):
 			var pixels: Image = texture.get_image()
 			var diameter := pixels.get_width()
 			var mid := Vector2.ONE*diameter*0.5
@@ -1354,8 +1354,8 @@ func _check_crest_families() -> void:
 		mark.free()
 	for key: String in screen.game.data.characters:
 		var color := Crest.unit_color(key)
-		var charcoal := color.r < 0.5 and color.r == color.g and color.g == color.b
-		_expect(charcoal == (key == "sift"),"味方でGLITCHだけが黒寄りの無彩色: "+key)
+		var bordeaux := color.r-color.g > 0.26 and color.b-color.g > 0.05 and color.r < 0.75
+		_expect(bordeaux == (key == "sift"),"味方でGLITCHだけがボルドー: "+key)
 
 func _crest_silhouette(shape: Array) -> PackedByteArray:
 	var pixels := PackedByteArray()

@@ -22,7 +22,7 @@ const ENEMY_RECIPES := {
 	"field_extreme_02":Vector2i(6,EnemyForm.INWARD),
 }
 const UNIT_COLORS := {
-	"sift":Color("#696969"),
+	"sift":Color("#b35f73"),
 	"patch":Color("#cea774"),
 	"pulse":Color("#b2a0db"),
 	"prism":Color("#d6a671"),
