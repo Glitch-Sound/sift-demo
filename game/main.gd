@@ -2887,7 +2887,6 @@ func _select_member(key: String) -> void:
 func _editor_character(parent: Control) -> void:
 	var stats := game.stats(_member)
 	var body := _card(parent,LIFT,EDGE,10)
-	_meter(body,game.hp[_member],stats.hp,LIME)
 	var heading := _row(body,8)
 	_crest(heading,_member,Crest.Kind.UNIT,"DetailCrest_" + _member,22)
 	var unit_name := _label(heading,String(stats.name),16,TEXT)
@@ -3313,6 +3312,7 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, ef
 	var name_width := 146.0 if fusion_ids.is_empty() else 146.0 - PART_FUSION_WIDTH - PART_COLUMN_GAP
 	var identity := _column(row,2)
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_part_cell(identity,"Name",instance.id,game.module_name(instance),name_width,TEXT,15)
 	if show_profile and item.has("weapon"):
 		_label(identity,_module_fixed_note(item),12,MUTED).name = "PartProfile_%d" % instance.id
