@@ -2950,6 +2950,7 @@ func _check_enemy_identity() -> void:
 	_check_enemy_marks(screen.game.combat.enemies)
 	_check_battle_formation()
 	_check_fighter_icons()
+	await _check_formation_status_effects(icon_actor)
 	_expect(_label("FighterName_ally_0") == "GLITCH" and _label("FighterName_enemy_0") == "追跡兵",
 		"味方と敵が防御中でも情報欄はユニット名だけを表示する")
 	if display_probe:
@@ -2971,6 +2972,32 @@ func _check_enemy_identity() -> void:
 		var numbered := events.filter(func(event): return event.team == "enemy" and event.actor_key == "scout")
 		_expect(numbered.size() == 2 and numbered[0].actor != numbered[1].actor,"同種の敵は番号の異なる行に同じ紋を使う")
 		await _capture("logs-numbered-enemies")
+
+# REQ-037-S01
+func _check_formation_status_effects(actor: Dictionary) -> void:
+	var id := "FormationStatus_enemy_0"
+	var fx := screen.find_child(id,true,false) as Control
+	var crest := screen.find_child("FormationCrest_enemy_0",true,false) as Control
+	if not _expect(fx != null and crest != null,"状態にかかったユニットの盤面に演出を表示する"):
+		return
+	_expect(fx.get("active_statuses") == ["burn","shock","virus","delay"],"4種類を併記し重ねがけでは増やさない")
+	_expect(fx.get_global_rect().is_equal_approx(crest.get_parent().get_parent().get_global_rect())
+		and fx.mouse_filter == Control.MOUSE_FILTER_IGNORE,"家紋の枠内に入力を妨げない演出を置く")
+	_expect(screen.find_child("FormationStatus_enemy_1",true,false) == null,"状態がないユニットには演出を出さない")
+	var statuses: Dictionary = actor.statuses
+	actor.statuses = {}
+	screen._render()
+	await _frames()
+	_expect(screen.find_child(id,true,false) == null,"状態の解除で演出を消す")
+	actor.statuses = statuses
+	var hp: int = actor.hp
+	actor.hp = 0
+	screen._render()
+	await _frames()
+	_expect(screen.find_child(id,true,false) == null,"戦闘不能で演出を消す")
+	actor.hp = hp
+	screen._render()
+	await _frames()
 
 # REQ-037-S01
 func _check_fighter_icons() -> void:

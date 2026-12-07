@@ -20,6 +20,7 @@ const BudgetRing := preload("res://game/budget_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
+const BattleStatusFx := preload("res://game/battle_status_fx.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
 const Collections := preload("res://game/collection_catalog.gd")
@@ -3900,8 +3901,17 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 		var footprint: Vector2i = actor.get("formation_size",Formation.UNIT_SIZE)
 		var scale := sqrt(float(footprint.x * footprint.y) / 4.0)
 		var crest_edge := mini(roundi(BATTLE_FORMATION_CREST_EDGE * scale),mini(footprint.x,footprint.y) * (BATTLE_CELL_EDGE + BATTLE_CELL_GAP) - BATTLE_CELL_GAP - 2)
-		_formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,
-			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,int(actor.hp) > 0,false,footprint)
+		var alive := int(actor.hp) > 0
+		var frame := _formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,
+			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive,false,footprint)
+		if alive and not actor.statuses.is_empty():
+			var effects := BattleStatusFx.new(actor.statuses,int(actor.row),allied)
+			if effects.active_statuses.is_empty():
+				effects.free()
+			else:
+				effects.name = "FormationStatus_%s_%d" % [actor.team,actor.row]
+				frame.add_child(effects)
+				effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier: String) -> GridContainer:
 	var field := Control.new()
@@ -3916,7 +3926,7 @@ func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier
 	return grid
 
 func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
-		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE) -> void:
+		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE) -> Panel:
 	var color := _identity_ink(key,kind)
 	var frame := Panel.new()
 	frame.position = Vector2(cell) * pitch
@@ -3933,6 +3943,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 	var mark := _crest(center,key,kind,identifier,edge)
 	if not alive:
 		mark.modulate.a = 0.32
+	return frame
 
 func _fighters(parent: Control, actors: Array, hp_width: float, allied := false) -> void:
 	var card := _card(parent,PANEL,EDGE,8)
