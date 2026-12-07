@@ -60,7 +60,7 @@ func _run() -> void:
 		await _frames()
 	var before := game.maintenance
 	var locked := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
-	if _expect(locked != null and locked.tooltip_text.contains("未開通"),"ゲートは地図で未開通と判別できる"):
+	if _expect(locked != null and locked.accessibility_name.contains("未開通"),"ゲートは地図で未開通と判別できる"):
 		locked.pressed.emit()
 		await _frames()
 		_expect(game.position != point and game.maintenance == before,"未開通ゲートの確認はエネルギーを消費しない")
@@ -889,7 +889,7 @@ func _check_field_log_ui() -> void:
 	await _frames()
 	var cell_name := "Tile_%d_%d" % [point.x,point.y]
 	var cell := screen.find_child(cell_name,true,false) as Button
-	_expect(cell != null and cell.tooltip_text.begins_with("未踏"),"発見前はログの図柄を出さない")
+	_expect(cell != null and cell.accessibility_name.begins_with("未踏"),"発見前はログの図柄を出さない")
 	game.discovered[point] = true
 	screen._render()
 	await _frames()
@@ -897,7 +897,7 @@ func _check_field_log_ui() -> void:
 	var legend := screen.find_child("Legend_field_log",true,false) as Control
 	var map_symbol := cell.get_node_or_null("Symbol") as Control if cell != null else null
 	var legend_symbol := legend.get_child(0).get_node_or_null("Symbol") as Control if legend != null else null
-	_expect(cell != null and cell.tooltip_text.begins_with("探索ログ") and cell.text.is_empty()
+	_expect(cell != null and cell.accessibility_name.begins_with("探索ログ") and cell.text.is_empty()
 		and map_symbol != null and legend_symbol != null and map_symbol.size.x == 22 and legend_symbol.size.x == 21,
 		"探索ログは地図と凡例に共通の、つぶれない正方形の図柄を表示する")
 	await _capture("field-log-map")
@@ -947,7 +947,7 @@ func _check_admin_key_marker() -> void:
 	screen._render()
 	await _frames()
 	cell = screen.find_child("Tile_32_0",true,false) as Button
-	_expect(cell != null and cell.tooltip_text == "管理者キーが必要" and cell.get_node_or_null("Symbol") is Control
+	_expect(cell != null and cell.accessibility_name == "管理者キーが必要" and cell.get_node_or_null("Symbol") is Control
 		and cell.text.is_empty(),"未開通の管理者入口は×ではなく鍵の図柄を表示する")
 	await _capture("admin-key-map")
 	var zoom := screen._map_zoom
@@ -973,7 +973,7 @@ func _check_admin_key_marker() -> void:
 	screen._render()
 	await _frames()
 	cell = screen.find_child("Tile_32_0",true,false) as Button
-	_expect(cell != null and cell.tooltip_text.begins_with("管理者ゲート / 開通済み") and cell.get_node_or_null("Symbol") == null,
+	_expect(cell != null and cell.accessibility_name.begins_with("管理者ゲート / 開通済み") and cell.get_node_or_null("Symbol") == null,
 		"鍵を得たあとの入口に鍵マークを残さない")
 	var portal: Dictionary = game.data.campaign.exterior.filter(func(row): return bool(row.get("transfer",false)))[0]
 	var entry := Vector2i(int(portal.door[0]),int(portal.door[1]))

@@ -111,15 +111,16 @@ const BUTTON_ROLES := {
 	ButtonRole.SELECTED: &"SelectedAction",
 	ButtonRole.DANGER: &"DangerAction",
 }
-const BATTLE_CELL_EDGE := 25
+const BATTLE_CELL_EDGE := 34
 const BATTLE_CELL_GAP := 3
-const BATTLE_FORMATION_CREST_EDGE := 34
-const BATTLE_INFO_WIDTH := 277
+const BATTLE_FORMATION_CREST_EDGE := 43
+const BATTLE_INFO_WIDTH := 300
 const EDIT_FORMATION_EDGE := 44
 const EDIT_FORMATION_CREST_EDGE := 48
 const BATTLE_INFO_FONT := 14
 const BATTLE_INFO_CREST_EDGE := 22
-const BATTLE_STAGE_WEIGHT := 0.66
+const BATTLE_STAGE_WEIGHT := 0.84
+const BATTLE_RESULT_HOLD_SECONDS := 1.6
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
 # 棒は全ユニットで同じ能力上限を使う。
@@ -136,6 +137,7 @@ const PART_ACTION_WIDTH := 68.0
 const PART_FUSION_WIDTH := 52.0
 const LOG_COLUMN_GAP := 16
 const LOG_ACTION_INSET := 8
+const LOG_ACTION_WIDTH := 226.0
 # 極端に長い名前のために、最小幅で他の列が押し出されるのを防ぐ。
 const LOG_NAME_MAX_WIDTH := 150.0
 const Modules := preload("res://game/combat_modules.gd")
@@ -320,7 +322,9 @@ func _process(delta: float) -> void:
 		return
 	_clock += delta
 	var interval := float(game.data.fast_battle_seconds if _fast else game.data.normal_battle_seconds)
-	if game.combat.history.is_empty():
+	if not game.combat.result.is_empty():
+		interval = BATTLE_RESULT_HOLD_SECONDS
+	elif game.combat.history.is_empty():
 		interval = maxf(interval,game.combat.opening_seconds)
 	if _clock >= interval:
 		_step_battle()
@@ -508,7 +512,8 @@ func _close_editor() -> void:
 
 func _step_battle() -> void:
 	_clock = 0.0
-	game.step_battle()
+	var settle := _paused or (game.combat != null and not game.combat.result.is_empty())
+	game.step_battle(settle)
 	_render()
 
 func _render() -> void:
@@ -2337,7 +2342,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	var cell := Button.new()
 	cell.name = "Tile_%d_%d" % [point.x,point.y]
 	cell.text = appearance.get("glyph","")
-	cell.tooltip_text = DemoLocale.display(description)
+	cell.accessibility_name = DemoLocale.display(description)
 	cell.custom_minimum_size = Vector2.ONE*_map_edge
 	cell.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if near or player or warp else Control.CURSOR_ARROW
 	cell.add_theme_font_size_override("font_size",22)
@@ -3770,15 +3775,15 @@ func _battle() -> void:
 	var battle := game.combat
 	var panel := _overlay(945,590)
 	panel.get_parent().name = "BattlePanel"
+	panel.add_theme_constant_override("separation",6)
 	var heading := _row(panel,12)
 	var title := _label(heading,DemoLocale.text("交戦   /   ROUND %02d") % battle.round_number,25,TEXT)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_battle_glyph_legend(heading)
 	_label(heading,DemoLocale.text("エネルギー %d") % game.maintenance,16,LIME)
-	var stage := CenterContainer.new()
-	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage.size_flags_stretch_ratio = BATTLE_STAGE_WEIGHT
-	panel.add_child(stage)
-	var formation := _row(stage,8)
+	var formation := _row(panel,8)
+	formation.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	formation.size_flags_stretch_ratio = BATTLE_STAGE_WEIGHT
 	formation.name = "BattleFormation"
 	var digits := 1
 	for actor: Dictionary in battle.allies + battle.enemies:
@@ -3808,7 +3813,33 @@ func _battle() -> void:
 		ButtonRole.PRIMARY if _paused else ButtonRole.STANDARD)
 	_button(controls,DemoLocale.text("1 行動進める"),_step_battle,"StepBattle").disabled = not _paused
 
+func _battle_glyph_legend(parent: HBoxContainer) -> void:
+	var legend := _column(parent,3)
+	legend.name = "BattleGlyphLegend"
+	legend.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var attributes := _row(legend,9)
+	attributes.alignment = BoxContainer.ALIGNMENT_END
+	for key: String in Modules.ATTRIBUTES:
+		_battle_legend_item(attributes,key,DemoLocale.text(Modules.ATTRIBUTES[key]))
+	_battle_legend_item(attributes,"cut",DemoLocale.text("対属性"),true)
+	_battle_legend_item(attributes,"armor",DemoLocale.text("装甲"))
+	_battle_legend_item(attributes,"extreme",DemoLocale.text("極大"))
+	var effects := _row(legend,9)
+	effects.alignment = BoxContainer.ALIGNMENT_END
+	for key: String in Modules.STATUS_NAMES:
+		_battle_legend_item(effects,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
+	_battle_legend_item(effects,"actions_2",DemoLocale.text("%d行動") % 2)
+	_battle_legend_item(effects,"actions_3",DemoLocale.text("%d行動") % 3)
+	_battle_legend_item(effects,"down",DemoLocale.text("戦闘不能"))
+
+func _battle_legend_item(parent: Control, key: String, title: String, outlined := false) -> void:
+	var entry := _row(parent,3)
+	entry.name = "LegendResistance" if outlined else "Legend_" + key
+	BattleGlyph.add(entry,key,title,outlined)
+	_label(entry,title,11,MUTED).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
 func _save_battle_log_position() -> void:
+
 	if not is_instance_valid(_battle_log):
 		return
 	if game == null or game.combat != _logged_battle:
@@ -3863,6 +3894,7 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 		tile.add_theme_stylebox_override("panel",_style(INK,EDGE,2))
 		grid.add_child(tile)
 	var field := grid.get_parent() as Control
+	field.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 	var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 	for actor: Dictionary in actors:
 		var footprint: Vector2i = actor.get("formation_size",Formation.UNIT_SIZE)
@@ -3905,6 +3937,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 func _fighters(parent: Control, actors: Array, hp_width: float, allied := false) -> void:
 	var card := _card(parent,PANEL,EDGE,8)
 	card.get_parent().custom_minimum_size.x = BATTLE_INFO_WIDTH
+	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
 	var list := _scroll(card)
 	for actor in actors:
@@ -4039,11 +4072,35 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	action_slot.name = "LogActionSlot"
 	action_slot.add_theme_constant_override("margin_left",LOG_ACTION_INSET)
 	columns.add_child(action_slot)
-	_battle_log_cell(action_slot,action,178,TEXT).name = "LogAction"
+	_battle_log_action(action_slot,action,event)
 	_battle_log_cell(columns,outcome,88,TEXT).name = "LogResult"
 	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
 
+func _battle_log_action(parent: Control, action: String, event: Dictionary) -> void:
+	var line := _row(parent,4)
+	line.custom_minimum_size.x = LOG_ACTION_WIDTH
+	line.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var name_cell := _battle_log_cell(line,action,0.0,TEXT)
+	name_cell.name = "LogAction"
+	name_cell.size_flags_horizontal = Control.SIZE_FILL
+	var icons := _row(line,3)
+	icons.name = "LogAttackGlyphs"
+	icons.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	if event.kind == "attack":
+		var attribute: String = event.get("attack_attribute","")
+		if Modules.ATTRIBUTES.has(attribute):
+			BattleGlyph.add(icons,attribute,DemoLocale.text(Modules.ATTRIBUTES[attribute]))
+		for key: String in event.get("attack_effects",[]):
+			if Modules.STATUS_NAMES.has(key):
+				BattleGlyph.add(icons,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
+	icons.visible = icons.get_child_count() > 0
+	var glyph_space := icons.get_combined_minimum_size().x + 4.0 if icons.visible else 0.0
+	var font := name_cell.get_theme_font("font")
+	var text_width := ceilf(font.get_string_size(name_cell.text,HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
+	name_cell.custom_minimum_size.x = minf(text_width,LOG_ACTION_WIDTH - glyph_space)
+
 func _battle_target_name_ink(event: Dictionary) -> Color:
+
 	if event.target.is_empty():
 		return TEXT
 	if event.kind == "attack" and event.team == "ally":
@@ -4204,7 +4261,6 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 	for key in metrics:
 		var actor: Dictionary = metrics[key]
 		var identity := _row(table,4)
-		_report_swatch(identity,"ReportSwatch_" + key,ring.member_color(key))
 		_crest(identity,key,Crest.Kind.UNIT,"ReportCrest_" + key,18)
 		var name := _label(identity,actor.name,15,_identity_name_ink(key))
 		name.name = "ReportUnit_" + key
@@ -4252,12 +4308,14 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 		table.add_theme_constant_override("h_separation",10)
 		table.add_theme_constant_override("v_separation",4)
 		body.add_child(table)
-		_label(table,DemoLocale.text("種別"),13,MUTED)
+		var type_heading := _label(table,DemoLocale.text("種別"),13,MUTED)
+		type_heading.custom_minimum_size.x = type_heading.get_minimum_size().x + 8.0
 		_label(table,DemoLocale.text("内容"),13,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_label(table,DemoLocale.text("回数"),13,MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		for entry in rows:
 			var trigger: bool = entry.source == "trigger"
 			var kind := _label(table,DemoLocale.text("トリガー") if trigger else DemoLocale.text("プロトコル"),14,ACCENT if trigger else MUTED)
+			kind.custom_minimum_size.x = kind.get_minimum_size().x + 8.0
 			kind.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 			var content := _wrap(table,entry.content,14,TEXT)
 			content.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -2303,6 +2303,8 @@ func _test_modern_module_combat() -> void:
 	var strike: Dictionary = battle.step()
 	_expect(strike.line == 2 and strike.damage == 18 and strike.get("hits",0) == 2
 		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、炎症は1回だけ付く")
+	_expect(strike.get("attack_attribute","") == "cut" and strike.get("attack_effects",[]) == ["burn"],
+		"攻撃ログに属性と攻撃の追加効果を保持する")
 	var tick: Dictionary = battle.step()
 	_expect(tick.kind == "status" and tick.damage == 1 and int(battle.enemies[0].statuses.get("burn",[]).size()) == 1,
 		"耐性は有利ダメージを変えず炎症の効果量だけを半減する")

@@ -236,7 +236,7 @@ func _play() -> void:
 		"新区画のノード、新モジュール、強敵を一度の試走で確認する")
 	_expect(game.active.size() == 3 and game.registered_base.x > 16,"3ユニットを稼働し、東のノードを帰還先にする")
 	var ai_tile := screen.find_child("Tile_%d_%d" % [Expedition.AI.x,Expedition.AI.y],true,false) as Control
-	_expect(ai_tile != null and ai_tile.tooltip_text.contains("旧人類 AI"),"地図で最終AIの現在地を確認できる")
+	_expect(ai_tile != null and ai_tile.accessibility_name.contains("旧人類 AI"),"地図で最終AIの現在地を確認できる")
 	if not await _check_boss_confirmation():
 		quit(1)
 		return
@@ -1018,9 +1018,14 @@ func _check_normal_battle() -> void:
 	var last_ms := Time.get_ticks_msec()
 	var deadline := last_ms + 12000
 	var measured: Array[int] = []
+	var decided_ms := -1
 	_expect(interval >= 1.0,"通常速度を1秒以上の表示間隔にする")
 	while game.combat != null and Time.get_ticks_msec() < deadline:
 		await process_frame
+		if game.combat != null and not game.combat.result.is_empty() and decided_ms == -1:
+			decided_ms = Time.get_ticks_msec()
+			screen._fast = true
+			_expect(_latest_log("Result").contains("ダメージ"),"決着後も最後の行が残る")
 		if game.combat == null or game.combat.history.size() == previous:
 			continue
 		previous = game.combat.history.size()
@@ -1042,6 +1047,9 @@ func _check_normal_battle() -> void:
 			_check_battle_log_layout()
 			await _capture("field-latest-action")
 	_expect(game.combat == null and previous == 3,"最初の交戦を通常速度で最後まで自動進行する")
+	screen._fast = false
+	_expect(decided_ms >= 0 and Time.get_ticks_msec()-decided_ms >= 1500,
+		"決着時に高速へ切り替えても最後のログを読む間を保つ")
 	measured.append(Time.get_ticks_msec() - last_ms)
 	for elapsed in measured:
 		_expect(elapsed >= interval * 1000.0 - 110.0,"通常の行動と結果切替の間隔を確保する: %d ms" % elapsed)
@@ -1060,10 +1068,10 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	var starter: String = game.data.characters[key].get("starting_weapon","")
 	var used_after := initial_capacity + int(game.data.items[starter].cost if not starter.is_empty() else 0)
 	var target := screen.find_child("Tile_%d_%d" % [site.x,site.y],true,false) as Button
-	_expect(target != null and target.tooltip_text.contains("加入  %s（%s）" % [name,skill])
-		and target.tooltip_text.contains("帰還先 " + game.base_name(before))
-		and target.tooltip_text.contains("別途登録")
-		and target.tooltip_text.contains("容量 %d" % cost),"マスに入る前に加入、帰還先と接続容量を確認する")
+	_expect(target != null and target.accessibility_name.contains("加入  %s（%s）" % [name,skill])
+		and target.accessibility_name.contains("帰還先 " + game.base_name(before))
+		and target.accessibility_name.contains("別途登録")
+		and target.accessibility_name.contains("容量 %d" % cost),"移動前に加入、帰還先と接続容量を読み上げ名で確認する")
 	_expect(not game.recruited.has(key) and not game.owned_facilities.has(site),"表示だけで加入や確保をしない")
 	var original := await _measure_facility_layouts(key,"before-entry")
 	await _tile(site.x,site.y)
@@ -2318,12 +2326,11 @@ func _check_report_metrics(report: Dictionary) -> void:
 	var headings := {"damage":"与ダメージ","taken":"被ダメージ","healing":"回復"}
 	var colors := []
 	for key in report.metrics:
-		var swatch := screen.find_child("ReportSwatch_" + key,true,false) as ColorRect
-		_expect(swatch != null and swatch.color == ring.call("member_color",key)
-			and swatch.color == _crest_ink("ReportCrest_" + key) and not colors.has(swatch.color),
-			"ユニットの色は各リングと凡例で一致し、同じクラスタで区別する: " + key)
-		if swatch != null:
-			colors.append(swatch.color)
+		var color: Color = ring.call("member_color",key)
+		_expect(screen.find_child("ReportSwatch_" + key,true,false) == null,"ユニット名の横に色見本の四角は置かない")
+		_expect(color == _crest_ink("ReportCrest_" + key) and not colors.has(color),
+			"ユニットの色はグラフと家紋で一致する: " + key)
+		colors.append(color)
 		_expect(_label("ReportUnit_" + key) == report.metrics[key].name
 			and _crest_shape("ReportCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),"ユニットの名前と家紋を凡例に表示する: " + key)
 	var metric_colors := []
@@ -2434,7 +2441,7 @@ func _check_battle_supply(report: Dictionary) -> void:
 func _check_tile_mark(identifier: String, kind: String, meaning: String) -> void:
 	var cell := screen.find_child(identifier,true,false) as Button
 	var legend := screen.find_child("Legend_" + kind,true,false) as Control
-	if not _expect(cell != null and legend != null and cell.tooltip_text.contains(meaning),"地図で識別できる " + meaning):
+	if not _expect(cell != null and legend != null and cell.get_tooltip().is_empty() and cell.accessibility_name.contains(meaning),"地図で識別できる " + meaning):
 		return
 	var icon := cell.find_child("Symbol",true,false) as TextureRect
 	var sample := legend.find_child("Symbol",true,false) as TextureRect
@@ -2863,7 +2870,12 @@ func _check_battle_formation() -> void:
 		return
 	_expect(panes.get_children().map(func(pane): return str(pane.name))
 		== ["BattleAllies","BattleAllyFormation","BattleEnemyFormation","BattleEnemies"],"情報と配置を指定順に置く")
-	_expect(panes.get_child(0).size.x >= 250.0 and panes.get_child(3).size.x >= 250.0,"左右の情報欄に幅を取る")
+	_expect(panes.get_child(0).size.x >= 295.0 and panes.get_child(3).size.x >= 295.0,"左右の情報欄に幅を取る")
+	var legend := screen.find_child("BattleGlyphLegend",true,false) as Control
+	_expect(legend != null and legend.get_global_rect().end.y <= panes.global_position.y
+		and legend.global_position.x > panes.global_position.x
+		and legend.find_child("LegendResistance",true,false) != null
+		and legend.find_child("Legend_burn",true,false) != null,"戦闘の凡例は上段右寄りに置き、対属性と効果を読める")
 	var scroll := screen.find_child("BattleLogScroll",true,false) as Control
 	_expect(scroll != null and panes.get_global_rect().end.y <= scroll.global_position.y,"戦闘ログは4ペインの下に置く")
 	for side: String in ["ally","enemy"]:
@@ -2876,6 +2888,8 @@ func _check_battle_formation() -> void:
 		_expect(board.find_children("*","Label",true,false).is_empty(),"配置グリッドは名前やHPを表示しない")
 		for tile in board.get_children():
 			_expect(is_equal_approx(tile.size.x,tile.size.y),"配置の各マスは正方形")
+		var first_cell := board.get_child(0) as Control
+		_expect(first_cell.size.x >= 30.0,"戦闘の配置マスを大きく表示する")
 		var actors: Array = screen.game.combat.allies if ally else screen.game.combat.enemies
 		for actor: Dictionary in actors:
 			var cell: Vector2i = actor.formation_cell
@@ -2902,7 +2916,11 @@ func _check_battle_formation() -> void:
 	var panel := screen.find_child("BattlePanel",true,false) as Control
 	if panel != null and scroll != null:
 		var proportion := scroll.size.y / panel.size.y
-		_expect(proportion >= 0.46 and proportion <= 0.62 and scroll.size.y > panes.size.y,"ログを広げて下段に表示する")
+		var log_card := scroll.get_parent().get_parent() as Control
+		var gap := log_card.global_position.y - panes.get_global_rect().end.y
+		_expect(gap >= 0 and gap <= 8.0,"上段とログ枠の間に大きな空白を作らない")
+		_expect(proportion >= 0.39 and proportion <= 0.55,"盤面を広げつつログに読みやすい高さを残す")
+		_expect(panel.get_global_rect().encloses(panes.get_global_rect()),"広げた配置と情報欄が戦闘ダイアログに収まる")
 	_expect(panes.find_children("*","Label",true,false).all(func(label): return label.text not in ["前衛","後衛"]),
 		"配置欄に前衛と後衛のラベルを置かない")
 
@@ -3119,8 +3137,18 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 		var action := row.find_child("LogAction",true,false) as Label
 		var result := row.find_child("LogResult",true,false) as Label
 		var action_gap := action.get_global_rect().position.x - target.get_global_rect().end.x
-		var result_gap := result.get_global_rect().position.x - action.get_global_rect().end.x
+		var action_slot := row.find_child("LogActionSlot",true,false) as Control
+		var result_gap := result.get_global_rect().position.x - action_slot.get_global_rect().end.x
 		_expect(result_gap > 0 and action_gap > result_gap,"行動の左は通常の列間より余白を広く取る")
+		var glyphs := row.find_child("LogAttackGlyphs",true,false) as Control
+		var expected_glyphs: Array = []
+		if event.kind == "attack":
+			if not event.get("attack_attribute","").is_empty():
+				expected_glyphs.append(event.attack_attribute)
+			expected_glyphs.append_array(event.get("attack_effects",[]))
+		_expect(glyphs != null and glyphs.get_children().map(func(icon): return str(icon.name)) == expected_glyphs
+			and (expected_glyphs.is_empty() or (glyphs.visible and glyphs.global_position.x >= action.get_global_rect().end.x)),
+			"攻撃名の隣に属性と効果だけを置く")
 		for key: String in keys:
 			var label := row.find_child("Log"+key,true,false) as Label
 			if not _expect(label != null,"行動ログに列がある: "+key):
@@ -3818,10 +3846,7 @@ func _check_capacity_ring_pixels() -> void:
 	var tail_pixel := frame.get_pixelv(Vector2i(transform * tail_point))
 	var panel_pixel := frame.get_pixelv(Vector2i(transform * (center + tail * radius * 0.94)))
 	_expect((tail_pixel != panel_pixel) == (ratio > 0.95),"末尾は消費後に背景、満量でエネルギー色")
-	var hint: String = graph.call("_get_tooltip",tail_point)
-	_expect(hint == "エネルギー %d / %d\n容量投入 %d / 予算 %d" % [
-		game.maintenance,game.maintenance_limit(),game.capacity_breakdown().maintenance,game.capacity_budget().maintenance],
-		"外周のエネルギーは色付きと空白の両方で残量、投入と予算を示す")
+	_expect(graph.get_tooltip(tail_point).is_empty(),"探索の外周エネルギーもホバーで説明を出さない")
 	print("容量リング実画素 %s / 充足率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
 
 # REQ-022-S03

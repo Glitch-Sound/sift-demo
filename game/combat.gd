@@ -541,6 +541,13 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 			continue
 		var targets: Array = selection.targets
 		event.kind = effect.effect
+		if event.kind == "attack":
+			event.attack_attribute = str(effect.get("attribute",""))
+			var badges: Array = effect.get("field_effects",[]).duplicate()
+			var status := str(effect.get("status",""))
+			if not status.is_empty() and not badges.has(status):
+				badges.push_front(status)
+			event.attack_effects = badges
 		event.target = "、".join(targets.map(func(target): return target.name))
 		event.line = index + 1
 		event.action = line.action

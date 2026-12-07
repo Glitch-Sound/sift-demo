@@ -1366,13 +1366,13 @@ func try_retreat() -> bool:
 	_settle_battle()
 	return true
 
-## 戦闘を1刻み進めてログを返す。決着が出た刻みで精算する。
-func step_battle() -> Dictionary:
+## 戦闘を1刻み進めてログを返す。settle が偽なら決着時の精算を次の呼び出しまで待つ。
+func step_battle(settle := true) -> Dictionary:
 	if combat == null:
 		return {}
-	var event: Dictionary = combat.step()
+	var event: Dictionary = combat.step() if combat.result.is_empty() else {}
 	maintenance = combat.maintenance
-	if not combat.result.is_empty():
+	if settle and not combat.result.is_empty():
 		_settle_battle()
 	return event
 
