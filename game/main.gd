@@ -200,7 +200,7 @@ const PROLOGUE_PARAGRAPHS := [
 const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","crate","field_log","ai","admin_key"]
 const LEGACY_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
 
-var _skill_name_font: FontVariation
+var _bold_font_cache: FontVariation
 var game: Session
 var _screen: Control
 var _map_area: Control
@@ -996,8 +996,9 @@ func _field_header(parent: Control) -> void:
 		button.clip_text = true
 		button.accessibility_name = DemoLocale.text("%sのタクティカルを開く") % unit_name
 		button.add_theme_font_size_override("font_size",16)
-		var font := button.get_theme_font("font")
-		var width := font.get_string_size(unit_name,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+		var font := _bold_font()
+		button.add_theme_font_override("font",font)
+		var width := font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
 		button.custom_minimum_size = Vector2(minf(ceilf(width)+44.0,180.0),32.0)
 		for state in ["normal","disabled"]:
 			button.add_theme_stylebox_override(state,frame)
@@ -1505,14 +1506,14 @@ func _unit_collection_text(parent: Control, content: String, heading: bool) -> L
 	return text
 
 func _emphasize_skill_name(label: Label) -> void:
-	label.add_theme_font_override("font",_skill_bold_font())
+	label.add_theme_font_override("font",_bold_font())
 
-func _skill_bold_font() -> FontVariation:
-	if _skill_name_font == null:
-		_skill_name_font = FontVariation.new()
-		_skill_name_font.base_font = WEB_FONT.base_font
-		_skill_name_font.variation_opentype = {2003265652:700.0}
-	return _skill_name_font
+func _bold_font() -> FontVariation:
+	if _bold_font_cache == null:
+		_bold_font_cache = FontVariation.new()
+		_bold_font_cache.base_font = WEB_FONT.base_font
+		_bold_font_cache.variation_opentype = {2003265652:700.0}
+	return _bold_font_cache
 
 func _show_collection_detail(title: Label, body: Label, row: Dictionary) -> void:
 	if not row.collected:
@@ -3043,7 +3044,7 @@ func _editor_character(parent: Control) -> void:
 	var name_width := 0.0
 	for skill_tier in ["level_passives","capstones"]:
 		for passive: Dictionary in campaign.get(skill_tier,{}).values():
-			name_width = maxf(name_width,_skill_bold_font().get_string_size(DemoLocale.text(passive.name),HORIZONTAL_ALIGNMENT_LEFT,-1,SKILL_FONT_SIZE).x)
+			name_width = maxf(name_width,_bold_font().get_string_size(DemoLocale.text(passive.name),HORIZONTAL_ALIGNMENT_LEFT,-1,SKILL_FONT_SIZE).x)
 	for tier in [["level_passives",game.level_passive(_member)],["capstones",game.capstone(_member)]]:
 		var passive: Dictionary = campaign.get(tier[0],{}).get(_member,{})
 		if not passive.is_empty():
