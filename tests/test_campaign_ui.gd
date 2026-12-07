@@ -786,6 +786,32 @@ func _check_story_fade() -> void:
 		leave.custom_step(Main.STORY_BLACK_HOLD_SECONDS+0.02)
 		_expect(fixture.game != null and fixture.find_child("BlockIntro",true,false) != null
 			and blackout.color == Color.BLACK,"暗転を保ったままブロック導入へ切り替える")
+	var intro := fixture.find_child("BlockIntro",true,false) as TextureRect
+	if intro != null:
+		fixture._story_transition.custom_step(Main.STORY_FADE_IN_SECONDS+0.02)
+		var close := fixture.find_child("CloseBlockIntro",true,false) as Button
+		close.pressed.emit()
+		var dismiss := fixture._story_transition
+		dismiss.pause()
+		dismiss.custom_step(Main.STORY_FADE_OUT_SECONDS*0.5)
+		close.pressed.emit()
+		_expect(fixture.find_child("StoryBlackout",true,false) == null
+			and intro.modulate.a > 0.0 and intro.modulate.a < 1.0
+			and fixture._story_transition == dismiss,
+			"最初の導入を閉じるときは暗転せず、メッセージだけを消す")
+		dismiss.custom_step(3.0)
+		_expect(fixture.find_child("BlockIntro",true,false) == null
+			and fixture.find_child("StoryBlackout",true,false) == null,"暗転を挟まず探索へ戻る")
+		fixture._block_intro = {"title":"次の区画","detail":"導入文"}
+		fixture._render()
+		var later := fixture.find_child("BlockIntro",true,false) as TextureRect
+		var reveal := fixture._story_transition
+		_expect(later != null and is_zero_approx(later.modulate.a)
+			and fixture.find_child("StoryBlackout",true,false) == null,"以降の導入は暗転なしで開く")
+		reveal.pause()
+		reveal.custom_step(Main.STORY_FADE_IN_SECONDS*0.5)
+		_expect(later.modulate.a > 0.0 and later.modulate.a < 1.0,
+			"以降の導入のフェードに探索画面を巻き込まない")
 	fixture.queue_free()
 	await _frames()
 

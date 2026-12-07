@@ -286,6 +286,7 @@ var _story_shade: TextureRect
 var _story_transition: Tween
 var _story_cover: ColorRect
 var _story_handoff := false
+var _story_fading_out := false
 var _settings_open := false
 var _settings_result := ""
 var _save_prompt := ""
@@ -349,7 +350,7 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
-	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover):
+	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
 	if _handle_protocol_picker(event) or _handle_list_touch(event):
@@ -650,6 +651,7 @@ func _render_screen() -> void:
 	if not _story_handoff:
 		_clear_story_cover()
 	_story_shade = null
+	_story_fading_out = false
 	if game == null or game.combat != _enemy_dissolve_battle or _fast:
 		_enemy_dissolves.clear()
 		_enemy_dissolve_battle = null
@@ -755,13 +757,12 @@ func _compute_intake_pending() -> bool:
 
 func _show_compute_intake() -> void:
 	var result := game.compute_intake
-	var lead_in := 0.0 if _story_handoff else STORY_FADE_OUT_SECONDS+STORY_BLACK_HOLD_SECONDS
 	var body := _story_layer("ComputeIntakeStory",640.0)
 	var title := _story_copy(body,DemoLocale.text("演算資源回収中…"),28,46,TEXT)
 	title.name = "ComputeIntakeTitle"
 	var pause := body.create_tween()
 	# 回収中の文言は、完全に表示されてからも同じ時間だけ表示する。
-	pause.tween_interval(lead_in+STORY_FADE_IN_SECONDS+0.75)
+	pause.tween_interval(STORY_FADE_IN_SECONDS+0.75)
 	pause.tween_callback(func():
 		title.hide()
 		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"
@@ -820,7 +821,8 @@ func _story_layer(identifier: String, width: float) -> VBoxContainer:
 	_story_shade = shade
 	if not _story_handoff:
 		shade.modulate.a = 0.0
-		_fade_story_to_black(_reveal_story_screen)
+		_story_transition = shade.create_tween()
+		_story_transition.tween_property(shade,"modulate:a",1.0,STORY_FADE_IN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	return body
 
 func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color, single_line := false) -> Label:
@@ -866,8 +868,19 @@ func _clear_story_cover() -> void:
 	_story_cover = null
 
 func _close_story_after_fade(action: Callable) -> void:
-	if is_instance_valid(_story_shade):
+	if _story_fading_out or not is_instance_valid(_story_shade):
+		return
+	if _prologue_open:
 		_fade_story_to_black(action)
+		return
+	_story_fading_out = true
+	if _story_transition != null and _story_transition.is_valid():
+		_story_transition.kill()
+	_story_transition = _story_shade.create_tween()
+	_story_transition.tween_property(_story_shade,"modulate:a",0.0,STORY_FADE_OUT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_story_transition.tween_callback(func():
+		_story_transition = null
+		action.call())
 
 
 func _story_continue(parent: Control, action: Callable, identifier: String) -> Button:
