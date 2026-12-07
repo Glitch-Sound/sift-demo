@@ -88,8 +88,8 @@ const DEVELOPER_OPTIONS := {
 }
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const STORY_EDGE_ALPHA := 0.68
-const STORY_FADE_IN_SECONDS := 0.28
-const STORY_FADE_OUT_SECONDS := 0.22
+const STORY_FADE_IN_SECONDS := 0.65
+const STORY_FADE_OUT_SECONDS := 0.50
 const PROLOGUE_BACKDROP := Color("#2d343b")
 const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
@@ -754,7 +754,8 @@ func _show_compute_intake() -> void:
 	var title := _story_copy(body,DemoLocale.text("演算資源回収中…"),28,46,TEXT)
 	title.name = "ComputeIntakeTitle"
 	var pause := body.create_tween()
-	pause.tween_interval(0.75)
+	# 回収中の文言は、完全に表示されてからも同じ時間だけ表示する。
+	pause.tween_interval(STORY_FADE_IN_SECONDS+0.75)
 	pause.tween_callback(func():
 		title.hide()
 		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"

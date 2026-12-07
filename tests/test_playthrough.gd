@@ -3452,7 +3452,7 @@ func _check_compute_hud() -> void:
 	_check_visible_controls(["ComputeIntakeStory","ComputeIntakeTitle"])
 	_expect(_label("ComputeIntakeTitle") == "演算資源回収中…" and screen.find_child("ComputeIntakeReport",true,false) == null,
 		"取込の直後は回収中の演出を表示する")
-	await create_timer(1.0).timeout
+	await create_timer(1.0+preload("res://game/main.gd").STORY_FADE_IN_SECONDS).timeout
 	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeReport","CloseComputeIntake"])
 	var intake_report := screen.find_child("ComputeIntakeReport",true,false) as Label
 	_expect(intake_report != null and intake_report.text == "取込 75  /  目標 150  /  次の目標 %d" % int(game.data.compute.initial_goal)
