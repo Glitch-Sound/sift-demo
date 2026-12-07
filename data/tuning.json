@@ -24,9 +24,9 @@
     "facility_increment": 110,
     "intake_cycles": 10,
     "enemy_drop_percent": 70,
-    "enemy_amount": 8,
+    "enemy_amount": 2,
     "chest_drop_percent": 50,
-    "chest_amount": 9,
+    "chest_amount": 2,
     "max_reserve_loss": 2
   },
   "base_maintenance": 11,

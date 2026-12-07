@@ -1668,8 +1668,7 @@ func _settle_battle() -> void:
 				defeated.append(enemy.key)
 				compute_pending += _battle_revisit_compute if _battle_revisit_compute > 0 else _roll_compute("enemy")
 		_roll_module_drops(defeated.size())
-		if battle.result != "retreat":
-			after_spend = _recover()
+		after_spend = _recover()
 	_battle_revisit_compute = 0
 	if battle.result == "win":
 		if not site.is_empty():

@@ -2042,24 +2042,35 @@ func _test_early_patrol() -> void:
 func _test_retreat() -> void:
 	var game = _session()
 	game.data.module_drops = {"one_percent":100,"two_percent":0}
-	if not game.has_method("try_retreat"):
-		_expect(false,"戦闘中に逃走を試せる")
-		return
 	game.data.retreat.base_percent = 100
+	game.data.retreat.spd_percent_per_point = 0
 	game.compute_held = 42
+	game.recruited.append("pulse")
+	game._init_character("pulse")
+	game.active.append("pulse")
+	game.move(Vector2i.RIGHT)
+	var point: Vector2i = game.position
+	var cost: int = game.energy_cost(int(game.data.recovery_cost))
+	var heal: int = game.data.recovery_hp
+	var max_hp: int = game.stats("sift").hp
+	game.maintenance = 2 * cost + 2
 	game.start_battle(["scout","runner"],true)
 	game.combat.enemies[0].hp = 0
-	game.combat.allies[0].hp -= 3
+	game.combat.allies[0].hp = max_hp - 1
+	game.combat.allies[1].hp = 0
 	game.combat.maintenance -= 2
-	var health: int = game.combat.allies[0].hp
-	var energy: int = game.combat.maintenance
 	var before_inventory: Array = game.inventory.duplicate(true)
-	var point: Vector2i = game.position
 	_expect(game.try_retreat() and game.combat == null and game.summary.result == "retreat","成功で戦闘を終了する")
-	_expect(game.hp.sift == health and game.maintenance == energy and game.compute_held == 42 and game.cycles == 0
-		and game.inventory == before_inventory and game.position == point and not game.completed,"逃走で追加のコスト、回復やクリアは発生しない")
+	_expect(game.hp.sift == max_hp and game.hp.pulse == heal and game.maintenance == 0,
+		"逃走成功後も戦闘後回復で負傷を治し、倒れた味方をエネルギーの範囲内で復活させる")
+	_expect(game.summary.battle_spend == 2 and game.summary.after_spend == 2 * cost
+		and game.summary.total_spend == 2 + 2 * cost and game.compute_held == 42 and game.cycles == 0
+		and game.inventory == before_inventory and game.position == point and not game.completed,"回復費用だけを追加し、帰還は精算後まで待つ")
 	_expect(game.summary.defeated == ["scout"] and game.loot.size() == 1 and game.summary.xp_awards.is_empty(),
 		"撃破済みの敵の報酬を残し、勝利経験値は加えない")
+	_expect(game.confirm_all_loot() and game.position == game.registered_base and game.cycles == 1
+		and game.hp.pulse == heal and game.maintenance == game.maintenance_limit(),
+		"逃走後の回復で枯渇すると報酬確定後に一度だけ帰還し、HPは回復済みの値を保つ")
 	_test_retreat_failure()
 
 # REQ-044-S02
