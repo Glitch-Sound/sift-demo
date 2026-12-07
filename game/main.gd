@@ -124,6 +124,9 @@ const BATTLE_INFO_FONT := 14
 const BATTLE_INFO_CREST_EDGE := 22
 const BATTLE_STAGE_WEIGHT := 0.84
 const BATTLE_RESULT_HOLD_SECONDS := 1.6
+const BATTLE_ENTRY_DARK_AT := 0.22
+const BATTLE_ENTRY_REVEAL_AT := 0.29
+const BATTLE_ENTRY_SECONDS := 0.55
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
 # 棒は全ユニットで同じ能力上限を使う。
@@ -317,6 +320,9 @@ func _enter_fullscreen() -> void:
 	get_window().mode = Window.MODE_FULLSCREEN
 
 func _process(delta: float) -> void:
+	if is_instance_valid(_battle_entry_cover):
+		_advance_battle_entry(delta)
+		return
 	_update_developer_hold(delta)
 	if is_instance_valid(_coach_overlay):
 		return
@@ -333,6 +339,9 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
+	if is_instance_valid(_battle_entry_cover):
+		get_viewport().set_input_as_handled()
+		return
 	if _handle_protocol_picker(event) or _handle_list_touch(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -408,6 +417,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _start(restored: Session = null) -> void:
+	_clear_battle_entry()
 	_entry_open = false
 	_settings_open = false
 	_settings_result = ""
@@ -463,8 +473,41 @@ func _start(restored: Session = null) -> void:
 
 
 func _act(action: Callable) -> void:
+	var was_in_battle := game != null and game.combat != null
 	action.call()
-	_render()
+	_render_after_field_action(was_in_battle)
+
+func _render_after_field_action(was_in_battle: bool) -> void:
+	if was_in_battle or game == null or game.combat == null:
+		_render()
+		return
+	_cancel_developer_hold()
+	_clock = 0.0
+	_battle_entry_elapsed = 0.0
+	_battle_entry_shown = false
+	_battle_entry_cover = ColorRect.new()
+	_battle_entry_cover.name = "BattleEntryFade"
+	_battle_entry_cover.color = Color(0.005,0.009,0.013,0.0)
+	_battle_entry_cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_battle_entry_cover)
+	_battle_entry_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _advance_battle_entry(delta: float) -> void:
+	_battle_entry_elapsed += delta
+	var t := _battle_entry_elapsed
+	var opacity := smoothstep(0.0,BATTLE_ENTRY_DARK_AT,t)*(1.0-smoothstep(BATTLE_ENTRY_REVEAL_AT,BATTLE_ENTRY_SECONDS,t))
+	_battle_entry_cover.color.a = opacity
+	if not _battle_entry_shown and t >= BATTLE_ENTRY_DARK_AT:
+		_battle_entry_shown = true
+		_render()
+	if t >= BATTLE_ENTRY_SECONDS:
+		_clear_battle_entry()
+
+func _clear_battle_entry() -> void:
+	if is_instance_valid(_battle_entry_cover):
+		remove_child(_battle_entry_cover)
+		_battle_entry_cover.queue_free()
+	_battle_entry_cover = null
 
 func _tile(point: Vector2i) -> void:
 	if game.map_visible(point) and game.tile_at(point) in ["X","D"] and not game.opened.has(point):
@@ -474,11 +517,12 @@ func _tile(point: Vector2i) -> void:
 	elif abs(point.x-game.position.x)+abs(point.y-game.position.y) > 1 and game.developer.warp:
 		_warp_to(point)
 	else:
+		var was_in_battle := game.combat != null
 		var fresh_node := not game.facility_offer(point).is_empty()
 		var arrived := game.move(point - game.position) and game.position == point
 		if arrived and _can_confirm_encounter():
 			_encounter_confirm_open = true
-		_render()
+		_render_after_field_action(was_in_battle)
 		if arrived and fresh_node and game.owned_facilities.has(point):
 			_show_node_arrival(point)
 
@@ -539,6 +583,9 @@ func _close_editor() -> void:
 			entry.grab_focus()
 
 var _battle_attack_effects := {}
+var _battle_entry_cover: ColorRect
+var _battle_entry_elapsed := 0.0
+var _battle_entry_shown := false
 
 func _step_battle() -> void:
 	_clock = 0.0
@@ -2912,11 +2959,12 @@ func _member_card(parent: Control, key: String) -> void:
 		var mark := Line2D.new()
 		mark.name = "RosterSelection_" + key
 		mark.default_color = ROSTER_SELECTED_MARK
-		mark.width = 3.0
+		mark.width = 0.9
+		mark.antialiased = true
 		member.add_child(mark)
 		var fit_mark := func():
 			# 行の左余白に描き、紋やユニット名の位置は動かさない。
-			mark.points = PackedVector2Array([Vector2(-5.5,7.0),Vector2(-5.5,maxf(7.0,member.size.y-7.0))])
+			mark.points = PackedVector2Array([Vector2(-5.5,0.0),Vector2(-5.5,member.size.y)])
 		member.resized.connect(fit_mark)
 		fit_mark.call()
 	var in_party := game.active.has(key)

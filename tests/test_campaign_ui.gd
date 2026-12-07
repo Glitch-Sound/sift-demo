@@ -32,6 +32,7 @@ func _run() -> void:
 	await _check_map_coach_rebuild()
 	await _check_recruit_coach_order()
 	await _check_node_arrival()
+	await _check_battle_entry()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -589,6 +590,34 @@ func _expect_story_layer(name: String) -> void:
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-033-S04
+# REQ-065-S01
+func _check_battle_entry() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture.game.take_block_intro()
+	fixture._render()
+	await _frames()
+	fixture._act(func(): return false)
+	_expect(fixture.find_child("BattleEntryFade",true,false) == null,"交戦がなければ暗転しない")
+	fixture._act(fixture.game.start_battle.bind(["scout"],false))
+	var cover := fixture.find_child("BattleEntryFade",true,false) as ColorRect
+	if _expect(cover != null and cover.mouse_filter == Control.MOUSE_FILTER_STOP
+			and fixture.find_child("BattlePanel",true,false) == null,
+			"戦闘へ切り替える前に探索を暗転して入力を遮る"):
+		var battle := fixture.game.combat
+		fixture._process(Main.BATTLE_ENTRY_DARK_AT)
+		_expect(cover.color.a > 0.98 and fixture.find_child("BattlePanel",true,false) != null,
+			"暗転中に戦闘画面へ切り替える")
+		fixture._process(Main.BATTLE_ENTRY_SECONDS)
+		_expect(battle.history.is_empty(),"暗転中は戦闘行動を実行しない")
+		_expect(fixture.find_child("BattleEntryFade",true,false) == null,"暗転後は覆いを取り除く")
+	fixture.queue_free()
+	await _frames()
+
 # REQ-008-S06
 func _check_node_arrival() -> void:
 	var game := screen.game

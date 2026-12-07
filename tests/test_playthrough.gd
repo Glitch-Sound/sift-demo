@@ -4159,6 +4159,9 @@ func _mouse(point: Vector2) -> void:
 
 func _frames() -> void:
 	await process_frame
+	if is_instance_valid(screen) and screen.find_child("BattleEntryFade",true,false) != null:
+		# 走破テストは演出の時間を待たず、暗転自体の順序は REQ-065-S01 で検証する。
+		screen.call("_advance_battle_entry",preload("res://game/main.gd").BATTLE_ENTRY_SECONDS)
 	await process_frame
 
 func _label(identifier: String) -> String:
