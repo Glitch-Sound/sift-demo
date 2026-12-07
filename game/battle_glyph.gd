@@ -26,17 +26,21 @@ const INK := {
 }
 static var _textures: Dictionary = {}
 
-## key に対応する図柄を表示し、title をツールチップと読み上げ名に使う。
-static func add(parent: Control, key: String, title: String) -> void:
-	if not _textures.has(key):
-		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24"><path d="%s" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>' % PATHS[key]
+## key の図柄を作り、title をツールチップと読み上げ名に使う。
+## outlined は対属性のような耐性情報を枠で示すときに指定する。
+static func add(parent: Control, key: String, title: String, outlined := false) -> void:
+	var variant_key := key + ":outlined" if outlined else key
+	if not _textures.has(variant_key):
+		var bounds := "-4 -4 32 32" if outlined else "0 0 24 24"
+		var outline := '<rect x="-2.8" y="-2.8" width="29.6" height="29.6" rx="5" fill="none" stroke="white" stroke-width="1.7" opacity=".68"/>' if outlined else ""
+		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="%s">%s<path d="%s" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>' % [bounds,outline,PATHS[key]]
 		var raster := Image.new()
 		raster.load_svg_from_string(svg)
-		_textures[key] = ImageTexture.create_from_image(raster)
+		_textures[variant_key] = ImageTexture.create_from_image(raster)
 	var badge := TextureRect.new()
 	badge.name = key
-	badge.texture = _textures[key]
-	badge.custom_minimum_size = Vector2(13,13)
+	badge.texture = _textures[variant_key]
+	badge.custom_minimum_size = Vector2(17,17) if outlined else Vector2(13,13)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

@@ -3761,7 +3761,7 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
 	icons.name = "FighterIcons_" + suffix
 	var attribute: String = actor.get("armor_attribute","")
 	if Modules.ATTRIBUTES.has(attribute):
-		BattleGlyph.add(icons,attribute,DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[attribute]))
+		BattleGlyph.add(icons,attribute,DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[attribute]),true)
 	if float(actor.get("field_protection",1.0)) < 1.0:
 		BattleGlyph.add(icons,"armor",DemoLocale.text("装甲"))
 	if actor.get("field_tier","") == "extreme":
