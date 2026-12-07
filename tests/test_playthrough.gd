@@ -2875,6 +2875,7 @@ func _check_battle_formation() -> void:
 	_expect(legend != null and legend.get_global_rect().end.y <= panes.global_position.y
 		and legend.global_position.x > panes.global_position.x
 		and legend.find_child("LegendResistance",true,false) != null
+		and legend.find_child("LegendResistance",true,false).get_children().map(func(child): return str(child.name) if child is TextureRect else child.text) == ["frame","対属性・効果"]
 		and legend.find_child("Legend_burn",true,false) != null
 		and legend.find_child("Legend_armor",true,false) != null
 		and legend.find_child("Legend_extreme",true,false) == null,"戦闘の凡例は上段右寄りに置き、対属性と効果を読める")
@@ -2938,6 +2939,7 @@ func _check_enemy_identity() -> void:
 	var icon_actor: Dictionary = screen.game.combat.enemies[0]
 	var saved_actor := icon_actor.duplicate(true)
 	icon_actor.armor_attribute = "cut"
+	icon_actor.resistances = ["burn","shock"]
 	icon_actor.field_protection = 0.75
 	icon_actor.field_tier = "extreme"
 	icon_actor.tactics = {"actions":3}
@@ -2957,6 +2959,8 @@ func _check_enemy_identity() -> void:
 			_check_battle_formation()
 			_check_visible_controls(["FighterHp_enemy_0","FighterHp_enemy_1","FighterHp_enemy_2","StepBattle","BattleSpeed"])
 			await _capture("enemy-crests-%dx%d" % [dims.x,dims.y])
+		if not saved_actor.has("resistances"):
+			icon_actor.erase("resistances")
 		icon_actor.merge(saved_actor,true)
 		screen._render()
 		await _frames()
@@ -2976,12 +2980,16 @@ func _check_fighter_icons() -> void:
 	if not _expect(badges != null and hp != null,"対属性や状態はHPと同じ行に表示する"):
 		return
 	var keys := badges.get_children().map(func(icon): return str(icon.name))
-	_expect(keys == ["cut","armor","actions_3","burn","shock","virus","delay"],"対属性、特性と全ての発動中の状態を図柄で並べる")
+	_expect(keys == ["cut","Resistance_burn","Resistance_shock","armor","actions_3","burn","shock","virus","delay"],"対属性、特性と全ての発動中の状態を図柄で並べる")
 	for icon: Control in badges.get_children():
 		_expect(icon is TextureRect and icon.texture != null and not icon.tooltip_text.is_empty()
 			and icon.get_global_rect().end.x <= hp.global_position.x
 			and absf(icon.get_global_rect().get_center().y-hp.get_global_rect().get_center().y) <= 1.0,
 			"図柄はHP左横に揃え名称を確認できる: " + str(icon.name))
+	var shield := badges.get_node_or_null("Resistance_burn") as TextureRect
+	var burn := badges.get_node("burn") as TextureRect
+	_expect(shield != null and shield.tooltip_text == "耐性 延焼" and shield.texture != burn.texture,
+		"延焼耐性を角丸の枠で囲み、付着中の延焼と区別する")
 	_expect(badges.get_node("burn").tooltip_text.ends_with("×2"),"同じ状態は1個の図柄で重複数を読める")
 
 # REQ-003-S03, REQ-006-S03

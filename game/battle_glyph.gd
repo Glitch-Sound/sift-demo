@@ -2,6 +2,7 @@ extends RefCounted
 ## 戦闘のHP欄、ログと凡例で使う小さな図柄のテクスチャを生成して共用する。
 
 const PATHS := {
+	"frame":"",
 	"cut":"M4 20L19 5l1-1-1 6-9 9M4 15l5 5",
 	"impact":"M5 20l9-9M11 5l4-3 7 7-4 4z",
 	"bullet":"M3 12h16m-5-5 5 5-5 5M6 7l4 5-4 5",
@@ -26,12 +27,15 @@ static var _textures: Dictionary = {}
 
 ## key の図柄を作り、title をツールチップと読み上げ名に使う。
 ## outlined は対属性のような耐性情報を枠で示すときに指定する。
-static func add(parent: Control, key: String, title: String, outlined := false) -> void:
+## 戻り値は追加した図柄で、呼び出し側で個別名を付けるときに使う。
+static func add(parent: Control, key: String, title: String, outlined := false) -> TextureRect:
 	var variant_key := key + ":outlined" if outlined else key
 	if not _textures.has(variant_key):
 		var bounds := "-4 -4 32 32" if outlined else "0 0 24 24"
 		var outline := '<rect x="-2.8" y="-2.8" width="29.6" height="29.6" rx="5" fill="none" stroke="white" stroke-width="1.7" opacity=".68"/>' if outlined else ""
-		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="%s">%s<path d="%s" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>' % [bounds,outline,PATHS[key]]
+		var path: String = PATHS[key]
+		var mark := "" if path.is_empty() else '<path d="%s" fill="none" stroke="white" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>' % path
+		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="%s">%s%s</svg>' % [bounds,outline,mark]
 		var raster := Image.new()
 		raster.load_svg_from_string(svg)
 		_textures[variant_key] = ImageTexture.create_from_image(raster)
@@ -47,3 +51,4 @@ static func add(parent: Control, key: String, title: String, outlined := false) 
 	badge.tooltip_text = title
 	badge.accessibility_name = title
 	parent.add_child(badge)
+	return badge

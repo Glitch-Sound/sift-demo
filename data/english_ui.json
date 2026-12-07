@@ -254,6 +254,7 @@
   "範囲": "Area",
   "回数": "Hits",
   "対属性": "Type",
+  "対属性・効果": "Type / effect resistance",
   "%s · %dラウンド": "%s · %d rounds",
   "・": ", ",
   "武器": "Weapon",

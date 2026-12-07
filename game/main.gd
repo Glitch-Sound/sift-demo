@@ -3822,7 +3822,7 @@ func _battle_glyph_legend(parent: HBoxContainer) -> void:
 	attributes.alignment = BoxContainer.ALIGNMENT_END
 	for key: String in Modules.ATTRIBUTES:
 		_battle_legend_item(attributes,key,DemoLocale.text(Modules.ATTRIBUTES[key]))
-	_battle_legend_item(attributes,"cut",DemoLocale.text("対属性"),true)
+	_battle_legend_item(attributes,"frame",DemoLocale.text("対属性・効果"),true)
 	_battle_legend_item(attributes,"armor",DemoLocale.text("装甲"))
 	var effects := _row(legend,16)
 	effects.alignment = BoxContainer.ALIGNMENT_END
@@ -3974,6 +3974,11 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
 	var attribute: String = actor.get("armor_attribute","")
 	if Modules.ATTRIBUTES.has(attribute):
 		BattleGlyph.add(icons,attribute,DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[attribute]),true)
+	var resistances: Array = actor.get("resistances",[])
+	for key: String in Modules.STATUS_NAMES:
+		if key in resistances:
+			var title := "%s %s" % [DemoLocale.text("耐性"),DemoLocale.text(Modules.STATUS_NAMES[key])]
+			BattleGlyph.add(icons,key,title,true).name = "Resistance_" + key
 	if float(actor.get("field_protection",1.0)) < 1.0:
 		BattleGlyph.add(icons,"armor",DemoLocale.text("装甲"))
 	var actions := Combat.actions_per_round(actor)
