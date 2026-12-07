@@ -4101,6 +4101,9 @@ func _battle_log_action(parent: Control, action: String, event: Dictionary) -> v
 	var font := name_cell.get_theme_font("font")
 	var text_width := ceilf(font.get_string_size(name_cell.text,HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
 	name_cell.custom_minimum_size.x = minf(text_width,LOG_ACTION_WIDTH - glyph_space)
+	# 折り返しても記号は名前の先頭行に沿わせる。
+	if icons.visible:
+		icons.custom_minimum_size.y = name_cell.get_line_height(0)
 
 func _battle_target_name_ink(event: Dictionary) -> Color:
 

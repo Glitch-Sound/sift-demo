@@ -3123,6 +3123,7 @@ func _check_long_battle_log() -> void:
 	_expect(scroll.scroll_vertical == 0,"過去を読んでいるときは先頭を保つ")
 	_check_battle_log_layout(false)
 
+# REQ-017-S01
 func _check_battle_log_layout(latest_visible := true) -> void:
 	var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
 	if not _expect(rows != null and rows.get_child_count() >= 2,"時系列のログ行がある"):
@@ -3159,6 +3160,11 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 		_expect(glyphs != null and glyphs.get_children().map(func(icon): return str(icon.name)) == expected_glyphs
 			and (expected_glyphs.is_empty() or (glyphs.visible and glyphs.global_position.x >= action.get_global_rect().end.x)),
 			"攻撃名の隣に属性と効果だけを置く")
+		if not expected_glyphs.is_empty():
+			var first_line_center := action.get_global_rect().position.y + action.get_line_height(0) / 2.0
+			for icon: Control in glyphs.get_children():
+				_expect(absf(icon.get_global_rect().get_center().y - first_line_center) <= 1.0,
+					"攻撃アイコンは名前の1行目と縦位置を揃える")
 		for key: String in keys:
 			var label := row.find_child("Log"+key,true,false) as Label
 			if not _expect(label != null,"行動ログに列がある: "+key):
