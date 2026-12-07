@@ -7,7 +7,6 @@ const PATHS := {
 	"bullet":"M3 12h16m-5-5 5 5-5 5M6 7l4 5-4 5",
 	"cyber":"M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3",
 	"armor":"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z",
-	"extreme":"M12 2l9 10-9 10L3 12zM12 8v5m0 3v.2",
 	"actions_2":"M4 7l5 5-5 5m9-10 5 5-5 5",
 	"actions_3":"M2 7l4 5-4 5m8-10 4 5-4 5m8-10 4 5-4 5",
 	"burn":"M12 2c1 5 6 6 7 11 1 4-2 8-7 8-4 0-7-3-7-7 0-3 2-5 4-7 0 3 1 4 2 5 2-2 3-6 1-10z",
@@ -22,7 +21,6 @@ const INK := {
 	"virus":Color("#a9c493"),
 	"delay":Color("#b1bbdc"),
 	"down":Color("#edaaa4"),
-	"extreme":Color("#daba91"),
 }
 static var _textures: Dictionary = {}
 

@@ -2875,7 +2875,9 @@ func _check_battle_formation() -> void:
 	_expect(legend != null and legend.get_global_rect().end.y <= panes.global_position.y
 		and legend.global_position.x > panes.global_position.x
 		and legend.find_child("LegendResistance",true,false) != null
-		and legend.find_child("Legend_burn",true,false) != null,"戦闘の凡例は上段右寄りに置き、対属性と効果を読める")
+		and legend.find_child("Legend_burn",true,false) != null
+		and legend.find_child("Legend_armor",true,false) != null
+		and legend.find_child("Legend_extreme",true,false) == null,"戦闘の凡例は上段右寄りに置き、対属性と効果を読める")
 	var scroll := screen.find_child("BattleLogScroll",true,false) as Control
 	_expect(scroll != null and panes.get_global_rect().end.y <= scroll.global_position.y,"戦闘ログは4ペインの下に置く")
 	for side: String in ["ally","enemy"]:
@@ -2974,7 +2976,7 @@ func _check_fighter_icons() -> void:
 	if not _expect(badges != null and hp != null,"対属性や状態はHPと同じ行に表示する"):
 		return
 	var keys := badges.get_children().map(func(icon): return str(icon.name))
-	_expect(keys == ["cut","armor","extreme","actions_3","burn","shock","virus","delay"],"対属性、特性と全ての発動中の状態を図柄で並べる")
+	_expect(keys == ["cut","armor","actions_3","burn","shock","virus","delay"],"対属性、特性と全ての発動中の状態を図柄で並べる")
 	for icon: Control in badges.get_children():
 		_expect(icon is TextureRect and icon.texture != null and not icon.tooltip_text.is_empty()
 			and icon.get_global_rect().end.x <= hp.global_position.x
