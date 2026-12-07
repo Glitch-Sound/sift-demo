@@ -4,8 +4,8 @@ extends RefCounted
 const Locale := preload("res://game/localization.gd")
 const ATTRIBUTES := {"cut":"切断","cyber":"電脳","bullet":"貫通","impact":"衝突"}
 const STRONG_AGAINST := {"cut":"cyber","cyber":"bullet","bullet":"impact","impact":"cut"}
-const EFFECTS := {"burn":"炎症","shock":"感電","virus":"ウイルス","delay":"遅延"}
-const STATUS_NAMES := {"burn":"炎症","shock":"感電","virus":"感染","delay":"遅延"}
+const EFFECTS := {"burn":"延焼","shock":"感電","virus":"ウイルス","delay":"遅延"}
+const STATUS_NAMES := {"burn":"延焼","shock":"感電","virus":"感染","delay":"遅延"}
 const STATUS_TURNS := 3
 const STATUS_RESISTANCE_FACTOR := 0.5
 const DEFAULT_STATUSES := {

@@ -68,7 +68,7 @@
     "armor_impact_delay": {"name":"拍戻し層","catalog_family":"armor_impact","kind":"gear","cost":5,"stat":"armor","value":2,"armor_attribute":"impact","resistance":"delay","description":"衝撃を吸収し、駆動の遅延も抑える"},
     "armor_bullet_light": {"name":"矢留め薄板","catalog_family":"armor_bullet","kind":"gear","cost":2,"stat":"armor","value":1,"armor_attribute":"bullet","description":"貫通に備える薄い防護板"},
     "armor_bullet_heavy": {"name":"矢留め重板","catalog_family":"armor_bullet","kind":"gear","cost":6,"stat":"armor","value":5,"armor_attribute":"bullet","description":"貫通を防ぐ板を幾層にも重ねた装甲"},
-    "armor_bullet_burn": {"name":"火伏せ層","catalog_family":"armor_bullet","kind":"gear","cost":4,"stat":"armor","value":2,"armor_attribute":"bullet","resistance":"burn","description":"貫通に備えつつ炎症も抑える積層板"},
+    "armor_bullet_burn": {"name":"火伏せ層","catalog_family":"armor_bullet","kind":"gear","cost":4,"stat":"armor","value":2,"armor_attribute":"bullet","resistance":"burn","description":"貫通に備えつつ延焼も抑える積層板"},
     "armor_cyber_heavy": {"name":"信伏せ重格子","catalog_family":"armor_cyber","kind":"gear","cost":6,"stat":"armor","value":4,"armor_attribute":"cyber","description":"電脳干渉を遮る格子を厚く重ねた装甲"},
     "armor_cyber_virus": {"name":"腐符封じ格子","catalog_family":"armor_cyber","kind":"gear","cost":4,"stat":"armor","value":2,"armor_attribute":"cyber","resistance":"virus","description":"電脳干渉を遮り、感染も抑える"},
     "spd_uplink": {"name":"拍子継ぎ札","catalog_family":"amplifier","kind":"skill","cost":4,"stat":"skill","support":{"stat":"speed","duration":2,"label":"味方のSPD上昇"},"amount":7,"description":"工場の拍子器を転用した同期札"},

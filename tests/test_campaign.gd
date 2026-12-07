@@ -1059,7 +1059,7 @@ func _check_enemy_follow_ups(config: Dictionary) -> void:
 		and counts.get("field_middle_11") == 2 and counts.get("field_strong_16") == 3 and ordered,
 		"通常組の初回行動後に敵だけが第2・第3行動を行う")
 	_expect(burn_ticks == 1 and int(strong.statuses.burn[0].turns) == 2,
-		"行動が3回でも炎症のダメージと残りターンの消費はラウンドに1回ずつ")
+		"行動が3回でも延焼のダメージと残りターンの消費はラウンドに1回ずつ")
 	battle.enemies[0].hp = 0
 	var start: int = battle.history.size()
 	for _step in 15:

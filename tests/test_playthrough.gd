@@ -2480,7 +2480,7 @@ func _check_part_columns() -> void:
 			and effect.get_index()+1 == capacity.get_index(), "武器の成功率を攻撃と効果の間に並べる")
 	await _choose_part_family("armor_cut")
 	_expect(screen.find_child("PartKind_2",true,false) == null and screen.find_child("PartSuccess_2",true,false) == null
-		and _label("PartPower_2") == "防御 +%d" % armor.value and _label("PartEffect_2") == "耐性 炎症",
+		and _label("PartPower_2") == "防御 +%d" % armor.value and _label("PartEffect_2") == "耐性 延焼",
 		"防具には防御と耐性だけを出し、武器用の成功率を出さない")
 	await _choose_part_family("power")
 	_expect(screen.find_child("PartKind_3",true,false) == null and _label("PartOwner_3").is_empty(),"予備品の装着先は空欄にする")

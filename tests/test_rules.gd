@@ -2302,12 +2302,12 @@ func _test_modern_module_combat() -> void:
 	var battle = combat_script.new(config,[ally],[enemy],20)
 	var strike: Dictionary = battle.step()
 	_expect(strike.line == 2 and strike.damage == 18 and strike.get("hits",0) == 2
-		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、炎症は1回だけ付く")
+		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、延焼は1回だけ付く")
 	_expect(strike.get("attack_attribute","") == "cut" and strike.get("attack_effects",[]) == ["burn"],
 		"攻撃ログに属性と攻撃の追加効果を保持する")
 	var tick: Dictionary = battle.step()
 	_expect(tick.kind == "status" and tick.damage == 1 and int(battle.enemies[0].statuses.get("burn",[]).size()) == 1,
-		"耐性は有利ダメージを変えず炎症の効果量だけを半減する")
+		"耐性は有利ダメージを変えず延焼の効果量だけを半減する")
 	ally.lines = [{"target":"self","action":"support:3"},{"target":"enemy","action":"gear:1"}]
 	ally.support_actions = {"support:3":{"stat":"attack","amount":3,"duration":2}}
 	battle = combat_script.new(config,[ally],[enemy],20)
@@ -2344,7 +2344,7 @@ func _test_status_stacks() -> void:
 			battle._apply_status(a,b,"burn",0,{})
 		damages.append(battle.step().get("damage",0))
 		battle.step()
-	_expect(damages == [6,12,12,6] and b.statuses.is_empty(),"炎症は加算され、付与ごとに3手番で切れる")
+	_expect(damages == [6,12,12,6] and b.statuses.is_empty(),"延焼は加算され、付与ごとに3手番で切れる")
 	battle = combat_script.new(data,[ally],[enemy],100)
 	a = battle.allies[0]
 	b = battle.enemies[0]
