@@ -3969,7 +3969,10 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		_meter(list,actor.hp,actor.max_hp,color)
 
 func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
-	var icons := _row(parent,2)
+	var band := MarginContainer.new()
+	band.add_theme_constant_override("margin_right",10)
+	parent.add_child(band)
+	var icons := _row(band,5)
 	icons.name = "FighterIcons_" + suffix
 	var attribute: String = actor.get("armor_attribute","")
 	if Modules.ATTRIBUTES.has(attribute):
@@ -3993,7 +3996,7 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
 			if not layers.is_empty():
 				var title := DemoLocale.text(Modules.STATUS_NAMES[key])
 				BattleGlyph.add(icons,key,title + (" ×%d" % layers.size() if layers.size() > 1 else ""))
-	icons.visible = icons.get_child_count() > 0
+	band.visible = icons.get_child_count() > 0
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
 	var action: String = event.get("field_action",game.action_name(event.action))
