@@ -592,7 +592,7 @@ func _expect_story_layer(name: String) -> void:
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-033-S04
-# REQ-067-S01, REQ-067-S02
+# REQ-067-S01, REQ-067-S02, REQ-037-S01
 func _check_offensive_badges() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
@@ -658,6 +658,16 @@ func _check_offensive_badges() -> void:
 		and fixture.find_child("Legend_down",true,false) == null
 		and (fixture.find_child("FighterHpCurrent_enemy_0",true,false) as Label).text == "0",
 		"戦闘不能はHP0で示し、情報欄と凡例にアイコンを出さない")
+	var legend := fixture.find_child("BattleGlyphLegend",true,false)
+	var columns := [["Legend_cut","Legend_burn"],["Legend_cyber","Legend_shock"],
+		["Legend_bullet","Legend_virus"],["Legend_impact","Legend_delay"],
+		["LegendResistance","Legend_actions_2"],["Legend_armor","Legend_actions_3"]]
+	for pair: Array in columns:
+		var top := legend.find_child(pair[0],true,false).get_child(0) as Control
+		var bottom := legend.find_child(pair[1],true,false).get_child(0) as Control
+		_expect(is_equal_approx(top.global_position.x,bottom.global_position.x)
+			and is_equal_approx(top.get_global_rect().get_center().x,bottom.get_global_rect().get_center().x),
+			"凡例の上下で各列のアイコン起点を揃える: " + str(pair[0]))
 	fixture.queue_free()
 	await _frames()
 

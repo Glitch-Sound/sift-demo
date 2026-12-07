@@ -3936,26 +3936,26 @@ func _battle() -> void:
 	_button(controls,DemoLocale.text("1 行動進める"),_step_battle,"StepBattle").disabled = not _paused
 
 func _battle_glyph_legend(parent: HBoxContainer) -> void:
-	var legend := _column(parent,3)
+	var legend := GridContainer.new()
+	legend.columns = Modules.ATTRIBUTES.size()+2
+	legend.add_theme_constant_override("h_separation",16)
+	legend.add_theme_constant_override("v_separation",3)
+	parent.add_child(legend)
 	legend.name = "BattleGlyphLegend"
 	legend.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var attributes := _row(legend,16)
-	attributes.alignment = BoxContainer.ALIGNMENT_END
 	for key: String in Modules.ATTRIBUTES:
-		_battle_legend_item(attributes,key,DemoLocale.text(Modules.ATTRIBUTES[key]))
-	_battle_legend_item(attributes,"frame",DemoLocale.text("対属性・効果"),true)
-	_battle_legend_item(attributes,"armor",DemoLocale.text("装甲"))
-	var effects := _row(legend,16)
-	effects.alignment = BoxContainer.ALIGNMENT_END
+		_battle_legend_item(legend,key,DemoLocale.text(Modules.ATTRIBUTES[key]))
+	_battle_legend_item(legend,"frame",DemoLocale.text("対属性・効果"),true)
+	_battle_legend_item(legend,"armor",DemoLocale.text("装甲"))
 	for key: String in Modules.STATUS_NAMES:
-		_battle_legend_item(effects,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
-	_battle_legend_item(effects,"actions_2",DemoLocale.text("%d行動") % 2)
-	_battle_legend_item(effects,"actions_3",DemoLocale.text("%d行動") % 3)
+		_battle_legend_item(legend,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
+	_battle_legend_item(legend,"actions_2",DemoLocale.text("%d行動") % 2)
+	_battle_legend_item(legend,"actions_3",DemoLocale.text("%d行動") % 3)
 
 func _battle_legend_item(parent: Control, key: String, title: String, outlined := false) -> void:
 	var entry := _row(parent,3)
 	entry.name = "LegendResistance" if outlined else "Legend_" + key
-	BattleGlyph.add(entry,key,title,outlined)
+	BattleGlyph.add(entry,key,title,outlined,true)
 	_label(entry,title,11,MUTED).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func _save_battle_log_position() -> void:
