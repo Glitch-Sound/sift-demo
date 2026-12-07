@@ -3905,13 +3905,20 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 		var frame := _formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,
 			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive,false,footprint)
 		if alive and not actor.statuses.is_empty():
-			var effects := BattleStatusFx.new(actor.statuses,int(actor.row),allied)
-			if effects.active_statuses.is_empty():
-				effects.free()
-			else:
-				effects.name = "FormationStatus_%s_%d" % [actor.team,actor.row]
-				frame.add_child(effects)
-				effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			_formation_status_layers(frame,actor,allied)
+
+func _formation_status_layers(frame: Control, actor: Dictionary, allied: bool) -> void:
+	for behind: bool in [true,false]:
+		var effects := BattleStatusFx.new(actor.statuses,int(actor.row),allied,behind)
+		if effects.active_statuses.is_empty():
+			effects.free()
+			continue
+		var prefix := "FormationStatusBack" if behind else "FormationStatus"
+		effects.name = "%s_%s_%d" % [prefix,actor.team,actor.row]
+		frame.add_child(effects)
+		if behind:
+			frame.move_child(effects,0)
+		effects.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier: String) -> GridContainer:
 	var field := Control.new()

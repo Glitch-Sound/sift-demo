@@ -2980,7 +2980,12 @@ func _check_formation_status_effects(actor: Dictionary) -> void:
 	var crest := screen.find_child("FormationCrest_enemy_0",true,false) as Control
 	if not _expect(fx != null and crest != null,"状態にかかったユニットの盤面に演出を表示する"):
 		return
-	_expect(fx.get("active_statuses") == ["burn","shock","virus","delay"],"4種類を併記し重ねがけでは増やさない")
+	var back_id := "FormationStatusBack_enemy_0"
+	var back := screen.find_child(back_id,true,false) as Control
+	_expect(back != null and back.get_index() < crest.get_parent().get_index() and crest.get_parent().get_index() < fx.get_index(),
+		"炎と輪は背面、火の粉と放電と泡は前面に置く")
+	_expect(fx.get("active_statuses") == ["burn","shock","virus"]
+		and back != null and back.get("active_statuses") == ["burn","delay"],"前後の対象を分け、状態の重ねがけで演出を増やさない")
 	_expect(fx.get_global_rect().is_equal_approx(crest.get_parent().get_parent().get_global_rect())
 		and fx.mouse_filter == Control.MOUSE_FILTER_IGNORE,"家紋の枠内に入力を妨げない演出を置く")
 	_expect(screen.find_child("FormationStatus_enemy_1",true,false) == null,"状態がないユニットには演出を出さない")
@@ -2988,13 +2993,13 @@ func _check_formation_status_effects(actor: Dictionary) -> void:
 	actor.statuses = {}
 	screen._render()
 	await _frames()
-	_expect(screen.find_child(id,true,false) == null,"状態の解除で演出を消す")
+	_expect(screen.find_child(id,true,false) == null and screen.find_child(back_id,true,false) == null,"状態の解除で演出を消す")
 	actor.statuses = statuses
 	var hp: int = actor.hp
 	actor.hp = 0
 	screen._render()
 	await _frames()
-	_expect(screen.find_child(id,true,false) == null,"戦闘不能で演出を消す")
+	_expect(screen.find_child(id,true,false) == null and screen.find_child(back_id,true,false) == null,"戦闘不能で演出を消す")
 	actor.hp = hp
 	screen._render()
 	await _frames()
