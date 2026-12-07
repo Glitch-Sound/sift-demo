@@ -2267,6 +2267,9 @@ func _check_growth_rows(report: Dictionary) -> void:
 		var cells := names.map(func(id): return table.get_node_or_null(id))
 		if not _expect(cells.all(func(cell): return cell is Label),"全参加ユニットに成長の一行を表示する: " + key):
 			continue
+		var name_color: Color = cells[0].get_theme_color("font_color")
+		_expect(name_color == (screen.find_child("ReportUnit_" + key,true,false) as Label).get_theme_color("font_color")
+			and cells[1].get_theme_color("font_color") == screen.MUTED,"結果の名前だけに家紋由来の色を使い、経験値は変更しない")
 		var expected_xp := int(report.xp_awards.get(key,{}).get("xp",0))
 		var leveled: bool = report.level_ups.any(func(entry): return entry.key == key)
 		_expect(cells[0].text == report.metrics[key].name and cells[1].text == "EXP +%d" % expected_xp
@@ -2704,8 +2707,8 @@ func _check_escape_details() -> void:
 	await _click("Loadout")
 	var chosen := screen.find_child("Member_sift",true,false) as Button
 	var name_style := chosen.get_theme_stylebox("normal") as StyleBoxFlat
-	_expect(chosen.get_theme_color("font_color") == screen.ACCENT and name_style.bg_color.a == 0.0
-		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中の名前は枠を付けず色で区別する")
+	_expect(chosen.get_theme_color("font_color") == (screen.find_child("DetailUnitName",true,false) as Label).get_theme_color("font_color") and name_style.bg_color.a == 0.0
+		and name_style.get_border_width(SIDE_LEFT) == 0,"編成の一覧と詳細で名前の色を揃え、名前には枠を付けない")
 	await _click("LinesTab")
 	_check_loadout_capacity_bar("tactical")
 	await _select("Target_0",2)
@@ -3155,7 +3158,13 @@ func _latest_log(column: String) -> String:
 	return label.text if label != null else ""
 
 # REQ-023-S04
+func _readable_crest_color(color: Color, key: String) -> bool:
+	var crest := Crest.unit_color(key)
+	return absf(color.h - crest.h) < 0.02 and color.get_luminance() >= crest.get_luminance() \
+		and (color.srgb_to_linear().get_luminance()+0.05)/(screen.ROSTER_SELECTED_BG.srgb_to_linear().get_luminance()+0.05) >= 4.5
+
 func _check_latest_actor_crest() -> void:
+
 	var combat = screen.game.combat
 	if combat == null or combat.history.is_empty():
 		return
@@ -3169,6 +3178,11 @@ func _check_actor_crest(row: Control, event: Dictionary) -> void:
 	var kind := Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT
 	_expect(mark != null and mark.get("polygons") == Crest.shape_for(event.actor_key,kind),"行動ログの紋が行動者と一致する: " + event.actor)
 	_expect(mark != null and slot.size.x == mark.custom_minimum_size.x,"家紋の欄を全行で固定する")
+	var actor_name := row.find_child("LogActor",true,false) as Label
+	if actor_name != null:
+		var color := actor_name.get_theme_color("font_color")
+		_expect(color == screen.ENEMY_WHITE if kind == Crest.Kind.ENEMY else _readable_crest_color(color,event.actor_key),
+			"戦闘ログの行動者名は家紋と同じ色系統を使う")
 	checked_actions[event.kind] = true
 
 # REQ-022-S05, REQ-023-S03

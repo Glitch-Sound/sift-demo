@@ -934,6 +934,7 @@ func _field_header(parent: Control) -> void:
 	for key: String in game.active:
 		var unit_name := DemoLocale.text(game.data.characters[key].name)
 		var button := _button(roster,unit_name,_open_editor.bind(key),"FieldUnit_" + key)
+		_tint_unit_button(button,key)
 		button.disabled = not _can_open_editor()
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.clip_text = true
@@ -1162,7 +1163,7 @@ func _collection_column_title(parent: Control, title: String) -> void:
 func _fit_collection_row(control: Control, font: int, tall_font: int) -> void:
 	_fit_orientation_control(control,42,66,font,tall_font)
 
-func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show: Callable) -> void:
+func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show: Callable) -> Button:
 	var button := _button(list,row.title,show,
 		"CollectionItem_" + str(row.key).validate_node_name())
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -1173,6 +1174,7 @@ func _collection_entry(list: Control, group: ButtonGroup, row: Dictionary, show:
 	button.add_theme_color_override("font_disabled_color",Color("#727981"))
 	_fit_collection_row(button,17,27)
 	button.accessibility_name = DemoLocale.display(row.title) + (DemoLocale.text("、未取得") if button.disabled and _collection_open != "logs" else "")
+	return button
 
 func _module_collection(panes: Control, classifications: Control, rows: Array[Dictionary]) -> void:
 	var pane := _card(panes,PANEL,EDGE,14)
@@ -1378,7 +1380,9 @@ func _unit_collection(classifications: Control, list: Control, detail: Control, 
 			selected.set_pressed_no_signal(false)
 		_clear_unit_collection(detail)
 	var add := func(group: Control, row: Dictionary):
-		_collection_entry(group,entries,row,_show_unit_collection.bind(detail,row))
+		var button := _collection_entry(group,entries,row,_show_unit_collection.bind(detail,row))
+		if row.collected:
+			_tint_unit_button(button,row.crest,Crest.Kind.UNIT if row.family == "unit" else Crest.Kind.ENEMY)
 	_classified_collection(classifications,list,rows,"UnitCategory_",add,reset)
 
 func _clear_unit_collection(detail: Control) -> void:
@@ -1394,7 +1398,7 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	var ally: bool = row.family == "unit"
 	var heading := _row(detail,7)
 	_crest(heading,row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,"UnitCatalogCrest",34)
-	var title := _wrap(heading,row.title,19,TEXT)
+	var title := _wrap(heading,row.title,19,_identity_name_ink(row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fit_orientation_control(title,38,56,19,28)
@@ -2201,7 +2205,7 @@ func _recruitment() -> void:
 	_wrap(panel,DemoLocale.text("%sを確保") % notice.name,16,ACCENT).name = "ConfirmedFacility"
 	var row := _row(panel,8)
 	_crest(row,notice.recruit,Crest.Kind.UNIT,"JoinedCrest",24)
-	var label := _wrap(row,_recruit_name(notice.recruit),19,TEXT)
+	var label := _wrap(row,_recruit_name(notice.recruit),19,_identity_name_ink(notice.recruit))
 	label.name = "JoinedMember"
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2857,8 +2861,7 @@ func _member_card(parent: Control, key: String) -> void:
 	var bare := _style(Color.TRANSPARENT,Color.TRANSPARENT,0,0,3)
 	for state in ["normal","pressed","hover","hover_pressed"]:
 		select_button.add_theme_stylebox_override(state,bare)
-	select_button.add_theme_color_override("font_color",ACCENT if key == _member else TEXT)
-	select_button.add_theme_color_override("font_hover_color",ACCENT)
+	_tint_unit_button(select_button,key)
 	var tip: String = def.call
 	if not def.skill.is_empty():
 		tip += DemoLocale.text("\n固有  ") + DemoLocale.text(String(game.data.skills[def.skill].name))
@@ -2950,7 +2953,7 @@ func _editor_character(parent: Control) -> void:
 	var body := _card(parent,LIFT,EDGE,10)
 	var heading := _row(body,8)
 	_crest(heading,_member,Crest.Kind.UNIT,"DetailCrest_" + _member,22)
-	var unit_name := _label(heading,String(stats.name),16,TEXT)
+	var unit_name := _label(heading,String(stats.name),16,_identity_name_ink(_member))
 	unit_name.name = "DetailUnitName"
 	unit_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var experience := DemoLocale.text("上限") if stats.xp_next == 0 else "EXP %d / %d" % [stats.xp,stats.xp_next]
@@ -3411,7 +3414,8 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 	var owner_name := ""
 	if adopted:
 		owner_name = DemoLocale.text("共通") if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
-	_part_cell(row,"Owner",instance.id,owner_name,48.0,LIME)
+	var owner_ink := _identity_name_ink(instance.owner) if adopted and instance.owner != Session.HOME_OWNER else LIME
+	_part_cell(row,"Owner",instance.id,owner_name,48.0,owner_ink)
 	if not fusion_ids.is_empty():
 		var fusion_cell: Control
 		if fusion_ids.has(instance.id):
@@ -3885,13 +3889,12 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 	var list := _scroll(card)
 	for actor in actors:
 		var line := _row(list,4)
-		var is_alive: bool = actor.hp > 0
 		var suffix := "%s_%d" % [actor.team,actor.row]
 		if allied:
 			_crest(line,actor.key,Crest.Kind.UNIT,"BattleCrest_" + actor.key,BATTLE_INFO_CREST_EDGE)
 		else:
 			_crest(line,actor.key,Crest.Kind.ENEMY,"EnemyCrest_%d" % actor.row,BATTLE_INFO_CREST_EDGE)
-		var label := _wrap(line,actor.name,BATTLE_INFO_FONT,TEXT if is_alive else FAINT)
+		var label := _wrap(line,actor.name,BATTLE_INFO_FONT,_identity_name_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY))
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4005,13 +4008,13 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	var body := _battle_log_row(parent,color,event)
 	var columns := _row(body,LOG_COLUMN_GAP)
 	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
-	_battle_log_cell(columns,event.actor,name_width,TEXT).name = "LogActor"
+	_battle_log_cell(columns,event.actor,name_width,_identity_name_ink(event.actor_key,Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT)).name = "LogActor"
 	var arrow := _label(columns,"" if event.target.is_empty() else "→",LOG_FONT_SIZE,MUTED)
 	arrow.name = "LogArrow"
 	arrow.custom_minimum_size.x = 18
 	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_battle_log_cell(columns,event.target,name_width,TEXT).name = "LogTarget"
+	_battle_log_cell(columns,event.target,name_width,_battle_target_name_ink(event)).name = "LogTarget"
 	var action_slot := MarginContainer.new()
 	action_slot.name = "LogActionSlot"
 	action_slot.add_theme_constant_override("margin_left",LOG_ACTION_INSET)
@@ -4019,6 +4022,17 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	_battle_log_cell(action_slot,action,178,TEXT).name = "LogAction"
 	_battle_log_cell(columns,outcome,88,TEXT).name = "LogResult"
 	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
+
+func _battle_target_name_ink(event: Dictionary) -> Color:
+	if event.target.is_empty():
+		return TEXT
+	if event.kind == "attack" and event.team == "ally":
+		return ENEMY_WHITE
+	if game.combat != null:
+		for actor in game.combat.allies:
+			if actor.name == event.target:
+				return _identity_name_ink(actor.key)
+	return ENEMY_WHITE if event.team == "enemy" and event.kind != "attack" else TEXT
 
 func _battle_log_cell(parent: Control, value: String, width: float, color: Color) -> Label:
 	var cell := _wrap(parent,value,LOG_FONT_SIZE,color)
@@ -4112,7 +4126,7 @@ func _growth_report(parent: Control, report: Dictionary) -> void:
 		for key: String in report.metrics:
 			var actor: Dictionary = report.metrics[key]
 			var leveled := advanced.has(key)
-			_label(grid,actor.name,14,TEXT).name = "ReportGrowthName_" + key
+			_label(grid,actor.name,14,_identity_name_ink(key)).name = "ReportGrowthName_" + key
 			var xp := int(report.xp_awards.get(key,{}).get("xp",0))
 			_label(grid,"EXP +%d" % xp,14,MUTED).name = "ReportExperience_" + key
 			var current := int(game.stats(key).level)
@@ -4172,7 +4186,7 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 		var identity := _row(table,4)
 		_report_swatch(identity,"ReportSwatch_" + key,ring.member_color(key))
 		_crest(identity,key,Crest.Kind.UNIT,"ReportCrest_" + key,18)
-		var name := _label(identity,actor.name,15,TEXT)
+		var name := _label(identity,actor.name,15,_identity_name_ink(key))
 		name.name = "ReportUnit_" + key
 		name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for field in BattleReportRing.METRICS:
@@ -4206,7 +4220,7 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 		var identity := _row(body,6)
 		identity.name = "ActionIdentity_" + key
 		_crest(identity,key,Crest.Kind.UNIT,"ActionReportCrest_" + key,18)
-		_label(identity,report.metrics[key].name,15,LIME).name = "ActionUnit_" + key
+		_label(identity,report.metrics[key].name,15,_identity_name_ink(key)).name = "ActionUnit_" + key
 
 		var rows: Array = report.ranked_actions[key]
 		if rows.is_empty():
@@ -4278,6 +4292,15 @@ func _fit_overlay(box: PanelContainer, minimum: Vector2, compact: bool) -> void:
 
 func _identity_ink(key: String, kind: Crest.Kind) -> Color:
 	return Crest.unit_color(key) if kind == Crest.Kind.UNIT else ENEMY_WHITE
+
+func _identity_name_ink(key: String, kind: Crest.Kind = Crest.Kind.UNIT) -> Color:
+	var color := _identity_ink(key,kind)
+	return color.lightened(0.22) if kind == Crest.Kind.UNIT else color
+
+func _tint_unit_button(button: Button, key: String, kind: Crest.Kind = Crest.Kind.UNIT) -> void:
+	var color := _identity_name_ink(key,kind)
+	for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
+		button.add_theme_color_override(state,color)
 
 func _crest(parent: Control, key: String, kind: Crest.Kind, identifier: String, edge: int) -> Crest:
 	var mark := Crest.new(key,kind,_identity_ink(key,kind),edge)
