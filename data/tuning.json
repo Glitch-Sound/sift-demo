@@ -25,7 +25,7 @@
     "intake_cycles": 10,
     "enemy_drop_percent": 70,
     "enemy_amount": 3,
-    "chest_drop_percent": 50,
+    "chest_drop_percent": 70,
     "chest_amount": 2,
     "max_reserve_loss": 2
   },
