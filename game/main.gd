@@ -88,6 +88,8 @@ const DEVELOPER_OPTIONS := {
 }
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const STORY_EDGE_ALPHA := 0.68
+const STORY_FADE_IN_SECONDS := 0.28
+const STORY_FADE_OUT_SECONDS := 0.22
 const PROLOGUE_BACKDROP := Color("#2d343b")
 const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
@@ -279,6 +281,10 @@ var _logo_textures := {}
 var _startup_error := ""
 var _entry_open := true
 var _prologue_open := false
+var _story_shade: TextureRect
+var _story_backdrop: ColorRect
+var _story_transition: Tween
+var _story_fading_out := false
 var _settings_open := false
 var _settings_result := ""
 var _save_prompt := ""
@@ -342,7 +348,7 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
-	if is_instance_valid(_battle_entry_cover):
+	if is_instance_valid(_battle_entry_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
 	if _handle_protocol_picker(event) or _handle_list_touch(event):
@@ -632,6 +638,12 @@ func _queue_battle_attack_effects(events: Array) -> void:
 				_battle_attack_effects["%s_%d" % [hit.team,hit.row]] = [attribute,hit.armored]
 
 func _render() -> void:
+	if _story_transition != null and _story_transition.is_valid():
+		_story_transition.kill()
+	_story_transition = null
+	_story_fading_out = false
+	_story_shade = null
+	_story_backdrop = null
 	if game == null or game.combat != _enemy_dissolve_battle or _fast:
 		_enemy_dissolves.clear()
 		_enemy_dissolve_battle = null
@@ -661,7 +673,8 @@ func _render() -> void:
 	move_child(_screen,0)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = PROLOGUE_BACKDROP if _prologue_open else INK
+	bg.color = INK
+	_story_backdrop = bg if _prologue_open else null
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -797,6 +810,10 @@ func _story_layer(identifier: String, width: float) -> VBoxContainer:
 	body.item_rect_changed.connect(fit_band)
 	shade.resized.connect(fit_band)
 	fit_band.call()
+	_story_shade = shade
+	_set_story_opacity(0.0)
+	_story_transition = shade.create_tween()
+	_story_transition.tween_method(_set_story_opacity,0.0,1.0,STORY_FADE_IN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	return body
 
 func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color, single_line := false) -> Label:
@@ -808,8 +825,26 @@ func _story_copy(parent: Control, value: String, desktop_size: int, portrait_siz
 	resize.call()
 	return label
 
+func _set_story_opacity(alpha: float) -> void:
+	_story_shade.modulate.a = alpha
+	if is_instance_valid(_story_backdrop):
+		_story_backdrop.color = INK.lerp(PROLOGUE_BACKDROP,alpha)
+
+func _close_story_after_fade(action: Callable) -> void:
+	if _story_fading_out or not is_instance_valid(_story_shade):
+		return
+	_story_fading_out = true
+	if _story_transition != null and _story_transition.is_valid():
+		_story_transition.kill()
+	_story_transition = _story_shade.create_tween()
+	_story_transition.tween_method(_set_story_opacity,_story_shade.modulate.a,0.0,STORY_FADE_OUT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_story_transition.tween_callback(func():
+		_story_transition = null
+		action.call())
+
+
 func _story_continue(parent: Control, action: Callable, identifier: String) -> Button:
-	var done := _guide_confirm(_dialog_actions(parent),action,identifier)
+	var done := _guide_confirm(_dialog_actions(parent),_close_story_after_fade.bind(action),identifier)
 	done.flat = true
 	var screen := _screen
 	var resize := func():

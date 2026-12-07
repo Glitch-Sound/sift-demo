@@ -39,6 +39,7 @@ func _run() -> void:
 	menu.find_child("StartNewGame",true,false).pressed.emit()
 	_expect(sent.is_empty(),"プロローグでは記録しない")
 	menu.find_child("PrologueContinue",true,false).pressed.emit()
+	menu._story_transition.custom_step(1.0)
 	_expect(sent.is_empty() and menu.game != null,"OFFなら起動を記録しない")
 	menu.game.campaign_stage = 1
 	menu._render()

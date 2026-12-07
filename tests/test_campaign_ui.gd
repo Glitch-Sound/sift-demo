@@ -32,6 +32,7 @@ func _run() -> void:
 	await _check_map_coach_rebuild()
 	await _check_recruit_coach_order()
 	await _check_node_arrival()
+	await _check_story_fade()
 	await _check_battle_entry()
 	await _check_enemy_exit()
 	await _check_offensive_badges()
@@ -329,6 +330,9 @@ func _capture(name: String) -> void:
 	_expect(root.get_texture().get_image().save_png(capture_dir.path_join(name+".png")) == OK,"確認画面を保存できる")
 
 func _frames() -> void:
+	# 演出の時間経過は REQ-053-S03 で確認し、他の画面テストは完了後を検証する。
+	if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
+		screen._story_transition.custom_step(1.0)
 	for _frame in range(3):
 		await process_frame
 
@@ -744,6 +748,38 @@ func _check_battle_entry() -> void:
 		_expect(fixture.find_child("BattleEntryFade",true,false) == null,"暗転後は覆いを取り除く")
 	fixture.queue_free()
 	await _frames()
+
+# REQ-053-S03
+func _check_story_fade() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	(fixture.find_child("StartNewGame",true,false) as Button).pressed.emit()
+	var shade := fixture.find_child("Prologue",true,false) as TextureRect
+	var next := fixture.find_child("PrologueContinue",true,false) as Button
+	var appear: Tween = fixture.get("_story_transition")
+	if _expect(shade != null and next != null and appear != null and is_zero_approx(shade.modulate.a),
+			"枠なしの背景と本文を透明から表示する"):
+		appear.pause()
+		appear.custom_step(0.14)
+		_expect(shade.modulate.a > 0.0 and shade.modulate.a < 1.0,"開いている途中は半透明になる")
+		appear.custom_step(1.0)
+		_expect(is_equal_approx(shade.modulate.a,1.0),"読み始める前に完全に表示する")
+		next.pressed.emit()
+		var leave: Tween = fixture.get("_story_transition")
+		leave.pause()
+		next.pressed.emit()
+		_expect(fixture.get("_story_transition") == leave,"確認を連打しても閉じる処理は一度だけ")
+		leave.custom_step(0.10)
+		_expect(fixture.game == null and shade.modulate.a > 0.0 and shade.modulate.a < 1.0,
+			"消えている間は次の場面へ進まない")
+		leave.custom_step(1.0)
+		var intro := fixture.find_child("BlockIntro",true,false) as TextureRect
+		_expect(fixture.game != null and intro != null and is_zero_approx(intro.modulate.a),
+			"閉じ切ってからブロック導入のフェードを始める")
+	fixture.queue_free()
+	await _frames()
+
 
 # REQ-008-S06
 func _check_node_arrival() -> void:

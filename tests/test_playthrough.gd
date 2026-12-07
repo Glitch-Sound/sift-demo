@@ -4163,6 +4163,9 @@ func _mouse(point: Vector2) -> void:
 	await _frames()
 
 func _frames() -> void:
+	# 演出の時間経過は REQ-053-S03 で確認し、他の画面テストは完了後を検証する。
+	if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
+		screen._story_transition.custom_step(1.0)
 	await process_frame
 	if is_instance_valid(screen) and screen.find_child("BattleEntryFade",true,false) != null:
 		# 走破テストは演出の時間を待たず、暗転自体の順序は REQ-065-S01 で検証する。
