@@ -22,6 +22,7 @@ const Crest := preload("res://game/crest.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
 const BattleAttackFx := preload("res://game/battle_attack_fx.gd")
 const BattleStatusFx := preload("res://game/battle_status_fx.gd")
+const NodeArrivalSonar := preload("res://game/node_arrival_sonar.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
 const Collections := preload("res://game/collection_catalog.gd")
@@ -473,9 +474,34 @@ func _tile(point: Vector2i) -> void:
 	elif abs(point.x-game.position.x)+abs(point.y-game.position.y) > 1 and game.developer.warp:
 		_warp_to(point)
 	else:
-		if game.move(point - game.position) and game.position == point and _can_confirm_encounter():
+		var fresh_node := not game.facility_offer(point).is_empty()
+		var arrived := game.move(point - game.position) and game.position == point
+		if arrived and _can_confirm_encounter():
 			_encounter_confirm_open = true
 		_render()
+		if arrived and fresh_node and game.owned_facilities.has(point):
+			_show_node_arrival(point)
+
+func _show_node_arrival(point: Vector2i) -> void:
+	if not is_instance_valid(_map_area):
+		return
+	var explored: Array[Vector2i] = []
+	var bounds := _map_bounds()
+	for y in range(-8,9):
+		for x in range(-8,9):
+			var offset := Vector2i(x,y)
+			if bounds.has_point(point+offset) and game.map_visible(point+offset):
+				explored.append(offset)
+	var grid := _map_grid
+	var geometry := func() -> Vector3:
+		var edge := _map_edge*grid.scale.x
+		var center := _map_local(Vector2(point),float(_map_edge+TILE_GAP)*grid.scale.x)
+		return Vector3(center.x,center.y,edge)
+	var sonar := NodeArrivalSonar.new(geometry,explored,float(TILE_GAP)/_map_edge)
+	sonar.name = "NodeArrivalSonar"
+	_map_area.add_child(sonar)
+	sonar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 
 func _can_open_editor() -> bool:
 	return _block_intro.is_empty() and not (_editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or not _collection_open.is_empty()) and game.can_edit("line")

@@ -31,6 +31,7 @@ func _run() -> void:
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
 	await _check_recruit_coach_order()
+	await _check_node_arrival()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -588,6 +589,49 @@ func _expect_story_layer(name: String) -> void:
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-033-S04
+# REQ-008-S06
+func _check_node_arrival() -> void:
+	var game := screen.game
+	var previous := game.position
+	var energy := game.maintenance
+	var discovered := game.discovered.duplicate()
+	var site := Vector2i(10,26)
+	var approach := site + Vector2i.LEFT
+	for step: Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]:
+		if game.tile_at(site + step) == ".":
+			approach = site + step
+			break
+	var chance: float = game.data.campaign.blocks[0].normal.chance
+	game.data.campaign.blocks[0].normal.chance = 0.0
+	game.position = approach
+	game._reveal()
+	screen._render()
+	await _frames()
+	var count := game.connected_facilities.size()
+	screen._tile(site)
+	await _frames()
+	var effect := screen._map_area.get_node_or_null("NodeArrivalSonar") as Control
+	_expect(game.position == site and game.owned_facilities.has(site) and game.connected_facilities.size() == count,
+		"初回到達の確保は接続を伴わない")
+	_expect(effect != null and effect.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"初回到達だけ地図内に入力を遮らない輪を表示する")
+	if effect != null:
+		effect.call("_process", 2.0)
+		await _frames()
+		_expect(not is_instance_valid(effect),"輪の演出後に描画を破棄する")
+	screen._tile(approach)
+	screen._tile(site)
+	await _frames()
+	_expect(game.position == site and not screen._map_area.has_node("NodeArrivalSonar"),"再訪時は輪を表示しない")
+	game.position = previous
+	game.maintenance = energy
+	game.discovered = discovered
+	game.owned_facilities.erase(site)
+	game.data.campaign.blocks[0].normal.chance = chance
+	screen._render()
+	await _frames()
+
+
 func _check_recruit_coach_order() -> void:
 	var game := screen.game
 	var previous := game.position
