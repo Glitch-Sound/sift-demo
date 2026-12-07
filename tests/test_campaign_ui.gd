@@ -592,7 +592,7 @@ func _expect_story_layer(name: String) -> void:
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-033-S04
-# REQ-067-S01
+# REQ-067-S01, REQ-067-S02
 func _check_offensive_badges() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
@@ -633,6 +633,15 @@ func _check_offensive_badges() -> void:
 	_expect(defense != null and defense.get_node_or_null("bullet") != null
 		and defense.get_node_or_null("Resistance_virus") != null and defense.get_node_or_null("delay") != null,
 		"耐性と現在の状態はHP側に維持する")
+	var offense := fixture.find_child("FighterOffense_enemy_0",true,false) as Control
+	var hp := fixture.find_child("FighterHpMax_enemy_0",true,false) as Label
+	var bar := fixture.find_child("FighterBar_enemy_0",true,false) as ProgressBar
+	if _expect(offense != null and defense != null and hp != null and bar != null,"戦闘情報には攻撃、耐性とHP、バーの3段がある"):
+		_expect(is_equal_approx(offense.global_position.x,defense.global_position.x)
+			and offense.get_global_rect().end.y <= defense.global_position.y
+			and defense.get_global_rect().end.y <= bar.global_position.y
+			and is_equal_approx(hp.get_global_rect().end.x,bar.get_global_rect().end.x),
+			"攻撃と耐性の開始位置を揃え、HPは2段目の右端、バーは3段目に置く")
 	fixture.queue_free()
 	await _frames()
 

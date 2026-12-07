@@ -4114,49 +4114,64 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
 	var list := _scroll(card)
-	for actor in actors:
-		var line := HFlowContainer.new()
-		line.add_theme_constant_override("h_separation",8)
-		line.add_theme_constant_override("v_separation",1)
-		list.add_child(line)
-		var identity := _row(line,5)
-		identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var icon_lanes: Array[HBoxContainer] = []
+	var lane_width := 0.0
+	for actor: Dictionary in actors:
+		var unit := _column(list,1)
 		var suffix := "%s_%d" % [actor.team,actor.row]
-		if allied:
-			_crest(identity,actor.key,Crest.Kind.UNIT,"BattleCrest_" + actor.key,BATTLE_INFO_CREST_EDGE)
-		else:
-			var emblem := _crest(identity,actor.key,Crest.Kind.ENEMY,"EnemyCrest_%d" % actor.row,BATTLE_INFO_CREST_EDGE)
-			if int(actor.hp) <= 0:
-				emblem.modulate.a = 0.0
-		var label := _wrap(identity,actor.name,BATTLE_INFO_FONT,_identity_name_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY))
+		var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
+		var color := _identity_ink(actor.key,kind)
+		var header := _row(unit,6)
+		var identity := _row(header,4)
+		identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var crest_name: String = "BattleCrest_" + actor.key if allied else "EnemyCrest_%d" % actor.row
+		var emblem := _crest(identity,actor.key,kind,crest_name,BATTLE_INFO_CREST_EDGE)
+		if not allied and int(actor.hp) <= 0:
+			emblem.modulate.a = 0.0
+		var label := _label(identity,actor.name,BATTLE_INFO_FONT,_identity_name_ink(actor.key,kind))
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var offense := _fighter_offense(identity,actor,suffix)
-		var name_width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,BATTLE_INFO_FONT).x
-		var max_name := maxf(55.0,BATTLE_INFO_WIDTH-65.0-offense.get_combined_minimum_size().x)
-		label.custom_minimum_size.x = minf(ceilf(name_width)+1.0,max_name)
-		var vitals := _row(line,4)
-		vitals.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vitals.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.accessibility_name = label.text
+		var text_width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,BATTLE_INFO_FONT).x
+		label.resized.connect(func(): label.tooltip_text = label.text if text_width > label.size.x else "")
+
+		var offense_lane := _row(header,0)
+		_fighter_offense(offense_lane,actor,suffix)
+		var vitals := _row(unit,0)
+		var indent := Control.new()
+		indent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vitals.add_child(indent)
+		var defense_lane := _row(vitals,0)
+		var defense := _fighter_icons(defense_lane,actor,suffix)
 		var gap := Control.new()
+		gap.custom_minimum_size.x = 7 if defense.visible else 0
 		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		vitals.add_child(gap)
-		_fighter_icons(vitals,actor,suffix)
-		var hp := _row(vitals,3)
-		var color := _identity_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY)
+		defense_lane.add_child(gap)
 		var hp_ink := ACCENT if allied and actor.key == "sift" else color
-		var health := _label(hp,"HP",BATTLE_INFO_FONT,hp_ink)
-		health.name = "FighterHp_" + suffix
-		health.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		for value_key in ["Current","Divider","Max"]:
-			var number := "/" if value_key == "Divider" else str(actor.hp if value_key == "Current" else actor.max_hp)
-			var value := _label(hp,number,BATTLE_INFO_FONT,hp_ink)
-			value.name = "FighterHp%s_%s" % [value_key,suffix]
-			value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			if value_key != "Divider":
-				value.custom_minimum_size.x = hp_width
-				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_meter(list,actor.hp,actor.max_hp,color)
+		_fighter_hp(defense_lane,actor,suffix,hp_width,hp_ink)
+		_meter(unit,actor.hp,actor.max_hp,color).name = "FighterBar_" + suffix
+		icon_lanes.append(offense_lane)
+		icon_lanes.append(defense_lane)
+		lane_width = maxf(lane_width,maxf(offense_lane.get_combined_minimum_size().x,defense_lane.get_combined_minimum_size().x))
+	# 上下のアイコン列を、情報ペインごとに同じ右側の領域へ揃える。
+	for lane in icon_lanes:
+		lane.custom_minimum_size.x = lane_width
+
+func _fighter_hp(parent: Control, actor: Dictionary, suffix: String, hp_width: float, ink: Color) -> void:
+	var hp := _row(parent,3)
+	var health := _label(hp,"HP",BATTLE_INFO_FONT,ink)
+	health.name = "FighterHp_" + suffix
+	health.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	for value_key in ["Current","Divider","Max"]:
+		var number := "/" if value_key == "Divider" else str(actor.hp if value_key == "Current" else actor.max_hp)
+		var value := _label(hp,number,BATTLE_INFO_FONT,ink)
+		value.name = "FighterHp%s_%s" % [value_key,suffix]
+		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		if value_key != "Divider":
+			value.custom_minimum_size.x = hp_width
+			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _fighter_offense(parent: Control, actor: Dictionary, suffix: String) -> HBoxContainer:
 	var icons := _row(parent,4)
@@ -4171,11 +4186,9 @@ func _fighter_offense(parent: Control, actor: Dictionary, suffix: String) -> HBo
 	return icons
 
 
-func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
-	var band := MarginContainer.new()
-	band.add_theme_constant_override("margin_right",10)
-	parent.add_child(band)
-	var icons := _row(band,5)
+func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> HBoxContainer:
+	var icons := _row(parent,5)
+	icons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icons.name = "FighterIcons_" + suffix
 	var attribute: String = actor.get("armor_attribute","")
 	if Modules.ATTRIBUTES.has(attribute):
@@ -4199,7 +4212,12 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
 			if not layers.is_empty():
 				var title := DemoLocale.text(Modules.STATUS_NAMES[key])
 				BattleGlyph.add(icons,key,title + (" ×%d" % layers.size() if layers.size() > 1 else ""))
-	band.visible = icons.get_child_count() > 0
+	if icons.get_child_count() >= 7:
+		icons.add_theme_constant_override("separation",2)
+		for badge: TextureRect in icons.get_children():
+			badge.custom_minimum_size = Vector2.ONE * (12.0 if badge.custom_minimum_size.x > 13.0 else 10.0)
+	icons.visible = icons.get_child_count() > 0
+	return icons
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
 	var action: String = event.get("field_action",game.action_name(event.action))
