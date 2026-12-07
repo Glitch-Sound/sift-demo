@@ -34,6 +34,7 @@ func _run() -> void:
 	await _check_node_arrival()
 	await _check_battle_entry()
 	await _check_enemy_exit()
+	await _check_offensive_badges()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -591,6 +592,51 @@ func _expect_story_layer(name: String) -> void:
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-033-S04
+# REQ-067-S01
+func _check_offensive_badges() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture.game.take_block_intro()
+	fixture._paused = true
+	fixture.game.start_battle(["scout","runner"],false)
+	var battle := fixture.game.combat
+	var ally: Dictionary = battle.allies[0]
+	ally.gear_attacks = {"gear:01":1,"gear:02":1,"gear:03":1}
+	ally.weapon_profiles = {"gear:01":{"attribute":"cut","status":"burn"},
+		"gear:02":{"attribute":"cyber","status":"delay"},"gear:03":{"attribute":"cut","status":"burn"}}
+	var foe: Dictionary = battle.enemies[0]
+	foe.attack_attribute = "impact"
+	foe.attack_status = "virus"
+	foe.tactics = {"moves":["strike","status"],"extras":["pressure"],"actions":2,"effects":["burn","shock"],"chance":38}
+	foe.armor_attribute = "bullet"
+	foe.resistances = ["virus"]
+	foe.statuses.delay = [{"turns":2,"amount":5,"source":ally}]
+	fixture._render()
+	await _frames()
+	for suffix: String in ["ally_0","enemy_0"]:
+		var offense := fixture.find_child("FighterOffense_" + suffix,true,false) as Control
+		var label := fixture.find_child("FighterName_" + suffix,true,false) as Label
+		if not _expect(offense != null and label != null,"攻撃アイコンを両陣営の名前横に置く: "+suffix):
+			continue
+		var expected := ["cut","cyber","burn","delay"] if suffix == "ally_0" else ["impact","burn","shock"]
+		var keys := offense.get_children().map(func(child): return str(child.name))
+		_expect(keys == expected and label.get_global_rect().end.x <= offense.global_position.x
+			and absf(label.get_global_rect().get_center().y-offense.get_global_rect().get_center().y) <= 1.0,
+			"未使用の攻撃を含め実際に使える属性と付与効果だけを並べる")
+		for badge in offense.get_children():
+			_expect(not badge.tooltip_text.is_empty(),"攻撃アイコンの意味を確認できる")
+	var defense := fixture.find_child("FighterIcons_enemy_0",true,false) as Control
+	_expect(defense != null and defense.get_node_or_null("bullet") != null
+		and defense.get_node_or_null("Resistance_virus") != null and defense.get_node_or_null("delay") != null,
+		"耐性と現在の状態はHP側に維持する")
+	fixture.queue_free()
+	await _frames()
+
+
 # REQ-066-S01
 func _check_enemy_exit() -> void:
 	var fixture := Scene.instantiate() as Main

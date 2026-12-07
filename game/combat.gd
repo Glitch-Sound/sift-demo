@@ -438,6 +438,39 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 			return effect
 	return {}
 
+## actor が使える攻撃属性と状態付与の識別子を、表示順に重複なく返す。
+func offensive_glyphs(actor: Dictionary) -> Array[String]:
+	var available := {}
+	if actor.team == "enemy":
+		var attack := _effect(actor,ENEMY_ATTACK)
+		available[str(attack.attribute)] = true
+		var plan: Dictionary = actor.get("tactics",{})
+		if plan.is_empty():
+			available[str(attack.status)] = true
+		else:
+			var extras: Array = plan.get("extras",[])
+			var modes: Array = plan.get("moves",[]) + extras.slice(0,actions_per_round(actor)-1)
+			for mode: String in modes:
+				var action := {}
+				_field_attack(action,{"mode":mode,"effects":plan.get("effects",[]),"chance":plan.get("chance",0),"extra":false})
+				for status: String in action.get("field_effects",[]):
+					available[status] = true
+	else:
+		var actions: Array = actor.get("gear_attacks",{}).keys()
+		for key: String in actor.get("skills",[]):
+			actions.append("skill:" + key)
+		for action: String in actions:
+			var effect := _effect(actor,action)
+			if effect.get("effect","") == "attack":
+				available[str(effect.get("attribute",""))] = true
+				available[str(effect.get("status",""))] = true
+	var glyphs: Array[String] = []
+	for key: String in Modules.ATTRIBUTES.keys() + Modules.STATUS_NAMES.keys():
+		if available.has(key):
+			glyphs.append(key)
+	return glyphs
+
+
 func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, action: String, effect: Dictionary) -> String:
 	if target.is_empty():
 		return Locale.text("範囲内に敵なし") if not data.has("weapon_families") and target_rule == "enemy" and int(effect.get("reach",0)) > 0 else (Locale.text("瀕死の味方なし") if target_rule == "low" else Locale.text("対象なし"))

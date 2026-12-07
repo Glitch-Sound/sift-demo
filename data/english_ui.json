@@ -136,6 +136,7 @@
   "属性": "Type",
   "特性": "Traits",
   "攻撃属性": "Attack Type",
+  "付与効果": "Inflicts",
   "耐属性": "Resists",
   "演算資源": "Compute",
   "残周期 %d": "Cycles left: %d",
