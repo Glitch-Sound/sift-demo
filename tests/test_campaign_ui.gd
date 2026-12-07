@@ -331,8 +331,9 @@ func _capture(name: String) -> void:
 
 func _frames() -> void:
 	# 演出の時間経過は REQ-053-S03 で確認し、他の画面テストは完了後を検証する。
-	if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
-		screen._story_transition.custom_step(1.0)
+	for _phase in range(3):
+		if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
+			screen._story_transition.custom_step(3.0)
 	for _frame in range(3):
 		await process_frame
 
@@ -755,28 +756,36 @@ func _check_story_fade() -> void:
 	root.add_child(fixture)
 	fixture._coach_enabled = false
 	(fixture.find_child("StartNewGame",true,false) as Button).pressed.emit()
-	var shade := fixture.find_child("Prologue",true,false) as TextureRect
+	var enter: Tween = fixture.get("_story_transition")
+	var cover := fixture.find_child("StoryBlackout",true,false) as ColorRect
+	if not _expect(cover != null and enter != null,"起動メニューを黒で覆ってからプロローグへ進む"):
+		fixture.queue_free()
+		return
+	enter.pause()
+	enter.custom_step(Main.STORY_FADE_OUT_SECONDS)
+	_expect(cover.color == Color.BLACK and fixture.find_child("Prologue",true,false) == null,
+		"起動メニューは切替直前まで残し、全面を真っ黒にする")
+	enter.custom_step(Main.STORY_BLACK_HOLD_SECONDS+0.02)
 	var next := fixture.find_child("PrologueContinue",true,false) as Button
 	var appear: Tween = fixture.get("_story_transition")
-	if _expect(shade != null and next != null and appear != null and is_zero_approx(shade.modulate.a),
-			"枠なしの背景と本文を透明から表示する"):
+	if _expect(next != null and appear != null and cover.color == Color.BLACK,
+			"完全な暗転の裏でプロローグを用意する"):
 		appear.pause()
-		appear.custom_step(0.14)
-		_expect(shade.modulate.a > 0.0 and shade.modulate.a < 1.0,"開いている途中は半透明になる")
-		appear.custom_step(1.0)
-		_expect(is_equal_approx(shade.modulate.a,1.0),"読み始める前に完全に表示する")
+		appear.custom_step(Main.STORY_FADE_IN_SECONDS*0.5)
+		_expect(cover.color.a > 0.0 and cover.color.a < 1.0,"暗転からプロローグが徐々に現れる")
+		appear.custom_step(Main.STORY_FADE_IN_SECONDS)
 		next.pressed.emit()
 		var leave: Tween = fixture.get("_story_transition")
+		var blackout := fixture.find_child("StoryBlackout",true,false) as ColorRect
 		leave.pause()
 		next.pressed.emit()
 		_expect(fixture.get("_story_transition") == leave,"確認を連打しても閉じる処理は一度だけ")
-		leave.custom_step(0.10)
-		_expect(fixture.game == null and shade.modulate.a > 0.0 and shade.modulate.a < 1.0,
-			"消えている間は次の場面へ進まない")
-		leave.custom_step(1.0)
-		var intro := fixture.find_child("BlockIntro",true,false) as TextureRect
-		_expect(fixture.game != null and intro != null and is_zero_approx(intro.modulate.a),
-			"閉じ切ってからブロック導入のフェードを始める")
+		leave.custom_step(Main.STORY_FADE_OUT_SECONDS)
+		_expect(fixture.game == null and blackout.color == Color.BLACK,
+			"探索や導入を見せずにプロローグを完全に暗転する")
+		leave.custom_step(Main.STORY_BLACK_HOLD_SECONDS+0.02)
+		_expect(fixture.game != null and fixture.find_child("BlockIntro",true,false) != null
+			and blackout.color == Color.BLACK,"暗転を保ったままブロック導入へ切り替える")
 	fixture.queue_free()
 	await _frames()
 

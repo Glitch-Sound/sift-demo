@@ -3452,7 +3452,8 @@ func _check_compute_hud() -> void:
 	_check_visible_controls(["ComputeIntakeStory","ComputeIntakeTitle"])
 	_expect(_label("ComputeIntakeTitle") == "演算資源回収中…" and screen.find_child("ComputeIntakeReport",true,false) == null,
 		"取込の直後は回収中の演出を表示する")
-	await create_timer(1.0+preload("res://game/main.gd").STORY_FADE_IN_SECONDS).timeout
+	var main := preload("res://game/main.gd")
+	await create_timer(1.0+main.STORY_FADE_OUT_SECONDS+main.STORY_BLACK_HOLD_SECONDS+main.STORY_FADE_IN_SECONDS).timeout
 	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeReport","CloseComputeIntake"])
 	var intake_report := screen.find_child("ComputeIntakeReport",true,false) as Label
 	_expect(intake_report != null and intake_report.text == "取込 75  /  目標 150  /  次の目標 %d" % int(game.data.compute.initial_goal)
@@ -4164,8 +4165,9 @@ func _mouse(point: Vector2) -> void:
 
 func _frames() -> void:
 	# 演出の時間経過は REQ-053-S03 で確認し、他の画面テストは完了後を検証する。
-	if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
-		screen._story_transition.custom_step(1.0)
+	for _phase in range(3):
+		if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
+			screen._story_transition.custom_step(3.0)
 	await process_frame
 	if is_instance_valid(screen) and screen.find_child("BattleEntryFade",true,false) != null:
 		# 走破テストは演出の時間を待たず、暗転自体の順序は REQ-065-S01 で検証する。

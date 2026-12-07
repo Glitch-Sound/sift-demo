@@ -88,8 +88,9 @@ const DEVELOPER_OPTIONS := {
 }
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const STORY_EDGE_ALPHA := 0.68
-const STORY_FADE_IN_SECONDS := 0.65
-const STORY_FADE_OUT_SECONDS := 0.50
+const STORY_FADE_IN_SECONDS := 0.95
+const STORY_FADE_OUT_SECONDS := 0.85
+const STORY_BLACK_HOLD_SECONDS := 0.20
 const PROLOGUE_BACKDROP := Color("#2d343b")
 const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
@@ -282,9 +283,9 @@ var _startup_error := ""
 var _entry_open := true
 var _prologue_open := false
 var _story_shade: TextureRect
-var _story_backdrop: ColorRect
 var _story_transition: Tween
-var _story_fading_out := false
+var _story_cover: ColorRect
+var _story_handoff := false
 var _settings_open := false
 var _settings_result := ""
 var _save_prompt := ""
@@ -348,7 +349,7 @@ func _process(delta: float) -> void:
 		_step_battle()
 
 func _input(event: InputEvent) -> void:
-	if is_instance_valid(_battle_entry_cover) or _story_fading_out:
+	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover):
 		get_viewport().set_input_as_handled()
 		return
 	if _handle_protocol_picker(event) or _handle_list_touch(event):
@@ -638,12 +639,17 @@ func _queue_battle_attack_effects(events: Array) -> void:
 				_battle_attack_effects["%s_%d" % [hit.team,hit.row]] = [attribute,hit.armored]
 
 func _render() -> void:
+	_render_screen()
+	if _story_handoff:
+		_reveal_story_screen()
+
+func _render_screen() -> void:
 	if _story_transition != null and _story_transition.is_valid():
 		_story_transition.kill()
 	_story_transition = null
-	_story_fading_out = false
+	if not _story_handoff:
+		_clear_story_cover()
 	_story_shade = null
-	_story_backdrop = null
 	if game == null or game.combat != _enemy_dissolve_battle or _fast:
 		_enemy_dissolves.clear()
 		_enemy_dissolve_battle = null
@@ -673,8 +679,7 @@ func _render() -> void:
 	move_child(_screen,0)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color = INK
-	_story_backdrop = bg if _prologue_open else null
+	bg.color = PROLOGUE_BACKDROP if _prologue_open else INK
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen.add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -750,12 +755,13 @@ func _compute_intake_pending() -> bool:
 
 func _show_compute_intake() -> void:
 	var result := game.compute_intake
+	var lead_in := 0.0 if _story_handoff else STORY_FADE_OUT_SECONDS+STORY_BLACK_HOLD_SECONDS
 	var body := _story_layer("ComputeIntakeStory",640.0)
 	var title := _story_copy(body,DemoLocale.text("演算資源回収中…"),28,46,TEXT)
 	title.name = "ComputeIntakeTitle"
 	var pause := body.create_tween()
 	# 回収中の文言は、完全に表示されてからも同じ時間だけ表示する。
-	pause.tween_interval(STORY_FADE_IN_SECONDS+0.75)
+	pause.tween_interval(lead_in+STORY_FADE_IN_SECONDS+0.75)
 	pause.tween_callback(func():
 		title.hide()
 		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"
@@ -812,9 +818,9 @@ func _story_layer(identifier: String, width: float) -> VBoxContainer:
 	shade.resized.connect(fit_band)
 	fit_band.call()
 	_story_shade = shade
-	_set_story_opacity(0.0)
-	_story_transition = shade.create_tween()
-	_story_transition.tween_method(_set_story_opacity,0.0,1.0,STORY_FADE_IN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if not _story_handoff:
+		shade.modulate.a = 0.0
+		_fade_story_to_black(_reveal_story_screen)
 	return body
 
 func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color, single_line := false) -> Label:
@@ -826,22 +832,42 @@ func _story_copy(parent: Control, value: String, desktop_size: int, portrait_siz
 	resize.call()
 	return label
 
-func _set_story_opacity(alpha: float) -> void:
-	_story_shade.modulate.a = alpha
-	if is_instance_valid(_story_backdrop):
-		_story_backdrop.color = INK.lerp(PROLOGUE_BACKDROP,alpha)
-
-func _close_story_after_fade(action: Callable) -> void:
-	if _story_fading_out or not is_instance_valid(_story_shade):
+func _fade_story_to_black(action: Callable) -> void:
+	if is_instance_valid(_story_cover):
 		return
-	_story_fading_out = true
-	if _story_transition != null and _story_transition.is_valid():
-		_story_transition.kill()
-	_story_transition = _story_shade.create_tween()
-	_story_transition.tween_method(_set_story_opacity,_story_shade.modulate.a,0.0,STORY_FADE_OUT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_story_cover = ColorRect.new()
+	_story_cover.name = "StoryBlackout"
+	_story_cover.color = Color(0,0,0,0)
+	_story_cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_story_cover)
+	_story_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_story_transition = create_tween()
+	_story_transition.tween_property(_story_cover,"color:a",1.0,STORY_FADE_OUT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_story_transition.tween_interval(STORY_BLACK_HOLD_SECONDS)
 	_story_transition.tween_callback(func():
 		_story_transition = null
+		_story_handoff = true
 		action.call())
+
+func _reveal_story_screen() -> void:
+	_story_handoff = false
+	if is_instance_valid(_story_shade):
+		_story_shade.modulate.a = 1.0
+	_story_transition = create_tween()
+	_story_transition.tween_property(_story_cover,"color:a",0.0,STORY_FADE_IN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_story_transition.tween_callback(func():
+		_story_transition = null
+		_clear_story_cover())
+
+func _clear_story_cover() -> void:
+	if is_instance_valid(_story_cover):
+		remove_child(_story_cover)
+		_story_cover.queue_free()
+	_story_cover = null
+
+func _close_story_after_fade(action: Callable) -> void:
+	if is_instance_valid(_story_shade):
+		_fade_story_to_black(action)
 
 
 func _story_continue(parent: Control, action: Callable, identifier: String) -> Button:
@@ -4892,10 +4918,11 @@ func _entry_metrics(panel: VBoxContainer) -> void:
 	_story_copy(panel,_settings_text("個人やプレイの継続は追跡しない","No player or play history tracking"),15,26,MUTED)
 
 func _begin_prologue() -> void:
-	_entry_open = false
-	_prologue_open = true
-	_settings_result = ""
-	_render()
+	_fade_story_to_black(func():
+		_entry_open = false
+		_prologue_open = true
+		_settings_result = ""
+		_render())
 
 func _settings_button(parent: Control, title: String, action: Callable, key: String,
 		role := ButtonRole.STANDARD) -> Button:

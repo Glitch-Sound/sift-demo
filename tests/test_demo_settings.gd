@@ -29,8 +29,9 @@ func _expect(ok: bool, description: String) -> bool:
 
 func _frames() -> void:
 	# 演出の時間経過は REQ-053-S03 で確認し、他の画面テストは完了後を検証する。
-	if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
-		screen._story_transition.custom_step(1.0)
+	for _phase in range(3):
+		if is_instance_valid(screen) and screen._story_transition != null and screen._story_transition.is_valid():
+			screen._story_transition.custom_step(3.0)
 	for frame in 3:
 		await process_frame
 
