@@ -593,6 +593,7 @@
     {"at":[5,84],"name":"侵入排除AI","kind":"optional","intro":"中枢の奥へ入ろうとする者を排除する","stage":0,"group":["patrol","drone"],"enemy_scale":2.20,"reward":["repair_cache"],"min_stage":4,"xp_bonus":395},
     {"at":[23,93],"name":"最終隔離AI","kind":"optional","intro":"中枢深部を外部から切り離す","stage":0,"group":["patrol","warden"],"enemy_scale":2.24,"reward":["capacitor"],"min_stage":4,"xp_bonus":400}
   ],
+  "released_revisit": {"encounter_factor":0.5,"enemy_compute":24,"archive_compute":24},
   "field_encounters": {
     "weights":[15,50,30,5],
     "patterns":{

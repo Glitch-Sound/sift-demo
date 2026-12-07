@@ -88,6 +88,11 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		return _error(profile_issue)
 	if config.has("field_encounters") and not FieldEncounters.configure(data,config.field_encounters):
 		return _error(Locale.text("通常遭遇の強さ、割合と個体設定を確認する"))
+	var revisit: Variant = config.get("released_revisit")
+	if not revisit is Dictionary or not _decimal_between(revisit.get("encounter_factor"),0.0,1.0) \
+			or not _int_between(revisit.get("enemy_compute"),1,int(base.compute.max_amount)) \
+			or not _int_between(revisit.get("archive_compute"),1,int(base.compute.max_amount)):
+		return _error("解除後の再訪に有効な遭遇率倍率と演算資源量を指定する")
 	var release_archives := {}
 	var counts := [0,0,0,0]
 	var cap := int(base.progression.level_cap)

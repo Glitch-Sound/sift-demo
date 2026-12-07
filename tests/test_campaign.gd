@@ -27,6 +27,7 @@ func _run() -> void:
 	_check_weapon_families(config)
 	_check_module_copy(config)
 	_check_repeatable_archives(config)
+	_check_revisit_compute(config)
 	_check_reward_sampling(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_board_distance(config)
@@ -340,7 +341,7 @@ func _check_release(game: Session, optional: Array, old_chest: Vector2i, old_nod
 		return false
 	var compute_before := game.compute_held
 	return _step(game,archive) and _expect(game.emptied_chests.has(archive)
-		and game.compute_held == compute_before + 7,
+		and game.compute_held == compute_before + int(game.data.campaign.released_revisit.archive_compute),
 		"解放後のアーカイブを開けると、解放後の量の演算資源を受け取る")
 
 func _confirm(game: Session, keep_first := false) -> bool:
@@ -1912,3 +1913,69 @@ func _check_defense_and_support(config: Dictionary) -> void:
 		var event := battle.step()
 		_expect(event.get("source") == "trigger" and event.get("spend") == 2 and not target.statuses.has(kind)
 			and target.statuses.has(other),"選んだ状態の全層だけを即時解除する: "+kind)
+
+
+# REQ-032-S07, REQ-032-S08, REQ-032-S09
+func _check_revisit_compute(config: Dictionary) -> void:
+	var scenario := config.duplicate(true)
+	for b: Dictionary in scenario.campaign.blocks:
+		b.released.chance = 1.0
+		b.released.patrol_chance = 0.0
+		b.released.compute.enemy_drop_percent = 0
+		b.released.compute.chest_drop_percent = 0
+	var rule: Dictionary = scenario.campaign.released_revisit
+	var game := Session.new(scenario,7419)
+	var start := Vector2i(35,69)
+	var neighbor := Vector2i(35,70)
+	game.position = start
+	game._walked_tiles[neighbor] = true
+	game.campaign_stage = 4
+	var found := 0
+	var paid := 0
+	for i in range(82):
+		game.maintenance = 500
+		var destination := neighbor if i % 2 == 0 else start
+		_expect(game.move(destination-game.position),"解除後の南北往復")
+		if game.combat == null:
+			_expect(i >= 2,"解除後の初回2マスは減衰しない")
+			continue
+		var repeat := i >= 2
+		found += int(repeat)
+		var count := game.combat.enemies.size()
+		for enemy: Dictionary in game.combat.enemies:
+			enemy.hp = 0
+		game.combat.result = "win"
+		game._settle_battle()
+		if repeat and game.compute_pending == count*int(rule.enemy_compute):
+			paid += 1
+		if not repeat:
+			_expect(game.compute_pending == 0,"初回通過で遭遇した戦闘は通常の演算資源抽選")
+		var ignore: Array = []
+		ignore.resize(game.loot.size())
+		ignore.fill(false)
+		game.confirm_loot(ignore)
+	_expect(found >= 20 and found <= 60 and paid == found,"再訪抽選を減らし、再訪戦の撃破報酬を必ず付与")
+	var save := preload("res://game/save_slot.gd")
+	var save_path := "user://sift-test-released-visits-%d.dat" % OS.get_process_id()
+	var saved := save.write(game,save_path)
+	var reloaded := save.read(scenario,save_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	_expect(saved == OK and reloaded.has("game") and reloaded.game.get("_released_walked_tiles") == {start:true,neighbor:true},"解除後の徒歩履歴を復元")
+	game._open_archive(["mesh"])
+	_expect(game.compute_pending == int(rule.archive_compute),"解除後の初回アーカイブには確定報酬")
+	_expect(_confirm(game) and game.return_to_base(),"初回取得を精算して帰還する")
+	game.position = start
+	game._open_archive(["mesh"])
+	_expect(game.compute_pending == 0 and not game.loot.is_empty(),"帰還で復活したアーカイブはモジュールだけ受け取る")
+	var patrol_config := scenario.duplicate(true)
+	patrol_config.campaign.blocks[3].released.chance = 0.00001
+	patrol_config.campaign.blocks[3].released.patrol_chance = 1.0
+	var patrols := 0
+	for test_seed in range(80):
+		var trial := Session.new(patrol_config,7419+test_seed)
+		trial.campaign_stage = 4
+		trial.position = start
+		trial._released_walked_tiles[neighbor] = true
+		if trial.move(neighbor-start) and trial.combat != null:
+			patrols += 1
+	_expect(patrols >= 20 and patrols <= 60,"再訪では巡回の抽選率も下がる")

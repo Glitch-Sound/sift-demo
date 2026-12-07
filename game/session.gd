@@ -32,6 +32,7 @@ var ending := ""
 const PASSIVE_LEVEL := 20
 var unlocked_capstones := {}
 var _walked_tiles := {}
+var _released_walked_tiles := {}
 var _fork_steps := 0
 var _fork_reward_cycle := -1
 var story_notice := {}
@@ -46,6 +47,7 @@ var _furthest_block := 1
 var _cleared_sites := {}
 var _cleared_rematches := {}
 var _battle_site := {}
+var _battle_revisit_compute := 0
 var _pending_site := {}
 var owned_facilities := {}
 var connected_facilities := {}
@@ -273,9 +275,10 @@ func dismiss_story() -> bool:
 	if story_notice.is_empty():
 		return false
 	var resume_walk := bool(story_notice.get("resume_walk",false))
+	var revisit := bool(story_notice.get("revisit",false))
 	story_notice.clear()
 	if resume_walk:
-		_roll_encounter()
+		_roll_encounter(revisit)
 		_finish_if_empty()
 	return true
 
@@ -1023,12 +1026,16 @@ func move(direction: Vector2i) -> bool:
 	var cost := move_cost()
 	if not _spend(cost, Locale.text("移動")):
 		return false
+	var revisit := false
+	if data.has("campaign") and feature_unlocked("admin_key"):
+		revisit = _released_walked_tiles.has(next)
+		_released_walked_tiles[next] = true
 	_count_walk(next,cost)
 	var linked: Variant = admin_link(next)
 	if linked != null:
 		discovered[next] = true
 		return _cross_admin_link(linked)
-	return _arrive(next,tile,true)
+	return _arrive(next,tile,true,revisit)
 
 func _count_walk(next: Vector2i, cost: int) -> void:
 	_walked_tiles[position] = true
@@ -1067,14 +1074,14 @@ func developer_warp(point: Vector2i) -> bool:
 		return _reject(Locale.text("表示済みの進入可能なマスを選ぶ"))
 	return _arrive(point,tile_at(point),false)
 
-func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
+func _arrive(point: Vector2i, tile: String, walking: bool, revisit := false) -> bool:
 	underway = true
 	position = point
 	_furthest_block = maxi(_furthest_block,sector_number(position))
 	_reveal()
 	var record := field_log(point)
 	if not record.is_empty():
-		_collect_field_log(record,walking)
+		_collect_field_log(record,walking,revisit)
 		return true
 	match tile:
 		"C":
@@ -1089,10 +1096,10 @@ func _arrive(point: Vector2i, tile: String, walking: bool) -> bool:
 				_secure_facility(site)
 		"G":
 			if walking and guard_post(position).is_empty() and encounter_site(position).is_empty():
-				_roll_encounter()
+				_roll_encounter(revisit)
 		".","R","X","D":
 			if walking:
-				_roll_encounter()
+				_roll_encounter(revisit)
 	if walking:
 		_finish_if_empty()
 	return true
@@ -1173,11 +1180,11 @@ func field_log(point: Vector2i) -> Dictionary:
 		return {}
 	return data.get("campaign",{}).get("field_logs",{}).get(_key(point),{})
 
-func _collect_field_log(record: Dictionary, walking: bool) -> void:
+func _collect_field_log(record: Dictionary, walking: bool, revisit: bool) -> void:
 	var gain: int = int(data.campaign.field_log_capacity)
 	_read_field_logs[position] = true
 	_grow_capacity_budget(gain)
-	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain,"resume_walk":walking}
+	story_notice = {"title":record.title,"detail":record.body,"capacity_bonus":gain,"resume_walk":walking,"revisit":revisit}
 	_log(Locale.text("探索ログを取得　総容量 +%d") % gain)
 
 ## 現在地の管理者転送を使うか、警備AIまたは固定AIとの交戦を開始する。
@@ -1429,27 +1436,34 @@ func _spend(cost: int, title: String) -> bool:
 	notice = ""
 	return true
 
-func _roll_encounter() -> void:
+func _roll_encounter(revisit := false) -> void:
 	if data.get("campaign",{}).get("safe_approaches",[]).has(_key(position)):
 		return
 	var region := region_at(position)
-	if _encounter_rng.randf() < float(region.chance):
+	var tuning: Dictionary = data.get("campaign",{}).get("released_revisit",{}) if revisit else {}
+	var factor := float(tuning.get("encounter_factor",1.0))
+	var bounty := int(tuning.get("enemy_compute",0))
+	if _encounter_rng.randf() < float(region.chance)*factor:
 		var groups: Array = region.groups
-		_start_field_battle(groups[_encounter_rng.randi_range(0,groups.size()-1)],region,false)
-	elif float(region.chance) > 0 and region.has("patrol_group") and _patrol_rng.randf() < float(region.patrol_chance):
-		_start_field_battle(region.patrol_group,region,true)
+		_start_field_battle(groups[_encounter_rng.randi_range(0,groups.size()-1)],region,false,bounty)
+	elif float(region.chance) > 0 and region.has("patrol_group") and _patrol_rng.randf() < float(region.patrol_chance)*factor:
+		_start_field_battle(region.patrol_group,region,true,bounty)
 
-func _start_field_battle(fallback: Array, region: Dictionary, patrol: bool) -> void:
+func _start_field_battle(fallback: Array, region: Dictionary, patrol: bool, bounty := 0) -> void:
 	var variants: Dictionary = data.get("field_encounters",{})
 	if variants.is_empty() or (campaign_stage < 4 and region == data.regions[0]):
-		if start_battle(fallback,false) and patrol:
-			combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
+		if start_battle(fallback,false):
+			_battle_revisit_compute = bounty
+			if patrol:
+				combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
 		return
 	# 加入前に極大との逃走を強制しない。3体揃うと基準の分布へ移る。
 	var starter_weights := [50,45,5,0] if campaign_stage == 0 and active.size() < 3 else []
 	var sampled := FieldEncounters.draw(variants,_field_enemy_rng,starter_weights)
-	if start_battle(sampled.group,false) and sampled.tier in ["strong","extreme"]:
-		combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
+	if start_battle(sampled.group,false):
+		_battle_revisit_compute = bounty
+		if sampled.tier in ["strong","extreme"]:
+			combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
 
 func _auto_return(reason: String, needed := 0) -> void:
 	return_alert = {"reason":reason,"destination":registered_base,"needed":needed,"available":maintenance}
@@ -1473,7 +1487,10 @@ func _return(wipe: bool) -> void:
 func _open_archive(hints: Array) -> void:
 	emptied_chests[position] = true
 	loot = hints.map(func(hint: String): return _pick_module_reward(hint,_archive_reward_rng))
-	compute_pending = _roll_compute("chest") if not _archive_compute_rolls.has(position) else 0
+	compute_pending = 0
+	if not _archive_compute_rolls.has(position):
+		var tuning: Dictionary = data.get("campaign",{}).get("released_revisit",{})
+		compute_pending = int(tuning.archive_compute) if feature_unlocked("admin_key") and not tuning.is_empty() else _roll_compute("chest")
 	_archive_compute_rolls[position] = true
 
 func _pick_module_reward(hint: String, rng: RandomNumberGenerator, regional_drop := false) -> String:
@@ -1649,10 +1666,11 @@ func _settle_battle() -> void:
 		for enemy in battle.enemies:
 			if int(enemy.hp) == 0:
 				defeated.append(enemy.key)
-				compute_pending += _roll_compute("enemy")
+				compute_pending += _battle_revisit_compute if _battle_revisit_compute > 0 else _roll_compute("enemy")
 		_roll_module_drops(defeated.size())
 		if battle.result != "retreat":
 			after_spend = _recover()
+	_battle_revisit_compute = 0
 	if battle.result == "win":
 		if not site.is_empty():
 			if site.get("kind") == "rematch":
