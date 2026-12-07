@@ -1961,7 +1961,8 @@ func _check_map_zoom() -> void:
 	if not _expect([game.position,game.maintenance,game.discovered] == state,
 			"地図外に先に置いた指があるとき、地図内の指を離しても移動しない"):
 		return
-	for i in 16:
+	var wheel_limit := ceili(log(screen.MAP_ZOOM_MAX)/log(pow(screen.MAP_ZOOM_STEP,screen.MAP_ZOOM_SENSITIVITY)))
+	for i in wheel_limit:
 		_map_wheel(center,MOUSE_BUTTON_WHEEL_UP)
 	area = screen.find_child("MapArea",true,false) as Control
 	_expect(area.get_global_rect().grow(0.1).encloses(neighbor.get_global_rect())
@@ -2754,11 +2755,19 @@ func _check_enemy_identity() -> void:
 	screen.game.start_battle(["runner","scout","scout"],false)
 	screen.game.combat.allies[0].guard = true
 	screen.game.combat.enemies[0].guard = true
+	var icon_actor: Dictionary = screen.game.combat.enemies[0]
+	var saved_actor := icon_actor.duplicate(true)
+	icon_actor.armor_attribute = "cut"
+	icon_actor.field_protection = 0.75
+	icon_actor.field_tier = "extreme"
+	icon_actor.tactics = {"actions":3}
+	icon_actor.statuses = {"burn":[{"turns":3},{"turns":2}],"shock":[{"turns":3}],"virus":[{"turns":3}],"delay":[{"turns":3}]}
 	screen._paused = true
 	screen._render()
 	await _frames()
 	_check_enemy_marks(screen.game.combat.enemies)
 	_check_battle_formation()
+	_check_fighter_icons()
 	_expect(_label("FighterName_ally_0") == "GLITCH" and _label("FighterName_enemy_0") == "追跡兵",
 		"味方と敵が防御中でも情報欄はユニット名だけを表示する")
 	if display_probe:
@@ -2768,6 +2777,9 @@ func _check_enemy_identity() -> void:
 			_check_battle_formation()
 			_check_visible_controls(["FighterHp_enemy_0","FighterHp_enemy_1","FighterHp_enemy_2","StepBattle","BattleSpeed"])
 			await _capture("enemy-crests-%dx%d" % [dims.x,dims.y])
+		icon_actor.merge(saved_actor,true)
+		screen._render()
+		await _frames()
 		for index in range(4):
 			await _click("StepBattle")
 		_check_battle_log_layout()
@@ -2775,6 +2787,22 @@ func _check_enemy_identity() -> void:
 		var numbered := events.filter(func(event): return event.team == "enemy" and event.actor_key == "scout")
 		_expect(numbered.size() == 2 and numbered[0].actor != numbered[1].actor,"同種の敵は番号の異なる行に同じ紋を使う")
 		await _capture("logs-numbered-enemies")
+
+# REQ-037-S01
+func _check_fighter_icons() -> void:
+	var badges := screen.find_child("FighterIcons_enemy_0",true,false) as Control
+	var hp := screen.find_child("FighterHp_enemy_0",true,false) as Label
+	_expect(screen.find_child("FighterAttribute_enemy_0",true,false) == null,"対属性の文章が1行を占めない")
+	if not _expect(badges != null and hp != null,"対属性や状態はHPと同じ行に表示する"):
+		return
+	var keys := badges.get_children().map(func(icon): return str(icon.name))
+	_expect(keys == ["cut","armor","extreme","actions_3","burn","shock","virus","delay"],"対属性、特性と全ての発動中の状態を図柄で並べる")
+	for icon: Control in badges.get_children():
+		_expect(icon is TextureRect and icon.texture != null and not icon.tooltip_text.is_empty()
+			and icon.get_global_rect().end.x <= hp.global_position.x
+			and absf(icon.get_global_rect().get_center().y-hp.get_global_rect().get_center().y) <= 1.0,
+			"図柄はHP左横に揃え名称を確認できる: " + str(icon.name))
+	_expect(badges.get_node("burn").tooltip_text.ends_with("×2"),"同じ状態は1個の図柄で重複数を読める")
 
 # REQ-003-S03, REQ-006-S03
 func _check_depleted_battle_rewards() -> void:

@@ -19,6 +19,7 @@ const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
+const BattleGlyph := preload("res://game/battle_glyph.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
 const Lucide := preload("res://game/lucide.gd")
 enum ButtonRole { STANDARD, PRIMARY, SELECTED, DANGER }
@@ -157,7 +158,7 @@ const PAGE_MARGIN := Vector2i(28,18)
 const OVERLAY_VERTICAL_INSET := 56.0
 const MIN_WINDOW_SIZE := Vector2i(800,540)
 const TILE_GAP := 2
-const MAP_ZOOM_STEP := 1.125
+const MAP_ZOOM_STEP := 1.1025
 const MAP_ZOOM_SENSITIVITY := 0.5
 const MAP_ZOOM_MIN := 0.25
 const MAP_COMPACT_BELOW := 0.60
@@ -2107,7 +2108,7 @@ func _close_facilities() -> void:
 	_render()
 
 func _facility_panel() -> void:
-	var panel := _overlay(570,0)
+	var panel := _overlay(680,420,true)
 	panel.get_parent().name = "FacilityPanel"
 	_label(panel,DemoLocale.text("ノード管理"),26,TEXT)
 	var gap := Control.new()
@@ -3738,6 +3739,7 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_fighter_icons(line,actor,suffix)
 		var hp := _row(line,3)
 		var color := _identity_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY)
 		var hp_ink := ACCENT if allied and actor.key == "sift" else color
@@ -3752,18 +3754,31 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 			if value_key != "Divider":
 				value.custom_minimum_size.x = hp_width
 				value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var armor_attribute: String = actor.get("armor_attribute","")
-		if Modules.ATTRIBUTES.has(armor_attribute):
-			var attribute_text := DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[armor_attribute])
-			if float(actor.get("field_protection",1.0)) < 1.0:
-				attribute_text += " · " + DemoLocale.text("装甲")
-			if actor.get("field_tier","") == "extreme":
-				attribute_text += " · " + DemoLocale.text("極大")
-			var actions := Combat.actions_per_round(actor)
-			if actions > 1:
-				attribute_text += " · " + (DemoLocale.text("%d行動") % actions)
-			_label(list,attribute_text,BATTLE_INFO_FONT,MUTED).name = "FighterAttribute_" + suffix
 		_meter(list,actor.hp,actor.max_hp,color)
+
+func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> void:
+	var icons := _row(parent,2)
+	icons.name = "FighterIcons_" + suffix
+	var attribute: String = actor.get("armor_attribute","")
+	if Modules.ATTRIBUTES.has(attribute):
+		BattleGlyph.add(icons,attribute,DemoLocale.text("対属性 ") + DemoLocale.text(Modules.ATTRIBUTES[attribute]))
+	if float(actor.get("field_protection",1.0)) < 1.0:
+		BattleGlyph.add(icons,"armor",DemoLocale.text("装甲"))
+	if actor.get("field_tier","") == "extreme":
+		BattleGlyph.add(icons,"extreme",DemoLocale.text("極大"))
+	var actions := Combat.actions_per_round(actor)
+	if actions > 1:
+		BattleGlyph.add(icons,"actions_%d" % actions,DemoLocale.text("%d行動") % actions)
+	if int(actor.hp) <= 0:
+		BattleGlyph.add(icons,"down",DemoLocale.text("戦闘不能"))
+	else:
+		var statuses: Dictionary = actor.get("statuses",{})
+		for key: String in Modules.STATUS_NAMES:
+			var layers: Array = statuses.get(key,[])
+			if not layers.is_empty():
+				var title := DemoLocale.text(Modules.STATUS_NAMES[key])
+				BattleGlyph.add(icons,key,title + (" ×%d" % layers.size() if layers.size() > 1 else ""))
+	icons.visible = icons.get_child_count() > 0
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
 	var action: String = event.get("field_action",game.action_name(event.action))
@@ -4080,7 +4095,7 @@ func _overlay(width: float, height: float, compact := false) -> VBoxContainer:
 
 func _fit_overlay(box: PanelContainer, minimum: Vector2, compact: bool) -> void:
 	var available := _screen.size - Vector2(PAGE_MARGIN.x*2,OVERLAY_VERTICAL_INSET*2)
-	var preferred := minimum if compact else minimum.max(_screen.size * Vector2(0.74,0.78))
+	var preferred := minimum if compact else minimum.max(_screen.size * Vector2(0.92,0.84))
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
 func _identity_ink(key: String, kind: Crest.Kind) -> Color:
