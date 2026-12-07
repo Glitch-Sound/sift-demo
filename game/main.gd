@@ -165,6 +165,7 @@ const MAP_ZOOM_STEP := 1.1025
 const MAP_ZOOM_SENSITIVITY := 0.5
 const MAP_ZOOM_MIN := 0.25
 const MAP_COMPACT_BELOW := 0.60
+const MAP_COMPACT_PAUSE_MS := 200
 const MAP_CACHE_PADDING := Vector2i(4,4)
 const MAP_ZOOM_MAX := 2.5
 const MAP_TAP_SLOP := 12.0
@@ -215,6 +216,7 @@ var _map_origin := Vector2i.ZERO
 var _map_rows := 0
 var _map_edge := MIN_TILE_EDGE
 var _map_zoom := 1.0
+var _map_compact_pause_until := 0
 var _active_touches: Dictionary[int,bool] = {}
 var _map_touches: Dictionary[int,Vector2] = {}
 var _map_emulated_press := false
@@ -404,6 +406,7 @@ func _start(restored: Session = null) -> void:
 	_settings_result = ""
 	_save_prompt = ""
 	_map_zoom = 1.0
+	_map_compact_pause_until = 0
 	_map_camera_owner = Vector2i(-999,-999)
 	_prologue_open = false
 	var loaded := Tuning.read_campaign() if _campaign_enabled else Tuning.read()
@@ -938,8 +941,7 @@ func _field_header(parent: Control) -> void:
 		button.disabled = not _can_open_editor()
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.clip_text = true
-		button.tooltip_text = DemoLocale.text("%sのタクティカルを開く") % unit_name
-		button.accessibility_name = button.tooltip_text
+		button.accessibility_name = DemoLocale.text("%sのタクティカルを開く") % unit_name
 		button.add_theme_font_size_override("font_size",16)
 		var font := button.get_theme_font("font")
 		var width := font.get_string_size(unit_name,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
@@ -987,7 +989,7 @@ func _field_tools(parent: Control) -> void:
 	collections.name = "CollectionTools"
 	for category: String in COLLECTION_TOOLS:
 		var entry: Array = COLLECTION_TOOLS[category]
-		var button := _field_tool(collections,"CollectionTool_" + category,entry[0],entry[1],_open_collection.bind(category),"")
+		var button := _field_tool(collections,"CollectionTool_" + category,entry[0] + "一覧",entry[1],_open_collection.bind(category),"")
 		button.custom_minimum_size.y = 32
 		button.add_theme_constant_override("icon_max_width",19)
 	var space := Control.new()
@@ -1470,7 +1472,7 @@ func _resource_readings(parent: Control) -> void:
 	var budget := game.capacity_budget()
 	var energy := [game.maintenance,game.maintenance_limit()]
 	var storage := [game.reserve_count(),game.reserve_limit()]
-	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage)
+	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage,false)
 	ring.name = "CapacityGauge"
 	_capacity_gauge = ring
 	parent.add_child(ring)
@@ -1834,7 +1836,21 @@ func _zoom_map_input(factor: float) -> void:
 
 func _zoom_map(factor: float) -> void:
 	# 操作時は現在の実表示倍率を起点にし、上限に達しても逆向きですぐ戻せる。
-	_map_zoom = clampf(_map_grid.scale.x*factor,MAP_ZOOM_MIN,_map_zoom_limit())
+	var current := _map_grid.scale.x
+	var next := clampf(current*factor,MAP_ZOOM_MIN,_map_zoom_limit())
+	if factor > 1.0:
+		_map_compact_pause_until = 0
+	elif factor < 1.0 and next < MAP_COMPACT_BELOW:
+		var now := Time.get_ticks_msec()
+		if _map_compact_pause_until != 0:
+			if now < _map_compact_pause_until:
+				return
+			_map_compact_pause_until = 0
+		elif _map_zoom >= MAP_COMPACT_BELOW:
+			# 記号を読める最後の倍率で止め、操作を止めた場合は表示を切り替えない。
+			next = MAP_COMPACT_BELOW
+			_map_compact_pause_until = now + MAP_COMPACT_PAUSE_MS
+	_map_zoom = next
 	_place_map()
 
 func _handle_map_input(event: InputEvent) -> bool:

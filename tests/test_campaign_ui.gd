@@ -371,12 +371,17 @@ func _check_inheritance_marker() -> void:
 	await _frames()
 	_expect(marker.position.is_equal_approx(start + Vector2(20,0)),"専用の図柄をスクロールに追従させる")
 	screen._zoom_map(0.4)
+	await create_timer(0.30,true,false,true).timeout
+	screen._zoom_map(0.67)
 	await _frames()
 	_expect(not screen._map_grid.visible and marker.is_visible_in_tree() and marker.size.x < pitch * 2.0,
 		"縮小時も専用の図柄を地図に重ねる")
 	screen._map_zoom = 1.0
 	screen._recenter_map()
 	await _frames()
+	cell = screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
+	if not _expect(cell != null,"詳細表示へ戻した後も継承システムのマスを選べる"):
+		return
 	var area := screen._map_area.get_global_rect()
 	var hit := cell.get_global_rect().get_center()
 	screen._tap_map_cell(hit,hit,area)
@@ -818,8 +823,12 @@ func _check_map_pan_and_zoom() -> void:
 	current = screen.find_child("Tile_1_1",true,false) as Button
 	_expect(recenter.visible and current.get_global_rect().get_center().distance_to(center_before+delta) < 1.6
 		and unchanged == [game.position,game.maintenance,game.cycles,game.discovered],"1本指ドラッグも地図だけを動かす")
+	var detent_waited := false
 	for i in 18:
 		screen._zoom_map(0.8)
+		if not detent_waited and screen._map_zoom <= screen.MAP_COMPACT_BELOW:
+			detent_waited = true
+			await create_timer(0.30,true,false,true).timeout
 	var compact := screen.find_child("CompactMap",true,false) as TextureRect
 	var grid := screen.find_child("MapGrid",true,false) as GridContainer
 	_expect(grid.scale.x <= 0.3 and compact != null and compact.visible and compact.texture != null and not grid.visible,
@@ -1011,7 +1020,11 @@ func _check_collection_menu() -> void:
 		var entry := screen.find_child("CollectionTool_" + category,true,false) as Button
 		if not _expect(entry != null and not entry.disabled and entry.icon != null,"対応する収集アイコンに到達できる"):
 			continue
-		var expected_title := entry.accessibility_name
+		var expected_title: String = {"modules":"モジュール","protocols":"プロトコル","triggers":"トリガー","logs":"探索ログ","units":"ユニット"}[category]
+		var expected_hint := expected_title + "一覧"
+		var focus_hint := entry.get_node("FocusHint").get_child(0) as Label
+		_expect(entry.get_tooltip() == expected_hint and entry.accessibility_name == expected_hint
+			and focus_hint.text == expected_hint,"収集アイコンのヒントに一覧名を表示する")
 		entry.pressed.emit()
 		await _frames()
 		var title := screen.find_child("CollectionTitle",true,false) as Label

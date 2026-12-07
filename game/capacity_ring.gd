@@ -20,17 +20,21 @@ const PALETTES := [
 
 var _layers: Array = []
 var _storage_slots: Array
+var _show_hover_hints: bool
 var _reading: Label
 
 ## budget は2層の予算、amounts は要素別投入、energy は現在量と最大量。
 ## storage_slots を渡す探索画面では、外周を使用枠 / 上限で表示する。
-func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage_slots := []) -> void:
+## show_hover_hints はグラフにカーソルを置いた際の説明を表示するかどうか。
+func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage_slots := [], show_hover_hints := true) -> void:
 	_storage_slots = storage_slots.duplicate()
+	_show_hover_hints = show_hover_hints
 	custom_minimum_size = Vector2(230,226)
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	tooltip_text = Locale.text("内周: HW / SW予算　中周: カテゴリ予算\n外周: 投入容量 / エネルギーは残量")
-	if not _storage_slots.is_empty():
-		tooltip_text += Locale.text("、ストレージは使用枠")
+	if _show_hover_hints:
+		tooltip_text = Locale.text("内周: HW / SW予算　中周: カテゴリ予算\n外周: 投入容量 / エネルギーは残量")
+		if not _storage_slots.is_empty():
+			tooltip_text += Locale.text("、ストレージは使用枠")
 	_layers = _build_layers(budget,amounts,total,energy)
 	var used := Capacity.total(amounts)
 	var center := CenterContainer.new()
@@ -128,6 +132,8 @@ func sectors() -> Array:
 	return _layers
 
 func _get_tooltip(at_position: Vector2) -> String:
+	if not _show_hover_hints:
+		return ""
 	var point := at_position - size * 0.5
 	var radius := minf(size.x,size.y) * 0.5
 	var turn := fposmod(point.angle() + PI * 0.5,TAU) / TAU

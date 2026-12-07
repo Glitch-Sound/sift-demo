@@ -831,6 +831,7 @@ func _check_allocation_ui() -> void:
 	_expect(_budget_value("Budget_tactical") == capacity-drag_release,"重なる境界を数値で0にできる")
 	await _enter_budget("Budget_skill",1)
 	_expect(_budget_value("Budget_tactical") == capacity-drag_release-1,"数値で重なった境界に1を戻せる")
+	_expect(not ring.get_tooltip(ring.size * 0.5).is_empty(), "リソース管理の予算グラフには説明を残す")
 	var bounds := ["ResourceManager","BudgetRing","Budget_hardware","Budget_tactical","Budget_storage","BudgetMessage","ApplyBudget","CloseResources"]
 	_check_visible_controls(bounds)
 	_check_budget_alignment()
@@ -1992,6 +1993,33 @@ func _check_map_zoom() -> void:
 	area = screen.find_child("MapArea",true,false) as Control
 	_expect(area.get_global_rect().grow(0.1).encloses(neighbor.get_global_rect())
 		and tile.get_global_rect().get_center().distance_to(center) < 1.0,"拡大上限でも隣接セルが地図に収まる")
+	screen._map_zoom = screen.MAP_COMPACT_BELOW * 1.02
+	screen._place_map()
+	_map_wheel(center,MOUSE_BUTTON_WHEEL_DOWN)
+	_expect(inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_COMPACT_BELOW),
+		"ホイールは簡易表示の直前で止まる")
+	_map_wheel(center,MOUSE_BUTTON_WHEEL_DOWN)
+	_expect(inspected.visible,"すぐ続けた縮小では簡易表示に変えない")
+	_map_wheel(center,MOUSE_BUTTON_WHEEL_UP)
+	_expect(inspected.visible and inspected.scale.x > screen.MAP_COMPACT_BELOW,"停止中も拡大はすぐ反映する")
+	var pinch_left := center - Vector2(35,0)
+	var pinch_right := center + Vector2(35,0)
+	_map_touch(0,pinch_left,true)
+	_map_touch(1,pinch_right,true)
+	var inward := InputEventScreenDrag.new()
+	inward.index = 1
+	inward.position = center + Vector2(10,0)
+	root.push_input(inward,true)
+	_expect(inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_COMPACT_BELOW),
+		"ピンチでも簡易表示の手前で止まる")
+	await create_timer(0.30,true,false,true).timeout
+	_expect(inspected.visible,"待つだけでは簡易表示に変えない")
+	inward = inward.duplicate() as InputEventScreenDrag
+	inward.position = center
+	root.push_input(inward,true)
+	_expect(not inspected.visible,"間をおいた後の縮小では簡易表示へ切り替わる")
+	_map_touch(1,inward.position,false)
+	_map_touch(0,pinch_left,false)
 	# 以後の既存テストは初期倍率で続ける。
 	screen._map_zoom = 1.0
 	screen._place_map()
@@ -2119,6 +2147,15 @@ func _check_resource_gauges() -> void:
 	var game = screen.game
 	var graph := screen.find_child("CapacityGauge",true,false) as Control
 	if _expect(graph != null and graph.has_method("sectors"),"総容量は3層のグラフを使う"):
+		var center_point := graph.size * 0.5
+		_expect(graph.get_tooltip(center_point).is_empty(), "探索の容量リングは中央のホバー説明を出さない")
+		var hover_radius := minf(graph.size.x,graph.size.y) * 0.5
+		var sector_layers: Array = graph.call("sectors")
+		for index in sector_layers.size():
+			for sector in sector_layers[index]:
+				var angle := (float(sector.start) + float(sector.end)) * 0.5 * TAU - PI * 0.5
+				var point := center_point + Vector2.from_angle(angle) * hover_radius * float(CapacityRing.RADIUS_RATIOS[index])
+				_expect(graph.get_tooltip(point).is_empty(), "探索の容量リングは各区画のホバー説明を出さない")
 		var title := graph.find_child("CapacityTitle",true,false) as Label
 		var total := graph.find_child("CapacityReading",true,false) as Label
 		if _expect(title != null and total != null,"中央に総容量の見出しと値を表示する"):
@@ -2155,14 +2192,7 @@ func _check_resource_gauges() -> void:
 				and layers[1][1].kind == "components"
 				and layers[2].any(func(sector): return sector.kind == "stat"),
 				"12時から時計回りに最大エネルギー、能力値が並ぶ")
-			var radius := minf(graph.size.x,graph.size.y) * 0.5 * 0.811
-			for index in [0,1]:
-				var sector: Dictionary = layers[1][index]
-				var angle := TAU * (float(sector.start)+float(sector.end))*0.5 - PI*0.5
-				var point := graph.size * 0.5 + Vector2.from_angle(angle) * radius
-				var hint: String = graph.call("_get_tooltip",point)
-				_expect(hint.contains(Capacity.LABELS[sector.kind]) and hint.contains("予算"),
-					"先頭から2つの扇で種別と配分を読める: " + str(sector.kind))
+
 
 # REQ-022-S03
 func _check_maintenance_move() -> void:
@@ -2214,10 +2244,6 @@ func _capture_partial_capacity() -> void:
 	if _expect(inner.size() == 2,"内周にHWとSWの予算を表示する"):
 		_expect(is_equal_approx(inner[0].end,float(budget.hardware)/int(game.total_capacity())) and inner[1].end == 1.0,
 			"投入を外しても現在の総容量を分母にした親予算を保つ")
-		var radius := minf(graph.size.x,graph.size.y) * 0.5 * 0.742
-		var point := graph.size * 0.5 + Vector2.from_angle(TAU*0.98 - PI*0.5) * radius
-		var hint: String = graph.call("_get_tooltip",point)
-		_expect(hint.contains("SW予算 %d / 総容量 %d" % [budget.software,game.total_capacity()]),"内周を指すと予算と現在の総容量が分かる")
 	await _capture("capacity-mixed-800x540")
 	if window_probe:
 		await _resize_for_probe(Vector2i(1200,800))
@@ -3714,6 +3740,8 @@ func _check_field_protocol(key: String, keyboard: bool, tag := "") -> void:
 	var button := screen.find_child(identifier,true,false) as Button
 	if not _expect(button != null and not button.disabled,"探索のユニットを選べる: " + key):
 		return
+	_expect(button.get_tooltip().is_empty() and button.accessibility_name.contains(button.text),
+		"出撃ユニット名のホバー説明を出さず、アクセシビリティ名は保つ")
 	var game = screen.game
 	var before := [game.position,game.maintenance,screen._member,screen._tab]
 	var original: Array = game.protocols[key].duplicate(true)
