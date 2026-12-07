@@ -3942,10 +3942,32 @@ func _summary() -> void:
 	_reward_actions(rewards,"ContinueBattle",true)
 
 func _growth_report(parent: Control, report: Dictionary) -> void:
-	for award in report.get("xp_awards",{}).values():
-		_label(parent,"%s   EXP +%d" % [award.name,award.xp],14,MUTED)
-	for entry in report.get("level_ups",[]):
-		_label(parent,DemoLocale.text("%s   レベルアップ   Lv.%d") % [entry.name,entry.level],15,LIME)
+	var advanced := {}
+	for entry: Dictionary in report.get("level_ups",[]):
+		advanced[entry.key] = entry
+	if not report.metrics.is_empty():
+		var grid := GridContainer.new()
+		grid.name = "ReportGrowthGrid"
+		grid.columns = 4
+		grid.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		grid.add_theme_constant_override("h_separation",12)
+		grid.add_theme_constant_override("v_separation",4)
+		parent.add_child(grid)
+		for key: String in report.metrics:
+			var actor: Dictionary = report.metrics[key]
+			var leveled := advanced.has(key)
+			_label(grid,actor.name,14,TEXT).name = "ReportGrowthName_" + key
+			var xp := int(report.xp_awards.get(key,{}).get("xp",0))
+			_label(grid,"EXP +%d" % xp,14,MUTED).name = "ReportExperience_" + key
+			var current := int(game.stats(key).level)
+			_label(grid,"Lv.%d" % current,14,LIME if leveled else MUTED).name = "ReportLevel_" + key
+			var change := _label(grid,"↑" if leveled else "",14,LIME)
+			change.name = "ReportLevelChange_" + key
+			if leveled:
+				change.tooltip_text = DemoLocale.text("%s   レベルアップ   Lv.%d") % [DemoLocale.display(actor.name),current]
+				change.accessibility_name = change.tooltip_text
+				change.mouse_filter = Control.MOUSE_FILTER_PASS
+	for entry: Dictionary in advanced.values():
 		if entry.has("learned_passive"):
 			_label(parent,DemoLocale.text("習得　%s") % entry.learned_passive,14,LIME)
 	var gained := int(report.get("capacity_gained",0))
@@ -3997,9 +4019,6 @@ func _team_performance(parent: Control, metrics: Dictionary) -> void:
 		var name := _label(identity,actor.name,15,TEXT)
 		name.name = "ReportUnit_" + key
 		name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		var level := _label(identity,"Lv.%d" % game.stats(key).level,13,MUTED)
-		level.name = "ReportLevel_" + key
-		level.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		for field in BattleReportRing.METRICS:
 			var total := ring.totals[field]
 			var amount := int(actor[field])

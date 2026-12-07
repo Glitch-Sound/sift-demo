@@ -559,10 +559,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 	if not _expect(game.combat == null and not game.summary.is_empty(),"戦闘が決着する"):
 		return
 	var report: Dictionary = game.summary
-	for award in report.xp_awards.values():
-		_expect(_has_text("%s   EXP +%d" % [award.name,award.xp]),"戦闘結果に出撃ユニットの獲得経験値を表示")
-	for entry in report.level_ups:
-		_expect(_has_text("%s   レベルアップ   Lv.%d" % [entry.name,entry.level]),"戦闘結果に到達レベルを表示")
+	_check_growth_rows(report)
 	_expect(_label("BattleResult") == ("旧人類 AI 停止" if boss else "勝利"),"短い結果サマリーを表示")
 	reports.append("%s / %dラウンド / 撃破 %d / 候補 %d / エネルギー %d + %d / トリガー %s" % [
 		Combat.RESULTS[report.result],report.round,report.defeated.size(),game.loot.size(),report.battle_spend,report.after_spend,str(report.triggered)])
@@ -2231,6 +2228,30 @@ func _crest_ink(identifier: String) -> Color:
 	return mark.get("_ink") if mark != null else Color.TRANSPARENT
 
 # REQ-017-S08
+func _check_growth_rows(report: Dictionary) -> void:
+	var table := screen.find_child("ReportGrowthGrid",true,false) as GridContainer
+	if not _expect(table != null and table.columns == 4,"経験値と戦闘後レベルを同じ表に表示する"):
+		return
+	var columns := []
+	for key in report.metrics:
+		var names := ["ReportGrowthName_" + key,"ReportExperience_" + key,"ReportLevel_" + key,"ReportLevelChange_" + key]
+		var cells := names.map(func(id): return table.get_node_or_null(id))
+		if not _expect(cells.all(func(cell): return cell is Label),"全参加ユニットに成長の一行を表示する: " + key):
+			continue
+		var expected_xp := int(report.xp_awards.get(key,{}).get("xp",0))
+		var leveled: bool = report.level_ups.any(func(entry): return entry.key == key)
+		_expect(cells[0].text == report.metrics[key].name and cells[1].text == "EXP +%d" % expected_xp
+			and cells[2].text == "Lv.%d" % screen.game.stats(key).level and cells[3].text == ("↑" if leveled else ""),
+			"名前、経験値、戦闘後レベルとレベルアップが一致する: " + key)
+		var x := cells.map(func(cell): return roundi(cell.global_position.x))
+		if columns.is_empty():
+			columns = x
+		else:
+			_expect(x == columns,"ユニットの名前が違っても経験値とレベルの列を揃える")
+	_expect(screen.find_child("ReportTeam",true,false).find_children("ReportLevel_*","Label",true,false).is_empty(),
+		"レベルは実績表には重複表示しない")
+
+# REQ-017-S08
 func _check_report_metrics(report: Dictionary) -> void:
 	var ring := screen.find_child("ReportTeamRing",true,false) as Control
 	if not _expect(ring != null and ring.has_method("metric_span"),"クラスタ実績を指標とユニットの2層で表示する"):
@@ -2246,11 +2267,6 @@ func _check_report_metrics(report: Dictionary) -> void:
 			colors.append(swatch.color)
 		_expect(_label("ReportUnit_" + key) == report.metrics[key].name
 			and _crest_shape("ReportCrest_" + key) == Crest.shape_for(key,Crest.Kind.UNIT),"ユニットの名前と家紋を凡例に表示する: " + key)
-		var level := screen.find_child("ReportLevel_" + key,true,false) as Label
-		var name := screen.find_child("ReportUnit_" + key,true,false) as Label
-		_expect(level != null and level.text == "Lv.%d" % screen.game.stats(key).level and name != null
-			and level.get_parent() == name.get_parent() and level.get_index() == name.get_index()+1,
-			"実績表の名前の右に戦闘後のレベルを表示する: " + key)
 	var metric_colors := []
 	var category := 0
 	for field in headings:
@@ -2299,7 +2315,7 @@ func _check_initial_report_metrics() -> void:
 	for field in ["damage","taken","healing"]:
 		ids.append_array(["ReportTotal_" + field,"ReportMetricSwatch_" + field,"ReportMetricHeading_" + field])
 	for key in screen.game.summary.metrics:
-		ids.append_array(["ReportUnit_" + key,"ReportLevel_" + key])
+		ids.append("ReportUnit_" + key)
 		for field in ["damage","taken","healing"]:
 			ids.append("ReportShare_%s_%s" % [key,field])
 	for id in ids:

@@ -1614,7 +1614,7 @@ func _award_victory(battle: Combat, site: Dictionary) -> Dictionary:
 			var after := stats(key)
 			if hp[key] > 0:
 				hp[key] += after.hp - before.hp
-			var entry := {"name":actor.name,"level":after.level}
+			var entry := {"key":key,"name":actor.name,"level":after.level}
 			if int(before.level) < PASSIVE_LEVEL and int(after.level) >= PASSIVE_LEVEL:
 				var passive := level_passive(key)
 				if not passive.is_empty():
