@@ -1622,8 +1622,9 @@ func _check_recruit_weapons_across_connection() -> void:
 	var detail_hp := screen.find_child("UnitReadout",true,false) as Control
 	_expect(detail_name != null and detail_crest != null and detail_hp != null and detail_name.text == "TRIAGE"
 		and detail_crest.get_parent() == detail_name.get_parent() and detail_name.get_parent() == detail_hp.get_parent()
-		and detail_crest.get_index()+1 == detail_name.get_index() and detail_name.get_index()+1 == detail_hp.get_index(),
-		"詳細の紋のすぐ右に選択中のユニット名を表示する")
+		and detail_crest.get_index()+1 == detail_name.get_index()
+		and detail_hp.position.x - detail_name.get_rect().end.x > detail_name.position.x - detail_crest.get_rect().end.x,
+		"詳細の家紋と名前を近づけ、レベルの手前により広い余白を置く")
 	await _capture("patch-joined-module-ownership")
 	await _click("LinesTab")
 	await _capture("patch-joined-tactical-name")

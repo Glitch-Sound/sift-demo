@@ -2951,17 +2951,21 @@ func _select_member(key: String) -> void:
 func _editor_character(parent: Control) -> void:
 	var stats := game.stats(_member)
 	var body := _card(parent,LIFT,EDGE,10)
-	var heading := _row(body,8)
+	var heading := _row(body,2)
 	_crest(heading,_member,Crest.Kind.UNIT,"DetailCrest_" + _member,22)
 	var unit_name := _label(heading,String(stats.name),16,_identity_name_ink(_member))
 	unit_name.name = "DetailUnitName"
 	unit_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var identity_gap := Control.new()
+	identity_gap.custom_minimum_size.x = 14
+	identity_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	heading.add_child(identity_gap)
 	var experience := DemoLocale.text("上限") if stats.xp_next == 0 else "EXP %d / %d" % [stats.xp,stats.xp_next]
 	var readout := _label(heading,"Lv.%d   HP %d/%d   ·   %s" % [stats.level,game.hp[_member],stats.hp,experience],16,TEXT)
 	readout.name = "UnitReadout"
 	readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var gap := Control.new()
-	gap.custom_minimum_size.x = 10
+	gap.custom_minimum_size.x = 22
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading.add_child(gap)
 	_unit_stat_bars(heading,stats)
