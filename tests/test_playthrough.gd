@@ -123,7 +123,7 @@ func _play() -> void:
 	if window_probe:
 		await _check_gear_reference_ui()
 	await _click("Loadout")
-	_expect(screen.find_child("Equip_3",true,false) is Button,"通常の編成ボタンはモジュールタブから開く")
+	_expect(screen.find_child("PartFamilyTabs",true,false) is TabBar,"通常の編成ボタンはモジュールタブから開く")
 	initial_mark = _crest_shape("RosterCrest_sift")
 	_expect(not initial_mark.is_empty(),"起動時にユニットの紋を作る")
 	_expect(screen.find_child("PartyCrestEditor",true,false) == null
@@ -131,10 +131,10 @@ func _play() -> void:
 	_expect(_has_text("ユニット   1 / 3"),"編成管理の人数欄をユニットと表示する")
 	print("初期ユニットの紋 %s" % str(initial_mark).sha256_text().left(12))
 	if display_probe:
-		await _probe_overlay_sizes("LoadoutPanel",["CloseLoadout","PartsTab","Equip_3"],"loadout")
+		await _probe_overlay_sizes("LoadoutPanel",["CloseLoadout","PartsTab","Remove_1"],"loadout")
 		_expect(_crest_shape("RosterCrest_sift") == initial_mark,"リサイズしても同じユニットの紋を描く")
 		await _resize_for_probe(Vector2i(800,540))
-		_check_visible_controls(["CloseLoadout","PartsTab","Equip_3"])
+		_check_visible_controls(["CloseLoadout","PartsTab","Remove_1"])
 		await _capture("display-02-narrow-loadout")
 		await _round_trip("CloseLoadout")
 		await _send_key(KEY_ESCAPE)
@@ -143,9 +143,11 @@ func _play() -> void:
 		await _capture("field-narrow-map")
 		await _click("Loadout")
 	await _check_unit_formation_editor()
-	_check_first_part_preview()
-	_check_part_columns()
 	await _check_part_family_tabs()
+	await _choose_part_family("blade")
+	await _check_part_columns()
+	await _check_first_part_preview()
+	await _choose_part_family("blade")
 	_check_unit_stat_bars()
 	await _check_allocation_ui()
 	game = screen.game
@@ -172,7 +174,9 @@ func _play() -> void:
 	_check_resource_gauges()
 	await _capture("deadline-after-return")
 	await _click("Loadout")
+	await _choose_part_family_for_item(_module_id("force"))
 	await _click("Equip_%d" % _module_id("force"))
+	await _choose_part_family_for_item(_module_id("actions"))
 	await _click("Equip_%d" % _module_id("actions"))
 	await _capture("02-loadout")
 	await _click("CloseLoadout")
@@ -875,6 +879,7 @@ func _check_allocation_ui() -> void:
 	var spare_gear: int = game.grant("mesh")
 	screen._render()
 	await _frames()
+	await _choose_part_family("armor_cut")
 	var gear_cost := screen.find_child("PartCapacity_%d" % spare_gear,true,false) as Label
 	var gear_button := screen.find_child("Equip_%d" % spare_gear,true,false) as Button
 	_expect(gear_cost != null and gear_cost.get_theme_color("font_color") != screen.RED
@@ -1281,7 +1286,12 @@ func _check_field_recruitment() -> void:
 	await _check_roster_levels()
 	# REQ-042-S02
 	_check_roster_selection("sift","pulse","GLITCH")
-	await _click("Member_pulse")
+	var crest := screen.find_child("RosterCrest_pulse",true,false) as Control
+	await _mouse(crest.get_global_rect().get_center())
+	_check_roster_selection("pulse","sift","BURST")
+	await _click("Member_sift")
+	var chart := screen.find_child("RosterStats_pulse",true,false) as Control
+	await _mouse(chart.get_global_rect().get_center())
 	_check_roster_selection("pulse","sift","BURST")
 	_expect(game.active == ["sift"],"待機ユニットを選んでも稼働は切り替わらない")
 	await _capture("roster-selected-waiting-unit")
@@ -1293,11 +1303,14 @@ func _check_field_recruitment() -> void:
 	var hp: Dictionary = game.hp.duplicate()
 	await _click("Active_pulse")
 	var wait := screen.find_child("Active_pulse",true,false) as CheckButton
+	await _choose_part_family("blade")
 	var cutter := screen.find_child("Remove_1",true,false) as Button
 	_expect(game.active == ["sift","pulse"] and game.inventory == items and game.hp == hp
-		and wait != null and wait.button_pressed and wait.disabled and _label("SortieLabel_pulse") == "稼働" and cutter != null and cutter.disabled
-		and (screen.find_child("PartCapacity_3",true,false) as Label).get_theme_color("font_color") != screen.RED,
+		and screen._member == "sift" and wait != null and wait.button_pressed and wait.disabled and _label("SortieLabel_pulse") == "稼働" and cutter != null and cutter.disabled,
 		"現地の追加後も待機と既存ギアの取り外しは無効で、HPと所持品は同じ")
+	await _choose_part_family("power")
+	var cell := screen.find_child("PartCapacity_3",true,false) as Label
+	_expect(cell != null and cell.get_theme_color("font_color") != screen.RED,"現地制限だけで容量の文字を赤くしない")
 	if window_probe:
 		await _resize_for_probe(Vector2i(800,540))
 		_check_visible_controls(["Active_pulse","CloseLoadout"])
@@ -1419,6 +1432,7 @@ func _check_three_member_hud() -> void:
 	await _click("Active_patch")
 	await _click("Active_pulse")
 	await _click("PartsTab")
+	await _choose_part_family_for_item(5)
 	await _click("Equip_5")
 	await _click("CloseLoadout")
 	_expect(game.active == ["sift","patch","pulse"],"加入順と異なる出撃順で3体を編成する")
@@ -1438,7 +1452,9 @@ func _check_three_member_hud() -> void:
 		"勝利してもエネルギーが尽き、負傷を保持した帰還を再現する")
 	await _click("Loadout")
 	await _click("PartsTab")
+	await _choose_part_family_for_item(4)
 	await _click("Equip_4")
+	await _choose_part_family_for_item(7)
 	await _click("Equip_7")
 	await _click("CloseLoadout")
 	await _tile(3,5)
@@ -1501,6 +1517,7 @@ func _check_new_weapon_tactical() -> void:
 	if not _expect(id > 0,"採用前の武器を用意する"):
 		return
 	await _click("Loadout")
+	await _choose_part_family("blade")
 	await _click("Remove_1")
 	await _click("LinesTab")
 	var label := "攻撃：火撒筒 #%02d" % id
@@ -1510,6 +1527,7 @@ func _check_new_weapon_tactical() -> void:
 	for index in menu.get_meta("option_labels").size():
 		_expect(_option_label(menu,index) != label,"予備の武器は選択肢に出さない")
 	await _click("PartsTab")
+	await _choose_part_family("scattergun")
 	await _click("Equip_%d" % id)
 	await _click("LinesTab")
 	_expect(_label("AttackSetupHint").contains(label),"採用直後は対象と武器を案内する")
@@ -1716,9 +1734,13 @@ func _capture_hardware_panels() -> void:
 	await _click("Loadout")
 	await _click("Member_sift")
 	await _click("PartsTab")
-	_expect(_has_text("武器   攻撃 +5") and _has_text("防具   防御 +2")
-		and game.gear_count("sift") == Capacity.GEAR_SLOTS,"攻撃と防御の品を同じギア枠と効果で表示する")
-	_check_visible_controls(["UnitStats","Remove_1","Remove_2","CloseLoadout"])
+	await _choose_part_family("armor_cut")
+	_expect(_label("PartEffect_2").begins_with("防御 +2"),"同じギア枠を使う防具の効果を表示する")
+	_check_visible_controls(["UnitStats","Remove_2","CloseLoadout"])
+	await _choose_part_family("blade")
+	_expect(_label("PartEffect_1").begins_with("攻撃 +5")
+		and game.gear_count("sift") == Capacity.GEAR_SLOTS,"同じギア枠を使う武器の効果を表示する")
+	_check_visible_controls(["UnitStats","Remove_1","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_0",true,false) as Button
@@ -2171,6 +2193,7 @@ func _module_id(key: String, owner := "") -> int:
 func _capture_partial_capacity() -> void:
 	var game = screen.game
 	var before: int = game.used_capacity()
+	await _choose_part_family_for_item(_module_id("actions","sift"))
 	await _click("Remove_%d" % _module_id("actions","sift"))
 	await _click("CloseLoadout")
 	await _resize_for_probe(Vector2i(800,540))
@@ -2197,6 +2220,7 @@ func _capture_partial_capacity() -> void:
 		await _capture("capacity-mixed-1200x800")
 		await _resize_for_probe(Vector2i(800,540))
 	await _click("Loadout")
+	await _choose_part_family_for_item(_module_id("actions"))
 	await _click("Equip_%d" % _module_id("actions"))
 
 # REQ-024-S01
@@ -2397,55 +2421,56 @@ func _check_part_columns() -> void:
 			and is_equal_approx(first.global_position.x,content.global_position.x)
 			and is_equal_approx(action.get_global_rect().end.x,content.get_global_rect().end.x),
 			"見出しとモジュール名を左に、操作ボタンを右に揃える")
-	var reference: Array[float] = []
-	for id in [1,2,3,4]:
-		var columns: Array[float] = []
-		var control_names := ["PartName_", "PartKind_", "PartEffect_", "PartCapacity_", "PartOwner_", "Remove_" if id <= 2 else "Equip_"]
-		for prefix in control_names:
-			var cell := screen.find_child(prefix + str(id),true,false) as Control
-			if not _expect(cell != null,"モジュールの要素を個別の列に表示する: " + prefix):
-				return
-			columns.append(cell.global_position.x)
-		if reference.is_empty():
-			reference = columns
-		else:
-			_expect(columns == reference,"種別、効果、装着先が違っても採用中と予備品の列を揃える")
 	var tuning: Dictionary = screen.game.data
 	var blade: Dictionary = tuning.items.cutter
 	var armor: Dictionary = tuning.items.mesh
-	_expect(_label("PartKind_1") == "武器" and _label("PartKind_3") == "エネルギー"
+	_expect(_label("PartKind_1") == "武器"
 		and _label("PartEffect_1") == "攻撃 +%d · 効果 なし" % blade.value
-		and _label("PartEffect_2") == "防御 +%d · 耐性 炎症" % armor.value
-		and _label("PartOwner_1") == "GLITCH" and _label("PartOwner_3").is_empty(),
-		"モジュールの種別、効果、装着先をそれぞれの列で確認できる")
+		and _label("PartOwner_1") == "GLITCH","武器の種別、効果、装着先を別々の列で確認できる")
+	await _choose_part_family("armor_cut")
+	_expect(_label("PartEffect_2") == "防御 +%d · 耐性 炎症" % armor.value,"防具の効果も確認できる")
+	await _choose_part_family("power")
+	_expect(_label("PartKind_3") == "エネルギー" and _label("PartOwner_3").is_empty(),"予備品の装着先は空欄にする")
+
 
 # REQ-018-S03
 func _check_part_family_tabs() -> void:
 	var tabs := screen.find_child("PartFamilyTabs",true,false) as TabBar
 	var main_tab := screen.find_child("PartsTab",true,false) as Button
-	var profile := screen.find_child("PartProfile_1",true,false) as Label
 	_expect(main_tab != null and main_tab.text == "モジュール","編成管理のタブ名はモジュール")
-	_expect(profile != null and profile.text.contains("範囲: 単体") and profile.text.contains("回数: 1"),
-		"全体一覧に武器ごとの攻撃範囲と回数を表示する")
 	if not _expect(tabs != null and tabs.tab_count >= 3,"手持ちの分類をタブで切り替える"):
 		return
-	var weapon := -1
+	_expect(tabs.current_tab == 0 and tabs.get_tab_metadata(0) == "blade","初回は先頭の分類を選ぶ")
+	var families: Array = []
 	for index in tabs.tab_count:
-		if tabs.get_tab_metadata(index) == "blade":
-			weapon = index
-	if not _expect(weapon > 0,"刀の分類タブがある"):
-		return
-	tabs.current_tab = weapon
-	await _frames()
+		families.append(tabs.get_tab_metadata(index))
+	_expect(families == ["blade","armor_cut","power","control_memory"],"所持中の分類だけを定義順で表示する")
 	var common := screen.find_child("PartFamilyProfile",true,false) as Label
 	var features := screen.find_child("PartFamilyIntro",true,false) as Label
 	_expect(features != null and not features.text.is_empty() and common != null and common.text.contains("回数: 1"),
 		"分類タブの直下に特徴と共通の攻撃範囲・回数を示す")
 	_expect(screen.find_child("Remove_1",true,false) != null and screen.find_child("PartName_2",true,false) == null,
 		"分類に合う採用品だけを表示し、解除操作を維持する")
-	tabs = screen.find_child("PartFamilyTabs",true,false) as TabBar
-	tabs.current_tab = 0
-	await _frames()
+	await _choose_part_family("power")
+	_expect(screen.find_child("Equip_3",true,false) != null and screen.find_child("PartName_1",true,false) == null,
+		"別分類に切り替えると該当する予備品だけを表示する")
+	await _click("LinesTab")
+	await _click("PartsTab")
+	_expect(screen._parts_family == "power","タクティカルから戻っても有効な分類を保つ")
+
+func _choose_part_family_for_item(id: int) -> void:
+	var instance: Dictionary = screen.game.module_instance(id)
+	await _choose_part_family(screen.game.data.items[instance.key].catalog_family)
+
+func _choose_part_family(family: String) -> void:
+	var tabs := screen.find_child("PartFamilyTabs",true,false) as TabBar
+	if tabs != null:
+		for index in tabs.tab_count:
+			if tabs.get_tab_metadata(index) == family:
+				tabs.current_tab = index
+				await _frames()
+				return
+	_expect(false,"分類タブを選べる: " + family)
 
 # REQ-042-S02
 func _check_roster_selection(selected: String, other: String, unit_name: String) -> void:
@@ -2552,6 +2577,7 @@ func _check_over_capacity_preview() -> void:
 	var game = screen.game
 	var held: Array = game.inventory.duplicate(true)
 	var price := int(game.data.items.maintenance_cell.cost)
+	await _choose_part_family("power")
 	var cost := screen.find_child("PartCapacity_3",true,false) as Label
 	var button := screen.find_child("Equip_3",true,false) as Button
 	_expect(cost != null and cost.text == "容量 %d" % price and cost.get_theme_color("font_color") == screen.RED
@@ -4018,7 +4044,11 @@ func _check_fusion_panel() -> void:
 	var original = screen.game
 	var original_highlight: Dictionary = screen._fusion_highlight.duplicate()
 	var original_tab: String = screen._tab
-	var fixture = preload("res://game/session.gd").new(original.data,original.seed)
+	var original_family: String = screen._parts_family
+	var data: Dictionary = original.data.duplicate(true)
+	# 同じタブ内に長い効果を持つ比較対象も置く。
+	data.items.repair_cache.catalog_family = "blade"
+	var fixture = preload("res://game/session.gd").new(data,original.seed)
 	var upgraded: int = fixture.grant("cutter")
 	fixture.fuse_module(upgraded,fixture.grant("cutter"))
 	var material: int = fixture.grant("cutter")
@@ -4031,6 +4061,7 @@ func _check_fusion_panel() -> void:
 	var expected_energy: int = energy_before-int(fixture.data.fusion.energy_costs[0])
 	screen.game = fixture
 	screen._tab = "parts"
+	screen._parts_family = "blade"
 	screen._open_editor()
 	await _frames()
 	var eligible := screen.find_child("Fuse_1",true,false) as Button
@@ -4040,7 +4071,7 @@ func _check_fusion_panel() -> void:
 		var reserve_fuse := screen.find_child("Fuse_%d" % material,true,false) as Button
 		var adopt := screen.find_child("Equip_%d" % material,true,false) as Button
 		var effect_a := screen.find_child("PartEffect_1",true,false) as Control
-		var effect_b := screen.find_child("PartEffect_2",true,false) as Control
+		var effect_b := screen.find_child("PartEffect_%d" % material,true,false) as Control
 		_expect(eligible.get_index()+1 == remove.get_index() and eligible.get_parent() == remove.get_parent()
 			and reserve_fuse.get_index()+1 == adopt.get_index() and reserve_fuse.get_parent() == adopt.get_parent()
 			and is_equal_approx(eligible.global_position.x,reserve_fuse.global_position.x)
@@ -4085,6 +4116,7 @@ func _check_fusion_panel() -> void:
 	screen.game = original
 	screen._fusion_highlight = original_highlight
 	screen._tab = original_tab
+	screen._parts_family = original_family
 	screen._render()
 	await _frames()
 	print("合成画面: " + ("失敗" if failed else "成功"))

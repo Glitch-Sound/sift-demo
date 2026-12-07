@@ -91,6 +91,7 @@ const INK := Color("#030405")
 const PANEL := Color("#080a0d")
 const ROSTER_SELECTED_BG := Color("#1a1a1a")
 const ROSTER_SELECTED_MARK := Color("#979797")
+const ROSTER_TAP_SLOP := 12.0
 const LIFT := Color("#0d1116")
 const EDGE := Color("#313943")
 const DIALOG_EDGE := Color("#4b4b4b")
@@ -2793,6 +2794,9 @@ func _pick_formation_cell(cell: Vector2i) -> void:
 func _member_card(parent: Control, key: String) -> void:
 	var member := _column(parent,3)
 	member.name = "RosterEntry_" + key
+	member.mouse_filter = Control.MOUSE_FILTER_PASS
+	member.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_enable_roster_row_selection(member,key)
 	if key == _member:
 		member.draw.connect(func(): member.draw_rect(Rect2(Vector2.ZERO,member.size),ROSTER_SELECTED_BG))
 		member.resized.connect(member.queue_redraw)
@@ -2809,7 +2813,8 @@ func _member_card(parent: Control, key: String) -> void:
 	var in_party := game.active.has(key)
 	var def: Dictionary = game.data.characters[key]
 	var selection := _row(member,7)
-	_crest(selection,key,Crest.Kind.UNIT,"RosterCrest_" + key,28)
+	selection.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crest(selection,key,Crest.Kind.UNIT,"RosterCrest_" + key,28).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var select_button := _button(selection,def.name,func(): _select_member(key),"Member_" + key,ButtonRole.SELECTED if key == _member else ButtonRole.STANDARD)
 	select_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	select_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -2831,9 +2836,11 @@ func _member_card(parent: Control, key: String) -> void:
 
 	# 見た目のトグル左端を、上段の名前の字面に合わせる。
 	var lower := MarginContainer.new()
+	lower.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lower.add_theme_constant_override("margin_left",27)
 	member.add_child(lower)
 	var comparison := _row(lower,6)
+	comparison.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var change := _item_switch(comparison,"Active_" + key,def.name,DemoLocale.text("稼働"),in_party)
 	change.text = ""
 	change.custom_minimum_size = Vector2(42,32)
@@ -2846,6 +2853,7 @@ func _member_card(parent: Control, key: String) -> void:
 	change.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,FAINT,5))
 	var caption := _label(comparison,DemoLocale.text("稼働") if in_party else "",13,ACCENT)
 	caption.name = "SortieLabel_" + key
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var issue := ""
@@ -2861,9 +2869,27 @@ func _member_card(parent: Control, key: String) -> void:
 	change.toggled.connect(func(enabled: bool): _act(game.set_active.bind(key,enabled)))
 	_roster_stat_bars(comparison,key,stats)
 
+func _enable_roster_row_selection(member: Control, key: String) -> void:
+	var press := [Vector2.INF]
+	member.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseMotion and event.position.distance_to(press[0]) >= ROSTER_TAP_SLOP:
+			press[0] = Vector2.INF
+		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if event.pressed:
+			press[0] = event.position
+		else:
+			var is_tap: bool = event.position.distance_to(press[0]) < ROSTER_TAP_SLOP
+			press[0] = Vector2.INF
+			if is_tap and Rect2(Vector2.ZERO,member.size).has_point(event.position):
+				member.accept_event()
+				if key != _member:
+					_select_member(key))
+
 func _roster_stat_bars(parent: Control, key: String, stats: Dictionary) -> void:
 	var chart := _row(parent,4)
 	chart.name = "RosterStats_" + key
+	chart.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	for axis: Array in UNIT_STAT_AXES:
 		var bar := _unit_stat_meter(axis,int(stats[axis[1]]))
@@ -3204,20 +3230,30 @@ func _confirm_fusion() -> void:
 	_render()
 
 func _parts(parent: VBoxContainer) -> void:
-	var toolbar := _row(parent,8)
 	var names := Collections.module_family_names(game.data)
 	var grouped := {}
 	for instance: Dictionary in game.inventory:
 		var family := Collections.module_family(game.data.items[instance.key],names)
 		var entries: Array = grouped.get_or_add(family,[])
 		entries.append(instance)
+	var families: Array[String] = []
+	for family: String in names:
+		if grouped.has(family):
+			families.append(family)
 	if not grouped.has(_parts_family):
-		_parts_family = ""
-	_parts_family_tabs(toolbar,names,grouped)
+		_parts_family = families[0] if not families.is_empty() else ""
+	var toolbar := _row(parent,8)
+	if not families.is_empty():
+		_parts_family_tabs(toolbar,names,families)
+	else:
+		var gap := Control.new()
+		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		toolbar.add_child(gap)
 	_button(toolbar,DemoLocale.text("予備品を整理"),_open_storage,"PartsStorage").disabled = game.reserve_count() == 0
-	var entries: Array = game.inventory if _parts_family.is_empty() else grouped[_parts_family]
-	var common_profile := _parts_common_profile(entries) if not _parts_family.is_empty() else ""
-	if not _parts_family.is_empty():
+	var entries: Array = grouped.get(_parts_family,[])
+	var common_profile := ""
+	if not entries.is_empty():
+		common_profile = _parts_common_profile(entries)
 		_wrap(parent,DemoLocale.text(MODULE_FAMILY_NOTES.get(_parts_family,"同じ系統のモジュールを比較する")),15,TEXT).name = "PartFamilyIntro"
 		var reading := common_profile if not common_profile.is_empty() else DemoLocale.text("効果と容量は個体ごとに比較する")
 		_wrap(parent,reading,13,MUTED).name = "PartFamilyProfile"
@@ -3261,35 +3297,40 @@ func _parts(parent: VBoxContainer) -> void:
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
-func _parts_family_tabs(parent: Control, names: Dictionary, groups: Dictionary) -> void:
+func _parts_family_tabs(parent: Control, names: Dictionary, families: Array[String]) -> void:
+	var strip := PanelContainer.new()
+	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var baseline := _style(Color.TRANSPARENT,DIALOG_EDGE,0,0)
+	baseline.border_width_bottom = 1
+	baseline.content_margin_bottom = 0
+	strip.add_theme_stylebox_override("panel",baseline)
+	parent.add_child(strip)
 	var tabs := TabBar.new()
 	tabs.name = "PartFamilyTabs"
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.clip_tabs = true
 	tabs.scrolling_enabled = true
 	tabs.add_theme_font_size_override("font_size",15)
-	tabs.add_theme_stylebox_override("tab_selected",_style(Color("#1b1b1b"),DIALOG_EDGE,4,1,7))
-	tabs.add_theme_stylebox_override("tab_unselected",_style(BUTTON_FILL,BUTTON_EDGE,4,1,7))
-	tabs.add_theme_stylebox_override("tab_hovered",_style(Color("#171717"),DIALOG_EDGE,4,1,7))
-	tabs.add_tab(DemoLocale.text("すべて"))
-	tabs.set_tab_metadata(0,"")
-	var selected := 0
-	for family: String in names:
-		if not groups.has(family):
-			continue
+	tabs.add_theme_color_override("font_selected_color",TEXT)
+	tabs.add_theme_color_override("font_unselected_color",MUTED)
+	var active := _style(Color("#202020"),ACCENT,0,0,8)
+	active.border_width_bottom = 2
+	tabs.add_theme_stylebox_override("tab_selected",active)
+	tabs.add_theme_stylebox_override("tab_unselected",_style(Color.TRANSPARENT,Color.TRANSPARENT,0,0,8))
+	tabs.add_theme_stylebox_override("tab_hovered",_style(Color("#191919"),Color.TRANSPARENT,0,0,8))
+	for family in families:
 		var index := tabs.tab_count
 		tabs.add_tab(DemoLocale.display(names[family]))
 		tabs.set_tab_metadata(index,family)
-		if family == _parts_family:
-			selected = index
-	parent.add_child(tabs)
-	tabs.current_tab = selected
+	strip.add_child(tabs)
+	tabs.current_tab = families.find(_parts_family)
 	tabs.tab_changed.connect(func(index: int):
+		var keyboard_focus := tabs.has_focus() and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 		_parts_family = tabs.get_tab_metadata(index)
 		_editor_scroll = 0
 		_render()
 		var current_tabs := _screen.find_child("PartFamilyTabs",true,false) as TabBar
-		if current_tabs != null:
+		if keyboard_focus and current_tabs != null:
 			current_tabs.grab_focus())
 
 func _parts_common_profile(entries: Array) -> String:
