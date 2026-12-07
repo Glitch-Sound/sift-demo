@@ -21,6 +21,7 @@ const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
 const BattleAttackFx := preload("res://game/battle_attack_fx.gd")
+const BattleEnemyDissolve := preload("res://game/battle_enemy_dissolve.gdshader")
 const BattleStatusFx := preload("res://game/battle_status_fx.gd")
 const NodeArrivalSonar := preload("res://game/node_arrival_sonar.gd")
 const MapMarkers := preload("res://game/map_markers.gd")
@@ -123,10 +124,11 @@ const EDIT_FORMATION_CREST_EDGE := 48
 const BATTLE_INFO_FONT := 14
 const BATTLE_INFO_CREST_EDGE := 22
 const BATTLE_STAGE_WEIGHT := 0.84
+const ENEMY_DISSOLVE_SECONDS := 0.46
 const BATTLE_RESULT_HOLD_SECONDS := 1.6
-const BATTLE_ENTRY_DARK_AT := 0.22
-const BATTLE_ENTRY_REVEAL_AT := 0.29
-const BATTLE_ENTRY_SECONDS := 0.55
+const BATTLE_ENTRY_DARK_AT := 0.13
+const BATTLE_ENTRY_REVEAL_AT := 0.17
+const BATTLE_ENTRY_SECONDS := 0.34
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
 # 棒は全ユニットで同じ能力上限を使う。
@@ -583,6 +585,8 @@ func _close_editor() -> void:
 			entry.grab_focus()
 
 var _battle_attack_effects := {}
+var _enemy_dissolves := {}
+var _enemy_dissolve_battle: Combat
 var _battle_entry_cover: ColorRect
 var _battle_entry_elapsed := 0.0
 var _battle_entry_shown := false
@@ -591,13 +595,28 @@ func _step_battle() -> void:
 	_clock = 0.0
 	var battle := game.combat
 	var before := battle.history.size() if battle != null else 0
+	var living_enemy_rows: Array[int] = []
+	if battle != null and not _fast:
+		for enemy: Dictionary in battle.enemies:
+			if int(enemy.hp) > 0:
+				living_enemy_rows.append(int(enemy.row))
 	var settle := _paused or (battle != null and not battle.result.is_empty())
 	game.step_battle(settle)
 	if battle != null and game.combat == battle:
 		_queue_battle_attack_effects(battle.history.slice(before))
+		_record_enemy_dissolves(battle,living_enemy_rows)
 	else:
 		_battle_attack_effects.clear()
 	_render()
+
+func _record_enemy_dissolves(battle: Combat, living_rows: Array[int]) -> void:
+	if _enemy_dissolve_battle != battle:
+		_enemy_dissolves.clear()
+		_enemy_dissolve_battle = battle
+	var now := Time.get_ticks_msec()
+	for enemy: Dictionary in battle.enemies:
+		if int(enemy.hp) <= 0 and int(enemy.row) in living_rows:
+			_enemy_dissolves[int(enemy.row)] = now
 
 func _queue_battle_attack_effects(events: Array) -> void:
 	_battle_attack_effects.clear()
@@ -612,6 +631,9 @@ func _queue_battle_attack_effects(events: Array) -> void:
 				_battle_attack_effects["%s_%d" % [hit.team,hit.row]] = [attribute,hit.armored]
 
 func _render() -> void:
+	if game == null or game.combat != _enemy_dissolve_battle or _fast:
+		_enemy_dissolves.clear()
+		_enemy_dissolve_battle = null
 	_cancel_developer_hold()
 	_capacity_gauge = null
 	if game != null and game.data.has("campaign"):
@@ -3999,8 +4021,16 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 		var scale := sqrt(float(footprint.x * footprint.y) / 4.0)
 		var crest_edge := mini(roundi(BATTLE_FORMATION_CREST_EDGE * scale),mini(footprint.x,footprint.y) * (BATTLE_CELL_EDGE + BATTLE_CELL_GAP) - BATTLE_CELL_GAP - 2)
 		var alive := int(actor.hp) > 0
+		var dissolve_age := 0.0
+		if not allied and not alive:
+			var started := int(_enemy_dissolves.get(int(actor.row),-1))
+			dissolve_age = float(Time.get_ticks_msec()-started)/1000.0
+			if _fast or started < 0 or dissolve_age >= ENEMY_DISSOLVE_SECONDS:
+				continue
 		var frame := _formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,
-			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive,false,footprint)
+			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive or not allied,false,footprint)
+		if not allied and not alive:
+			_dissolve_enemy_frame(frame,actor.row,dissolve_age)
 		if alive and not actor.statuses.is_empty():
 			_formation_status_layers(frame,actor,allied)
 		var side := "%s_%d" % [actor.team,actor.row]
@@ -4010,6 +4040,28 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 			attack_fx.name = "BattleAttackFx_" + side
 			frame.add_child(attack_fx)
 			attack_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _dissolve_enemy_frame(frame: Control, row: int, age: float) -> void:
+	var mark := frame.find_child("FormationCrest_enemy_%d" % row,true,false) as Control
+	var fill := frame.get_theme_stylebox("panel") as StyleBoxFlat
+	var base_fill := fill.bg_color.a
+	var base_rim := fill.border_color.a
+	var material := ShaderMaterial.new()
+	material.shader = BattleEnemyDissolve
+	material.set_shader_parameter("crest_extent",mark.custom_minimum_size)
+	mark.material = material
+	frame.name = "EnemyDissolve_%d" % row
+	var update := func(progress: float):
+		material.set_shader_parameter("progress",progress)
+		var remainder := 1.0-smoothstep(0.02,1.0,progress)
+		fill.bg_color.a = base_fill*remainder
+		fill.border_color.a = base_rim*remainder
+	var progress := age/ENEMY_DISSOLVE_SECONDS
+	update.call(progress)
+	var dissolve := frame.create_tween()
+	dissolve.tween_method(update,progress,1.0,ENEMY_DISSOLVE_SECONDS-age)
+	dissolve.tween_callback(frame.queue_free)
+
 
 func _formation_status_layers(frame: Control, actor: Dictionary, allied: bool) -> void:
 	for behind: bool in [true,false]:
@@ -4068,7 +4120,9 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		if allied:
 			_crest(line,actor.key,Crest.Kind.UNIT,"BattleCrest_" + actor.key,BATTLE_INFO_CREST_EDGE)
 		else:
-			_crest(line,actor.key,Crest.Kind.ENEMY,"EnemyCrest_%d" % actor.row,BATTLE_INFO_CREST_EDGE)
+			var emblem := _crest(line,actor.key,Crest.Kind.ENEMY,"EnemyCrest_%d" % actor.row,BATTLE_INFO_CREST_EDGE)
+			if int(actor.hp) <= 0:
+				emblem.modulate.a = 0.0
 		var label := _wrap(line,actor.name,BATTLE_INFO_FONT,_identity_name_ink(actor.key,Crest.Kind.UNIT if allied else Crest.Kind.ENEMY))
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

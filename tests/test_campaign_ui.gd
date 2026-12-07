@@ -33,6 +33,7 @@ func _run() -> void:
 	await _check_recruit_coach_order()
 	await _check_node_arrival()
 	await _check_battle_entry()
+	await _check_enemy_exit()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -590,6 +591,51 @@ func _expect_story_layer(name: String) -> void:
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
 
 # REQ-033-S04
+# REQ-066-S01
+func _check_enemy_exit() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture.game.take_block_intro()
+	fixture._paused = true
+	fixture.game.recruited.append("pulse")
+	fixture.game._init_character("pulse")
+	fixture.game.active.append("pulse")
+	for fast: bool in [false,true]:
+		fixture.game.combat = null
+		fixture._fast = fast
+		fixture.game.start_battle(["scout","runner"],false)
+		var battle := fixture.game.combat
+		var enemy: Dictionary = battle.enemies[0]
+		var ally: Dictionary = battle.allies[0]
+		enemy.hp = 1
+		enemy.speed = 999
+		enemy.statuses.burn = [{"turns":3,"amount":10,"source":ally}]
+		ally.hp = 0
+		battle._start_round()
+		fixture._render()
+		fixture._step_battle()
+		var effect := fixture.find_child("EnemyDissolve_0",true,false)
+		_expect(enemy.hp == 0,"延焼で敵のHPが0になる")
+		_expect((effect != null) == not fast,
+			"延焼で倒れた敵には通常速度だけ消滅演出を出す")
+		var down := fixture.find_child("FormationCrest_ally_0",true,false) as Control
+		_expect(down != null and is_equal_approx(down.modulate.a,0.32)
+			and fixture.find_child("FormationCrest_enemy_1",true,false) != null,
+			"戦闘不能の味方と生存している敵の表示は維持する")
+		if not fast:
+			await create_timer(0.55).timeout
+			_expect(fixture.find_child("EnemyDissolve_0",true,false) == null,"再描画しなくても消滅を完了する")
+		fixture._render()
+		_expect(fixture.find_child("FormationCrest_enemy_0",true,false) == null,
+			"敵の紋を盤面に薄く残さない")
+	fixture.queue_free()
+	await _frames()
+
+
 # REQ-065-S01
 func _check_battle_entry() -> void:
 	var fixture := Scene.instantiate() as Main
