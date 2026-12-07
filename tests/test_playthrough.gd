@@ -2461,16 +2461,7 @@ func _check_loadout_capacity_bar(category: String) -> void:
 	_expect(parts.get_parent() == reading.get_parent() and tactical.get_parent() == reading.get_parent()
 		and is_equal_approx(reading.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x),
 		"容量バーを切替と同じ行の右端に揃える")
-	var chosen := parts if category == "storage" else tactical
-	var other := tactical if category == "storage" else parts
-	for state in ["normal","hover","pressed"]:
-		var selected_style := chosen.get_theme_stylebox(state) as StyleBoxFlat
-		var other_style := other.get_theme_stylebox(state) as StyleBoxFlat
-		_expect(selected_style != null and other_style != null
-			and selected_style.border_width_bottom > other_style.border_width_bottom,
-			"選択中のタブだけを下線で見分けられる: " + category)
-	_expect(chosen.get_theme_color("font_color").get_luminance() > other.get_theme_color("font_color").get_luminance(),
-		"選択中のタブの文字を明るく見せる")
+	_check_loadout_switch_colors(parts,tactical,category == "storage")
 	var used: int = screen.game.reserve_count() if category == "storage" else int(amounts.slots)+int(amounts.triggers)
 	var limit: int = screen.game.reserve_limit() if category == "storage" else int(budgets.tactical)
 	var bar := reading.get_node_or_null("LoadoutUsage_" + category) as ProgressBar
@@ -2479,6 +2470,22 @@ func _check_loadout_capacity_bar(category: String) -> void:
 		and bar.value == used and bar.max_value == maxi(1,limit) and not bar.show_percentage
 		and numbers.text == "%d / %d" % [used,limit] and numbers.global_position.x >= bar.get_global_rect().end.x,
 		"選択中だけのバーに使用量と上限を示し、タイトルなしで数値を右に置く: " + category)
+
+
+# REQ-036-S01
+func _check_loadout_switch_colors(parts: Button, tactical: Button, is_storage: bool) -> void:
+	var chosen := parts if is_storage else tactical
+	var other := tactical if is_storage else parts
+	for state in ["normal","hover","pressed"]:
+		var selected_style := chosen.get_theme_stylebox(state) as StyleBoxFlat
+		var other_style := other.get_theme_stylebox(state) as StyleBoxFlat
+		_expect(selected_style != null and other_style != null
+			and selected_style.bg_color.get_luminance() > other_style.bg_color.get_luminance()
+			and selected_style.border_width_bottom == other_style.border_width_bottom
+			and selected_style.border_color == other_style.border_color,
+			"選択中の切替ボタンは下線ではなく背景で区別する: " + str(chosen.name))
+	_expect(chosen.get_theme_color("font_color") == other.get_theme_color("font_color"),
+		"切替ボタンの文字は同じ色にする")
 
 
 # REQ-018-S03
@@ -2700,7 +2707,7 @@ func _check_escape_details() -> void:
 	_expect(chosen.get_theme_color("font_color") == screen.ACCENT and name_style.bg_color.a == 0.0
 		and name_style.get_border_width(SIDE_LEFT) == 0,"選択中の名前は枠を付けず色で区別する")
 	await _click("LinesTab")
-	_check_button_role(screen.find_child("LinesTab",true,false) as Button,"SelectedAction")
+	_check_loadout_capacity_bar("tactical")
 	await _select("Target_0",2)
 	await _select("Action_0",screen.game.available_actions("sift").find("guard"))
 	await _click("CloseLoadout")

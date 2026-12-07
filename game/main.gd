@@ -2678,17 +2678,12 @@ func _loadout() -> void:
 	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_editor,"CloseLoadout")
 
 func _loadout_tab(parent: Control, title: String, tab: String, identifier: String) -> void:
-	var selected := _tab == tab
-	var button := _button(parent,DemoLocale.text(title),_switch_tab.bind(tab),identifier,
-		ButtonRole.SELECTED if selected else ButtonRole.STANDARD)
-	button.add_theme_color_override("font_color",TEXT if selected else MUTED)
-	if not selected:
+	var button := _button(parent,DemoLocale.text(title),_switch_tab.bind(tab),identifier)
+	if _tab != tab:
 		return
 	for state in ["normal","hover","pressed"]:
 		var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
-		style.set_border_width_all(0)
-		style.border_width_bottom = 3
-		style.border_color = ACCENT
+		style.bg_color = style.bg_color.lightened(0.105)
 		button.add_theme_stylebox_override(state,style)
 
 func _loadout_usage_bar(toolbar: HBoxContainer) -> void:
