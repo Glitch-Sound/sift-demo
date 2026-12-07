@@ -2878,7 +2878,7 @@ func _check_battle_formation() -> void:
 		and legend.find_child("LegendResistance",true,false).get_children().map(func(child): return str(child.name) if child is TextureRect else child.text) == ["frame","対属性・効果"]
 		and legend.find_child("Legend_burn",true,false) != null
 		and legend.find_child("Legend_armor",true,false) != null
-		and legend.find_child("Legend_extreme",true,false) == null,"戦闘の凡例は上段右寄りに置き、対属性と効果を読める")
+		and legend.find_child("Legend_extreme",true,false) == null and legend.find_child("Legend_down",true,false) == null,"戦闘の凡例は上段右寄りに置き、対属性と効果を読める")
 	var scroll := screen.find_child("BattleLogScroll",true,false) as Control
 	_expect(scroll != null and panes.get_global_rect().end.y <= scroll.global_position.y,"戦闘ログは4ペインの下に置く")
 	for side: String in ["ally","enemy"]:
@@ -2939,6 +2939,7 @@ func _check_enemy_identity() -> void:
 	var icon_actor: Dictionary = screen.game.combat.enemies[0]
 	var saved_actor := icon_actor.duplicate(true)
 	icon_actor.armor_attribute = "cut"
+	icon_actor.attack_attribute = "cut"
 	icon_actor.resistances = ["burn","shock"]
 	icon_actor.field_protection = 0.75
 	icon_actor.field_tier = "extreme"
@@ -3033,20 +3034,24 @@ func _check_fighter_icons() -> void:
 	var badges := screen.find_child("FighterIcons_enemy_0",true,false) as Control
 	var hp := screen.find_child("FighterHp_enemy_0",true,false) as Label
 	_expect(screen.find_child("FighterAttribute_enemy_0",true,false) == null,"対属性の文章が1行を占めない")
-	if not _expect(badges != null and hp != null,"対属性や状態はHPと同じ行に表示する"):
+	if not _expect(badges != null and hp != null,"対属性と効果耐性はHPと同じ行に表示する"):
 		return
 	var keys := badges.get_children().map(func(icon): return str(icon.name))
-	_expect(keys == ["cut","Resistance_burn","Resistance_shock","armor","actions_3","burn","shock","virus","delay"],"対属性、特性と全ての発動中の状態を図柄で並べる")
+	_expect(keys == ["cut","Resistance_burn","Resistance_shock"],"HPの横には対属性と効果耐性の図柄だけを並べる")
 	for icon: Control in badges.get_children():
 		_expect(icon is TextureRect and icon.texture != null and not icon.tooltip_text.is_empty()
 			and icon.get_global_rect().end.x <= hp.global_position.x
 			and absf(icon.get_global_rect().get_center().y-hp.get_global_rect().get_center().y) <= 1.0,
 			"図柄はHP左横に揃え名称を確認できる: " + str(icon.name))
 	var shield := badges.get_node_or_null("Resistance_burn") as TextureRect
-	var burn := badges.get_node("burn") as TextureRect
-	_expect(shield != null and shield.tooltip_text == "耐性 延焼" and shield.texture != burn.texture,
-		"延焼耐性を角丸の枠で囲み、付着中の延焼と区別する")
-	_expect(badges.get_node("burn").tooltip_text.ends_with("×2"),"同じ状態は1個の図柄で重複数を読める")
+	var attack := screen.find_child("FighterOffense_enemy_0",true,false) as Control
+	var attack_cut := attack.get_node_or_null("cut") as TextureRect if attack != null else null
+	_expect(shield != null and shield.tooltip_text == "耐性 延焼"
+		and attack_cut != null and (badges.get_node("cut") as TextureRect).texture != attack_cut.texture,
+		"耐性を角丸の枠で囲み、同じ属性の攻撃と区別する")
+	_expect(attack != null and attack.get_node_or_null("actions_3") != null and attack.get_node_or_null("armor") != null,
+		"行動回数と装甲は名前の段で確認できる")
+
 
 # REQ-003-S03, REQ-006-S03
 func _check_depleted_battle_rewards() -> void:

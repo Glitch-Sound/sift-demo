@@ -123,6 +123,7 @@ const EDIT_FORMATION_EDGE := 44
 const EDIT_FORMATION_CREST_EDGE := 48
 const BATTLE_INFO_FONT := 14
 const BATTLE_INFO_CREST_EDGE := 22
+const BATTLE_INFO_ICON_GAP := 3
 const BATTLE_STAGE_WEIGHT := 0.84
 const ENEMY_DISSOLVE_SECONDS := 0.46
 const BATTLE_RESULT_HOLD_SECONDS := 1.6
@@ -3950,7 +3951,6 @@ func _battle_glyph_legend(parent: HBoxContainer) -> void:
 		_battle_legend_item(effects,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
 	_battle_legend_item(effects,"actions_2",DemoLocale.text("%d行動") % 2)
 	_battle_legend_item(effects,"actions_3",DemoLocale.text("%d行動") % 3)
-	_battle_legend_item(effects,"down",DemoLocale.text("戦闘不能"))
 
 func _battle_legend_item(parent: Control, key: String, title: String, outlined := false) -> void:
 	var entry := _row(parent,3)
@@ -4176,20 +4176,25 @@ func _fighter_hp(parent: Control, actor: Dictionary, suffix: String, hp_width: f
 			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 func _fighter_offense(parent: Control, actor: Dictionary, suffix: String) -> HBoxContainer:
-	var icons := _row(parent,4)
+	var icons := _row(parent,BATTLE_INFO_ICON_GAP)
 	icons.name = "FighterOffense_" + suffix
 	icons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	for key: String in game.combat.offensive_glyphs(actor):
 		var attribute := Modules.ATTRIBUTES.has(key)
 		var label := DemoLocale.text("攻撃属性" if attribute else "付与効果")
 		var meaning := DemoLocale.text(Modules.ATTRIBUTES[key] if attribute else Modules.STATUS_NAMES[key])
-		BattleGlyph.add(icons,key,label+" "+meaning)
+		BattleGlyph.add(icons,key,label+" "+meaning,false,true)
+	var actions := Combat.actions_per_round(actor)
+	if actions > 1:
+		BattleGlyph.add(icons,"actions_%d" % actions,DemoLocale.text("%d行動") % actions,false,true)
+	if float(actor.get("field_protection",1.0)) < 1.0:
+		BattleGlyph.add(icons,"armor",DemoLocale.text("装甲"),false,true)
 	icons.visible = icons.get_child_count() > 0
 	return icons
 
 
 func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> HBoxContainer:
-	var icons := _row(parent,5)
+	var icons := _row(parent,BATTLE_INFO_ICON_GAP)
 	icons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icons.name = "FighterIcons_" + suffix
 	var attribute: String = actor.get("armor_attribute","")
@@ -4200,24 +4205,6 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> HBoxC
 		if key in resistances:
 			var title := "%s %s" % [DemoLocale.text("耐性"),DemoLocale.text(Modules.STATUS_NAMES[key])]
 			BattleGlyph.add(icons,key,title,true).name = "Resistance_" + key
-	if float(actor.get("field_protection",1.0)) < 1.0:
-		BattleGlyph.add(icons,"armor",DemoLocale.text("装甲"))
-	var actions := Combat.actions_per_round(actor)
-	if actions > 1:
-		BattleGlyph.add(icons,"actions_%d" % actions,DemoLocale.text("%d行動") % actions)
-	if int(actor.hp) <= 0:
-		BattleGlyph.add(icons,"down",DemoLocale.text("戦闘不能"))
-	else:
-		var statuses: Dictionary = actor.get("statuses",{})
-		for key: String in Modules.STATUS_NAMES:
-			var layers: Array = statuses.get(key,[])
-			if not layers.is_empty():
-				var title := DemoLocale.text(Modules.STATUS_NAMES[key])
-				BattleGlyph.add(icons,key,title + (" ×%d" % layers.size() if layers.size() > 1 else ""))
-	if icons.get_child_count() >= 7:
-		icons.add_theme_constant_override("separation",2)
-		for badge: TextureRect in icons.get_children():
-			badge.custom_minimum_size = Vector2.ONE * (12.0 if badge.custom_minimum_size.x > 13.0 else 10.0)
 	icons.visible = icons.get_child_count() > 0
 	return icons
 

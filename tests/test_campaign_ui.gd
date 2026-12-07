@@ -139,9 +139,9 @@ func _check_field_armor_screen() -> void:
 	await _frames()
 	var badges := screen.find_child("FighterIcons_enemy_0",true,false) as Control
 	var impact := badges.get_node_or_null("impact") as TextureRect if badges != null else null
-	var armor := badges.get_node_or_null("armor") as TextureRect if badges != null else null
+	var armor := screen.find_child("FighterOffense_enemy_0",true,false).get_node_or_null("armor") as TextureRect
 	_expect(impact != null and armor != null and impact.texture != null and armor.texture != null
-		and impact.tooltip_text.ends_with("衝突") and armor.tooltip_text == "装甲","通常敵の対属性の隣に装甲を図柄で表示する")
+		and impact.tooltip_text.ends_with("衝突") and armor.tooltip_text == "装甲","通常敵の名前の段に装甲、HPの段に対属性を表示する")
 	for _action in 4:
 		if screen.game.combat == null or _text_present("装甲軽減"):
 			break
@@ -622,7 +622,7 @@ func _check_offensive_badges() -> void:
 		var label := fixture.find_child("FighterName_" + suffix,true,false) as Label
 		if not _expect(offense != null and label != null,"攻撃アイコンを両陣営の名前横に置く: "+suffix):
 			continue
-		var expected := ["cut","cyber","burn","delay"] if suffix == "ally_0" else ["impact","burn","shock"]
+		var expected := ["cut","cyber","burn","delay"] if suffix == "ally_0" else ["impact","burn","shock","actions_2"]
 		var keys := offense.get_children().map(func(child): return str(child.name))
 		var text_width := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
 		var gap := offense.global_position.x-label.global_position.x-text_width
@@ -634,8 +634,8 @@ func _check_offensive_badges() -> void:
 			_expect(not badge.tooltip_text.is_empty(),"攻撃アイコンの意味を確認できる")
 	var defense := fixture.find_child("FighterIcons_enemy_0",true,false) as Control
 	_expect(defense != null and defense.get_node_or_null("bullet") != null
-		and defense.get_node_or_null("Resistance_virus") != null and defense.get_node_or_null("delay") != null,
-		"耐性と現在の状態はHP側に維持する")
+		and defense.get_node_or_null("Resistance_virus") != null and defense.get_child_count() == 2,
+		"HP側には対属性と効果耐性だけを表示する")
 	var offense := fixture.find_child("FighterOffense_enemy_0",true,false) as Control
 	var hp := fixture.find_child("FighterHpMax_enemy_0",true,false) as Label
 	var bar := fixture.find_child("FighterBar_enemy_0",true,false) as ProgressBar
@@ -645,6 +645,19 @@ func _check_offensive_badges() -> void:
 			and defense.get_global_rect().end.y <= bar.global_position.y
 			and is_equal_approx(hp.get_global_rect().end.x,bar.get_global_rect().end.x),
 			"攻撃と耐性の開始位置を揃え、HPは2段目の右端、バーは3段目に置く")
+		for i in mini(offense.get_child_count(),defense.get_child_count()):
+			var attack_slot := offense.get_child(i) as Control
+			var resist_slot := defense.get_child(i) as Control
+			_expect(is_equal_approx(attack_slot.get_global_rect().get_center().x,resist_slot.get_global_rect().get_center().x),
+				"攻撃と耐性のアイコン中心が各列で揃う: %d" % i)
+	foe.hp = 0
+	fixture._render()
+	await _frames()
+	var down_row := fixture.find_child("FighterIcons_enemy_0",true,false)
+	_expect(down_row != null and down_row.get_node_or_null("down") == null
+		and fixture.find_child("Legend_down",true,false) == null
+		and (fixture.find_child("FighterHpCurrent_enemy_0",true,false) as Label).text == "0",
+		"戦闘不能はHP0で示し、情報欄と凡例にアイコンを出さない")
 	fixture.queue_free()
 	await _frames()
 
