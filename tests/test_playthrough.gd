@@ -1048,12 +1048,14 @@ func _check_normal_battle() -> void:
 			await _capture("field-latest-action")
 	_expect(game.combat == null and previous == 3,"最初の交戦を通常速度で最後まで自動進行する")
 	screen._fast = false
-	_expect(decided_ms >= 0 and Time.get_ticks_msec()-decided_ms >= 1500,
+	var hold_seconds := preload("res://game/main.gd").BATTLE_RESULT_HOLD_SECONDS
+	var hold_ms := Time.get_ticks_msec()-decided_ms
+	_expect(decided_ms >= 0 and hold_ms >= hold_seconds * 1000.0 - 110.0,
 		"決着時に高速へ切り替えても最後のログを読む間を保つ")
 	measured.append(Time.get_ticks_msec() - last_ms)
 	for elapsed in measured:
 		_expect(elapsed >= interval * 1000.0 - 110.0,"通常の行動と結果切替の間隔を確保する: %d ms" % elapsed)
-	print("通常速度の表示間隔と最後の保持 %s ms" % [measured])
+	print("通常速度の表示間隔 %s ms、決着後の保持 %d ms" % [measured,hold_ms])
 
 # REQ-008-S01, REQ-008-S02, REQ-008-S03, REQ-019-S01
 # REQ-029-S01
