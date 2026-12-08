@@ -516,7 +516,6 @@ class Route extends Expedition:
 		if game.active.size() != 3:
 			return
 		prep_visits += int(game.can_edit("gear"))
-		_equip("capacitor","party")
 		_equip("repair_cache","patch")
 		for member: String in ["patch","sift","pulse"]:
 			_remove_redundant_weapon(member)

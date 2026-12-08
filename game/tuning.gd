@@ -30,8 +30,6 @@ static func read(path := PATH) -> Dictionary:
 	_upgrade_gear(json.data)
 	_upgrade_tactics(json.data)
 	_upgrade_budget(json.data)
-	if json.data.get("initial_budgets") is Dictionary and not json.data.initial_budgets.has("addon"):
-		json.data.initial_budgets.addon = 0
 	_upgrade_unit_growth(json.data)
 	var error := _validate(json.data)
 	if error.is_empty() and json.data.has("initial_budgets"):
@@ -84,9 +82,6 @@ static func _upgrade_gear(config: Dictionary) -> void:
 		for item in items.values():
 			if item is Dictionary and item.get("kind") in ["weapon","armor"]:
 				item.kind = "gear"
-		var cell: Variant = items.get("maintenance_cell")
-		if cell is Dictionary and cell.get("name") == "保守セル":
-			cell.name = "エネルギーセル"
 	var enemies: Variant = config.get("enemies")
 	if enemies is Dictionary:
 		for enemy in enemies.values():
@@ -284,7 +279,7 @@ static func _validate(data: Dictionary) -> String:
 	if not _integer(data.get("protocol_unlock_interval",2),1):
 		return Locale.text("プロトコルの取得間隔は正の勝利数とする")
 	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb","accuracy"],"stat":["hp","attack","armor","speed","cyb"],
-		"maintenance":["maintenance"],"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
+		"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():
 		if not item is Dictionary or not item.get("name") is String or not _integer(item.get("cost"), 1):
 			return Locale.text("モジュールの名称と容量を確認する")
@@ -328,15 +323,13 @@ static func _validate(data: Dictionary) -> String:
 	var reserves := 0
 	var gear_count := 0
 	for item in data.starting_items:
-		if not item is Dictionary or not data.items.has(item.get("item")) or item.get("owner") not in ["sift","party",""]:
+		if not item is Dictionary or not data.items.has(item.get("item")) or item.get("owner") not in ["sift",""]:
 			return Locale.text("初期モジュールの参照先と採用先を確認する")
 		inventory.append({"key":item.item,"owner":item.owner})
 		if item.owner.is_empty():
 			reserves += 1
 			continue
 		var definition: Dictionary = data.items[item.item]
-		if (item.owner == "party") != (definition.kind == "maintenance"):
-			return Locale.text("エネルギーセルを共通枠に設定する")
 		if definition.kind == "gear":
 			gear_count += 1
 			if gear_count > Capacity.GEAR_SLOTS:

@@ -43,8 +43,8 @@ test('web loading has a local vector logo and keeps its progress indicator',()=>
 });
 
 // REQ-001-S06
-test('manual explains shared add-on trade-offs and the node requirement',()=>{
-  assert.match(html,/スキル・タクティカル・アドオン/);
-  assert.match(html,/アドオンに回した分だけ、スキルやタクティカルに使える容量が減る/);
-  assert.match(html,/接続済みノードで蓄電器を採用/);
+test('manual explains energy allocation without retired equipment',()=>{
+  const html = readFileSync(new URL('../manual/index.html',import.meta.url),'utf8');
+  assert.match(html,/出発前にHWのエネルギー配分を増やす/);
+  assert.doesNotMatch(html,/蓄電器|アドオン/);
 });

@@ -103,6 +103,7 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	for key in _FIELDS:
 		state[key] = optional.get(key,{} if key in ["hp","protocols","triggers","_compute_window"] else original[key]) if key in _OPTIONAL else core[key]
 	var before := _digest(state)
+	_remove_retired_equipment(state)
 	_normalize_optional(config,state,original)
 	if not _valid_state(config,state):
 		return _result(ERR_FILE_CORRUPT)
@@ -149,6 +150,17 @@ static func _coach_flags(value: Variant) -> Dictionary:
 			if value.get(key) is bool and value[key]:
 				flags[key] = true
 	return flags
+
+# 廃止装備だけを除外し、直前の版のSW配分を維持する。
+static func _remove_retired_equipment(state: Dictionary) -> void:
+	if state.inventory is Array:
+		state.inventory = state.inventory.filter(func(item): return not (item is Dictionary
+			and item.get("key") in ["maintenance_cell","capacitor"]))
+	var budget: Variant = state._budgets
+	if budget is Dictionary and budget.has("addon"):
+		if _range(budget.get("skill"),0,2147483647) and _range(budget.addon,0,2147483647):
+			budget.skill += budget.addon
+		budget.erase("addon")
 
 static func _normalize_optional(config: Dictionary, state: Dictionary, original: Dictionary) -> void:
 	if not state.recruited is Array or not state.recruited.all(func(unit): return unit is String and config.characters.has(unit)) \
@@ -231,8 +243,6 @@ static func _filter_flags(value: Variant, valid: Callable) -> Dictionary:
 static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 	var total := game.total_capacity()
 	var commitments := game._capacity_commitments()
-	_restore_legacy_addons(game,commitments,total)
-	commitments = game._capacity_commitments()
 	if Capacity.budget_issue(total,game._budgets,commitments).is_empty():
 		return OK
 	var minimum: Dictionary
@@ -256,7 +266,7 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		return ERR_FILE_UNRECOGNIZED
 	minimum = Capacity.minimum_budget(commitments)
 	var free := total - Capacity.total(commitments)
-	for category in ["storage","maintenance","facility","components","skill","tactical","addon"]:
+	for category in ["storage","maintenance","facility","components","skill","tactical"]:
 		var old: Variant = game._budgets.get(category,game.data.get("initial_budgets",{}).get(category,0))
 		var requested := int(old) if _range(old,0,2147483647) else 0
 		if category == "storage":
@@ -266,37 +276,11 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		free -= extra
 	minimum.components += free
 	minimum.hardware = minimum.maintenance + minimum.components + minimum.storage + minimum.facility
-	minimum.software = minimum.skill + minimum.tactical + minimum.addon
+	minimum.software = minimum.skill + minimum.tactical
 	game._budgets = minimum
 	for unit in game.recruited:
 		game._normalize(unit)
 	return OK
-
-static func _restore_legacy_addons(game: Session, commitments: Dictionary, total: int) -> void:
-	var plan := game.capacity_budget()
-	if plan.has("addon"):
-		return
-	plan.addon = 0
-	var legacy_commitments := commitments.duplicate()
-	legacy_commitments.addon = 0
-	if not Capacity.budget_issue(total,plan,legacy_commitments).is_empty():
-		return
-	var free := int(plan.tactical)-Capacity.category_total(commitments,"tactical") \
-		+ int(plan.skill)-Capacity.category_total(commitments,"skill")
-	var usage := int(commitments.addon)
-	# 所持品と既存の戦闘設定は保持し、SWに入りきらない採用品だけを予備にする。
-	for i in range(game.inventory.size()-1,-1,-1):
-		if usage <= free:
-			break
-		var instance: Dictionary = game.inventory[i]
-		if instance.owner == Session.HOME_OWNER:
-			usage -= int(game.data.items[instance.key].cost)
-			instance.owner = ""
-	for donor in ["tactical","skill"]:
-		var transferred := mini(usage-int(plan.addon),int(plan[donor])-Capacity.category_total(commitments,donor))
-		plan[donor] -= transferred
-		plan.addon += transferred
-	game._budgets = plan
 
 static func _digest(value: Variant) -> String:
 	var context := HashingContext.new()
@@ -425,12 +409,8 @@ static func _valid_inventory(config: Dictionary, state: Dictionary) -> bool:
 				or not instance.key is String or not config.items.has(instance.key) or not instance.owner is String:
 			return false
 		seen[instance.id] = true
-		if not instance.owner.is_empty():
-			if instance.owner == Session.HOME_OWNER:
-				if config.items[instance.key].kind != "maintenance":
-					return false
-			elif instance.owner not in state.recruited or config.items[instance.key].kind == "maintenance":
-				return false
+		if not instance.owner.is_empty() and instance.owner not in state.recruited:
+			return false
 		if instance.has("fusion_count"):
 			var cap: int = config.get("fusion",{}).get("energy_costs",[]).size()
 			if not _range(instance.fusion_count,1,cap) or not instance.get("fusion_gains") is Dictionary:

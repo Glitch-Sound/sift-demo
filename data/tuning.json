@@ -36,7 +36,7 @@
   "initial_budgets": {
     "hardware": 120, "software": 80,
     "maintenance": 35, "components": 30, "storage": 35, "facility": 20,
-    "skill": 51, "tactical": 25, "addon": 4
+    "skill": 55, "tactical": 25
   },
   "reveal_radius": 1,
   "move_cost": 2,
@@ -76,14 +76,14 @@
   },
   "chests": {
     "3,1": ["force","actions"],
-    "3,3": ["maintenance_cell"],
+    "3,3": ["clock"],
     "5,5": ["scatter"],
     "8,6": ["cells"],
     "11,4": ["reinforced_mesh"],
     "8,10": ["force"],
     "19,5": ["coil"],
     "26,8": ["repair_cache"],
-    "25,10": ["capacitor"],
+    "25,10": ["mesh"],
     "29,5": ["phase_lance"],
     "26,1": ["flux_core"],
     "19,2": ["patch_kit"]
@@ -109,7 +109,6 @@
     "cells": {"name":"息継ぎ槽","catalog_family":"reinforcement","kind":"stat","cost":2,"stat":"hp","value":5,"description":"旧救護所の予備槽を足し最大HPを伸ばす"},
     "clock": {"name":"早拍子芯","catalog_family":"drive","kind":"stat","cost":2,"stat":"speed","value":3,"description":"工場の拍子を借りてSPDを上げる"},
     "mesh": {"name":"火伏せ織","catalog_family":"armor_cut","kind":"gear","cost":3,"stat":"armor","value":2,"armor_attribute":"cut","resistance":"burn","description":"刃を受ける織布で延焼への耐性も持つ"},
-    "maintenance_cell": {"name":"宵灯蓄電器","catalog_family":"power","kind":"maintenance","cost":4,"stat":"maintenance","value":6,"description":"夜番の腰灯を転用した小型の蓄電器"},
     "slots": {"name":"手順綴り","catalog_family":"control_memory","kind":"slots","cost":2,"stat":"slots","value":1,"description":"作業手順を書き足すプロトコルメモリ"},
     "actions": {"name":"即応札","catalog_family":"control_memory","kind":"triggers","cost":6,"stat":"triggers","value":1,"description":"非常時の手順を足すトリガーメモリ"},
     "patch_kit": {"name":"継布符","catalog_family":"repair_code","kind":"skill","cost":2,"stat":"skill","value":"kit","description":"救護に使われた手早い回復コード"},
@@ -117,7 +116,6 @@
     "phase_lance": {"name":"腐札端末","catalog_family":"phase_lance","kind":"gear","cost":10,"stat":"power","value":13,"weapon":{"attribute":"cyber","reach":5,"hits":1},"effect":"virus","description":"旧隔離庫の感染符を一体へ流す"},
     "reinforced_mesh": {"name":"雷伏せ層","catalog_family":"armor_impact","kind":"gear","cost":7,"stat":"armor","value":4,"armor_attribute":"impact","resistance":"shock","description":"衝撃を厚い層で受け、感電も抑える"},
     "flux_core": {"name":"力織り芯","catalog_family":"drive","kind":"stat","cost":5,"stat":"attack","value":4,"description":"大型荷役具の駆動を借り攻撃力を補う"},
-    "capacitor": {"name":"灯籠蓄電器","catalog_family":"power","kind":"maintenance","cost":7,"stat":"maintenance","value":11,"description":"街路灯の予備電源を転用した蓄電器"},
     "repair_cache": {"name":"繕い帳","catalog_family":"repair_code","kind":"skill","cost":5,"stat":"skill","value":"restore","description":"旧救護網に残っていた回復コード"},
     "sanitize_code": {"name":"総祓い札","catalog_family":"cleanse","kind":"skill","cost":4,"stat":"skill","value":"sanitize","description":"四つの状態に対応し、指定した一種を解除する"},
     "restart_code": {"name":"呼び継ぎ符","catalog_family":"repair_code","kind":"skill","cost":6,"stat":"skill","value":"restart","description":"止まった味方の駆動を呼び戻す蘇生符"}
@@ -125,7 +123,7 @@
   "starting_items": [
     {"item":"cutter","owner":"sift"},
     {"item":"mesh","owner":"sift"},
-    {"item":"maintenance_cell","owner":""},
+    {"item":"clock","owner":""},
     {"item":"slots","owner":""}
   ],
   "regions": [

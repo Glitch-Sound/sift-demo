@@ -66,7 +66,6 @@ const MODULE_FAMILY_NOTES := {
 	"drive":"駆動系を調整し、ユニットの性能を補う",
 	"stabilizer":"容量とギア枠を使い、武器の成功率を上げる",
 	"reinforcement":"ユニットが耐えられるダメージを増やす",
-	"power":"SWのアドオン容量を使い、最大エネルギーを増やす",
 	"control_memory":"プロトコルやトリガーの設定枠を増やす",
 	"repair_code":"味方の回復・再起動に使う",
 	"cleanse":"対応する状態が付いた味方をトリガーで解除する",
@@ -163,10 +162,9 @@ const BUDGET_GUIDE := {
 	"components":"ステータス強化やギアの採用に使う容量",
 	"storage":"予備品を置ける枠数",
 	"facility":"各ノードの接続に使う容量",
-	"software":"スキル、タクティカル、アドオンで分け合う容量",
+	"software":"スキルとタクティカルで分け合う容量",
 	"skill":"戦闘で使うスキルを採用するための容量",
 	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
-	"addon":"蓄電器などの共通モジュールに使う容量",
 }
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
@@ -1006,7 +1004,7 @@ func _show_coach() -> void:
 		if _tab == "parts" or (joined and not _coach_seen.has("loadout")):
 			key = "loadout"
 			var entry_hint := DemoLocale.text("左のスイッチをオンにすると新ユニットが稼働する") if joined else DemoLocale.text("左でユニットを選ぶ")
-			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機・ギア・アドオンの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる")
+			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる")
 			target_names.append(("Active_" if joined else "RosterEntry_") + _member)
 			restore = target_names[0] if joined else "PartsTab"
 		else:
@@ -2887,8 +2885,6 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 		if not compact:
 			effect = "%s  ·  %s" % [skill.name,effect]
 		return effect
-	if item.kind == "maintenance":
-		return DemoLocale.text("最大量 %s") % _effect_value("%+d" % Capacity.energy_cell_bonus(game.data,item),"value",highlighted)
 	var value := _effect_value("+%d" % int(item.value),"value",highlighted)
 	if item.stat == "accuracy":
 		return DemoLocale.text("武器成功率 %spt") % value
@@ -3617,8 +3613,6 @@ func _parts(parent: VBoxContainer) -> void:
 		common_profile = _parts_common_profile(entries)
 		_wrap(parent,DemoLocale.text(MODULE_FAMILY_NOTES.get(_parts_family,"同じ系統のモジュールを比較する")),15,TEXT).name = "PartFamilyIntro"
 		var reading := common_profile if not common_profile.is_empty() else DemoLocale.text("効果と容量は個体ごとに比較する")
-		if _parts_family == "power":
-			reading = "%s %d / %d" % [DemoLocale.text(KIND.addon),game.capacity_breakdown().addon,game.capacity_budget().addon]
 		_wrap(parent,reading,13,MUTED).name = "PartFamilyProfile"
 	var list := _scroll(parent,_editor_scroll)
 	list.get_parent().name = "PartsScroll"
@@ -3626,15 +3620,12 @@ func _parts(parent: VBoxContainer) -> void:
 	var table := _column(list,7)
 	table.name = "PartsTable"
 	var selected: Array = []
-	var common: Array = []
 	var other: Array = []
 	var reserves: Array = []
 	for instance in entries:
 		match instance.owner:
 			var owner when owner == _member:
 				selected.append(instance)
-			Session.HOME_OWNER:
-				common.append(instance)
 			"":
 				reserves.append(instance)
 			_:
@@ -3646,7 +3637,7 @@ func _parts(parent: VBoxContainer) -> void:
 			if game.fusion_cost(instance) > 0 and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty():
 				fusion_ids[instance.id] = true
 	var show_profile := common_profile.is_empty()
-	for instance: Dictionary in selected + common + other:
+	for instance: Dictionary in selected + other:
 		_part_row(table,instance,fusion_ids,widths,show_profile)
 	_label(table,DemoLocale.text("予備品"),16,ACCENT).name = "ReservePartsTitle"
 	if reserves.is_empty():
@@ -3738,8 +3729,8 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 		cells.Success.tooltip_text = tooltip
 	var owner_name := ""
 	if adopted:
-		owner_name = DemoLocale.text("共通") if instance.owner == Session.HOME_OWNER else String(game.data.characters[instance.owner].name)
-	var owner_ink := _identity_name_ink(instance.owner) if adopted and instance.owner != Session.HOME_OWNER else LIME
+		owner_name = String(game.data.characters[instance.owner].name)
+	var owner_ink := _identity_name_ink(instance.owner) if adopted else LIME
 	_part_cell(row,"Owner",instance.id,owner_name,48.0,owner_ink)
 	if not fusion_ids.is_empty():
 		var fusion_cell: Control
@@ -3755,14 +3746,14 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 		_layout_part_action(remove)
 		remove.disabled = not game.can_edit(item.kind)
 	else:
-		var owner := Session.HOME_OWNER if item.kind == "maintenance" else _member
+		var owner := _member
 		var adopt := _button(row,DemoLocale.text("採用"),func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
 		_layout_part_action(adopt)
 		var can_edit := game.can_edit(item.kind)
-		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
+		var valid_owner := game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = DemoLocale.text("アドオンは接続済みのノードで採用する") if item.kind == "maintenance" else DemoLocale.text("このモジュールは接続済みのノードで採用する")
+			adopt.tooltip_text = DemoLocale.text("このモジュールは接続済みのノードで採用する")
 		elif not valid_owner:
 			adopt.tooltip_text = DemoLocale.text("稼働中のユニットを選ぶ")
 		elif not issue.is_empty():

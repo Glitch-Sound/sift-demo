@@ -7,7 +7,7 @@ const AI := Vector2i(17,1)
 const HOME := Vector2i(1,1)
 const PULSE := Vector2i(21,8)
 const PATCH := Vector2i(2,5)
-const KEEP := ["force","actions","scatter","cells","maintenance_cell","coil","reinforced_mesh","repair_cache","capacitor","phase_lance","flux_core"]
+const KEEP := ["force","actions","scatter","cells","coil","reinforced_mesh","repair_cache","phase_lance","flux_core"]
 
 var game: Session
 var encounters := 0
@@ -24,7 +24,6 @@ func _init(seed: int) -> void:
 func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	if not _walk([Vector2i(2,1),Vector2i(3,1)]) or not _return():
 		return false
-	_equip("maintenance_cell","party")
 	_equip("force","sift")
 	_equip("actions","sift")
 	game.set_trigger("sift",0,"ally_hp_cross_below","heal")
@@ -74,7 +73,6 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	if take_supplies:
 		if not _walk(side) or not _return():
 			return false
-		_equip("capacitor","party")
 		_equip("repair_cache","patch")
 		_allocate_expedition(8,0,14)
 		if not _walk(bottom + right + core) or not _return():

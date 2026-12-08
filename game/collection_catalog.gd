@@ -18,7 +18,6 @@ const MODULE_FAMILIES := {
 	"armor":"複合装甲",
 	"drive":"駆動系",
 	"reinforcement":"補強セル",
-	"power":"蓄電器",
 	"control_memory":"制御メモリ",
 	"repair_code":"修復コード",
 	"cleanse":"状態解除",

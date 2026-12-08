@@ -160,7 +160,7 @@
       "origin": [0,0],
       "level_cap": 10,
       "normal": {"chance":0.23,"groups":[["runner","scout"],["drone"],["sentinel"],["runner","drone"]],"drops":["mesh","clock","coil","repair_cache","armor_impact_light","spd_uplink","purge_burn"],"enemy_scale":1,"enemy_attack_bonus":5,"enemy_hp_bonus":9,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":2},
-      "released": {"chance":0.33,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","sentinel"]],"drops":["flux_core","phase_lance","reinforced_mesh","capacitor","repair_cache","armor_impact_light","spd_uplink","purge_burn"],"enemy_scale":2.55,"enemy_attack_bonus":12,"enemy_hp_bonus":18,"patrol_chance":0.09,"patrol_group":["patrol"],"xp_per_win":44,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "released": {"chance":0.33,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","sentinel"]],"drops":["flux_core","phase_lance","reinforced_mesh","mesh","repair_cache","armor_impact_light","spd_uplink","purge_burn"],"enemy_scale":2.55,"enemy_attack_bonus":12,"enemy_hp_bonus":18,"patrol_chance":0.09,"patrol_group":["patrol"],"xp_per_win":44,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         "#############...##############.#...#..#.##..#..#",
         "#.###########.##################################",
@@ -244,10 +244,10 @@
         "41,47": {"name":"外周南端ノード","connection_cost":3,"recruit":""}
       },
       "archives": {
-        "4,16": ["maintenance_cell"],
+        "4,16": ["clock"],
         "17,19": ["actions"],
         "46,25": ["reinforced_mesh"],
-        "15,46": ["capacitor","repair_cache"]
+        "15,46": ["mesh","repair_cache"]
       },
       "released_archives": {
         "5,36": ["phase_lance"],
@@ -261,7 +261,7 @@
       "origin": [50,0],
       "level_cap": 20,
       "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":1.5,"enemy_attack_bonus":24,"enemy_hp_bonus":11,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":25,"compute":{"enemy_amount":11,"chest_amount":11},"module_drops":{"one_percent":6,"two_percent":1}},
-      "released": {"chance":0.3,"groups":[["patrol"],["warden","drone"],["sentinel","runner"],["sentinel","warden"]],"drops":["phase_lance","reinforced_mesh","repair_cache","capacitor","actions","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":2.4,"enemy_attack_bonus":10,"enemy_hp_bonus":16,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":41,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "released": {"chance":0.3,"groups":[["patrol"],["warden","drone"],["sentinel","runner"],["sentinel","warden"]],"drops":["phase_lance","reinforced_mesh","repair_cache","mesh","actions","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":2.4,"enemy_attack_bonus":10,"enemy_hp_bonus":16,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":41,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         ".##..#.##..#..#..#..#.##..#..#...#....#....##..#",
         "#########.....#..#....#........#...#.....#.#...#",
@@ -368,8 +368,8 @@
       "question": "足りないのは物資ではなかった\nならば、何があれば争いを終えられたのか",
       "origin": [50,50],
       "level_cap": 30,
-      "normal": {"chance":0.25,"groups":[["sentinel","runner"],["warden"],["warden","scout"],["drone","drone"]],"drops":["reinforced_mesh","flux_core","clock","capacitor","repair_cache","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2,"enemy_attack_bonus":34,"enemy_hp_bonus":15,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":40,"compute":{"enemy_amount":12,"chest_amount":12},"module_drops":{"one_percent":6,"two_percent":1}},
-      "released": {"chance":0.28,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","drone"]],"drops":["phase_lance","flux_core","capacitor","repair_cache","cells","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2.25,"enemy_attack_bonus":8,"enemy_hp_bonus":13,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":39,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "normal": {"chance":0.25,"groups":[["sentinel","runner"],["warden"],["warden","scout"],["drone","drone"]],"drops":["reinforced_mesh","flux_core","clock","mesh","repair_cache","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2,"enemy_attack_bonus":34,"enemy_hp_bonus":15,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":40,"compute":{"enemy_amount":12,"chest_amount":12},"module_drops":{"one_percent":6,"two_percent":1}},
+      "released": {"chance":0.28,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","drone"]],"drops":["phase_lance","flux_core","mesh","repair_cache","cells","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2.25,"enemy_attack_bonus":8,"enemy_hp_bonus":13,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":39,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         "..####..####........#....##..#.....#..#..#######",
         "..##.#..##....#####.#.####......#..#########...#",
@@ -455,7 +455,7 @@
       "archives": {
         "56,52": ["coil"],
         "94,52": ["reinforced_mesh"],
-        "95,75": ["capacitor"],
+        "95,75": ["mesh"],
         "54,86": ["phase_lance"],
         "71,96": ["phase_lance","flux_core"]
       },
@@ -469,8 +469,8 @@
       "question": "何を残し、何を切り捨てるか\n決めるのが人間なら、結末は変わるのか",
       "origin": [0,50],
       "level_cap": 50,
-      "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","capacitor","repair_cache","phase_lance","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.25,"enemy_attack_bonus":49,"enemy_hp_bonus":19,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":60,"compute":{"enemy_amount":13,"chest_amount":13},"module_drops":{"one_percent":7,"two_percent":1}},
-      "released": {"chance":0.25,"groups":[["sentinel","warden"],["patrol","runner"],["warden","drone"],["warden","runner"]],"drops":["phase_lance","flux_core","capacitor","repair_cache","reinforced_mesh","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.35,"enemy_attack_bonus":49,"enemy_hp_bonus":18,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":42,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","mesh","repair_cache","phase_lance","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.25,"enemy_attack_bonus":49,"enemy_hp_bonus":19,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":60,"compute":{"enemy_amount":13,"chest_amount":13},"module_drops":{"one_percent":7,"two_percent":1}},
+      "released": {"chance":0.25,"groups":[["sentinel","warden"],["patrol","runner"],["warden","drone"],["warden","runner"]],"drops":["phase_lance","flux_core","mesh","repair_cache","reinforced_mesh","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.35,"enemy_attack_bonus":49,"enemy_hp_bonus":18,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":42,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         "####.......#..#...........#........#..#..#######",
         ".....#.##........#..#..#.....#..#........#.....#",
@@ -549,14 +549,14 @@
         "28,97": {"name":"残電監視ノード","connection_cost":3,"recruit":""}
       },
       "archives": {
-        "47,95": ["capacitor"],
+        "47,95": ["mesh"],
         "27,54": ["phase_lance"],
         "3,55": ["repair_cache"],
         "9,85": ["flux_core"],
         "23,95": ["phase_lance","repair_cache"]
       },
       "released_archives": {
-        "41,93": ["capacitor"]
+        "41,93": ["mesh"]
       }
     }
   ],
@@ -581,17 +581,17 @@
     {"at":[54,18],"name":"生産回線監視AI","kind":"optional","intro":"生産ラインの制御回線を監視する","stage":0,"group":["sentinel","drone"],"enemy_scale":1.73,"reward":["reinforced_mesh"],"xp_bonus":189},
     {"at":[88,8],"name":"過負荷保護AI","kind":"optional","intro":"稼働中の生産設備を過負荷から守る","stage":0,"group":["warden","runner"],"enemy_scale":1.73,"reward":["clock"],"xp_bonus":190},
     {"at":[62,38],"name":"生産ライン巡回AI","kind":"optional","intro":"無人の生産ラインに異常がないか巡回する","stage":0,"group":["patrol","scout"],"enemy_scale":1.73,"reward":["sanitize_code"],"xp_bonus":191},
-    {"at":[95,30],"name":"非常稼働AI","kind":"optional","attack_status":"burn","intro":"非常時でも生産設備の稼働を止めない","stage":0,"group":["patrol","drone"],"enemy_scale":1.88,"reward":["capacitor"],"xp_bonus":193},
+    {"at":[95,30],"name":"非常稼働AI","kind":"optional","attack_status":"burn","intro":"非常時でも生産設備の稼働を止めない","stage":0,"group":["patrol","drone"],"enemy_scale":1.88,"reward":["mesh"],"xp_bonus":193},
     {"at":[88,43],"name":"不適格隔離AI","kind":"optional","intro":"生産基準から外れた対象を隔離する","stage":0,"group":["warden","sentinel"],"enemy_scale":1.88,"reward":["phase_lance"],"xp_bonus":195},
     {"at":[56,54],"name":"搬路選定AI","kind":"optional","intro":"物資を流す経路を優先順で選ぶ","stage":0,"group":["sentinel","warden"],"enemy_scale":2.23,"reward":["coil"],"xp_bonus":270},
     {"at":[91,57],"name":"搬送護衛AI","kind":"optional","attack_status":"shock","intro":"割り当てられた搬送物資を護衛する","stage":0,"group":["patrol"],"enemy_scale":2.23,"reward":["reinforced_mesh"],"xp_bonus":272},
     {"at":[54,88],"name":"備蓄監視AI","kind":"optional","intro":"備蓄の出入りを監視し無断の持ち出しを防ぐ","stage":0,"group":["warden","drone"],"enemy_scale":2.23,"reward":["restart_code"],"xp_bonus":274},
-    {"at":[95,87],"name":"輸送封鎖AI","kind":"optional","intro":"許可されない物資の通行を止める","stage":0,"group":["patrol","runner"],"enemy_scale":2.43,"reward":["capacitor"],"xp_bonus":276},
+    {"at":[95,87],"name":"輸送封鎖AI","kind":"optional","intro":"許可されない物資の通行を止める","stage":0,"group":["patrol","runner"],"enemy_scale":2.43,"reward":["mesh"],"xp_bonus":276},
     {"at":[65,96],"name":"積荷防衛AI","kind":"optional","intro":"積み荷と搬送設備を侵入者から守る","stage":0,"group":["warden","sentinel"],"enemy_scale":2.43,"reward":["phase_lance"],"xp_bonus":278},
     {"at":[47,90],"name":"中枢経路制御AI","kind":"optional","attack_status":"delay","intro":"中枢に通じる経路の通行を制御する","stage":0,"group":["patrol","scout"],"enemy_scale":2.69,"reward":["reinforced_mesh"],"xp_bonus":380},
     {"at":[8,55],"name":"旧制御区警備AI","kind":"optional","attack_status":"virus","intro":"使われなくなった制御区を警備する","stage":0,"group":["warden","sentinel"],"enemy_scale":2.69,"reward":["flux_core"],"xp_bonus":385},
     {"at":[5,84],"name":"侵入排除AI","kind":"optional","intro":"中枢の奥へ入ろうとする者を排除する","stage":0,"group":["patrol","drone"],"enemy_scale":2.20,"reward":["repair_cache"],"min_stage":4,"xp_bonus":395},
-    {"at":[23,93],"name":"最終隔離AI","kind":"optional","intro":"中枢深部を外部から切り離す","stage":0,"group":["patrol","warden"],"enemy_scale":2.24,"reward":["capacitor"],"min_stage":4,"xp_bonus":400}
+    {"at":[23,93],"name":"最終隔離AI","kind":"optional","intro":"中枢深部を外部から切り離す","stage":0,"group":["patrol","warden"],"enemy_scale":2.24,"reward":["mesh"],"min_stage":4,"xp_bonus":400}
   ],
   "released_revisit": {"encounter_factor":0.5,"enemy_compute":25,"archive_compute":20},
   "field_encounters": {

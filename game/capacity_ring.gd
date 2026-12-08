@@ -12,10 +12,10 @@ const CENTER_TEXT_WIDTH := 114.0
 const PALETTES := [
 	{"hardware":Color("#478c84"),"software":Color("#a067ad")},
 	{"maintenance":Color("#a4b87c"),"components":Color("#93a9c5"),"storage":Color("#74ad98"),
-		"facility":Color("#b9a56a"),"skill":Color("#b28baa"),"tactical":Color("#a795ca"),"addon":Color("#897fc1")},
+		"facility":Color("#b9a56a"),"skill":Color("#b28baa"),"tactical":Color("#a795ca")},
 	{"maintenance":Color("#d9ef9e"),"stat":Color("#8bd4e7"),"gear":Color("#f6ad94"),
 		"storage":Color("#78deb4"),"facility":Color("#e9cd79"),"skill":Color("#e8aedd"),
-		"slots":Color("#ffc782"),"triggers":Color("#c0b6f4"),"addon":Color("#bca9ff")},
+		"slots":Color("#ffc782"),"triggers":Color("#c0b6f4")},
 ]
 
 var _layers: Array = []

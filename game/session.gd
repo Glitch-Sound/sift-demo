@@ -11,7 +11,6 @@ const Targets := preload("res://game/protocol_targets.gd")
 const Collections := preload("res://game/collection_catalog.gd")
 const Campaign := preload("res://game/campaign.gd")
 const Rewards := preload("res://game/reward_pools.gd")
-const HOME_OWNER := "party"
 
 var data: Dictionary
 var seed: int
@@ -425,14 +424,10 @@ func part_budget_issue(key: String) -> String:
 	var item: Dictionary = data.items[key]
 	return Capacity.category_issue(_budgets,_capacity_commitments(),Capacity.category_for(item.kind),int(item.cost))
 
-## 基礎、数値配分と共有のエネルギーセルを含めた最大エネルギーを返す。
+## 基礎値とHWの配分から最大エネルギーを返す。
 func maintenance_limit(budget := {}) -> int:
 	var plan := _budgets if budget.is_empty() else budget
-	var maximum := int(data.base_maintenance) + int(plan.maintenance) * int(data.maintenance_per_capacity)
-	for instance in inventory:
-		if instance.owner == HOME_OWNER:
-			maximum += Capacity.energy_cell_bonus(data,module_values(instance))
-	return maximum
+	return int(data.base_maintenance) + int(plan.maintenance) * int(data.maintenance_per_capacity)
 
 ## 現在の取込期間で固定している演算資源の目標を返す。
 func compute_goal() -> int:
@@ -789,10 +784,7 @@ func equip(id: int, owner: String) -> bool:
 			return _reject(Locale.text("このモジュールは接続済みのノードで編集する") if combat == null else Locale.text("戦闘中は変更できない"))
 		if not instance.owner.is_empty():
 			return _reject(Locale.text("使用中の個体は取り外してから採用する"))
-		if item.kind == "maintenance":
-			if owner != HOME_OWNER:
-				return _reject(Locale.text("蓄電器はパーティ共通のアドオンに採用する"))
-		elif not active.has(owner):
+		if not active.has(owner):
 			return _reject(Locale.text("編成中のキャラを選ぶ"))
 		if item.kind == "gear" and gear_count(owner) >= Capacity.GEAR_SLOTS:
 			return _reject(Locale.text("ギア枠の上限は%d個のため、先に使用中のギアを外す") % Capacity.GEAR_SLOTS)
@@ -800,8 +792,6 @@ func equip(id: int, owner: String) -> bool:
 		if not issue.is_empty():
 			return _reject(issue)
 		instance.owner = owner
-		if owner == HOME_OWNER:
-			maintenance = mini(maintenance,maintenance_limit())
 		_log(Locale.text("%s を採用。") % module_name(instance) if instance.has("fusion_count") else Locale.text("%s #%d を採用。") % [item.name,id])
 		return true
 	return _reject(Locale.text("個体が見つからない"))
@@ -819,10 +809,7 @@ func unequip(id: int) -> bool:
 			return _reject(issue)
 		var owner: String = instance.owner
 		instance.owner = ""
-		if owner == HOME_OWNER:
-			maintenance = mini(maintenance,maintenance_limit())
-		else:
-			_normalize(owner)
+		_normalize(owner)
 		_log(Locale.text("%s を予備へ戻した。") % module_name(instance) if instance.has("fusion_count") else Locale.text("%s #%d を予備へ戻した。") % [item.name,id])
 		return true
 	return _reject(Locale.text("採用品が見つからない"))

@@ -1542,8 +1542,8 @@ func _check_module_catalog() -> void:
 		drive.pressed.emit()
 		await _frames()
 		var force := list.get_node_or_null("CollectionItem_force") as VBoxContainer
-		var clock := list.get_node_or_null("CollectionItem_clock") as VBoxContainer
-		_expect(force != null and force.get_meta("collected") and clock != null and not clock.get_meta("collected")
+		var unrecovered := list.get_node_or_null("CollectionItem_flux_core") as VBoxContainer
+		_expect(force != null and force.get_meta("collected") and unrecovered != null and not unrecovered.get_meta("collected")
 			and list.get_node_or_null("CollectionItem_cutter") == null and not fixed.is_visible_in_tree(),
 			"分類を切り替えても破棄済みの取得履歴を保持し、前の分類の行や共通値を残さない")
 	weapon.erase("fusion_gains")
