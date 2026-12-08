@@ -3,20 +3,20 @@ extends RefCounted
 
 # 中・外周の時計回りと、凡例・内訳で使う順序。
 const Locale := preload("res://game/localization.gd")
-const GROUPS := {"hardware":["maintenance","components","storage","facility"],"software":["skill","tactical"]}
+const GROUPS := {"hardware":["maintenance","components","storage","facility"],"software":["skill","tactical","addon"]}
 const ELEMENTS := {
 	"maintenance":["maintenance"],"components":["stat","gear"],"storage":["storage"],"facility":["facility"],
-	"skill":["skill"],"tactical":["slots","triggers"],
+	"skill":["skill"],"tactical":["slots","triggers"],"addon":["addon"],
 }
-const KINDS := ["maintenance","stat","gear","storage","facility","skill","slots","triggers"]
+const KINDS := ["maintenance","stat","gear","storage","facility","skill","slots","triggers","addon"]
 const GEAR_SLOTS := 2
 const LABELS := {
 	"hardware":"HW","software":"SW","components":"コンポーネント","tactical":"タクティカル",
 	"maintenance":"エネルギー","stat":"ステータス","gear":"ギア","slots":"プロトコル",
-	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル",
+	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル","addon":"アドオン",
 }
 
-## 出撃中のユニット、装備とノード接続から、8種類それぞれの総容量負担を返す。
+## 出撃中のユニット、装備とノード接続から、種別ごとの総容量負担を返す。
 static func distribute(data: Dictionary, active: Array, inventory: Array, facility_cost: int) -> Dictionary:
 	var amounts := {}
 	for kind in KINDS:
@@ -29,7 +29,8 @@ static func distribute(data: Dictionary, active: Array, inventory: Array, facili
 	for instance in inventory:
 		if not instance.owner.is_empty():
 			var item: Dictionary = data.items[instance.key]
-			amounts[item.kind] += int(item.cost)
+			var kind: String = "addon" if item.kind == "maintenance" else item.kind
+			amounts[kind] += int(item.cost)
 	return amounts
 
 ## 種別の配分合計を返す。
@@ -42,6 +43,8 @@ static func total(amounts: Dictionary) -> int:
 ## 実際の投入先 kind に対応するカテゴリを返す。
 static func category_for(kind: String) -> String:
 	match kind:
+		"maintenance":
+			return "addon"
 		"stat","gear":
 			return "components"
 		"slots","triggers":
@@ -68,6 +71,7 @@ static func minimum_budget(amounts: Dictionary) -> Dictionary:
 ## 旧設定の空きをコンポーネントとタクティカルに割り当てる。
 static func complete_legacy_budget(budget: Dictionary, limit: int) -> Dictionary:
 	var filled := budget.duplicate()
+	filled.addon = int(filled.get("addon",0))
 	filled.hardware = int(filled.hardware) + maxi(0,limit-int(filled.hardware)-int(filled.software))
 	filled.components = int(filled.components) + maxi(0,int(filled.hardware)-_category_budget_sum(filled,"hardware"))
 	filled.tactical = int(filled.tactical) + maxi(0,int(filled.software)-_category_budget_sum(filled,"software"))
@@ -76,7 +80,10 @@ static func complete_legacy_budget(budget: Dictionary, limit: int) -> Dictionary
 ## 初期予算のない旧ファイルでは、既存装備と予備品が収まる予算を作る。
 static func initial_budget(data: Dictionary, amounts: Dictionary, reserves: int) -> Dictionary:
 	if data.has("initial_budgets"):
-		return data.initial_budgets.duplicate()
+		var budget: Dictionary = data.initial_budgets.duplicate()
+		if not budget.has("addon"):
+			budget.addon = 0
+		return budget
 	var required := amounts.duplicate()
 	required.maintenance += int(data.get("initial_maintenance_allocation",0))
 	required.storage = maxi(storage_needed(data,reserves),int(data.get("initial_storage_allocation",0)))
@@ -136,7 +143,7 @@ static func storage_limit(data: Dictionary, budget: int) -> int:
 static func storage_needed(data: Dictionary, reserves: int) -> int:
 	return maxi(0,ceili(float(reserves-int(data.base_storage))/int(data.storage_per_capacity)))
 
-## セルは同じエネルギー予算を消費するので、その分を差し引いた最大量の増分を返す。
+## アドオンへ移す前と同じ最大エネルギー増分を返す。
 static func energy_cell_bonus(data: Dictionary, item: Dictionary) -> int:
 	return int(item.value) - int(item.cost) * int(data.maintenance_per_capacity)
 

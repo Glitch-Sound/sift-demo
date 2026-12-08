@@ -36,7 +36,7 @@
   "initial_budgets": {
     "hardware": 120, "software": 80,
     "maintenance": 35, "components": 30, "storage": 35, "facility": 20,
-    "skill": 55, "tactical": 25
+    "skill": 51, "tactical": 25, "addon": 4
   },
   "reveal_radius": 1,
   "move_cost": 2,

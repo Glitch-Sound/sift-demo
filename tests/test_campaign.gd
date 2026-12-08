@@ -1281,7 +1281,7 @@ func _check_freight_passage(original: Dictionary) -> void:
 	baseline.storage += 10
 	baseline.skill += 70
 	baseline.hardware = baseline.maintenance+baseline.components+baseline.storage+baseline.facility
-	baseline.software = baseline.skill+baseline.tactical
+	baseline.software = baseline.skill+baseline.tactical+baseline.addon
 	_expect(game.apply_capacity_plan(baseline),"中盤の通常配分を適用する")
 	for donor in ["","storage","skill"]:
 		var budget := baseline.duplicate()

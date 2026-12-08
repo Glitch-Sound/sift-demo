@@ -41,3 +41,10 @@ test('web loading has a local vector logo and keeps its progress indicator',()=>
   assert.match(options,/object-fit: contain/);
   assert(options.includes('#36383a') && options.includes('#202224'));
 });
+
+// REQ-001-S06
+test('manual explains shared add-on trade-offs and the node requirement',()=>{
+  assert.match(html,/スキル・タクティカル・アドオン/);
+  assert.match(html,/アドオンに回した分だけ、スキルやタクティカルに使える容量が減る/);
+  assert.match(html,/接続済みノードで蓄電器を採用/);
+});

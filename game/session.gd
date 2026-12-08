@@ -791,7 +791,7 @@ func equip(id: int, owner: String) -> bool:
 			return _reject(Locale.text("使用中の個体は取り外してから採用する"))
 		if item.kind == "maintenance":
 			if owner != HOME_OWNER:
-				return _reject(Locale.text("エネルギーセルは共通枠に採用する"))
+				return _reject(Locale.text("蓄電器はパーティ共通のアドオンに採用する"))
 		elif not active.has(owner):
 			return _reject(Locale.text("編成中のキャラを選ぶ"))
 		if item.kind == "gear" and gear_count(owner) >= Capacity.GEAR_SLOTS:

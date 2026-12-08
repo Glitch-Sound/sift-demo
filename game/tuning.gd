@@ -30,6 +30,8 @@ static func read(path := PATH) -> Dictionary:
 	_upgrade_gear(json.data)
 	_upgrade_tactics(json.data)
 	_upgrade_budget(json.data)
+	if json.data.get("initial_budgets") is Dictionary and not json.data.initial_budgets.has("addon"):
+		json.data.initial_budgets.addon = 0
 	_upgrade_unit_growth(json.data)
 	var error := _validate(json.data)
 	if error.is_empty() and json.data.has("initial_budgets"):

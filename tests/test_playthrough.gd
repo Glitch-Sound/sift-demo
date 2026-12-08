@@ -505,7 +505,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		elif key == "retreat":
 			_expect(copy.text == "不利なときは「逃走」を試せる","交戦の2枚目は逃走だけを案内する")
 		elif key == "loadout":
-			_expect(copy.text == "左でユニットを選ぶ\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる","稼働開始・待機・装備・例外のスキルと配置の操作条件を区別する")
+			_expect(copy.text == "左でユニットを選ぶ\n稼働の開始と配置変更は探索中いつでもできる\n待機・ギア・アドオンの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる","稼働開始・待機・装備・例外のスキルと配置の操作条件を区別する")
 		elif key == "tactical":
 			_expect(copy.text == "分類と条件で対象を選び、行は上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ","設定内容の編集と枠の変更を区別する")
 		elif key == "nodes":
@@ -828,9 +828,14 @@ func _check_allocation_ui() -> void:
 		and _budget_value("Budget_maintenance")+_budget_value("Budget_components") == energy_budget+component_budget
 		and _budget_value("Budget_storage") == storage_budget,"中円は隣接項目だけを動かし、投入済み容量で止まる")
 	await _enter_budget("Budget_skill",0)
-	_expect(_budget_value("Budget_tactical") == capacity-drag_release,"重なる境界を数値で0にできる")
+	_expect(_budget_value("Budget_tactical") == capacity-drag_release-_budget_value("Budget_addon"),"重なる境界を数値で0にできる")
 	await _enter_budget("Budget_skill",1)
-	_expect(_budget_value("Budget_tactical") == capacity-drag_release-1,"数値で重なった境界に1を戻せる")
+	_expect(_budget_value("Budget_tactical") == capacity-drag_release-1-_budget_value("Budget_addon"),"数値で重なった境界に1を戻せる")
+	var old_addon := _budget_value("Budget_addon")
+	var old_tactical := _budget_value("Budget_tactical")
+	await _enter_budget("Budget_addon",old_addon+1)
+	_expect(_budget_value("Budget_addon") == old_addon+1 and _budget_value("Budget_tactical") == old_tactical-1
+		and _budget_value("Budget_software") == capacity-drag_release,"アドオンに回すとSWは増えずタクティカルが減る")
 	_expect(not ring.get_tooltip(ring.size * 0.5).is_empty(), "リソース管理の予算グラフには説明を残す")
 	var bounds := ["ResourceManager","BudgetRing","Budget_hardware","Budget_tactical","Budget_storage","BudgetMessage","ApplyBudget","CloseResources"]
 	_check_visible_controls(bounds)
@@ -876,6 +881,7 @@ func _check_allocation_ui() -> void:
 	await _click("Resources")
 	var low := int(game.data.items.maintenance_cell.cost)-1
 	await _enter_budget("Budget_maintenance",low)
+	await _enter_budget("Budget_addon",low)
 	await _click("ApplyBudget")
 	_expect(game.capacity_budget().maintenance == low and game.maintenance == game.maintenance_limit(),
 		"中円を縮めると残量を上限まで切り詰める")
@@ -895,6 +901,7 @@ func _check_allocation_ui() -> void:
 	await _click("Resources")
 	await _enter_budget("Budget_maintenance",int(initial.maintenance))
 	await _enter_budget("Budget_storage",int(initial.storage))
+	await _enter_budget("Budget_addon",int(initial.addon))
 	await _click("ApplyBudget")
 	_expect(game.capacity_budget() == initial and game.maintenance < game.maintenance_limit(),
 		"予算を元に戻しても残量は増やさない")
@@ -1738,7 +1745,7 @@ func _capture_hardware_panels() -> void:
 	expected_gap -= 6.0 / expected_total * game.reserve_count() / 7.0
 	_expect(_label("CapacityReading") == "%d / %d" % [expected_used,expected_total] and inner.size() == 2
 		and is_equal_approx(inner[0].end,split) and is_equal_approx(inner[1].start,split)
-		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical"]
+		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical","addon"]
 		and is_equal_approx(unused,expected_gap),"2回の加入後の配分を全層に反映し、エネルギーと他の弧の空きを描く")
 	var tactical: int = game.data.initial_budgets.tactical
 	_expect(_label("CapacityRate_slots") == "%d%%" % roundi(200.0/tactical)
@@ -2718,19 +2725,20 @@ func _check_first_part_preview() -> void:
 		"採用できる予備品は容量だけを通常色で表示する")
 	await _capture("part-capacity-available")
 
-# REQ-018-S01
+# REQ-018-S01, REQ-001-S06
 func _check_over_capacity_preview() -> void:
 	var game = screen.game
 	var held: Array = game.inventory.duplicate(true)
 	var price := int(game.data.items.maintenance_cell.cost)
 	await _choose_part_family("power")
+	_expect(_label("PartFamilyIntro").contains("SWのアドオン容量"),"蓄電器の分類説明で予算を確認する")
 	var cost := screen.find_child("PartCapacity_3",true,false) as Label
 	var button := screen.find_child("Equip_3",true,false) as Button
 	_expect(cost != null and cost.text == "容量 %d" % price and cost.get_theme_color("font_color") == screen.RED
-		and button != null and button.tooltip_text.contains("エネルギー予算") and not _has_text("採用後"),
+		and button != null and button.tooltip_text.contains("アドオン予算") and not _has_text("採用後"),
 		"容量不足なら容量だけ赤く、理由は採用ボタンで確認できる")
 	await _click("Equip_3")
-	_expect(game.inventory == held and game.notice.contains("エネルギー予算"),"容量超過の品は状態を変えず採用を拒否する")
+	_expect(game.inventory == held and game.notice.contains("アドオン予算"),"容量超過の品は状態を変えず採用を拒否する")
 	await _capture("04-capacity-limit")
 	if display_probe:
 		await _check_scroll_end("PartsScroll")
@@ -3582,8 +3590,8 @@ func _check_first_start() -> void:
 		"未変更の配分は状態ラベルを出さず適用ボタンを無効にする")
 	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
 	_expect(_label("BudgetLabel_facility") == "ネットワーク","容量種別の表記はネットワークのままにする")
-	var terms := {"hardware":["ユニット","探索"],"software":["スキル","戦闘"],"maintenance":["移動","回復"],
-		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["ノード","接続"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}
+	var terms := {"hardware":["ユニット","探索"],"software":["スキル","タクティカル","アドオン"],"maintenance":["移動","回復"],
+		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["ノード","接続"],"skill":["スキル"],"tactical":["プロトコル","トリガー"],"addon":["蓄電器","共通"]}
 	for key: String in terms:
 		var title_text := _label("BudgetLabel_"+key)
 		var help := _label("BudgetGuide_"+key)
@@ -3613,7 +3621,7 @@ func _check_restart_without_resources() -> void:
 
 func _read_capacity_notes() -> Dictionary:
 	var notes := {}
-	var keys := ["hardware","maintenance","components","storage","facility","software","skill","tactical"]
+	var keys := ["hardware","maintenance","components","storage","facility","software","skill","tactical","addon"]
 	for key: String in keys:
 		var description := _label("BudgetGuide_" + key)
 		_expect(not description.is_empty(),"容量項目の説明がある: " + key)
@@ -3991,10 +3999,10 @@ func _check_capacity_legend() -> void:
 	if not _expect(hw != null and sw != null and is_equal_approx(hw.global_position.x,sw.global_position.x)
 			and sw.global_position.y > hw.get_global_rect().end.y,"同じ列のHWの下にSWを置く"):
 		return
-	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
-	var labels := ["HW","エネルギー","コンポーネント","ステータス","ギア","ストレージ","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
+	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers","addon"]
+	var labels := ["HW","エネルギー","コンポーネント","ステータス","ギア","ストレージ","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー","アドオン"]
 	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
-		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
+		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical","addon":"addon"}
 	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")
 	var amounts: Dictionary = screen.game.capacity_breakdown()
 	var budget: Dictionary = screen.game.capacity_budget()

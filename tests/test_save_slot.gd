@@ -35,6 +35,7 @@ func _run() -> void:
 	_archive_round_trip(game,config)
 	_compute_round_trip(config)
 	_update_compatibility(config)
+	_restore_addon_budget(config)
 	_corrupt_or_incompatible(config)
 	DirAccess.remove_absolute(path)
 	print("セーブ検証: %d 件、失敗 %d 件" % [checks,failures])
@@ -107,6 +108,46 @@ func _compute_round_trip(config: Dictionary) -> void:
 		restored.return_to_base()
 	_expect(restored.compute_intake.goal == base and restored.compute_goal() == base+roundi(2.0*int(config.compute.facility_increment)/period),
 		"終了済みの周期と保存時点の切断前の最大値を両方引き継ぐ")
+
+# REQ-062-S02
+func _restore_addon_budget(config: Dictionary) -> void:
+	var game := Session.new(config,926)
+	var cell := 0
+	for instance in game.inventory:
+		if instance.key == "maintenance_cell":
+			cell = instance.id
+			break
+	if not _expect(cell > 0 and game.equip(cell,Session.HOME_OWNER) and Save.write(game,path) == OK,"採用済みの蓄電器と新予算を保存する"):
+		return
+	var fresh := Save.read(config,path)
+	_expect(fresh.error == OK and Save.signature(fresh.game) == Save.signature(game),"新しいアドオンの配分と採用品をそのまま復元する")
+	var file := FileAccess.open(path,FileAccess.READ)
+	var payload: Dictionary = file.get_var(false).payload
+	file.close()
+	var old: Dictionary = payload.optional._budgets
+	old.tactical += old.addon
+	old.erase("addon")
+	_write_envelope({"payload":payload,"checksum":Save._digest(payload)})
+	var migrated := Save.read(config,path)
+	_expect(migrated.error == OK and migrated.adjusted and migrated.game.inventory == game.inventory
+		and migrated.game.capacity_budget() == game.capacity_budget() and migrated.game.maintenance_limit() == game.maintenance_limit(),
+		"旧予算では空いているタクティカルから振り替え、採用済みの蓄電器と上限を維持する")
+	var minimum := game.budget_minimum()
+	var freed := int(old.software)-int(minimum.skill)-int(minimum.tactical)
+	old.skill = minimum.skill
+	old.tactical = minimum.tactical
+	old.software -= freed
+	old.hardware += freed
+	old.components += freed
+	_write_envelope({"payload":payload,"checksum":Save._digest(payload)})
+	migrated = Save.read(config,path)
+	if _expect(migrated.error == OK and migrated.adjusted,"SWに空きがなくても旧セーブを読める"):
+		var restored: Session = migrated.game
+		var item: Dictionary = restored.inventory.filter(func(entry): return entry.id == cell).front()
+		_expect(item.owner.is_empty() and restored.inventory.size() == game.inventory.size()
+			and restored.capacity_budget().hardware == old.hardware and restored.capacity_budget().software == old.software
+			and restored.capacity_budget().addon == 0 and restored.protocols == game.protocols and restored.position == game.position,
+			"入りきらない蓄電器を失わず予備に戻し、進行と戦闘設定を維持する")
 
 func _update_compatibility(config: Dictionary) -> void:
 	var sample := Session.new(config,123)

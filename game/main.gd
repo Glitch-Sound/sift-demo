@@ -66,7 +66,7 @@ const MODULE_FAMILY_NOTES := {
 	"drive":"駆動系を調整し、ユニットの性能を補う",
 	"stabilizer":"容量とギア枠を使い、武器の成功率を上げる",
 	"reinforcement":"ユニットが耐えられるダメージを増やす",
-	"power":"探索に使えるエネルギーを増やす",
+	"power":"SWのアドオン容量を使い、最大エネルギーを増やす",
 	"control_memory":"プロトコルやトリガーの設定枠を増やす",
 	"repair_code":"味方の回復・再起動に使う",
 	"cleanse":"対応する状態が付いた味方をトリガーで解除する",
@@ -163,9 +163,10 @@ const BUDGET_GUIDE := {
 	"components":"ステータス強化やギアの採用に使う容量",
 	"storage":"予備品を置ける枠数",
 	"facility":"各ノードの接続に使う容量",
-	"software":"スキルや戦闘時の行動設定に使う容量の合計",
+	"software":"スキル、タクティカル、アドオンで分け合う容量",
 	"skill":"戦闘で使うスキルを採用するための容量",
 	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
+	"addon":"蓄電器などの共通モジュールに使う容量",
 }
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
@@ -1005,7 +1006,7 @@ func _show_coach() -> void:
 		if _tab == "parts" or (joined and not _coach_seen.has("loadout")):
 			key = "loadout"
 			var entry_hint := DemoLocale.text("左のスイッチをオンにすると新ユニットが稼働する") if joined else DemoLocale.text("左でユニットを選ぶ")
-			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる")
+			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機・ギア・アドオンの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる")
 			target_names.append(("Active_" if joined else "RosterEntry_") + _member)
 			restore = target_names[0] if joined else "PartsTab"
 		else:
@@ -3616,6 +3617,8 @@ func _parts(parent: VBoxContainer) -> void:
 		common_profile = _parts_common_profile(entries)
 		_wrap(parent,DemoLocale.text(MODULE_FAMILY_NOTES.get(_parts_family,"同じ系統のモジュールを比較する")),15,TEXT).name = "PartFamilyIntro"
 		var reading := common_profile if not common_profile.is_empty() else DemoLocale.text("効果と容量は個体ごとに比較する")
+		if _parts_family == "power":
+			reading = "%s %d / %d" % [DemoLocale.text(KIND.addon),game.capacity_breakdown().addon,game.capacity_budget().addon]
 		_wrap(parent,reading,13,MUTED).name = "PartFamilyProfile"
 	var list := _scroll(parent,_editor_scroll)
 	list.get_parent().name = "PartsScroll"
@@ -3759,7 +3762,7 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 		var valid_owner := owner == Session.HOME_OWNER or game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
 		if not can_edit:
-			adopt.tooltip_text = DemoLocale.text("このモジュールは接続済みのノードで採用する")
+			adopt.tooltip_text = DemoLocale.text("アドオンは接続済みのノードで採用する") if item.kind == "maintenance" else DemoLocale.text("このモジュールは接続済みのノードで採用する")
 		elif not valid_owner:
 			adopt.tooltip_text = DemoLocale.text("稼働中のユニットを選ぶ")
 		elif not issue.is_empty():

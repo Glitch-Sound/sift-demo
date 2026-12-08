@@ -231,6 +231,8 @@ static func _filter_flags(value: Variant, valid: Callable) -> Dictionary:
 static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 	var total := game.total_capacity()
 	var commitments := game._capacity_commitments()
+	_restore_legacy_addons(game,commitments,total)
+	commitments = game._capacity_commitments()
 	if Capacity.budget_issue(total,game._budgets,commitments).is_empty():
 		return OK
 	var minimum: Dictionary
@@ -254,7 +256,7 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		return ERR_FILE_UNRECOGNIZED
 	minimum = Capacity.minimum_budget(commitments)
 	var free := total - Capacity.total(commitments)
-	for category in ["storage","maintenance","facility","components","skill","tactical"]:
+	for category in ["storage","maintenance","facility","components","skill","tactical","addon"]:
 		var old: Variant = game._budgets.get(category,game.data.get("initial_budgets",{}).get(category,0))
 		var requested := int(old) if _range(old,0,2147483647) else 0
 		if category == "storage":
@@ -264,11 +266,37 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		free -= extra
 	minimum.components += free
 	minimum.hardware = minimum.maintenance + minimum.components + minimum.storage + minimum.facility
-	minimum.software = minimum.skill + minimum.tactical
+	minimum.software = minimum.skill + minimum.tactical + minimum.addon
 	game._budgets = minimum
 	for unit in game.recruited:
 		game._normalize(unit)
 	return OK
+
+static func _restore_legacy_addons(game: Session, commitments: Dictionary, total: int) -> void:
+	var plan := game.capacity_budget()
+	if plan.has("addon"):
+		return
+	plan.addon = 0
+	var legacy_commitments := commitments.duplicate()
+	legacy_commitments.addon = 0
+	if not Capacity.budget_issue(total,plan,legacy_commitments).is_empty():
+		return
+	var free := int(plan.tactical)-Capacity.category_total(commitments,"tactical") \
+		+ int(plan.skill)-Capacity.category_total(commitments,"skill")
+	var usage := int(commitments.addon)
+	# 所持品と既存の戦闘設定は保持し、SWに入りきらない採用品だけを予備にする。
+	for i in range(game.inventory.size()-1,-1,-1):
+		if usage <= free:
+			break
+		var instance: Dictionary = game.inventory[i]
+		if instance.owner == Session.HOME_OWNER:
+			usage -= int(game.data.items[instance.key].cost)
+			instance.owner = ""
+	for donor in ["tactical","skill"]:
+		var transferred := mini(usage-int(plan.addon),int(plan[donor])-Capacity.category_total(commitments,donor))
+		plan[donor] -= transferred
+		plan.addon += transferred
+	game._budgets = plan
 
 static func _digest(value: Variant) -> String:
 	var context := HashingContext.new()
