@@ -34,6 +34,7 @@ func _run() -> void:
 	await _check_node_arrival()
 	await _check_story_fade()
 	await _check_battle_entry()
+	await _check_battle_result_tap()
 	await _check_enemy_exit()
 	await _check_offensive_badges()
 	await _check_developer_controls()
@@ -749,6 +750,63 @@ func _check_battle_entry() -> void:
 		_expect(fixture.find_child("BattleEntryFade",true,false) == null,"暗転後は覆いを取り除く")
 	fixture.queue_free()
 	await _frames()
+
+# REQ-023-S01
+func _check_battle_result_tap() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture.set_process(false)
+	for touch in [true,false]:
+		fixture._start()
+		fixture._block_intro.clear()
+		fixture.game.take_block_intro()
+		fixture.game.start_battle(["scout"],false)
+		fixture._render()
+		var point := Vector2(330,280)
+		_battle_result_pointer(fixture,point,true,touch)
+		_battle_result_pointer(fixture,point,false,touch)
+		_expect(fixture.game.combat != null and fixture.game.combat.result.is_empty(),"交戦中のタップでは戦闘を進めない")
+		_battle_result_pointer(fixture,point,true,touch)
+		fixture.game.combat.enemies[0].hp = 0
+		fixture.game.combat.result = "win"
+		fixture._render()
+		_battle_result_pointer(fixture,point,false,touch)
+		_expect(fixture.game.combat != null,"決着の前から押し続けた指では結果へ進まない")
+		_battle_result_pointer(fixture,point,true,touch)
+		var motion: InputEvent = InputEventScreenDrag.new() if touch else InputEventMouseMotion.new()
+		motion.position = point+Vector2(0,60)
+		fixture._input(motion)
+		_battle_result_pointer(fixture,point,false,touch)
+		_expect(fixture.game.combat != null,"ドラッグは結果へ進むタップとして扱わない")
+		if touch:
+			_battle_result_pointer(fixture,point,true,true)
+			_battle_result_pointer(fixture,point+Vector2(30,0),true,true,1)
+			_battle_result_pointer(fixture,point+Vector2(30,0),false,true,1)
+			_battle_result_pointer(fixture,point,false,true)
+			_expect(fixture.game.combat != null,"2本指の操作は結果へ進むタップとして扱わない")
+		_battle_result_pointer(fixture,point,true,touch)
+		_battle_result_pointer(fixture,point,false,touch)
+		_expect(fixture.game.combat == null and fixture.game.summary.get("result","") == "win",
+			"決着後のタップかクリックでタイマーを待たず戦闘結果へ進む")
+	fixture.queue_free()
+	await _frames()
+
+func _battle_result_pointer(fixture: Main, point: Vector2, pressed: bool, touch: bool, index := 0) -> void:
+	if touch:
+		var event := InputEventScreenTouch.new()
+		event.index = index
+		event.position = point
+		event.pressed = pressed
+		fixture._input(event)
+	else:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = point
+		event.pressed = pressed
+		fixture._input(event)
+
 
 # REQ-053-S03
 func _check_story_fade() -> void:

@@ -130,6 +130,7 @@ const BATTLE_INFO_ICON_GAP := 3
 const BATTLE_STAGE_WEIGHT := 0.84
 const ENEMY_DISSOLVE_SECONDS := 0.46
 const BATTLE_RESULT_HOLD_SECONDS := 1.2
+const BATTLE_RESULT_NO_POINTER := -2
 const BATTLE_ENTRY_DARK_AT := 0.13
 const BATTLE_ENTRY_REVEAL_AT := 0.17
 const BATTLE_ENTRY_SECONDS := 0.34
@@ -355,6 +356,8 @@ func _cancel_pointer_input() -> void:
 	_map_touches.clear()
 	_map_mouse_down = false
 	_map_emulated_press = false
+	_battle_result_pointer = BATTLE_RESULT_NO_POINTER
+	_battle_result_emulated_left = false
 	_list_touch_scroll.cancel()
 
 func _input(event: InputEvent) -> void:
@@ -367,7 +370,7 @@ func _input(event: InputEvent) -> void:
 	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
-	if _handle_protocol_picker(event) or _handle_list_touch(event):
+	if _handle_battle_result_tap(event) or _handle_protocol_picker(event) or _handle_list_touch(event):
 		get_viewport().set_input_as_handled()
 		return
 	var map_handled := _handle_map_input(event)
@@ -613,6 +616,48 @@ var _enemy_dissolve_battle: Combat
 var _battle_entry_cover: ColorRect
 var _battle_entry_elapsed := 0.0
 var _battle_entry_shown := false
+var _battle_result_pointer := BATTLE_RESULT_NO_POINTER
+var _battle_result_press_at := Vector2.ZERO
+var _battle_result_emulated_left := false
+
+func _handle_battle_result_tap(event: InputEvent) -> bool:
+	var waiting := game != null and game.combat != null and not game.combat.result.is_empty() \
+		and not is_instance_valid(_coach_overlay)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			# タッチと同じ押下から結果側のボタンを誤って押さないようにする。
+			if event.pressed:
+				_battle_result_emulated_left = waiting
+				return waiting
+			var handled := _battle_result_emulated_left
+			_battle_result_emulated_left = false
+			return handled
+		if waiting:
+			return _battle_result_tap_edge(-1,event.position,event.pressed,false)
+	if not waiting:
+		return false
+	if event is InputEventScreenTouch:
+		return _battle_result_tap_edge(event.index,event.position,event.pressed,event.canceled)
+	if (event is InputEventScreenDrag and _battle_result_pointer == event.index) \
+			or (event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and _battle_result_pointer == -1):
+		if event.position.distance_to(_battle_result_press_at) > MAP_TAP_SLOP:
+			_battle_result_pointer = BATTLE_RESULT_NO_POINTER
+	return false
+
+func _battle_result_tap_edge(pointer: int, position: Vector2, pressed: bool, canceled: bool) -> bool:
+	if pressed and not canceled:
+		var solo := _active_touches.size() == (0 if pointer < 0 else 1)
+		_battle_result_pointer = pointer if solo and _battle_result_pointer == BATTLE_RESULT_NO_POINTER else BATTLE_RESULT_NO_POINTER
+		_battle_result_press_at = position
+		return false
+	if _battle_result_pointer != pointer:
+		return false
+	_battle_result_pointer = BATTLE_RESULT_NO_POINTER
+	if canceled or not _active_touches.is_empty() or position.distance_to(_battle_result_press_at) > MAP_TAP_SLOP:
+		return false
+	_list_touch_scroll.cancel()
+	_step_battle()
+	return true
 
 func _step_battle() -> void:
 	_clock = 0.0
@@ -659,6 +704,7 @@ func _render() -> void:
 		_reveal_story_screen()
 
 func _render_screen() -> void:
+	_battle_result_pointer = BATTLE_RESULT_NO_POINTER
 	if _story_transition != null and _story_transition.is_valid():
 		_story_transition.kill()
 	_story_transition = null
