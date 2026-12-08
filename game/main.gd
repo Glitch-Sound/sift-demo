@@ -4318,6 +4318,7 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		var offense_lane := _row(rows,0)
 		offense_lane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fighter_offense(offense_lane,actor,suffix)
+		_fighter_active_statuses(offense_lane,actor,suffix)
 		rows.add_child(Control.new())
 		var defense_lane := _row(rows,0)
 		defense_lane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4337,6 +4338,45 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 			label.custom_minimum_size.x = minf(ceilf(text_width)+1.0,maxf(0.0,floorf(available-fixed_width)))
 		unit.resized.connect(fit_name)
 		fit_name.call()
+
+func _fighter_active_statuses(parent: Control, actor: Dictionary, suffix: String) -> void:
+	var statuses: Dictionary = actor.get("statuses",{})
+	if int(actor.hp) <= 0 or statuses.is_empty():
+		return
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 8
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(gap)
+	var badges := _row(parent,4)
+	badges.name = "FighterActiveStatuses_" + suffix
+	badges.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for key: String in Modules.STATUS_NAMES:
+		var layers: Array = statuses.get(key,[])
+		var count := layers.filter(func(layer: Dictionary) -> bool: return int(layer.get("turns",0)) > 0).size()
+		if count == 0:
+			continue
+		var ink: Color = BattleGlyph.INK[key]
+		var badge := PanelContainer.new()
+		badge.name = "Active_" + key
+		var fill := Color("#171a20").lerp(ink,0.31)
+		var style := _style(fill,Color.TRANSPARENT,3,0,0)
+		for side in [SIDE_LEFT,SIDE_RIGHT]:
+			style.set_content_margin(side,4)
+		badge.add_theme_stylebox_override("panel",style)
+		badge.custom_minimum_size.y = 18
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var title := "%s ×%d" % [DemoLocale.text(Modules.STATUS_NAMES[key]),count]
+		badge.tooltip_text = title
+		badge.accessibility_name = title
+		badges.add_child(badge)
+		var contents := _row(badge,3)
+		contents.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		BattleGlyph.add(contents,key,title).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var number := _label(contents,str(count),11,ink.lerp(Color("#c4c8cd"),0.38))
+		number.name = "StatusStacks"
+		number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		number.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
 
 func _fighter_hp(parent: Control, actor: Dictionary, suffix: String, hp_width: float, ink: Color) -> void:
 	var hp := _row(parent,3)

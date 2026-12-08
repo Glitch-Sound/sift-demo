@@ -37,6 +37,7 @@ func _run() -> void:
 	await _check_battle_result_tap()
 	await _check_enemy_exit()
 	await _check_offensive_badges()
+	await _check_live_status_badges()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -596,6 +597,67 @@ func _expect_story_layer(name: String) -> void:
 		and edge_top.a > 0.0 and edge_top.a < middle.a and edge_top.is_equal_approx(edge_bottom)
 		and band.colors.size() == 4 and band.offsets[0] < band.offsets[1] and band.offsets[2] < band.offsets[3],
 		"文章の上下に濃い余白を確保し、外側に向かって透ける: " + name)
+
+# REQ-067-S03
+func _check_live_status_badges() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	fixture.game.start_battle(["guard","runner"],false)
+	var combat := fixture.game.combat
+	var ally: Dictionary = combat.allies[0]
+	var foe: Dictionary = combat.enemies[0]
+	ally.statuses.virus = [{"turns":2}]
+	foe.resistances = ["burn"]
+	foe.statuses.burn = [{"turns":1},{"turns":2},{"turns":2}]
+	foe.statuses.shock = [{"turns":2},{"turns":0}]
+	fixture._render()
+	await _frames()
+	var badges := fixture.find_child("FighterActiveStatuses_enemy_0",true,false) as Control
+	var hp := fixture.find_child("FighterHpMax_enemy_0",true,false) as Control
+	var offense := fixture.find_child("FighterOffense_enemy_0",true,false) as Control
+	var resistance := fixture.find_child("Resistance_burn",true,false)
+	var ally_badges := fixture.find_child("FighterActiveStatuses_ally_0",true,false)
+	if _expect(badges != null and ally_badges != null and resistance != null,"両陣営の状態を耐性と別の欄に表示する"):
+		var burn := badges.get_node_or_null("Active_burn") as PanelContainer
+		_expect(burn != null and (burn.get_theme_stylebox("panel") as StyleBoxFlat).bg_color.a == 1.0
+			and badges.get_global_rect().end.y <= hp.get_global_rect().position.y
+			and is_equal_approx(badges.get_global_rect().end.x,hp.get_global_rect().end.x)
+			and offense.get_global_rect().end.x < badges.get_global_rect().position.x,
+			"状態は塗りつぶしバッジを攻撃アイコンから離し、HPの真上に右揃えで表示する")
+		_expect(_active_status_number(fixture,"enemy_0","burn") == "3"
+			and _active_status_number(fixture,"enemy_0","shock") == "1"
+			and _active_status_number(fixture,"ally_0","virus") == "1",
+			"複数状態を分け、有効な重なりだけを通常の数字で表示する")
+	combat._expire_status_turn(foe)
+	fixture._render()
+	await _frames()
+	_expect(_active_status_number(fixture,"enemy_0","burn") == "2","期限切れで延焼の重なりが3から2へ変わる")
+	ally.statuses.erase("virus")
+	combat._expire_status_turn(foe)
+	fixture._render()
+	await _frames()
+	_expect(fixture.find_child("FighterActiveStatuses_enemy_0",true,false) == null
+		and fixture.find_child("FighterActiveStatuses_ally_0",true,false) == null,
+		"解除または期限切れでバッジを消す")
+	foe.statuses.delay = [{"turns":2}]
+	foe.hp = 0
+	fixture._render()
+	await _frames()
+	_expect(fixture.find_child("FighterActiveStatuses_enemy_0",true,false) == null,"戦闘不能のユニットには付着バッジを表示しない")
+	fixture.queue_free()
+
+func _active_status_number(fixture: Main, suffix: String, key: String) -> String:
+	var badges := fixture.find_child("FighterActiveStatuses_"+suffix,true,false)
+	var badge := badges.find_child("Active_"+key,true,false) if badges != null else null
+	var label := badge.find_child("StatusStacks",true,false) as Label if badge != null else null
+	return label.text if label != null else ""
+
 
 # REQ-033-S04
 # REQ-067-S01, REQ-067-S02, REQ-037-S01
