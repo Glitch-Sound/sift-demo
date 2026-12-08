@@ -11,6 +11,13 @@ var _offset := Vector2i.ZERO
 var _dragged := false
 var _emulated_press := false
 
+## フォーカスを失い、ブラウザから指を離した通知が来ない場合の追跡を破棄する。
+func cancel() -> void:
+	_touches.clear()
+	_index = -1
+	_target = null
+	_emulated_press = false
+
 ## 最前面の階層にあるスクロール一覧だけでタッチを処理する。
 func handle(event: InputEvent, layer: Control, viewport: Viewport) -> bool:
 	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:

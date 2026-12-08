@@ -316,7 +316,7 @@ func _ready() -> void:
 
 func _configure_window() -> void:
 	var window := get_window()
-	window.focus_exited.connect(_cancel_developer_hold)
+	window.focus_exited.connect(_cancel_pointer_input)
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	if DisplayServer.get_name() == "headless" or window.is_embedded():
 		return
@@ -349,7 +349,21 @@ func _process(delta: float) -> void:
 	if _clock >= interval:
 		_step_battle()
 
+func _cancel_pointer_input() -> void:
+	_cancel_developer_hold()
+	_active_touches.clear()
+	_map_touches.clear()
+	_map_mouse_down = false
+	_map_emulated_press = false
+	_list_touch_scroll.cancel()
+
 func _input(event: InputEvent) -> void:
+	# 暗転や一覧に入力を渡す前に追跡し、途中で離した指を残さない。
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled:
+			_active_touches[event.index] = true
+		else:
+			_active_touches.erase(event.index)
 	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
@@ -2053,12 +2067,6 @@ func _zoom_map(factor: float) -> void:
 	_place_map()
 
 func _handle_map_input(event: InputEvent) -> bool:
-	# 地図外で押された指も数え、複数指の操作中に選択やドラッグを起こさない。
-	if event is InputEventScreenTouch:
-		if event.pressed and not event.canceled:
-			_active_touches[event.index] = true
-		else:
-			_active_touches.erase(event.index)
 	var enabled := is_instance_valid(_map_area) and _map_area.can_process() and not is_instance_valid(_coach_overlay) \
 		and not is_instance_valid(_protocol_picker)
 	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT:

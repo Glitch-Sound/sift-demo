@@ -2038,6 +2038,33 @@ func _check_map_zoom() -> void:
 	if screen.find_child("CloseFacilities",true,false) != null:
 		await _click("CloseFacilities")
 
+	area = screen.find_child("MapArea",true,false) as Control
+	center = area.get_global_rect().get_center()
+	# 暗転から戻る前のリリースも追跡し、別の指IDを既存の指と誤認しない。
+	_map_touch(7,center,true)
+	screen._fade_story_to_black(screen._render)
+	_map_touch(7,center,false)
+	await _frames()
+	area = screen.find_child("MapArea",true,false) as Control
+	center = area.get_global_rect().get_center()
+	_map_touch(8,center,true)
+	_map_touch(8,center,false)
+	await _frames()
+	_expect(screen.find_child("FacilityPanel",true,false) != null,"暗転をまたいで指を離したあとも次の単独タップが通る")
+	if screen.find_child("CloseFacilities",true,false) != null:
+		await _click("CloseFacilities")
+	area = screen.find_child("MapArea",true,false) as Control
+	center = area.get_global_rect().get_center()
+	_map_touch(9,center,true)
+	screen.get_window().focus_exited.emit()
+	_map_touch(10,center,true)
+	_map_touch(10,center,false)
+	await _frames()
+	_expect(screen.find_child("FacilityPanel",true,false) != null,"フォーカスを失ったときの指が次のタップを妨げない")
+	if screen.find_child("CloseFacilities",true,false) != null:
+		await _click("CloseFacilities")
+
+
 # REQ-021-S02
 func _check_touch_scroll() -> void:
 	screen._screen.get_child(1).process_mode = Node.PROCESS_MODE_DISABLED
