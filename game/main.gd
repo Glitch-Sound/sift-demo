@@ -4327,7 +4327,7 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		gap.custom_minimum_size.x = 7 if defense.visible else 0
 		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		defense_lane.add_child(gap)
-		var hp_ink := ACCENT if allied and actor.key == "sift" else color
+		var hp_ink := _identity_name_ink(actor.key,kind) if allied and actor.key == "sift" else color
 		_fighter_hp(defense_lane,actor,suffix,hp_width,hp_ink)
 		_meter(unit,actor.hp,actor.max_hp,color).name = "FighterBar_" + suffix
 		# 上下で左から2列目を揃え、1列目は名前に必要な幅だけ使う。
