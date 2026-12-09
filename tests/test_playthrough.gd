@@ -2244,7 +2244,7 @@ func _check_map_legend() -> void:
 	_expect(_legend_uses_svg("return","log-in"),"帰還先に入口への矢印を使う")
 	_expect(_legend_uses_svg("offline","unlink-2"),"未接続のノードに切れた鎖を使う")
 	_expect(_legend_uses_svg("site","radar"),"未確保のノードにレーダーを使う")
-	var captions := {"current":"現在地","return":"帰還先","site":"ノード：未確保","offline":"未接続","base":"接続済"}
+	var captions := {"current":"現在地","return":"帰還先","site":"未確保","offline":"未接続","base":"接続済み"}
 	for kind in captions:
 		var badge := screen.find_child("Legend_" + kind,true,false) as Control
 		var caption := badge.get_child(1) as Label
@@ -3869,7 +3869,7 @@ func _check_map_legend_rows() -> void:
 	if not _expect(legend != null and legend.get_child_count() == 2,"地図の凡例を明示的に2段に分ける"):
 		return
 	var expected := [
-		["unknown","trail","wall","barrier","door","crate","ai"],
+		["unknown","trail","NodeSpacer","wall","barrier","door","crate","ai"],
 		["current","return","network"],
 	]
 	var bounds := legend.get_global_rect()
@@ -3891,11 +3891,15 @@ func _check_map_legend_rows() -> void:
 			right = rect.end.x
 	var network := legend.find_child("Legend_network",true,false) as Control
 	if _expect(network != null,"ノードの状態を1つにまとめる"):
-		_expect(network.get_children().map(func(item): return str(item.name)) == ["Legend_site","Legend_offline","Legend_base"],
-			"未確保、未接続、接続済をこの順で並べる")
+		var heading := network.get_node_or_null("NodeLegendHeading") as Label
+		_expect(heading != null and heading.text == "ノード"
+			and network.get_children().map(func(item): return str(item.name)) == ["NodeLegendHeading","Legend_site","Legend_offline","Legend_base"],
+			"ノードの見出しを分け、未確保、未接続、接続済みをこの順で並べる")
 		var lower := ["current","return","site","offline","base"]
 		for index in lower.size():
-			var upper := (legend.get_child(0).get_child(index).get_child(0) as Control).get_global_rect()
+			var terrain := legend.get_child(0)
+			var items := terrain.get_children().filter(func(item): return item.name != "Legend_NodeSpacer")
+			var upper := (items[index].get_child(0) as Control).get_global_rect()
 			var bottom := (legend.find_child("Legend_"+lower[index],true,false).get_child(0) as Control).get_global_rect()
 			_expect(absf(upper.position.x-bottom.position.x) <= 1.0 and upper.end.y <= bottom.position.y,
 				"対応列の図柄を縦に揃える: " + lower[index])
