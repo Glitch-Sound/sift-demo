@@ -807,6 +807,7 @@ func _check_allocation_ui() -> void:
 	var connected: int = game.connection_capacity()
 	var reserve_count: int = game.reserve_count()
 	_check_budget_usage(initial,used,[supply,limit],[reserve_count,slots],connected)
+	_check_allocation_flow(initial, true)
 	var center := ring.get_global_rect().get_center()
 	var starting := int(initial.maintenance)
 	var capacity: int = game.total_capacity()
@@ -826,6 +827,7 @@ func _check_allocation_ui() -> void:
 	draft.maintenance += 8
 	var expanded_limit := limit+8*int(game.data.maintenance_per_capacity)
 	_check_budget_usage(draft,used,[supply,expanded_limit],[reserve_count,slots],connected)
+	_check_allocation_flow(draft)
 	var layers: Array = ring.call("sectors")
 	_expect(layers[0].size() == 1 and layers[0][0].end == 1.0,"内周の総容量を維持する")
 	await _push_budget_motion(handle,true)
@@ -959,6 +961,10 @@ func _check_overlapping_budget_boundaries() -> void:
 	var percent := graph.get_node_or_null("UsagePercent") as Label
 	_expect(percent != null and percent.text == "0%" and graph.call("segments").is_empty(),
 		"配分0で基礎枠が空のストレージは0%と空弧を示す")
+	var with_zero: Dictionary = game.capacity_budget()
+	for key: String in with_zero:
+		with_zero[key] = _budget_value(key)
+	_check_allocation_flow(with_zero)
 	var left: Vector2 = ring.call("boundary_point",1)
 	var right: Vector2 = ring.call("boundary_point",2)
 	_expect(left.distance_to(right) >= 18.0,"使用0の区画の境界が重なってもハンドルを分ける")
@@ -4029,6 +4035,47 @@ func _check_capacity_ring_pixels() -> void:
 	_expect((tail_pixel != panel_pixel) == (ratio == 1.0),"消費済み区間は背景、満タンなら終端まで着色")
 	_expect(graph.get_tooltip(tail_point).is_empty(),"探索の外周エネルギーもホバーで説明を出さない")
 	print("容量リング実画素 %s / 残量率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
+
+# REQ-068-S01
+func _check_allocation_flow(budget: Dictionary, check_full := false) -> void:
+	var flow := screen.find_child("BudgetAllocationFlow",true,false) as Control
+	if not _expect(flow != null,"小円の上に配分サンキー図がある"):
+		return
+	var labels := {"maintenance":"エネルギー","modules":"モジュール",
+		"storage":"ストレージ","facility":"ネットワーク"}
+	var total: int = screen.game.total_capacity()
+	var dashboard := screen.find_child("BudgetDashboard",true,false) as Control
+	var rect := flow.get_global_rect()
+	_expect(rect.end.y < dashboard.get_global_rect().position.y and rect.size.x > rect.size.y
+		and flow.mouse_filter == Control.MOUSE_FILTER_IGNORE and flow.focus_mode == Control.FOCUS_NONE,
+		"小円の上に入力を受け付けない横長の配分図を表示する")
+	_expect((flow.get_node("AllocationTotal") as Label).text == str(total),"左端に総容量の実数を表示する")
+	var painted: Array = flow.call("bands")
+	var expected_order: Array = labels.keys().filter(func(key): return int(budget[key]) > 0)
+	_expect(painted.map(func(band): return band.kind) == expected_order,
+		"4用途は中周と同じ順に並び、配分0に帯はない")
+	var height := 0.0
+	for band: Dictionary in painted:
+		height += float(band.thickness)
+	for band: Dictionary in painted:
+		_expect(is_equal_approx(float(band.thickness),height*float(budget[band.kind])/total)
+			and band.color == CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][band.kind],
+			"帯の太さが配分に比例し、色が中周と一致する: "+String(band.kind))
+	for key: String in labels:
+		var label := flow.get_node_or_null("AllocationName_"+key) as Label
+		var number := flow.get_node_or_null("AllocationValue_"+key) as Label
+		_expect(label != null and label.text == labels[key] and number != null and number.text == str(int(budget[key])),
+			"用途名と配分案の値を右端に表示する: "+key)
+	if check_full:
+		var sample: Control = flow.get_script().new()
+		sample.hide()
+		flow.add_child(sample)
+		sample.size = rect.size
+		sample.call("set_allocation",{"maintenance":0,"modules":total,"storage":0,"facility":0},total)
+		var bands: Array = sample.call("bands")
+		_expect(bands.size() == 1 and bands[0].kind == "modules" and is_equal_approx(float(bands[0].thickness),height),
+			"1用途に全量を割り当てると総量分の太さを1本で表示する")
+		sample.free()
 
 # REQ-030-S04
 func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array, storage: Array, connected: int) -> void:

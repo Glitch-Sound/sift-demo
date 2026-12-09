@@ -17,6 +17,7 @@ const CapacityRing := preload("res://game/capacity_ring.gd")
 const CoachOverlay := preload("res://game/coach_overlay.gd")
 const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
+const ResourceAllocationFlow := preload("res://game/resource_allocation_flow.gd")
 const ResourceUsageRing := preload("res://game/resource_usage_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
@@ -3340,6 +3341,7 @@ func _resource_panel() -> void:
 	panel.get_parent().name = "ResourceManager"
 	var title := _row(panel,10)
 	var heading := _label(title,DemoLocale.text("リソース管理"),26,TEXT)
+	_fit_orientation_control(heading,0,0,26,42)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var editable := game.can_edit("allocation")
 	var passage_cost := game.freight_passage_cost()
@@ -3350,12 +3352,14 @@ func _resource_panel() -> void:
 	panel.add_child(content)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
-	chart.custom_minimum_size.x = 350
+	var flow := ResourceAllocationFlow.new()
 	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),game.total_capacity(),_draft_energy(),_draft_storage(),game.module_usage(),editable)
 	ring.name = "BudgetRing"
 	chart.add_child(ring)
 	var reflow := func():
-		var narrow := _screen.size.x < 780.0 or _screen.size.x < _screen.size.y
+		var portrait := _screen.size.x < _screen.size.y
+		var narrow := _screen.size.x < 780.0 or portrait
+		flow.fit_portrait(portrait)
 		content.vertical = narrow
 		chart.custom_minimum_size.x = 0.0 if narrow else 350.0
 		ring.custom_minimum_size = Vector2(0,300) if narrow else Vector2(324,324)
@@ -3363,9 +3367,11 @@ func _resource_panel() -> void:
 	reflow.call()
 	var guide := _wrap(chart,DemoLocale.text("内周 総容量  ·  中周 配分  ·  外周 状態"),14,MUTED)
 	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_fit_orientation_control(guide,0,0,14,27)
 	if editable:
 		var hint := _label(chart,DemoLocale.text("中周の境界をドラッグ"),14,ACCENT)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_fit_orientation_control(hint,0,0,14,27)
 
 	var list := _scroll(content)
 	list.get_parent().name = "BudgetScroll"
@@ -3375,11 +3381,14 @@ func _resource_panel() -> void:
 	message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var apply := _button(footer,DemoLocale.text("適用"),_apply_budget_edit,"ApplyBudget",ButtonRole.PRIMARY)
 	apply.custom_minimum_size.x = 76
-	_button(footer,DemoLocale.text("閉じる"),_close_resources,"CloseResources")
+	var close := _button(footer,DemoLocale.text("閉じる"),_close_resources,"CloseResources")
+	for action in [apply,close]:
+		_fit_orientation_control(action,0,100,16,38)
+	_fit_orientation_control(message,0,0,14,27)
 
 	var module_values := {}
-	var charts := _resource_dashboard(list,module_values)
-	var preview := _review_budget.bind(ring,charts,module_values,message,apply)
+	var charts := _resource_dashboard(list,flow,module_values)
+	var preview := _review_budget.bind(ring,flow,charts,module_values,message,apply)
 	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
 	ring.boundary_moved.connect(_drag_boundary.bind(preview))
 	ring.drag_finished.connect(func(): _drag_budget.clear())
@@ -3396,19 +3405,22 @@ func _show_budget_guide(parent: Control) -> void:
 		description.name = "BudgetGuide_"+key
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _resource_dashboard(parent: Control, module_values: Dictionary) -> Dictionary:
+func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_values: Dictionary) -> Dictionary:
 	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_top",24)
+	inset.add_theme_constant_override("margin_top",8)
 	parent.add_child(inset)
+	var detail := _column(inset,14)
+	detail.add_child(flow)
 	var dashboard := BoxContainer.new()
 	dashboard.name = "BudgetDashboard"
 	dashboard.add_theme_constant_override("separation",23)
-	inset.add_child(dashboard)
+	detail.add_child(dashboard)
 	var uses := _column(dashboard,22)
 	var module_column := _column(dashboard,0)
 	var charts := {}
 	var basic_rows: Array[HBoxContainer] = []
-	var basic_labels: Array[VBoxContainer] = []
+	var columns_labels: Array[VBoxContainer] = []
+	var module_labels: VBoxContainer
 	var summaries: Array[VBoxContainer] = []
 	for key: String in Capacity.CATEGORIES:
 		var is_module := key == "modules"
@@ -3422,16 +3434,20 @@ func _resource_dashboard(parent: Control, module_values: Dictionary) -> Dictiona
 		labels.custom_minimum_size.x = 224
 		if not is_module:
 			basic_rows.append(row)
-			basic_labels.append(labels)
+			columns_labels.append(labels)
+		else:
+			module_labels = labels
 		labels.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		var summary := _column(labels,4)
 		summary.alignment = BoxContainer.ALIGNMENT_CENTER
 		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][key]
 		var heading := _label(summary,DemoLocale.text(KIND[key]),19,color)
 		heading.name = "BudgetLabel_"+key
+		_fit_orientation_control(heading,0,0,19,34)
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var description := _wrap(summary,DemoLocale.text(BUDGET_DESCRIPTIONS[key]),15,ACCENT)
 		description.name = "BudgetDescription_"+key
+		_fit_orientation_control(description,0,0,15,29)
 		if is_module:
 			var legend_inset := MarginContainer.new()
 			legend_inset.add_theme_constant_override("margin_top",12)
@@ -3442,15 +3458,17 @@ func _resource_dashboard(parent: Control, module_values: Dictionary) -> Dictiona
 		summaries.append(summary)
 
 	var resize_charts := func():
-		var stacked := _screen.size.x < 780.0 or _screen.size.x < _screen.size.y
-		var diameter := 112.0 if _screen.size.x < _screen.size.y else ResourceUsageRing.MIN_DIAMETER
+		var portrait := _screen.size.x < _screen.size.y
+		var stacked := _screen.size.x < 780.0 or portrait
+		var diameter := 112.0 if portrait else ResourceUsageRing.MIN_DIAMETER
 		dashboard.vertical = stacked
 		inset.add_theme_constant_override("margin_left",0 if stacked else 30)
 		module_column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_FILL
 		for row in basic_rows:
 			row.alignment = BoxContainer.ALIGNMENT_CENTER if stacked else BoxContainer.ALIGNMENT_BEGIN
-		for labels in basic_labels:
-			labels.custom_minimum_size.x = 224 if stacked else 168
+		for labels in columns_labels:
+			labels.custom_minimum_size.x = 350 if portrait else (224 if stacked else 168)
+		module_labels.custom_minimum_size.x = 350 if portrait else 224
 		for graph in charts.values():
 			graph.custom_minimum_size = Vector2.ONE*diameter
 		for summary in summaries:
@@ -3466,8 +3484,11 @@ func _budget_module_legend(parent: Control, values: Dictionary) -> void:
 	legend.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	for key in Capacity.MODULE_USES:
 		var entry := _capacity_key(legend,key,CapacityRing.Layer.OUTER,13)
-		entry.get_child(-1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var title := entry.get_child(-1) as Label
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_fit_orientation_control(title,0,0,13,26)
 		var value := _label(entry,"",13,MUTED)
+		_fit_orientation_control(value,0,0,13,26)
 		value.name = "BudgetModuleValue_"+key
 		_reserve_reading_width(value,"0000")
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -3487,12 +3508,13 @@ func _drag_boundary(index: int, target: int, preview: Callable) -> void:
 func _draft_storage() -> Array:
 	return [game.reserve_count(),Capacity.storage_limit(game.data,int(_draft_budget.storage))]
 
-func _review_budget(ring: BudgetRing, charts: Dictionary, module_values: Dictionary, message: Label, apply: Button) -> void:
+func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dictionary, module_values: Dictionary, message: Label, apply: Button) -> void:
 	var amounts := game.capacity_breakdown(_draft_budget)
 	var energy := _draft_energy()
 	var storage := _draft_storage()
 	var modules := game.module_usage()
 	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
+	flow.set_allocation(_draft_budget,game.total_capacity())
 	charts.maintenance.set_usage({"maintenance":energy[0]},int(energy[1]))
 	var module_budget := int(_draft_budget.modules)
 	charts.modules.set_usage(modules,module_budget)
