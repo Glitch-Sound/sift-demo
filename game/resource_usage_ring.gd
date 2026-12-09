@@ -50,6 +50,7 @@ func _draw() -> void:
 	for segment in _segments:
 		var span: float = segment.end-segment.start
 		var gap := minf(0.006,span*0.2) if _segments.size() > 1 else 0.0
-		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.OUTER][segment.kind]
+		var layer := CapacityRing.Layer.MODULES if segment.kind in ["slots","triggers","unassigned"] else CapacityRing.Layer.OUTER
+		var color: Color = CapacityRing.PALETTES[layer][segment.kind]
 		draw_arc(center,radius * (1.0 - 6.5 / 64.0),TAU*(segment.start+gap)-PI*0.5,TAU*(segment.end-gap)-PI*0.5,
 			maxi(2,ceili(span*88)),color,width,true)

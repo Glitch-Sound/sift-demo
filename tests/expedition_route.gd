@@ -45,9 +45,8 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 		if not game.set_active("patch",true):
 			return _fail("修復ノードでTRIAGEを編成")
 		# 長い支線に向けて、持っている予備品と補給分を収めた残りを振り替える。
-		var storage := int(game.capacity_budget().storage)
 		var extra_energy := maxi(0,east_supply-game.maintenance_limit())
-		return _allocate_expedition(extra_energy,first_network,storage,2)
+		return _allocate_expedition(extra_energy,first_network,2)
 	if not _walk(patch_route+patch_branch) or not _checkpoint(prepare):
 		return false
 	# 新規加入時は攻撃1行。先頭に回復を追加し、対象がいなければ攻撃する。
@@ -67,7 +66,7 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	var onward: int = game.facility_cost(pulse_checkpoint)
 	if campaign:
 		onward += game.facility_cost(Vector2i(41,2))
-	if not _allocate_expedition(23,onward,6,4):
+	if not _allocate_expedition(23,onward,4):
 		return false
 	game.set_line("pulse",0,"enemy","skill:surge")
 	_equip("force","pulse")
@@ -84,7 +83,7 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 		if not _walk(side) or not _return():
 			return false
 		_equip("repair_cache","patch")
-		if not _allocate_expedition(22,onward,14,4):
+		if not _allocate_expedition(22,onward,4):
 			return false
 		if not _walk(bottom + right + core) or not _return():
 			return false
@@ -175,21 +174,20 @@ func _checkpoint(before_refill := Callable()) -> bool:
 		return false
 	return _return()
 
-func _allocate_expedition(energy: int, network: int, storage := 0, free_slots := 0) -> bool:
+func _allocate_expedition(energy: int, network: int, free_slots := 0) -> bool:
 	var budget := game.capacity_budget()
 	var minimum := game.budget_minimum()
 	var extra_network := maxi(0,network-int(budget.facility))
-	var target_storage := maxi(int(budget.storage)-storage,
-		Capacity.storage_needed(game.data,game.reserve_count()+free_slots))
-	var from_storage := int(budget.storage)-target_storage
-	var available := int(budget.modules)-int(minimum.modules)+from_storage-extra_network
-	if available < 0:
+	var held := Capacity.total(game.module_usage())
+	var stock := Capacity.storage_needed(game.data,game.reserve_count()+free_slots)
+	var target_storage := maxi(int(minimum.storage),held+stock)
+	var required := int(minimum.storage)+extra_network
+	if int(budget.storage) < required:
 		return _fail("次の接続に必要なネットワーク %d" % network)
-	energy = mini(energy,available)
+	energy = mini(energy,maxi(0,int(budget.storage)-target_storage-extra_network))
 	budget.maintenance += energy
-	budget.storage -= from_storage
+	budget.storage -= energy+extra_network
 	budget.facility += extra_network
-	budget.modules += from_storage - energy - extra_network
 	return game.apply_capacity_plan(budget) or _fail("出発前の配分 %s" % str(budget))
 
 func _equip(key: String, owner: String) -> int:

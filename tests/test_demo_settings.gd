@@ -289,12 +289,14 @@ func _finish() -> void:
 # REQ-030-S04
 func _check_english_resource_dashboard() -> void:
 	await _click("CloseDemoSettings")
+	var node_heading := screen.find_child("NodeLegendHeading",true,false) as Label
+	_expect(node_heading != null and node_heading.text == "Node:","英語の地図凡例の見出しだけにコロンを付ける")
 	await _click("Resources")
 	var dashboard := screen.find_child("BudgetDashboard",true,false) as Control
 	if _expect(dashboard != null,"設定で英語に切り替えて用途別チャートを開く"):
 		var titles := {"maintenance":"Energy","modules":"Modules","storage":"Storage","facility":"Network"}
 		var descriptions := {"maintenance":"Powers travel and recovery","modules":"For gear and combat settings",
-			"storage":"Stores spare items","facility":"Connects nodes"}
+			"storage":"Shared by modules and spare items","facility":"Connects nodes"}
 		for key in titles:
 			var label := dashboard.find_child("BudgetLabel_"+key,true,false) as Label
 			_expect(label != null and label.text == titles[key],"用途名を英語で読める: "+key)
@@ -306,9 +308,9 @@ func _check_english_resource_dashboard() -> void:
 			var captions: Array[String] = []
 			for entry in legend.get_children():
 				captions.append((entry.get_child(1) as Label).text)
-			_expect(captions == ["Protocols","Triggers","Add-ons","Unassigned"],
-				"未配分を含む4項目の名称を英語で読める")
-		_expect(dashboard.find_children("*","Label",true,false).size() == 20,
+			_expect(captions == ["Protocols","Triggers","Unassigned"],
+				"未配分を含む3項目の名称を英語で読める")
+		_expect(dashboard.find_children("*","Label",true,false).size() == 19,
 			"英語でも補足を置かず、用途説明と凡例を表示する")
 		var game := screen.game
 		var limit := game.maintenance_limit()

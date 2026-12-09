@@ -46,17 +46,17 @@ test('web loading has a local vector logo and keeps its progress indicator',()=>
 test('manual explains energy allocation and the free bands',()=>{
   const html = readFileSync(new URL('../manual/index.html',import.meta.url),'utf8');
   assert.match(html,/出発前にエネルギー配分を増やし/);
-  assert.match(html,/中周は4用途への配分/);
+  assert.match(html,/中周は3用途への配分/);
   assert.match(html,/エネルギーは残量の割合を示す/);
-  assert.match(html,/空きは帯で確認する/);
+  assert.match(html,/空きは帯に色を付けない/);
   assert.doesNotMatch(html,/蓄電器|HWとSW|未充填|空きリソース/);
 });
 
 // REQ-027-S01
 test('manual allocation values, accessible label and proportions follow the opening budget',()=>{
   const tuning = JSON.parse(readFileSync(new URL('data/tuning.json',root),'utf8'));
-  const labels = ['エネルギー','モジュール','ストレージ','ネットワーク'];
-  const values = ['maintenance','modules','storage','facility'].map(key=>tuning.initial_budgets[key]);
+  const labels = ['エネルギー','ストレージ','ネットワーク'];
+  const values = ['maintenance','storage','facility'].map(key=>tuning.initial_budgets[key]);
   const figure = html.match(/<div class="capacity" role="img" aria-label="([^"]+)">([^<]*(?:<span>\d+<\/span>)*)<\/div>/);
   assert(figure);
   assert.equal(figure[1],`初期配分。総容量${tuning.capacity}を${labels.map((label,index)=>label+values[index]).join('、')}に配分`);

@@ -366,20 +366,36 @@ func region_at(point: Vector2i) -> Dictionary:
 func _capacity_commitments() -> Dictionary:
 	return Capacity.distribute(data,active,inventory,connection_capacity())
 
-## 総容量に計上する種別の内訳。budget を省略すると確定済みの予算を使う。
 func capacity_breakdown(budget := {}) -> Dictionary:
-	var costs := _capacity_commitments()
+	var costs := _shared_commitments()
 	var plan := _budgets if budget.is_empty() else budget
 	costs.maintenance = int(plan.maintenance)
-	costs.storage = int(plan.storage)
 	return costs
+
+func _shared_commitments() -> Dictionary:
+	var costs := _capacity_commitments()
+	costs.storage = Capacity.storage_needed(data,reserve_count())
+	return costs
+
+func storage_usage(budget := {}) -> Dictionary:
+	var plan := _budgets if budget.is_empty() else budget
+	var equipped := Capacity.category_total(_capacity_commitments(),"modules")
+	var count := reserve_count()
+	var stock := Capacity.storage_needed(data,count)
+	return {"modules":Capacity.module_share(int(plan.storage),equipped,stock),"stock":stock,
+		"count":count,"limit":Capacity.storage_limit(data,maxi(0,int(plan.storage)-equipped))}
+
+func resource_tree(budget := {}) -> Dictionary:
+	var plan := _budgets if budget.is_empty() else budget
+	return Capacity.tree(plan,[projected_maintenance(plan),maintenance_limit(plan)],
+		storage_usage(plan),module_usage(),connection_capacity())
 
 ## 採用済みモジュールの費用を、現行設定と常時有効な効果に分類する。
 func module_usage() -> Dictionary:
-	var usage := {"slots":0,"triggers":0,"addon":0,"unassigned":0}
+	var usage := {"slots":0,"triggers":0,"unassigned":0}
 	for unit in active:
 		var definition: Dictionary = data.characters[unit]
-		usage.addon += int(definition.cost) + int(definition.skill_cost)
+		usage.unassigned += int(definition.cost) + int(definition.skill_cost)
 	for instance in inventory:
 		var owner: String = instance.owner
 		if owner.is_empty():
@@ -398,7 +414,7 @@ func _module_use(instance: Dictionary, item: Dictionary, owner: String) -> Strin
 	elif item.kind == "skill":
 		action = Combat.SUPPORT_PREFIX + str(instance.id) if item.has("support") else "skill:" + str(item.value)
 	if action.is_empty():
-		return "addon"
+		return "unassigned"
 	if protocols.get(owner,[]).any(func(line): return line.action == action):
 		return "slots"
 	if triggers.get(owner,[]).any(func(rule): return rule.action == action):
@@ -407,9 +423,7 @@ func _module_use(instance: Dictionary, item: Dictionary, owner: String) -> Strin
 
 ## 採用品、ノードと予備品を保持できる最小の予算。
 func budget_minimum() -> Dictionary:
-	var required := _capacity_commitments()
-	required.storage = Capacity.storage_needed(data,reserve_count())
-	return Capacity.minimum_budget(required)
+	return Capacity.minimum_budget(_shared_commitments())
 
 ## 初期値、加入、レベルアップ、探索ログから得た共有容量を返す。
 func total_capacity() -> int:
@@ -434,12 +448,7 @@ func capacity_budget() -> Dictionary:
 func capacity_plan_issue(budget: Dictionary) -> String:
 	if not can_edit("allocation"):
 		return Locale.text("容量配分は接続済みのノードで編集する")
-	var issue := Capacity.budget_issue(total_capacity(),budget,_capacity_commitments())
-	if not issue.is_empty():
-		return issue
-	var storage := Capacity.storage_limit(data,int(budget.storage))
-	return Locale.text("ストレージを縮小できない（予備 %d 個 / 変更後 %d 枠 / 現在の空き %d 枠）") % [
-		reserve_count(),storage,reserve_free()] if reserve_count() > storage else ""
+	return Capacity.budget_issue(total_capacity(),budget,_shared_commitments())
 
 ## ノードで予算を変更する。拒否時は予算と現在の残量を維持する。
 func apply_capacity_plan(budget: Dictionary) -> bool:
@@ -458,7 +467,9 @@ func apply_capacity_plan(budget: Dictionary) -> bool:
 ## 個体採用がカテゴリ予算に収まらない理由を返す。
 func part_budget_issue(key: String) -> String:
 	var item: Dictionary = data.items[key]
-	return Capacity.category_issue(_budgets,_capacity_commitments(),"modules",int(item.cost))
+	var commitments := _capacity_commitments()
+	commitments.storage = Capacity.storage_needed(data,reserve_count()-1)
+	return Capacity.category_issue(_budgets,commitments,"storage",int(item.cost))
 
 ## 配分案を適用した場合のエネルギー残量を返す。現在の残量と予算は変更しない。
 func projected_maintenance(budget: Dictionary) -> int:
@@ -495,7 +506,7 @@ func reserve_count() -> int:
 
 ## 最大ストレージを返す。
 func reserve_limit() -> int:
-	return Capacity.storage_limit(data,int(_budgets.storage))
+	return int(storage_usage().limit)
 
 ## 現在の空き枠を返す。
 func reserve_free() -> int:
@@ -504,6 +515,12 @@ func reserve_free() -> int:
 ## required 個の追加が収まらない場合の理由を返す。収まる場合は空文字。
 func reserve_issue(required: int) -> String:
 	return Locale.text("ストレージが不足（空き %d 枠 / 必要 %d 枠）") % [reserve_free(),required] if required > reserve_free() else ""
+
+func _storage_release_issue(added: int, released: int) -> String:
+	var remaining_modules := Capacity.category_total(_capacity_commitments(),"modules")-released
+	var limit := Capacity.storage_limit(data,maxi(0,int(_budgets.storage)-remaining_modules))
+	var free := limit-reserve_count()
+	return Locale.text("ストレージが不足（空き %d 枠 / 必要 %d 枠）") % [free,added] if added > free else ""
 
 ## id で指定した予備品1個を破棄する。採用品は対象外。
 func discard_reserve(id: int) -> bool:
@@ -847,7 +864,7 @@ func unequip(id: int) -> bool:
 		var item: Dictionary = data.items[instance.key]
 		if not can_edit(item.kind):
 			return _reject(Locale.text("このモジュールは現在取り外せない"))
-		var issue := reserve_issue(1)
+		var issue := _storage_release_issue(1,int(item.cost))
 		if not issue.is_empty():
 			return _reject(issue)
 		var owner: String = instance.owner
@@ -864,6 +881,7 @@ func party_add_issue(character: String) -> String:
 	if active.size() >= int(data.max_party):
 		return Locale.text("クラスタは最大%dユニット") % int(data.max_party)
 	var amounts := Capacity.distribute(data,active + [character],inventory,connection_capacity())
+	amounts.storage = Capacity.storage_needed(data,reserve_count())
 	return Capacity.budget_issue(total_capacity(),_budgets,amounts)
 
 ## 仲間を出撃または待機に切り替える。待機にすると所持モジュールは予備に戻る。
@@ -879,8 +897,12 @@ func set_active(character: String, enabled: bool) -> bool:
 			return _reject(Locale.text("ここでは編成を変更できない"))
 		if active.size() == 1:
 			return _reject(Locale.text("稼働するユニットが最低1体必要"))
-		var required := inventory.filter(func(item): return item.owner == character).size()
-		var issue := reserve_issue(required)
+		var equipment := inventory.filter(func(item): return item.owner == character)
+		var definition: Dictionary = data.characters[character]
+		var freed := int(definition.cost)+int(definition.skill_cost)
+		for instance in equipment:
+			freed += int(data.items[instance.key].cost)
+		var issue := _storage_release_issue(equipment.size(),freed)
 		if not issue.is_empty():
 			return _reject(issue)
 		active.erase(character)
@@ -1173,7 +1195,7 @@ func _recruit_bonus(unit: String) -> int:
 	return int(campaign.extra_recruit_capacity) if campaign.get("new_units",{}).has(unit) else int(data.recruit_capacity_bonus)
 
 func _grow_capacity_budget(bonus: int) -> void:
-	_budgets.modules += bonus
+	_budgets.storage += bonus
 
 ## 最終 AI との交戦に必要な稼働数が足りない理由を返す。足りる場合は空文字。
 func boss_party_issue() -> String:

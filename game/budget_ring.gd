@@ -19,11 +19,11 @@ var _start_offset := 0
 var _last_turn := 0.0
 var _movement := 0.0
 
-## budget は予算案。amounts と energy は容量リングと同じ内訳。editable は操作可否。
-func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary, editable: bool) -> void:
-	super(budget,amounts,total,energy,storage,true,modules)
+## budget は予算案、tree は容量リングと同じ内訳。
+func _init(budget: Dictionary, tree: Dictionary, editable: bool) -> void:
+	super(tree)
 	_budget = budget.duplicate()
-	_total = total
+	_total = int(tree.value)
 	_editable = editable
 	custom_minimum_size = Vector2(324,324)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -32,9 +32,9 @@ func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, s
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 ## 予算案とハンドルの位置を、その場で更新する。
-func refresh(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage := [], modules := {}) -> void:
+func update_budget(budget: Dictionary, tree: Dictionary) -> void:
 	_budget = budget.duplicate()
-	super.refresh(budget,amounts,total,energy,storage,modules)
+	refresh(tree)
 
 ## 境界ハンドルの位置。周上で隣のハンドルに近い場合は半径方向に離す。
 func boundary_point(index: int) -> Vector2:

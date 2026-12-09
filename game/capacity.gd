@@ -3,15 +3,15 @@ extends RefCounted
 
 # 中・外周の時計回りと、凡例・内訳で使う順序。
 const Locale := preload("res://game/localization.gd")
-const CATEGORIES := ["maintenance","modules","storage","facility"]
+const CATEGORIES := ["maintenance","storage","facility"]
 const MODULE_KINDS := ["stat","gear","skill","slots","triggers"]
-const MODULE_USES := ["slots","triggers","addon","unassigned"]
+const MODULE_USES := ["slots","triggers","unassigned"]
 const KINDS := ["maintenance","stat","gear","storage","facility","skill","slots","triggers"]
 const GEAR_SLOTS := 2
 const LABELS := {
 	"maintenance":"エネルギー","modules":"モジュール","stat":"ステータス","gear":"ギア","slots":"プロトコル",
 	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル",
-	"addon":"アドオン","unassigned":"未配分",
+	"unassigned":"未配分","stored":"保管","remaining":"残量","connected":"接続","empty":"空き",
 }
 
 ## 出撃中のユニット、装備とノード接続から、8種類それぞれの総容量負担を返す。
@@ -51,12 +51,13 @@ static func minimum_budget(amounts: Dictionary) -> Dictionary:
 	var budget := {}
 	for category in CATEGORIES:
 		budget[category] = category_total(amounts,category)
+	budget.storage += category_total(amounts,"modules")
 	return budget
 
-## 必須の配分を保ったまま、未割当分をモジュールへ割り当てる。
+## 必須の配分を保ったまま、未割当分をストレージへ割り当てる。
 static func fill_budget(budget: Dictionary, limit: int) -> Dictionary:
 	var filled := budget.duplicate()
-	filled.modules += maxi(0,limit-total(filled))
+	filled.storage += maxi(0,limit-total(filled))
 	return filled
 
 ## 初期配分を返す。古い設定では装備と予備品を収める配分を作る。
@@ -71,7 +72,7 @@ static func initial_budget(data: Dictionary, amounts: Dictionary, reserves: int)
 ## 全額配分と用途別の下限を満たすなら空文字、それ以外は理由を返す。
 static func budget_issue(limit: int, budget: Dictionary, amounts: Dictionary) -> String:
 	if budget.size() != CATEGORIES.size():
-		return Locale.text("4用途の配分を指定する")
+		return Locale.text("3用途の配分を指定する")
 	for key in CATEGORIES:
 		if not _valid_amount(budget.get(key),limit):
 			return Locale.text("%s予算は0〜%dの整数で指定する") % [Locale.text(LABELS[key]),limit]
@@ -95,6 +96,8 @@ static func _split_issue(title: String, assigned: int, limit: int) -> String:
 ## カテゴリ内に追加の投入 extra が収まるなら空文字、それ以外は理由を返す。
 static func category_issue(budget: Dictionary, amounts: Dictionary, category: String, extra := 0) -> String:
 	var needed := category_total(amounts,category) + extra
+	if category == "storage":
+		needed += category_total(amounts,"modules")
 	var available := int(budget[category])
 	return _shortage(Locale.text("%s予算") % Locale.text(LABELS[category]),needed,available) if needed > available else ""
 
@@ -111,6 +114,44 @@ static func storage_limit(data: Dictionary, budget: int) -> int:
 ## 現在の予備品を保持するのに必要な最小のストレージ予算を返す。
 static func storage_needed(data: Dictionary, reserves: int) -> int:
 	return maxi(0,ceili(float(reserves-int(data.base_storage))/int(data.storage_per_capacity)))
+
+## 空き容量を共有し、既存の採用と保管を優先して表示用の境界を決める。
+static func module_share(storage: int, equipped: int, stored: int) -> int:
+	return clampi(floori(storage*0.5),equipped,maxi(equipped,storage-stored))
+
+## 実数ラベルとは別に、用途ごとに親と子の図形面積を容量単位で揃える。
+static func tree(budget: Dictionary, energy: Array, storage: Dictionary, modules: Dictionary, connected: int) -> Dictionary:
+	var energy_budget := int(budget.maintenance)
+	var energy_used := energy_budget * clampf(float(energy[0])/int(energy[1]),0.0,1.0) if int(energy[1]) > 0 else 0.0
+	var storage_budget := int(budget.storage)
+	var module_budget := int(storage.modules)
+	var stock := int(storage.stock)
+	var facility_budget := int(budget.facility)
+	var module_branches := []
+	for kind in MODULE_USES:
+		var amount := int(modules.get(kind,0))
+		module_branches.append(_branch(kind,amount,amount))
+	module_branches.append(_branch("module_free",module_budget-total(modules)))
+	return _branch("total",total(budget),total(budget),[
+		_branch("maintenance",energy_budget,energy_budget,[
+			_branch("remaining",energy_used,int(energy[0]),[],"%d / %d" % energy),
+			_branch("maintenance_free",energy_budget-energy_used),
+		]),
+		_branch("storage",storage_budget,storage_budget,[
+			_branch("modules",module_budget,total(modules),module_branches,"%d / %d" % [total(modules),module_budget]),
+			_branch("stored",stock,int(storage.count),[],"%d / %d" % [storage.count,storage.limit]),
+			_branch("storage_free",storage_budget-module_budget-stock),
+		]),
+		_branch("facility",facility_budget,facility_budget,[
+			_branch("connected",connected,connected,[],"%d / %d" % [connected,facility_budget]),
+			_branch("facility_free",facility_budget-connected),
+		]),
+	])
+
+static func _branch(id: String, units: float, value := -1, children := [], reading := "") -> Dictionary:
+	var kind := "empty" if id.ends_with("_free") else id
+	return {"id":id,"kind":kind,"units":units,"value":value,"children":children,
+		"title":Locale.text(LABELS.get(kind,"リソース総量")),"reading":reading}
 
 ## 総容量の先頭から中周の境界までの整数容量。
 static func boundary_offset(budget: Dictionary, index: int) -> int:

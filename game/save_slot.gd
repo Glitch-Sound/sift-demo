@@ -8,7 +8,7 @@ const Targets := preload("res://game/protocol_targets.gd")
 
 const PATH := "user://sift-save-v1.dat"
 const _FORMAT := "SIFT"
-const _VERSION := 3
+const _VERSION := 4
 const _MAX_BYTES := 1024 * 1024 * 4
 const _COACH_KEYS := ["map","compute","capacity","resources","nodes","loadout","tactical","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
@@ -217,10 +217,10 @@ static func _filter_flags(value: Variant, valid: Callable) -> Dictionary:
 				kept[key] = true
 	return kept
 
-# 容量が変わっても所持品は消さない。必要なら採用を解除し、ストレージ超過中は追加取得だけを止める。
+# 調整値の変更時も所持品は保持する。現在の総量で保護できない場合は読込を拒否する。
 static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 	var total := game.total_capacity()
-	var commitments := game._capacity_commitments()
+	var commitments := game._shared_commitments()
 	if Capacity.budget_issue(total,game._budgets,commitments).is_empty():
 		return OK
 	var minimum: Dictionary
@@ -228,7 +228,7 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		for i in range(game.inventory.size()-1,-1,-1):
 			if not game.inventory[i].owner.is_empty():
 				game.inventory[i].owner = ""
-				if Capacity.total(game._capacity_commitments()) <= total:
+				if Capacity.total(game._shared_commitments()) <= total:
 					break
 	if Capacity.total(game._capacity_commitments()) > total:
 		game.active = ["sift"]
@@ -239,12 +239,12 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		game.position = start
 		game.underway = false
 		game._reveal()
-	commitments = game._capacity_commitments()
+	commitments = game._shared_commitments()
 	if Capacity.total(commitments) > total:
 		return ERR_FILE_UNRECOGNIZED
 	minimum = Capacity.minimum_budget(commitments)
 	var free := total - Capacity.total(commitments)
-	for category in ["storage","maintenance","facility","modules"]:
+	for category in ["storage","maintenance","facility"]:
 		var old: Variant = game._budgets.get(category,game.data.get("initial_budgets",{}).get(category,0))
 		var requested := int(old) if _range(old,0,2147483647) else 0
 		if category == "storage":
@@ -252,7 +252,7 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		var extra := mini(free,maxi(0,requested-int(minimum[category])))
 		minimum[category] += extra
 		free -= extra
-	minimum.modules += free
+	minimum.storage += free
 	game._budgets = minimum
 	for unit in game.recruited:
 		game._normalize(unit)

@@ -1277,11 +1277,10 @@ func _check_freight_passage(original: Dictionary) -> void:
 	_expect(game.freight_passage_cost() == planned,"片道の目安に帯内と帯外の移動費のみを合計する")
 	var baseline := game.capacity_budget()
 	baseline.maintenance = planned-int(config.base_maintenance)-20
-	baseline.storage = 55
 	baseline.facility = game.connection_capacity()+game.facility_cost(destination)
-	baseline.modules = game.total_capacity()-int(baseline.maintenance)-int(baseline.storage)-int(baseline.facility)
+	baseline.storage = game.total_capacity()-int(baseline.maintenance)-int(baseline.facility)
 	_expect(game.apply_capacity_plan(baseline),"中盤の通常配分を適用する")
-	for donor in ["","storage","modules"]:
+	for donor in ["","storage"]:
 		var budget := baseline.duplicate()
 		if donor != "":
 			var extra := planned + 12 - game.maintenance_limit(baseline)
@@ -1361,7 +1360,7 @@ func _check_read_log(config: Dictionary) -> void:
 	var energy := game.maintenance
 	var walk_cost := game.move_cost()
 	_expect(game.move(at-source) and game.total_capacity() == initial+gain
-		and int(game.capacity_budget().modules) == int(budget.modules)+gain
+		and int(game.capacity_budget().storage) == int(budget.storage)+gain
 		and game.maintenance == energy-walk_cost and game.story_notice.get("detail") == logs[key].body
 		and game.story_notice.get("capacity_bonus") == gain,"ログを踏むだけで本文と容量を取得し、通常の移動費だけを使う")
 	_expect(not game.move(source-at),"ログ表示中は続けて移動できない")
@@ -1369,9 +1368,9 @@ func _check_read_log(config: Dictionary) -> void:
 		"帰還後も獲得分は残る")
 	var expanded := game.capacity_budget()
 	expanded.facility += gain
-	expanded.modules -= gain
+	expanded.storage -= gain
 	_expect(game.apply_capacity_plan(expanded) and game.capacity_budget().facility == int(budget.facility)+gain,
-		"探索ログでモジュールに増えた分を、帰還先でネットワークへ振り替えられる")
+		"探索ログでストレージに増えた分を、帰還先でネットワークへ振り替えられる")
 	game.position = source
 	_expect(game.move(at-source) and game.story_notice.is_empty() and game.total_capacity() == initial+gain,
 		"再訪しても表示や容量加算は起きない")

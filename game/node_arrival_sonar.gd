@@ -1,6 +1,8 @@
 extends Control
 ## 初回到達の波を描く。地図の情報や操作には触れない。
 
+signal finished
+
 const SHADER := preload("res://game/node_arrival_sonar.gdshader")
 const INK := Color("#a0dcda")
 const SECONDS := 1.86
@@ -18,7 +20,7 @@ func _init(geometry: Callable, explored: Array[Vector2i], gap_ratio: float) -> v
 	_explored = explored
 	_gap_ratio = gap_ratio
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# 加入通知で地図の操作を止めている間も背後で演出を完了する。
+	# 到達通知を待つ間も、地図を描画して経過時間を保つ。
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 func _ready() -> void:
@@ -32,6 +34,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	if _elapsed >= SECONDS:
+		set_process(false)
+		finished.emit()
 		queue_free()
 	else:
 		queue_redraw()

@@ -116,14 +116,14 @@ func _compute_round_trip(config: Dictionary) -> void:
 # REQ-062-S02, REQ-027-S02
 func _check_resource_round_trip(config: Dictionary) -> void:
 	var before_update := config.duplicate(true)
-	before_update.initial_budgets = {"maintenance":35,"modules":40,"storage":15,"facility":10}
+	before_update.initial_budgets = {"maintenance":35,"storage":55,"facility":10}
 	before_update.facilities["1,1"].connection_cost = 1
 	var game := Session.new(before_update,88)
 	game.maintenance -= 1
 	var remaining := game.maintenance
 	var plan := game.capacity_budget()
 	plan.maintenance += 1
-	plan.modules -= 1
+	plan.storage -= 1
 	var item := game.grant("actions")
 	_expect(game.apply_capacity_plan(plan) and game.equip(item,"sift") and game.maintenance == remaining,
 		"新しい予算と採用状態を作る")
@@ -143,7 +143,7 @@ func _check_resize_refill_round_trip(config: Dictionary) -> void:
 	var original := game.capacity_budget()
 	var smaller := original.duplicate()
 	smaller.maintenance -= 4
-	smaller.modules += 4
+	smaller.storage += 4
 	game.maintenance -= 2
 	_expect(game.apply_capacity_plan(smaller) and game.maintenance == game.maintenance_limit()
 		and Save.write(game,path) == OK,"消費した後で縮小し、表示上満タンの状態を保存する")
@@ -161,9 +161,8 @@ func _check_old_version_rejected(config: Dictionary) -> void:
 	var file := FileAccess.open(path,FileAccess.READ)
 	var payload: Dictionary = file.get_var(false).payload
 	file.close()
-	payload.version = 2
-	payload.optional._budgets = {"hardware":120,"software":80,"maintenance":35,"components":30,
-		"storage":35,"facility":20,"skill":55,"tactical":25}
+	payload.version = 3
+	payload.optional._budgets = {"maintenance":30,"modules":30,"storage":30,"facility":10}
 	_write_envelope({"payload":payload,"checksum":Save._digest(payload)})
 	var bytes := FileAccess.get_file_as_bytes(path)
 	_expect(Save.read(config,path).error == ERR_FILE_UNRECOGNIZED and FileAccess.get_file_as_bytes(path) == bytes,

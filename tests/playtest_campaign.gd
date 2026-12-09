@@ -136,13 +136,13 @@ class Route extends Expedition:
 			return true
 		if game.underway and not _return():
 			return false
-		return _allocate_expedition(0,need,0)
+		return _allocate_expedition(0,need)
 
 	func _fit_energy(target: int, minimum_target := 0, network_floor := 0) -> bool:
 		var budget := game.capacity_budget()
 		var minimum := game.budget_minimum()
 		var shortfall := ceili(float(target-game.maintenance_limit())/int(game.data.maintenance_per_capacity))
-		for donor in ["modules","storage","facility"]:
+		for donor in ["storage","facility"]:
 			var floor := int(minimum[donor])
 			if donor == "storage":
 				floor += 2
@@ -180,9 +180,7 @@ class Route extends Expedition:
 		var needed := maxi(int(game.budget_minimum().maintenance),_travel_cost(_site_position(1))+22-int(game.data.base_maintenance))
 		var spare := maxi(0,int(budget.maintenance)-needed)
 		budget.maintenance -= spare
-		var other := mini(spare,maxi(0,3-game.reserve_free()))
-		budget.storage += other
-		budget.modules += spare-other
+		budget.storage += spare
 		if spare > 0:
 			if not game.apply_capacity_plan(budget) or not _navigate(_adjacent_floor()) or not _return():
 				return _fail("認証戦の準備配分")

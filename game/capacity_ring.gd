@@ -1,33 +1,32 @@
 extends Control
-## 予算、エネルギー残量、その他の用途の使用状況を3層で描く。
+## 総量、用途、使用の内訳とモジュールの内訳を描く。
 
 const Locale := preload("res://game/localization.gd")
 const Capacity := preload("res://game/capacity.gd")
-enum Layer { INNER, MIDDLE, OUTER }
+enum Layer { INNER, MIDDLE, OUTER, MODULES }
 
-const RADIUS_RATIOS := [0.742,0.811,0.88]
+const RADIUS_RATIOS := [0.673,0.742,0.811,0.88]
 const STROKE_RATIO := 0.046
 const SECTOR_GAP := 3.0
-const CENTER_TEXT_WIDTH := 114.0
+const CENTER_TEXT_WIDTH := 106.0
 const PALETTES := [
 	{"total":Color("#4c5055")},
-	{"maintenance":Color("#a4b87c"),"modules":Color("#a795ca"),"storage":Color("#74ad98"),"facility":Color("#b9a56a")},
-	{"maintenance":Color("#d9ef9e"),"modules":Color("#a795ca"),"storage":Color("#78deb4"),"facility":Color("#e9cd79"),
-		"slots":Color("#ffc782"),"triggers":Color("#c0b6f4"),"addon":Color("#8bd4e7"),"unassigned":Color("#e8aedd")},
+	{"maintenance":Color("#a4b87c"),"storage":Color("#74ad98"),"facility":Color("#b9a56a")},
+	{"remaining":Color("#d9ef9e"),"modules":Color("#a795ca"),"stored":Color("#78deb4"),"connected":Color("#e9cd79")},
+	{"slots":Color("#ffc782"),"triggers":Color("#c0b6f4"),"unassigned":Color("#e8aedd")},
 ]
 
 var _layers: Array = []
 var _show_hover_hints: bool
 var _reading: Label
 
-## 予算、残量、使用量とモジュールの内訳を3層で表示する。
-func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage := [], show_hover_hints := true, modules := {}) -> void:
+func _init(tree: Dictionary, show_hover_hints := true) -> void:
 	_show_hover_hints = show_hover_hints
 	custom_minimum_size = Vector2(230,226)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	if _show_hover_hints:
-		tooltip_text = Locale.text("内周: 総容量　中周: 用途別の配分\n外周: 残量と使用状況")
-	_layers = _build_layers(budget,amounts,total,energy,storage,modules)
+		tooltip_text = Locale.text("内周: 総容量　中周: 用途別の配分\n外周: 使用状況とモジュールの内訳")
+	_layers = _build_layers(tree)
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
@@ -37,50 +36,28 @@ func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, s
 	lines.add_theme_constant_override("separation",2)
 	center.add_child(lines)
 	_add_center_label(lines,"CapacityTitle",Locale.text("リソース総量"),15,Color("#e9f2f0"))
-	_reading = _add_center_label(lines,"CapacityReading",str(total),31,Color("#e9f2f0"))
+	_reading = _add_center_label(lines,"CapacityReading",str(tree.value),31,Color("#e9f2f0"))
 	resized.connect(queue_redraw)
 
-func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary) -> Array:
-	var layers := [[],[],[]]
-	if total <= 0:
-		return layers
-	_add_sector(layers[0],"total",0,total,total,Locale.text("総容量"))
-	var start := 0
-	for category in Capacity.CATEGORIES:
-		var finish := start + int(budget[category])
-		var title := Locale.text(Capacity.LABELS[category])
-		_add_sector(layers[1],category,start,finish,total,Locale.text("%s 予算 %d") % [title,budget[category]])
-		match category:
-			"maintenance":
-				_add_usage_sectors(layers[2],category,start,finish,total,energy)
-			"storage":
-				_add_usage_sectors(layers[2],category,start,finish,total,storage)
-			"facility":
-				_add_usage_sectors(layers[2],category,start,finish,total,[amounts.facility,budget.facility])
-			"modules":
-				var next := start
-				for kind in Capacity.MODULE_USES:
-					var used := int(modules.get(kind,0))
-					var end := mini(finish,next+used)
-					_add_sector(layers[2],kind,next,end,total,Locale.text("%s %d / 予算 %d") % [
-						Locale.text(Capacity.LABELS[kind]),used,budget.modules])
-					next = end
-				_add_sector(layers[2],"empty",next,finish,total,"")
-		start = finish
+func _build_layers(tree: Dictionary) -> Array:
+	var layers := [[],[],[],[]]
+	if float(tree.units) > 0.0:
+		_add_branch(layers,tree,0,0.0,float(tree.units))
 	return layers
 
-func _add_usage_sectors(layer: Array, kind: String, start: int, end: int, total: int, reading: Array) -> void:
-	var current: int = reading[0] if not reading.is_empty() else 0
-	var maximum: int = reading[1] if not reading.is_empty() else 0
-	var portion := clampf(float(current) / maximum,0.0,1.0) if maximum > 0 else 0.0
-	var filled := start + (end - start) * portion
-	var hint := "%s %d / %d" % [Locale.text(Capacity.LABELS[kind]),current,maximum]
-	_add_sector(layer,kind,start,filled,total,hint)
-	_add_sector(layer,"empty",filled,end,total,hint)
-
-func _add_sector(layer: Array, kind: String, start: float, end: float, total: int, hint: String) -> void:
-	if start < end:
-		layer.append({"kind":kind,"start":start/total,"end":end/total,"hint":hint})
+func _add_branch(layers: Array, branch: Dictionary, depth: int, start: float, total: float) -> void:
+	var finish := start+float(branch.units)
+	if finish <= start:
+		return
+	var reading: String = branch.reading
+	if reading.is_empty() and int(branch.value) >= 0:
+		reading = str(branch.value)
+	var hint: String = branch.title if reading.is_empty() else "%s %s" % [branch.title,reading]
+	layers[depth].append({"kind":branch.kind,"id":branch.id,"start":start/total,"end":finish/total,"hint":hint})
+	var next := start
+	for child in branch.children:
+		_add_branch(layers,child,depth+1,next,total)
+		next += float(child.units)
 
 func _add_center_label(parent: Control, key: String, text: String, preferred: int, color: Color) -> Label:
 	var label := Label.new()
@@ -100,9 +77,9 @@ func _fit_center_label(label: Label, text: String, preferred: int) -> void:
 	label.add_theme_font_size_override("font_size",fitted)
 
 ## 枠を作り直さず編集中の予算、投入、最大量を描画へ反映する。
-func refresh(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage := [], modules := {}) -> void:
-	_layers = _build_layers(budget,amounts,total,energy,storage,modules)
-	_fit_center_label(_reading,str(total),31)
+func refresh(tree: Dictionary) -> void:
+	_layers = _build_layers(tree)
+	_fit_center_label(_reading,str(tree.value),31)
 	queue_redraw()
 
 ## 各層の扇を、1周を1とする区間で返す。

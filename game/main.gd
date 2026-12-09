@@ -159,14 +159,13 @@ const Modules := preload("res://game/combat_modules.gd")
 const KIND := Capacity.LABELS
 const BUDGET_GUIDE := {
 	"maintenance":"移動と回復に使う",
-	"modules":"装備、スキル、設定枠を収める",
-	"storage":"予備品を保管する枠",
+	"storage":"モジュールと予備品で共有する",
 	"facility":"ノードを接続する容量",
 }
 const BUDGET_DESCRIPTIONS := {
 	"maintenance":"移動と回復に使う",
 	"modules":"装備や戦闘設定に使う",
-	"storage":"予備品を保管する",
+	"storage":"モジュールと予備品で共有する",
 	"facility":"ノードの接続に使う",
 }
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
@@ -218,6 +217,8 @@ var _bold_font_cache: FontVariation
 var game: Session
 var _screen: Control
 var _map_area: Control
+var _node_arrival: NodeArrivalSonar
+var _node_arrival_holds_notice := false
 var _map_grid: GridContainer
 var _map_compact: TextureRect
 var _map_cursor: Control
@@ -373,7 +374,7 @@ func _input(event: InputEvent) -> void:
 			_active_touches[event.index] = true
 		else:
 			_active_touches.erase(event.index)
-	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
+	if _node_arrival_holds_notice or is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
 	if _handle_dialog_backdrop(event) or _handle_battle_result_tap(event) or _handle_protocol_picker(event) or _handle_list_touch(event):
@@ -451,6 +452,7 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func _start(restored: Session = null) -> void:
+	_clear_node_arrival()
 	_clear_battle_entry()
 	_entry_open = false
 	_settings_open = false
@@ -544,6 +546,8 @@ func _clear_battle_entry() -> void:
 	_battle_entry_cover = null
 
 func _tile(point: Vector2i) -> void:
+	if _node_arrival_holds_notice:
+		return
 	if game.map_visible(point) and game.tile_at(point) in ["X","D"] and not game.opened.has(point):
 		_act(game.clear_tile.bind(point))
 	elif point == game.position:
@@ -556,11 +560,13 @@ func _tile(point: Vector2i) -> void:
 		var arrived := game.move(point - game.position) and game.position == point
 		if arrived and _can_confirm_encounter():
 			_encounter_confirm_open = true
+		if arrived:
+			_clear_node_arrival()
+			if fresh_node and game.owned_facilities.has(point):
+				_begin_node_arrival(point)
 		_render_after_field_action(was_in_battle)
-		if arrived and fresh_node and game.owned_facilities.has(point):
-			_show_node_arrival(point)
 
-func _show_node_arrival(point: Vector2i) -> void:
+func _begin_node_arrival(point: Vector2i) -> void:
 	if not is_instance_valid(_map_area):
 		return
 	var explored: Array[Vector2i] = []
@@ -570,15 +576,28 @@ func _show_node_arrival(point: Vector2i) -> void:
 			var offset := Vector2i(x,y)
 			if bounds.has_point(point+offset) and game.map_visible(point+offset):
 				explored.append(offset)
-	var grid := _map_grid
 	var geometry := func() -> Vector3:
-		var edge := _map_edge*grid.scale.x
-		var center := _map_local(Vector2(point),float(_map_edge+TILE_GAP)*grid.scale.x)
+		var edge := _map_edge*_map_grid.scale.x
+		var center := _map_local(Vector2(point),float(_map_edge+TILE_GAP)*_map_grid.scale.x)
 		return Vector3(center.x,center.y,edge)
-	var sonar := NodeArrivalSonar.new(geometry,explored,float(TILE_GAP)/_map_edge)
-	sonar.name = "NodeArrivalSonar"
-	_map_area.add_child(sonar)
-	sonar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_node_arrival = NodeArrivalSonar.new(geometry,explored,float(TILE_GAP)/_map_edge)
+	_node_arrival.name = "NodeArrivalSonar"
+	_node_arrival.finished.connect(_finish_node_arrival,CONNECT_ONE_SHOT)
+	_node_arrival_holds_notice = not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()
+
+func _finish_node_arrival() -> void:
+	var show_notice := _node_arrival_holds_notice
+	_clear_node_arrival()
+	if show_notice:
+		_render()
+
+func _clear_node_arrival() -> void:
+	if is_instance_valid(_node_arrival):
+		if _node_arrival.get_parent() != null:
+			_node_arrival.get_parent().remove_child(_node_arrival)
+		_node_arrival.queue_free()
+	_node_arrival = null
+	_node_arrival_holds_notice = false
 
 
 func _can_open_editor() -> bool:
@@ -727,6 +746,8 @@ func _render_screen() -> void:
 		_metrics.observe(game.campaign_stage,game.completed and not game.ending.is_empty(),_metrics_enabled,game._metrics_assisted)
 	_close_protocol_picker(false)
 	_save_battle_log_position()
+	if is_instance_valid(_node_arrival) and _node_arrival.get_parent() != null:
+		_node_arrival.get_parent().remove_child(_node_arrival)
 	_map_area = null
 	_map_grid = null
 	_map_compact = null
@@ -762,7 +783,7 @@ func _render_screen() -> void:
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
-			or _compute_intake_pending() or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _settings_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
+			or _node_arrival_holds_notice or _compute_intake_pending() or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _settings_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
 		page.process_mode = Node.PROCESS_MODE_DISABLED
 	var layout := _column(page, 13)
 	if game == null:
@@ -774,6 +795,11 @@ func _render_screen() -> void:
 	_field_header(layout)
 	_field(layout)
 	_exploration_actions(layout)
+	if is_instance_valid(_node_arrival):
+		_map_area.add_child(_node_arrival)
+		_node_arrival.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if _node_arrival_holds_notice:
+		return
 	if _organize:
 		_storage()
 	elif game.combat != null:
@@ -998,7 +1024,7 @@ func _show_coach() -> void:
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
 		key = "resources"
-		message = DemoLocale.text("総容量を4用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はモジュールに入る")
+		message = DemoLocale.text("総容量を3用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はストレージに入る")
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif _facilities_open:
@@ -1736,8 +1762,7 @@ func _resource_readings(parent: Control) -> void:
 	var amounts := game.capacity_breakdown()
 	var budget := game.capacity_budget()
 	var energy := [game.maintenance,game.maintenance_limit()]
-	var storage := [game.reserve_count(),game.reserve_limit()]
-	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage,false,game.module_usage())
+	var ring := CapacityRing.new(game.resource_tree(),false)
 	ring.name = "CapacityGauge"
 	_capacity_gauge = ring
 	parent.add_child(ring)
@@ -1816,22 +1841,22 @@ func _reserve_reading_width(label: Label, longest: String) -> void:
 func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, energy: Array, modules: Dictionary) -> void:
 	var legend := _column(parent,4)
 	legend.name = "CapacityLegend"
-	for category in Capacity.CATEGORIES:
-		match category:
-			"maintenance":
-				_capacity_usage_key(legend,category,int(energy[0]),int(energy[1]))
-			"modules":
-				_capacity_usage_key(legend,category,Capacity.total(modules),int(budget.modules))
-				var entries := _capacity_legend_items(legend)
-				for kind in Capacity.MODULE_USES:
-					_capacity_usage_key(entries,kind,int(modules[kind]),int(budget.modules))
-			"storage":
-				_capacity_usage_key(legend,category,game.reserve_count(),game.reserve_limit())
-			"facility":
-				_capacity_usage_key(legend,category,int(amounts.facility),int(budget.facility))
+	var storage := game.storage_usage()
+	var used := Capacity.total(modules)
+	_capacity_usage_key(legend,"maintenance",int(energy[0]),int(energy[1]))
+	_capacity_usage_key(legend,"storage",used+int(storage.stock),int(budget.storage))
+	var entries := _capacity_legend_items(legend)
+	_capacity_usage_key(entries,"modules",used,int(storage.modules))
+	var module_entries := _capacity_legend_items(entries)
+	for kind in Capacity.MODULE_USES:
+		_capacity_usage_key(module_entries,kind,int(modules[kind]),int(storage.modules))
+	_capacity_usage_key(entries,"stored",int(storage.count),int(storage.limit))
+	_capacity_usage_key(legend,"facility",int(amounts.facility),int(budget.facility))
 
 func _capacity_usage_key(parent: Control, key: String, amount := 0, limit := 0) -> Label:
-	var layer := CapacityRing.Layer.MIDDLE if key == "modules" else CapacityRing.Layer.OUTER
+	var layer := CapacityRing.Layer.MODULES if key in Capacity.MODULE_USES else CapacityRing.Layer.MIDDLE
+	if key in ["modules","stored"]:
+		layer = CapacityRing.Layer.OUTER
 	var entry := _capacity_key(parent,key,layer)
 	var value := _label(entry,"",15,MUTED)
 	value.name = "CapacityRate_" + key
@@ -1846,9 +1871,9 @@ func _update_capacity_usage(value: Label, key: String, amount: int, limit: int) 
 	match key:
 		"maintenance":
 			entry.tooltip_text = DemoLocale.text("外周の色はエネルギーの残量")
-		"storage":
+		"stored":
 			reading = DemoLocale.text("%d / %d 枠") % [amount,limit]
-			entry.tooltip_text = DemoLocale.text("ストレージ ") + reading
+			entry.tooltip_text = DemoLocale.text("保管") + " " + reading
 		_:
 			entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
 	value.text = reading
@@ -1968,7 +1993,7 @@ func _map_legend(parent: Control) -> void:
 	lower.append(spacer)
 	var network := _row(locations,MAP_LEGEND_BASE_GAP)
 	network.name = "Legend_network"
-	var heading := _label(network,DemoLocale.text("ノード"),16,MUTED)
+	var heading := _label(network,DemoLocale.text("ノード："),16,MUTED)
 	heading.name = "NodeLegendHeading"
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -3028,7 +3053,7 @@ func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
 	reading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var module_row := _row(reading,7)
 	var used := Capacity.total(game.module_usage())
-	var limit := int(game.capacity_budget().modules)
+	var limit := int(game.storage_usage().modules)
 	var colors: Dictionary = CapacityRing.PALETTES[CapacityRing.Layer.OUTER]
 	_loadout_usage_label(module_row,DemoLocale.text(KIND.modules),"LoadoutUsageLabel_modules",MUTED)
 	var meter := _meter(module_row,used,maxi(1,limit),colors.modules,7)
@@ -3041,14 +3066,14 @@ func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
 	var storage_row := _row(reading,7)
 	var reserve_used := game.reserve_count()
 	var reserve_limit := game.reserve_limit()
-	_loadout_usage_label(storage_row,DemoLocale.text(Capacity.LABELS.storage),"LoadoutUsageLabel_storage",MUTED)
-	var storage := _meter(storage_row,reserve_used,maxi(1,reserve_limit),colors.storage,7)
+	_loadout_usage_label(storage_row,DemoLocale.text(Capacity.LABELS.stored),"LoadoutUsageLabel_storage",MUTED)
+	var storage := _meter(storage_row,reserve_used,maxi(1,reserve_limit),colors.stored,7)
 	storage.name = "LoadoutUsage_storage"
 	storage.custom_minimum_size.x = 80
 	storage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	storage.mouse_filter = Control.MOUSE_FILTER_PASS
 	_loadout_usage_label(storage_row,"%d / %d" % [reserve_used,reserve_limit],"LoadoutUsageNumbers_storage",TEXT)
-	_set_loadout_usage_hint(storage,"storage",reserve_used,reserve_limit)
+	_set_loadout_usage_hint(storage,"stored",reserve_used,reserve_limit)
 
 func _loadout_usage_label(parent: Control, title: String, identifier: String, color: Color) -> void:
 	var caption := _label(parent,title,13,color)
@@ -3414,7 +3439,7 @@ func _resource_panel() -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
 	var flow := ResourceAllocationFlow.new()
-	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),game.total_capacity(),_draft_energy(),_draft_storage(),game.module_usage(),editable)
+	var ring := BudgetRing.new(_draft_budget,game.resource_tree(_draft_budget),editable)
 	ring.name = "BudgetRing"
 	chart.add_child(ring)
 	var reflow := func():
@@ -3426,7 +3451,7 @@ func _resource_panel() -> void:
 		ring.custom_minimum_size = Vector2(0,300) if narrow else Vector2(324,324)
 	panel.resized.connect(reflow)
 	reflow.call()
-	var guide := _wrap(chart,DemoLocale.text("内周 総容量  ·  中周 配分  ·  外周 状態"),14,MUTED)
+	var guide := _wrap(chart,DemoLocale.text("内周 総容量  ·  中周 配分  ·  外周 内訳"),14,MUTED)
 	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fit_orientation_control(guide,0,0,14,27)
 	if editable:
@@ -3476,7 +3501,8 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	detail.add_child(flow_frame)
 	flow_frame.add_child(flow)
 	flow_frame.resized.connect(func():
-		var side := roundi(flow_frame.size.x*(1.0-ResourceAllocationFlow.DISPLAY_SCALE)*0.5)
+		var scale := 0.96 if _screen.size.x < _screen.size.y else ResourceAllocationFlow.DISPLAY_SCALE
+		var side := roundi(flow_frame.size.x*(1.0-scale)*0.5)
 		flow_frame.add_theme_constant_override("margin_left",side)
 		flow_frame.add_theme_constant_override("margin_right",side))
 	var usage_inset := MarginContainer.new()
@@ -3486,15 +3512,15 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	dashboard.add_theme_constant_override("separation",23)
 	usage_inset.add_child(dashboard)
 	var uses := _column(dashboard,22)
-	var module_column := _column(dashboard,0)
+	var module_column := _column(dashboard,14)
 	var charts := {}
 	var basic_rows: Array[HBoxContainer] = []
 	var columns_labels: Array[VBoxContainer] = []
 	var module_labels: VBoxContainer
 	var summaries: Array[VBoxContainer] = []
-	for key: String in Capacity.CATEGORIES:
+	for key: String in ["maintenance","facility","storage","modules"]:
 		var is_module := key == "modules"
-		var row := _row(module_column if is_module else uses,16)
+		var row := _row(module_column if key in ["storage","modules"] else uses,16)
 		var graph := ResourceUsageRing.new()
 		graph.name = "BudgetUsageChart_"+key
 		graph.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -3510,7 +3536,7 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		labels.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		var summary := _column(labels,4)
 		summary.alignment = BoxContainer.ALIGNMENT_CENTER
-		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][key]
+		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.OUTER if is_module else CapacityRing.Layer.MIDDLE][key]
 		var heading := _label(summary,DemoLocale.text(KIND[key]),19,color)
 		heading.name = "BudgetLabel_"+key
 		_fit_orientation_control(heading,0,0,19,34)
@@ -3518,6 +3544,10 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var description := _wrap(summary,DemoLocale.text(BUDGET_DESCRIPTIONS[key]),15,ACCENT)
 		description.name = "BudgetDescription_"+key
 		_fit_orientation_control(description,0,0,15,29)
+		if key == "storage":
+			var stored := _label(summary,"",14,MUTED)
+			_fit_orientation_control(stored,0,0,14,27)
+			module_values.stored = stored
 		if is_module:
 			var legend_inset := MarginContainer.new()
 			legend_inset.add_theme_constant_override("margin_top",12)
@@ -3582,7 +3612,7 @@ func _budget_module_legend(parent: Control, values: Dictionary) -> void:
 	legend.custom_minimum_size.x = 154
 	legend.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	for key in Capacity.MODULE_USES:
-		var entry := _capacity_key(legend,key,CapacityRing.Layer.OUTER,13)
+		var entry := _capacity_key(legend,key,CapacityRing.Layer.MODULES,13)
 		var title := entry.get_child(-1) as Label
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fit_orientation_control(title,0,0,13,26)
@@ -3604,23 +3634,20 @@ func _drag_boundary(index: int, target: int, preview: Callable) -> void:
 	Capacity.move_boundary(_draft_budget,game.budget_minimum(),index,target)
 	preview.call()
 
-func _draft_storage() -> Array:
-	return [game.reserve_count(),Capacity.storage_limit(game.data,int(_draft_budget.storage))]
-
 func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dictionary, module_values: Dictionary, message: Label, apply: Button) -> void:
-	var amounts := game.capacity_breakdown(_draft_budget)
 	var energy := _draft_energy()
-	var storage := _draft_storage()
+	var storage := game.storage_usage(_draft_budget)
 	var modules := game.module_usage()
-	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
-	flow.set_allocation(_draft_budget,game.total_capacity(),energy,storage,modules,int(amounts.facility))
-	charts.maintenance.set_usage({"maintenance":energy[0]},int(energy[1]))
-	var module_budget := int(_draft_budget.modules)
-	charts.modules.set_usage(modules,module_budget)
+	var tree := game.resource_tree(_draft_budget)
+	ring.update_budget(_draft_budget,tree)
+	flow.set_allocation(tree)
+	charts.maintenance.set_usage({"remaining":energy[0]},int(energy[1]))
+	charts.modules.set_usage(modules,int(storage.modules))
 	for kind in Capacity.MODULE_USES:
 		module_values[kind].text = str(modules[kind])
-	charts.storage.set_usage({"storage":storage[0]},int(storage[1]))
-	charts.facility.set_usage({"facility":amounts.facility},int(_draft_budget.facility))
+	module_values.stored.text = DemoLocale.text("保管 %d / %d 枠") % [storage.count,storage.limit]
+	charts.storage.set_usage({"modules":Capacity.total(modules),"stored":storage.stock},int(_draft_budget.storage))
+	charts.facility.set_usage({"connected":game.connection_capacity()},int(_draft_budget.facility))
 	var issue := game.capacity_plan_issue(_draft_budget)
 	var dirty := _draft_budget != game.capacity_budget()
 	message.text = DemoLocale.display(issue)

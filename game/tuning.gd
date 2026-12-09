@@ -105,32 +105,29 @@ static func _upgrade_tactics(config: Dictionary) -> void:
 				if item.get("name") == "並列コア":
 					item.name = "トリガーメモリ"
 
+# デモの保存形式とは別に、旧版の調整JSONの予算キーを受け入れる。
 static func _upgrade_budget(config: Dictionary) -> void:
 	var budget: Variant = config.get("initial_budgets")
-	if not budget is Dictionary or budget.has("modules") or not _integer(config.get("capacity"),1):
+	if not budget is Dictionary or not _integer(config.get("capacity"),1):
 		return
-	var migrated := _legacy_config_budget(budget)
-	if not migrated.is_empty():
-		config.initial_budgets = Capacity.fill_budget(migrated,int(config.capacity))
-
-# デモの保存形式とは別に、旧版の調整JSONの予算キーを受け入れる。
-static func _legacy_config_budget(budget: Dictionary) -> Dictionary:
-	if budget.has("modules") or not budget.has("hardware"):
-		return budget.duplicate()
-	var tactical: Variant = budget.get("tactical",budget.get("protocol_actions"))
-	if tactical == null:
-		if not _integer(budget.get("slots"),0) or not _integer(budget.get("actions"),0):
-			return {}
-		tactical = int(budget.slots)+int(budget.actions)
-	var values := [budget.get("components"),budget.get("skill"),tactical,budget.get("addon",0)]
-	if not values.all(func(value): return _integer(value,0)):
-		return {}
-	var merged := {"modules":int(values[0])+int(values[1])+int(values[2])+int(values[3])}
-	for key in ["maintenance","storage","facility"]:
+	var modules: Variant = budget.get("modules")
+	if budget.has("hardware"):
+		var tactical: Variant = budget.get("tactical",budget.get("protocol_actions"))
+		if tactical == null and _integer(budget.get("slots"),0) and _integer(budget.get("actions"),0):
+			tactical = int(budget.slots)+int(budget.actions)
+		var values := [budget.get("components"),budget.get("skill"),tactical,budget.get("addon",0)]
+		if not values.all(func(value): return _integer(value,0)):
+			return
+		modules = int(values[0])+int(values[1])+int(values[2])+int(values[3])
+	if not _integer(modules,0):
+		return
+	var merged := {}
+	for key in Capacity.CATEGORIES:
 		if not _integer(budget.get(key),0):
-			return {}
+			return
 		merged[key] = int(budget[key])
-	return merged
+	merged.storage += int(modules)
+	config.initial_budgets = Capacity.fill_budget(merged,int(config.capacity))
 
 static func _integer(value: Variant, minimum: int) -> bool:
 	return (value is float or value is int) and value >= minimum and value <= 2147483647 and value == floor(value)
@@ -420,11 +417,10 @@ static func _map_error(data: Dictionary, starting_amounts: Dictionary, reserves:
 					if tile == "B":
 						starting_amounts.facility = int(site.connection_cost)
 						var budget := Capacity.initial_budget(data,starting_amounts,reserves)
+						starting_amounts.storage = Capacity.storage_needed(data,reserves)
 						var issue := Capacity.budget_issue(int(data.capacity),budget,starting_amounts)
 						if not issue.is_empty():
 							return Locale.text("初期予算: ") + issue
-						if reserves > Capacity.storage_limit(data,int(budget.storage)):
-							return Locale.text("初期の予備品がストレージを超える")
 						if site.get("recruit") != "":
 							return Locale.text("開始ノードの固有キャラは空にする")
 						starts += 1
