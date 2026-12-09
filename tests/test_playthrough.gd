@@ -895,7 +895,7 @@ func _check_allocation_ui() -> void:
 		"適用可能な変更は状態ラベルを出さず適用ボタンを有効にする")
 	var pending_ring := screen.find_child("BudgetRing",true,false) as Control
 	var pending_outer: Array = pending_ring.call("sectors")[2]
-	var pending_share := float(int(initial.maintenance)+1)/int(game.total_capacity())*(1.0-float(supply)/(limit+int(game.data.maintenance_per_capacity)))
+	var pending_share := float(int(initial.maintenance)+1)/int(game.total_capacity())*float(supply)/(limit+int(game.data.maintenance_per_capacity))
 	_expect(pending_outer[0].kind == "maintenance" and is_equal_approx(float(pending_outer[0].end),pending_share),
 		"未適用のエネルギー配分案もリングで確認できる")
 	await _click("ApplyBudget")
@@ -903,9 +903,9 @@ func _check_allocation_ui() -> void:
 		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),"中円の予算適用で上限を変え、残量を補充しない")
 	var draft_ring := screen.find_child("BudgetRing",true,false) as Control
 	var outer: Array = draft_ring.call("sectors")[2]
-	var energy_share := float(game.capacity_budget().maintenance)/int(game.total_capacity())*(1.0-float(supply)/int(game.maintenance_limit()))
+	var energy_share := float(game.capacity_budget().maintenance)/int(game.total_capacity())*float(supply)/int(game.maintenance_limit())
 	_expect(outer[0].kind == "maintenance" and is_equal_approx(float(outer[0].end),energy_share),
-		"外周の未充填割合の分母も、新しい上限に変わる")
+		"外周の残量割合の分母も、新しい上限に変わる")
 	await _capture("resource-limits-800x540")
 	await _drag_budget_value("storage",0,int(game.budget_minimum().storage))
 	_expect(_budget_value("storage") == game.budget_minimum().storage
@@ -2279,7 +2279,7 @@ func _check_resource_gauges() -> void:
 		_expect(layers.size() == 3 and _label("CapacityReading") == str(game.total_capacity()),"三層と中央の総容量を表示する")
 		var allocation: Dictionary = game.capacity_breakdown()
 		if int(allocation.maintenance) > 0:
-			_expect(layers[1][0].kind == "maintenance" and layers[2][0].kind == ("empty" if game.maintenance == game.maintenance_limit() else "maintenance")
+			_expect(layers[1][0].kind == "maintenance" and layers[2][0].kind == ("maintenance" if game.maintenance > 0 else "empty")
 				and layers[1][0].start == 0.0 and layers[2][0].start == 0.0
 				and layers[1][1].kind == "modules"
 				and layers[2].any(func(sector): return sector.kind == "addon"),
@@ -2308,8 +2308,9 @@ func _check_maintenance_move() -> void:
 		"エネルギーだけを消費して内周と中周を維持する")
 	var energy_end: float = before[1][0].end
 	var other_arcs := func(sector): return sector.start >= energy_end
-	_expect(after[2].filter(other_arcs) == before[2].filter(other_arcs) and after[2][0].kind == "maintenance" and (before[2][0].kind == "empty" or after[2][0].end > before[2][0].end),
-		"エネルギーを消費すると消費弧だけが伸びる")
+	_expect(after[2].filter(other_arcs) == before[2].filter(other_arcs)
+		and before[2][0].kind == "maintenance" and after[2][0].kind == "maintenance"
+		and after[2][0].end < before[2][0].end,"エネルギーを消費すると残量の弧だけが短くなる")
 
 func _module_id(key: String, owner := "") -> int:
 	for item in screen.game.inventory:
@@ -3608,7 +3609,7 @@ func _check_compute_progress_pixels() -> void:
 		and filled.get_luminance() > empty.get_luminance()+0.1,"保有分を赤系で描き暗い空き部分と区別する")
 
 
-# REQ-027-S01, REQ-030-S01, REQ-030-S03, REQ-036-S01
+# REQ-027-S01, REQ-030-S01, REQ-030-S03, REQ-030-S04, REQ-036-S01
 func _check_first_start() -> void:
 	var before: Dictionary = screen.game.capacity_budget()
 	_expect(screen.find_child("ResourceManager",true,false) == null,"初回起動ではリソース管理を開かない")
@@ -3634,6 +3635,9 @@ func _check_first_start() -> void:
 	_expect(_label("BudgetLabel_facility") == "ネットワーク","容量種別の表記はネットワークのままにする")
 	for key: String in Capacity.CATEGORIES:
 		_expect(_label("BudgetLabel_"+key) == Capacity.LABELS[key],"用途名を表示する: "+key)
+	var energy := manager.find_child("BudgetUsageChart_maintenance",true,false)
+	_expect(energy != null and (energy.get_node("UsagePercent") as Label).text == "100%",
+		"新規開始時のエネルギーを100%で表示する")
 	await _capture("ux-first-resources")
 	if screen.find_child("CloseResources",true,false) != null:
 		await _click("CloseResources")
@@ -4011,19 +4015,20 @@ func _check_capacity_ring_pixels() -> void:
 		"描画した弧を内周、中周、外周の順で明るくする")
 	var energy: Dictionary = layers[1][0]
 	var game = screen.game
-	var ratio := 1.0-float(game.maintenance) / int(game.maintenance_limit())
+	var ratio := float(game.maintenance) / int(game.maintenance_limit())
 	var arc: Dictionary = layers[2][0]
 	var portion := (float(arc.end) - float(arc.start)) / (float(energy.end) - float(energy.start)) if arc.kind == "maintenance" else 0.0
 	_expect(arc.start == energy.start and is_equal_approx(portion,ratio) and (arc.kind == "empty") == (ratio == 0.0),
-		"外周エネルギーが未充填の割合で中周区間を埋める")
-	var tail_angle := TAU * lerpf(energy.start,energy.end,0.95) - PI * 0.5
+		"外周エネルギーが残量の割合で中周区間を埋める")
+	var sample := (ratio+1.0)*0.5 if ratio < 1.0 else 0.9
+	var tail_angle := TAU * lerpf(energy.start,energy.end,sample) - PI * 0.5
 	var tail := Vector2.from_angle(tail_angle)
 	var tail_point := center + tail * radius * 0.88
 	var tail_pixel := frame.get_pixelv(Vector2i(transform * tail_point))
 	var panel_pixel := frame.get_pixelv(Vector2i(transform * (center + tail * radius * 0.94)))
-	_expect((tail_pixel != panel_pixel) == (ratio > 0.95),"残量に相当する区間は背景")
+	_expect((tail_pixel != panel_pixel) == (ratio == 1.0),"消費済み区間は背景、満タンなら終端まで着色")
 	_expect(graph.get_tooltip(tail_point).is_empty(),"探索の外周エネルギーもホバーで説明を出さない")
-	print("容量リング実画素 %s / 消費率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
+	print("容量リング実画素 %s / 残量率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
 
 # REQ-030-S04
 func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array, storage: Array, connected: int) -> void:
@@ -4034,7 +4039,7 @@ func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array,
 	if screen.size.x >= screen.size.y:
 		_expect(scroll.get_global_rect().encloses(dashboard.get_global_rect()),"横画面では全チャートを初期表示で読める")
 	var expected := {
-		"maintenance": [int(energy[1])-int(energy[0]),energy[1]],
+		"maintenance": energy,
 		"modules": [Capacity.total(modules),budget.modules],
 		"storage": storage,
 		"facility": [connected,budget.facility],
@@ -4063,11 +4068,11 @@ func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array,
 			for arc in arcs:
 				_expect(is_equal_approx(float(arc.end)-float(arc.start),float(modules[arc.kind])/int(budget.modules)),
 					"各分類の弧が配分案に占める割合を表す: "+arc.kind)
-	_check_module_dashboard_legend(dashboard,modules,int(budget.modules))
+	_check_module_dashboard_legend(dashboard,modules)
 	_check_budget_dashboard_layout(dashboard)
 
 # REQ-030-S03, REQ-030-S04
-func _check_module_dashboard_legend(dashboard: Control, modules: Dictionary, budget: int) -> void:
+func _check_module_dashboard_legend(dashboard: Control, modules: Dictionary) -> void:
 	var legend := dashboard.find_child("BudgetModuleLegend",true,false) as VBoxContainer
 	if not _expect(legend != null,"モジュールの容量を1項目ずつ縦に表示する"):
 		return
@@ -4083,16 +4088,15 @@ func _check_module_dashboard_legend(dashboard: Control, modules: Dictionary, bud
 	_expect(legend_rect.position.y-inset_rect.position.y > row_gap
 		and inset_rect.end.y-legend_rect.end.y > row_gap,
 		"凡例の上下に行間より広い余白を置く")
-	var keys := ["slots","triggers","addon","unassigned","module_free"]
+	var keys := ["slots","triggers","addon","unassigned"]
 	var order: Array[String] = []
 	var value_columns: Array[Rect2] = []
 	for entry in legend.get_children():
 		order.append(str(entry.name).trim_prefix("CapacityKey_"))
-	_expect(order == keys,"プロトコル、トリガー、アドオン、未配分、空きの順に並ぶ")
+	_expect(order == keys,"プロトコル、トリガー、アドオン、未配分の4行を並べる")
 	for key in keys:
 		var value := legend.find_child("BudgetModuleValue_"+key,true,false) as Label
-		var used := int(modules[key]) if key != "module_free" else budget-Capacity.total(modules)
-		if not _expect(value != null and value.text == str(used),"配分案の容量を実数で表示する: "+key):
+		if not _expect(value != null and value.text == str(int(modules[key])),"配分案の容量を実数で表示する: "+key):
 			continue
 		var column := value.get_global_rect()
 		_expect(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and column.size.x > 20.0
@@ -4101,18 +4105,15 @@ func _check_module_dashboard_legend(dashboard: Control, modules: Dictionary, bud
 			"各数値は十分な幅を持つ同じ列で右揃えにする: "+key)
 		value_columns.append(column)
 		var swatch := value.get_parent().get_node_or_null("Swatch") as ColorRect
-		if key == "module_free":
-			_expect(swatch == null,"空きに色を付けない")
-		else:
-			_expect(swatch != null and swatch.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key],
-				"凡例の色が弧の色と一致する: "+key)
+		_expect(swatch != null and swatch.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key],
+			"凡例の色が弧の色と一致する: "+key)
 
 # REQ-030-S03, REQ-030-S04
 func _check_budget_dashboard_layout(dashboard: Control) -> void:
 	_expect(dashboard.find_children("*","PanelContainer",true,false).is_empty()
 		and dashboard.find_children("*","Separator",true,false).is_empty(),
 		"4用途にカードの背景や枠、罫線を置かない")
-	_expect(dashboard.find_children("*","Label",true,false).size() == 22,
+	_expect(dashboard.find_children("*","Label",true,false).size() == 20,
 		"4用途のラベルとモジュール専用の凡例だけを表示する")
 	var descriptions := {"maintenance":"移動と回復に使う","modules":"装備や戦闘設定に使う",
 		"storage":"予備品を保管する","facility":"ノードの接続に使う"}
@@ -4186,10 +4187,8 @@ func _check_capacity_legend() -> void:
 		var layer := CapacityRing.Layer.MIDDLE if key == "modules" else CapacityRing.Layer.OUTER
 		_expect(entry.get_node("Swatch").color == CapacityRing.PALETTES[layer][key]
 			and _label("CapacityRate_"+key) == expected[key],"弧と同じ色の凡例で実数を表示: " + key)
-	var free := legend.find_child("CapacityKey_module_free",true,false) as Control
-	_expect(free != null and free.get_node_or_null("Swatch") == null
-		and _label("CapacityRate_module_free") == str(int(budget.modules)-Capacity.total(modules)),
-		"探索でもモジュールの空き容量を無着色で表示する")
+	_expect(legend.find_children("*","Label",true,false).size() == expected.size()*2,
+		"探索の凡例に空きの項目と数値を表示しない")
 
 func _probe_overlay_sizes(panel_name: String, controls: Array, tag: String) -> void:
 	var original := screen.find_child(controls[0],true,false)

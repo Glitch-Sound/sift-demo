@@ -47,7 +47,8 @@ test('manual explains energy allocation without retired equipment',()=>{
   const html = readFileSync(new URL('../manual/index.html',import.meta.url),'utf8');
   assert.match(html,/出発前にエネルギー配分を増やし/);
   assert.match(html,/中周は4用途への配分/);
-  assert.doesNotMatch(html,/蓄電器|HWとSW/);
+  assert.match(html,/エネルギーは残量の割合を示す/);
+  assert.doesNotMatch(html,/蓄電器|HWとSW|未充填|空きリソース/);
 });
 
 // REQ-027-S01

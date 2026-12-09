@@ -1,5 +1,5 @@
 extends Control
-## 予算、投入と、エネルギーとストレージの使用状況を3層で描く。
+## 予算、エネルギー残量、その他の用途の使用状況を3層で描く。
 
 const Locale := preload("res://game/localization.gd")
 const Capacity := preload("res://game/capacity.gd")
@@ -20,13 +20,13 @@ var _layers: Array = []
 var _show_hover_hints: bool
 var _reading: Label
 
-## 予算、実際の使用量、分類済みモジュールを3層で表示する。
+## 予算、残量、使用量とモジュールの内訳を3層で表示する。
 func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage := [], show_hover_hints := true, modules := {}) -> void:
 	_show_hover_hints = show_hover_hints
 	custom_minimum_size = Vector2(230,226)
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	if _show_hover_hints:
-		tooltip_text = Locale.text("内周: 総容量　中周: 用途別の配分\n外周: 使用状況")
+		tooltip_text = Locale.text("内周: 総容量　中周: 用途別の配分\n外周: 残量と使用状況")
 	_layers = _build_layers(budget,amounts,total,energy,storage,modules)
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -52,7 +52,7 @@ func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: 
 		_add_sector(layers[1],category,start,finish,total,Locale.text("%s 予算 %d") % [title,budget[category]])
 		match category:
 			"maintenance":
-				_add_usage_sectors(layers[2],category,start,finish,total,energy,true)
+				_add_usage_sectors(layers[2],category,start,finish,total,energy)
 			"storage":
 				_add_usage_sectors(layers[2],category,start,finish,total,storage)
 			"facility":
@@ -65,19 +65,16 @@ func _build_layers(budget: Dictionary, amounts: Dictionary, total: int, energy: 
 					_add_sector(layers[2],kind,next,end,total,Locale.text("%s %d / 予算 %d") % [
 						Locale.text(Capacity.LABELS[kind]),used,budget.modules])
 					next = end
-				_add_sector(layers[2],"empty",next,finish,total,Locale.text("空きリソース %d") % (finish-next))
+				_add_sector(layers[2],"empty",next,finish,total,"")
 		start = finish
 	return layers
 
-func _add_usage_sectors(layer: Array, kind: String, start: int, end: int, total: int, reading: Array, unfilled := false) -> void:
+func _add_usage_sectors(layer: Array, kind: String, start: int, end: int, total: int, reading: Array) -> void:
 	var current: int = reading[0] if not reading.is_empty() else 0
 	var maximum: int = reading[1] if not reading.is_empty() else 0
-	var used := maximum - clampi(current,0,maxi(0,maximum)) if unfilled else current
-	var portion := clampf(float(used) / maximum,0.0,1.0) if maximum > 0 else 0.0
+	var portion := clampf(float(current) / maximum,0.0,1.0) if maximum > 0 else 0.0
 	var filled := start + (end - start) * portion
 	var hint := "%s %d / %d" % [Locale.text(Capacity.LABELS[kind]),current,maximum]
-	if unfilled:
-		hint = Locale.text("エネルギー未充填 %d / %d（残り %d）") % [used,maximum,current]
 	_add_sector(layer,kind,start,filled,total,hint)
 	_add_sector(layer,"empty",filled,end,total,hint)
 

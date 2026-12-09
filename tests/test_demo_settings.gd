@@ -170,15 +170,15 @@ func _check_english_resource_dashboard() -> void:
 			var captions: Array[String] = []
 			for entry in legend.get_children():
 				captions.append((entry.get_child(1) as Label).text)
-			_expect(captions == ["Protocols","Triggers","Add-ons","Unassigned","Free Capacity"],
-				"未配分と空き容量を含め、5項目の名称を英語で読める")
-		_expect(dashboard.find_children("*","Label",true,false).size() == 22,
+			_expect(captions == ["Protocols","Triggers","Add-ons","Unassigned"],
+				"未配分を含む4項目の名称を英語で読める")
+		_expect(dashboard.find_children("*","Label",true,false).size() == 20,
 			"英語でも補足を置かず、用途説明と凡例を表示する")
 		var game := screen.game
 		var limit := game.maintenance_limit()
 		var graph := dashboard.find_child("BudgetUsageChart_maintenance",true,false) as Control
 		var percent := graph.get_node_or_null("UsagePercent") as Label if graph != null else null
-		_expect(percent != null and percent.text == "%d%%" % roundi(100.0*(limit-game.maintenance)/limit),
-			"英語でもエネルギーの未充填割合を円の中央に表示する")
+		_expect(percent != null and percent.text == "%d%%" % roundi(100.0*game.maintenance/limit),
+			"英語でもエネルギーの残量割合を円の中央に表示する")
 	await _click("CloseResources")
 	await _click("DemoSettings")

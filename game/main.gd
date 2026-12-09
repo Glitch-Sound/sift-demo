@@ -1819,14 +1819,10 @@ func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, 
 				var entries := _capacity_legend_items(legend)
 				for kind in Capacity.MODULE_USES:
 					_capacity_usage_key(entries,kind,int(modules[kind]),int(budget.modules))
-				_capacity_usage_key(entries,"module_free",_module_free_capacity(modules,int(budget.modules)),0)
 			"storage":
 				_capacity_usage_key(legend,category,game.reserve_count(),game.reserve_limit())
 			"facility":
 				_capacity_usage_key(legend,category,int(amounts.facility),int(budget.facility))
-
-func _module_free_capacity(modules: Dictionary, budget: int) -> int:
-	return maxi(0,budget-Capacity.total(modules))
 
 func _capacity_usage_key(parent: Control, key: String, amount := 0, limit := 0) -> Label:
 	var layer := CapacityRing.Layer.MIDDLE if key == "modules" else CapacityRing.Layer.OUTER
@@ -1843,12 +1839,10 @@ func _update_capacity_usage(value: Label, key: String, amount: int, limit: int) 
 	var reading := "%d / %d" % [amount,limit]
 	match key:
 		"maintenance":
-			entry.tooltip_text = DemoLocale.text("外周の色はエネルギーの未充填分")
+			entry.tooltip_text = DemoLocale.text("外周の色はエネルギーの残量")
 		"storage":
 			reading = DemoLocale.text("%d / %d 枠") % [amount,limit]
 			entry.tooltip_text = DemoLocale.text("ストレージ ") + reading
-		"module_free":
-			reading = str(amount)
 		_:
 			entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
 	value.text = reading
@@ -1863,21 +1857,14 @@ func _capacity_key(parent: Control, key: String, layer: int, font_size := 15) ->
 	var entry := _row(parent,4)
 	entry.name = "CapacityKey_" + key
 	entry.mouse_filter = Control.MOUSE_FILTER_PASS
-	if key == "module_free":
-		var indent := Control.new()
-		indent.custom_minimum_size.x = 9
-		indent.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		entry.add_child(indent)
-	else:
-		var swatch := ColorRect.new()
-		swatch.name = "Swatch"
-		swatch.color = CapacityRing.PALETTES[layer][key]
-		swatch.custom_minimum_size = Vector2(9,9)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		entry.add_child(swatch)
-	var caption: String = KIND.get(key,"空きリソース")
-	_label(entry,DemoLocale.text(caption),font_size,TEXT)
+	var swatch := ColorRect.new()
+	swatch.name = "Swatch"
+	swatch.color = CapacityRing.PALETTES[layer][key]
+	swatch.custom_minimum_size = Vector2(9,9)
+	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry.add_child(swatch)
+	_label(entry,DemoLocale.text(KIND[key]),font_size,TEXT)
 	return entry
 
 func _map(parent: VBoxContainer, resources: Control) -> void:
@@ -3374,7 +3361,7 @@ func _resource_panel() -> void:
 		ring.custom_minimum_size = Vector2(0,300) if narrow else Vector2(324,324)
 	panel.resized.connect(reflow)
 	reflow.call()
-	var guide := _wrap(chart,DemoLocale.text("内周 総容量  ·  中周 配分  ·  外周 使用"),14,MUTED)
+	var guide := _wrap(chart,DemoLocale.text("内周 総容量  ·  中周 配分  ·  外周 状態"),14,MUTED)
 	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if editable:
 		var hint := _label(chart,DemoLocale.text("中周の境界をドラッグ"),14,ACCENT)
@@ -3477,7 +3464,7 @@ func _budget_module_legend(parent: Control, values: Dictionary) -> void:
 	legend.name = "BudgetModuleLegend"
 	legend.custom_minimum_size.x = 154
 	legend.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	for key in Capacity.MODULE_USES + ["module_free"]:
+	for key in Capacity.MODULE_USES:
 		var entry := _capacity_key(legend,key,CapacityRing.Layer.OUTER,13)
 		entry.get_child(-1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var value := _label(entry,"",13,MUTED)
@@ -3506,13 +3493,11 @@ func _review_budget(ring: BudgetRing, charts: Dictionary, module_values: Diction
 	var storage := _draft_storage()
 	var modules := game.module_usage()
 	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
-	var energy_unfilled := int(energy[1])-int(energy[0])
-	charts.maintenance.set_usage({"maintenance":energy_unfilled},int(energy[1]))
+	charts.maintenance.set_usage({"maintenance":energy[0]},int(energy[1]))
 	var module_budget := int(_draft_budget.modules)
 	charts.modules.set_usage(modules,module_budget)
 	for kind in Capacity.MODULE_USES:
 		module_values[kind].text = str(modules[kind])
-	module_values.module_free.text = str(_module_free_capacity(modules,module_budget))
 	charts.storage.set_usage({"storage":storage[0]},int(storage[1]))
 	charts.facility.set_usage({"facility":amounts.facility},int(_draft_budget.facility))
 	var issue := game.capacity_plan_issue(_draft_budget)

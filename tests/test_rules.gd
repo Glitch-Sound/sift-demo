@@ -591,8 +591,9 @@ func _test_resource_rings() -> void:
 	var other_arcs := func(sector): return sector.start >= energy_end
 	_expect(moved[0] == before[0] and moved[1] == before[1]
 		and moved[2].filter(other_arcs) == before[2].filter(other_arcs)
-		and before[2][0].kind == "empty" and moved[2][0].kind == "maintenance",
-		"移動で外周にエネルギー消費の弧が出る")
+		and before[2][0].kind == "maintenance" and before[2][0].end == energy_end
+		and moved[2][0].kind == "maintenance" and moved[2][0].end < energy_end,
+		"満タンのエネルギー弧が移動で短くなる")
 	game.return_to_base()
 	_expect(_ring_for(game) == before,"帰還で残量が補充されて元の弧に戻る")
 	_set_resource_budget(game,"storage",4)
@@ -610,7 +611,7 @@ func _test_energy_outer_arc() -> void:
 	var game = _session()
 	var budget: Dictionary = game.capacity_budget()
 	var amounts: Dictionary = game.capacity_breakdown()
-	var cases := [[21,23,2.0/23.0],[23,23,0.0],[0,23,1.0],[5,0,0.0],[-1,23,1.0],[24,23,0.0]]
+	var cases := [[39,41,39.0/41.0],[41,41,1.0],[0,41,0.0],[5,0,0.0],[-1,41,0.0],[42,41,1.0]]
 	var previous := []
 	for sample in cases:
 		var chart := CapacityRing.new(budget,amounts,game.total_capacity(),sample.slice(0,2))
@@ -622,7 +623,7 @@ func _test_energy_outer_arc() -> void:
 			_expect(drawn.size() == 1 and drawn[0].start == 0.0 and is_equal_approx(drawn[0].end,span),
 				"外周のエネルギー弧を中周予算に収め、凡例の丸めを使わない")
 		else:
-			_expect(drawn.is_empty(),"満タンまたは最大量0ならエネルギー弧は空白")
+			_expect(drawn.is_empty(),"残量または最大量0ならエネルギー弧は空白")
 		if span < end:
 			var blank: Array = layers[2].filter(func(sector): return sector.kind == "empty" and is_equal_approx(sector.end,end))
 			_expect(blank.size() == 1 and is_equal_approx(blank[0].start,span),"エネルギー区間の残りを背景にする")
