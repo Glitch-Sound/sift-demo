@@ -355,6 +355,15 @@ func _check_inheritance_marker() -> void:
 	_expect(legend != null and legend.get_child(0) is Panel and legend.get_child(1) is Label
 		and legend.get_child(1).text == "AI" and not _text_present("ボス") and not _text_present("継承システム"),
 		"AIは図柄の右に表示し、継承システムは凡例に入れない")
+	for pair: Array in [["field_log","site"],["ai","offline"],["admin_key","base"]]:
+		var upper_icon := screen.find_child("Legend_"+pair[0],true,false).get_child(0) as Control
+		var lower_icon := screen.find_child("Legend_"+pair[1],true,false).get_child(0) as Control
+		_expect(is_equal_approx(upper_icon.global_position.x,lower_icon.global_position.x),
+			"上段の図柄と下段のノードの図柄を揃える: " + pair[0])
+	var heading := screen.find_child("NodeLegendHeading",true,false) as Label
+	var home := screen.find_child("Legend_return",true,false).get_child(1) as Label
+	_expect(heading.global_position.x-home.get_global_rect().end.x >= 40.0,
+		"帰還先とノード見出しの間に余白を置く")
 	var hidden := screen.find_child("InheritanceMapMarker",true,false) as Control
 	_expect(hidden == null or not hidden.is_visible_in_tree(),"未踏の発信元を表示しない")
 	game.discovered[point] = true

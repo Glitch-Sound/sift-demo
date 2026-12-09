@@ -3869,8 +3869,8 @@ func _check_map_legend_rows() -> void:
 	if not _expect(legend != null and legend.get_child_count() == 2,"地図の凡例を明示的に2段に分ける"):
 		return
 	var expected := [
-		["unknown","trail","NodeSpacer","wall","barrier","door","crate","ai"],
-		["current","return","network"],
+		["unknown","trail","wall","barrier","door","crate","ai"],
+		["current","return","NodeSpacer","network"],
 	]
 	var bounds := legend.get_global_rect()
 	var previous_bottom := bounds.position.y
@@ -3896,10 +3896,10 @@ func _check_map_legend_rows() -> void:
 			and network.get_children().map(func(item): return str(item.name)) == ["NodeLegendHeading","Legend_site","Legend_offline","Legend_base"],
 			"ノードの見出しを分け、未確保、未接続、接続済みをこの順で並べる")
 		var lower := ["current","return","site","offline","base"]
+		var upper_columns := [0,1,4,5,6]
 		for index in lower.size():
 			var terrain := legend.get_child(0)
-			var items := terrain.get_children().filter(func(item): return item.name != "Legend_NodeSpacer")
-			var upper := (items[index].get_child(0) as Control).get_global_rect()
+			var upper := (terrain.get_child(upper_columns[index]).get_child(0) as Control).get_global_rect()
 			var bottom := (legend.find_child("Legend_"+lower[index],true,false).get_child(0) as Control).get_global_rect()
 			_expect(absf(upper.position.x-bottom.position.x) <= 1.0 and upper.end.y <= bottom.position.y,
 				"対応列の図柄を縦に揃える: " + lower[index])

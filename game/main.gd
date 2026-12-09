@@ -1956,68 +1956,68 @@ func _map_legend(parent: Control) -> void:
 	for kind in kinds:
 		_map_legend_item(terrain,kind)
 	var locations := _row(legend,column_gap)
-	var lower := [
+	var lower: Array[Control] = [
 		_map_legend_item(locations,"current",DemoLocale.text("現在地")),
 		_map_legend_item(locations,"return",DemoLocale.text("帰還先")),
 	]
+	var spacer := Control.new()
+	spacer.name = "Legend_NodeSpacer"
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	locations.add_child(spacer)
+	lower.append(spacer)
 	var network := _row(locations,column_gap)
 	network.name = "Legend_network"
 	var heading := _label(network,DemoLocale.text("ノード"),16,MUTED)
 	heading.name = "NodeLegendHeading"
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lower.append(heading)
 	lower.append(_map_legend_item(network,"site",DemoLocale.text("未確保")))
 	for kind: String in ["offline","base"]:
 		lower.append(_map_legend_item(network,kind))
-	var upper := terrain.get_children()
-	# ノード見出しの分だけ上段にも幅を取り、図柄の縦位置を揃える。
-	var spacer := Control.new()
-	spacer.name = "Legend_NodeSpacer"
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	terrain.add_child(spacer)
-	terrain.move_child(spacer,2)
-	var fit := _fit_map_legend.bind(parent,upper,lower,heading,spacer,column_gap)
+	var fit := _fit_map_legend.bind(parent,terrain.get_children(),lower,column_gap)
 	_screen.resized.connect(fit)
 	fit.call()
 
-func _fit_map_legend(parent: Control, upper: Array[Node], lower: Array, heading: Label, spacer: Control, gap: int) -> void:
+func _fit_map_legend(parent: Control, upper: Array[Node], lower: Array[Control], gap: int) -> void:
 	var panel := parent.get_parent() as PanelContainer
 	var field := panel.get_parent() as HBoxContainer
 	var padding := panel.get_theme_stylebox("panel").get_minimum_size().x
 	var available := _screen.size.x-PAGE_MARGIN.x*2-FIELD_TOOLS_WIDTH-_field_sidebar_width() \
 		-field.get_theme_constant("separation")*2-padding
 	var font_size := 16
-	var heading_width := 0.0
 	var widths: Array[float] = []
 	for candidate in range(16,11,-1):
 		widths.clear()
-		heading_width = _map_legend_text_width(heading,candidate)
-		var total := float(gap*upper.size()) + heading_width
+		var total := float(gap*(upper.size()-1))
 		for index in upper.size():
-			var width := _map_legend_width(upper[index],candidate)
-			if index < lower.size():
-				width = maxf(width,_map_legend_width(lower[index],candidate))
+			var width := maxf(_map_legend_width(upper[index],candidate),_map_legend_width(lower[index],candidate))
 			widths.append(width)
 			total += width
 		font_size = candidate
 		if total <= available:
 			break
-	heading.add_theme_font_size_override("font_size",font_size)
-	heading.custom_minimum_size.x = heading_width
-	spacer.custom_minimum_size.x = heading_width
 	for group in [upper,lower]:
 		for index in group.size():
-			var item := group[index] as HBoxContainer
-			var caption := item.get_child(1) as Label
-			caption.add_theme_font_size_override("font_size",font_size)
+			var item := group[index] as Control
+			var caption := _map_legend_caption(item)
+			if caption != null:
+				caption.add_theme_font_size_override("font_size",font_size)
 			item.custom_minimum_size.x = widths[index]
 
-func _map_legend_width(item: HBoxContainer, font_size: int) -> float:
-	var caption := item.get_child(1) as Label
-	var icon := item.get_child(0) as Control
-	return icon.get_combined_minimum_size().x + item.get_theme_constant("separation") + _map_legend_text_width(caption,font_size)
+func _map_legend_caption(item: Control) -> Label:
+	return item.get_child(1) as Label if item is HBoxContainer else item as Label
 
-func _map_legend_text_width(label: Label, font_size: int) -> float:
-	return ceilf(label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)
+func _map_legend_width(item: Control, font_size: int) -> float:
+	var caption := _map_legend_caption(item)
+	if caption == null:
+		return 0.0
+	var font := caption.get_theme_font("font")
+	var text_width := ceilf(font.get_string_size(caption.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)
+	if item is HBoxContainer:
+		var icon := item.get_child(0) as Control
+		return icon.get_combined_minimum_size().x + item.get_theme_constant("separation") + text_width
+	return text_width
 
 func _map_legend_item(parent: Control, kind: String, text := "") -> HBoxContainer:
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
