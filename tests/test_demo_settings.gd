@@ -56,6 +56,7 @@ func _run() -> void:
 	if not _expect(screen.game != null,"新規開始で探索へ進む"):
 		_finish()
 		return
+	await _check_list_dialogs()
 	# REQ-064-S02
 	var settings := _button("DemoSettings")
 	var manual := _button("DemoManual")
@@ -142,6 +143,55 @@ func _check_restored_guides() -> void:
 	await _click("LinesTab")
 	_expect(screen._coach_overlay != null and screen._coach_overlay.get_meta("screen") == "tactical",
 		"未確認のタクティカルだけを案内する")
+
+# REQ-069-S01 / REQ-069-S02
+func _check_list_dialogs() -> void:
+	await _click("Facilities")
+	var facility := screen.find_child("FacilityPanel",true,false) as PanelContainer
+	var scroll := facility.find_children("*","ScrollContainer",true,false)[0] as ScrollContainer
+	var rows := scroll.get_child(0) as VBoxContainer
+	_expect(absf(scroll.size.y - rows.get_combined_minimum_size().y) < 2.0,
+		"ノード1件のときは一覧の下に余分な高さを取らない")
+	await _click("CloseFacilities")
+	var saved: Dictionary = screen.game.owned_facilities.duplicate()
+	for key: String in screen.game.data.facilities:
+		var point := Vector2i(int(key.get_slice(",",0)),int(key.get_slice(",",1)))
+		screen.game.owned_facilities[point] = true
+	await _click("Facilities")
+	facility = screen.find_child("FacilityPanel",true,false) as PanelContainer
+	scroll = facility.find_children("*","ScrollContainer",true,false)[0] as ScrollContainer
+	rows = scroll.get_child(0) as VBoxContainer
+	scroll.scroll_vertical = int(rows.size.y)
+	await _frames()
+	_expect(_dialog_list_at_end(scroll,_button("CloseFacilities")),
+		"長いノード一覧の末尾までスクロールしても閉じるボタンを表示する")
+	screen.game.owned_facilities = saved
+	await _click("CloseFacilities")
+
+	var options: Array[String] = ["1","2"]
+	screen._open_protocol_picker("選択",options,options,"",func(_key): pass,null)
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	rows = scroll.get_child(0) as VBoxContainer
+	_expect(absf(scroll.size.y - rows.get_combined_minimum_size().y) < 2.0,
+		"候補が2件のときは一覧の下に余分な高さを取らない")
+	await _click("CloseProtocolPicker")
+	for index in range(3,21):
+		options.append(str(index))
+	screen._open_protocol_picker("選択",options,options,"",func(_key): pass,null)
+	await _frames()
+	scroll = screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	rows = scroll.get_child(0) as VBoxContainer
+	scroll.scroll_vertical = int(rows.size.y)
+	await _frames()
+	_expect(_dialog_list_at_end(scroll,_button("CloseProtocolPicker")),
+		"長い候補一覧の末尾までスクロールしても閉じるボタンを表示する")
+	await _click("CloseProtocolPicker")
+
+func _dialog_list_at_end(scroll: ScrollContainer, close: Button) -> bool:
+	var bar := scroll.get_v_scroll_bar()
+	return (scroll.scroll_vertical > 0 and absf(scroll.scroll_vertical - (bar.max_value - bar.page)) < 2.0
+		and close.get_global_rect().position.y >= scroll.get_global_rect().end.y)
 
 func _finish() -> void:
 	for path in [save_path,options_path]:

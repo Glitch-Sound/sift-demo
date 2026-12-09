@@ -2316,7 +2316,7 @@ func _close_archive_restore() -> void:
 	_render()
 
 func _archive_restore() -> void:
-	var panel := _overlay(505,0)
+	var panel := _overlay(430,0)
 	panel.get_parent().name = "ArchiveRestore"
 	_label(panel,DemoLocale.text("破損アーカイブ"),26,TEXT)
 	var archive := game.damaged_archive(game.position)
@@ -2385,7 +2385,7 @@ func _close_facilities() -> void:
 	_render()
 
 func _facility_panel() -> void:
-	var panel := _overlay(680,420,true)
+	var panel := _overlay(680,0)
 	panel.get_parent().name = "FacilityPanel"
 	_label(panel,DemoLocale.text("ノード管理"),26,TEXT)
 	var gap := Control.new()
@@ -2394,7 +2394,6 @@ func _facility_panel() -> void:
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(gap)
 	var list := _scroll(panel)
-	(list.get_parent() as ScrollContainer).custom_minimum_size.y = minf(200,game.owned_facilities.size()*68)
 	var table := GridContainer.new()
 	table.columns = 5
 	table.add_theme_constant_override("h_separation",8)
@@ -2457,6 +2456,12 @@ func _facility_panel() -> void:
 			if selected:
 				_act(game.register_base))
 	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_facilities,"CloseFacilities")
+	var fit := func():
+		var compact := _screen.size.x >= _screen.size.y and game.owned_facilities.size() <= 3
+		_fit_list_dialog(panel,list,Vector2(530 if compact else 680,420))
+	_screen.resized.connect(fit)
+	list.minimum_size_changed.connect(fit)
+	fit.call()
 
 func _recruit_name(key: String) -> String:
 	var definition: Dictionary = game.data.characters[key]
@@ -2647,7 +2652,7 @@ func _campaign_notice() -> void:
 
 func _forced_return() -> void:
 	var alert := game.return_alert
-	var panel := _overlay(535,0)
+	var panel := _overlay(440,0)
 	_label(panel,DemoLocale.text("自動帰還"),27,LIME)
 	_wrap(panel,alert.reason,17,TEXT).name = "ForcedReturnReason"
 	if alert.needed > 0:
@@ -4035,16 +4040,10 @@ func _picker_field(parent: Control, label: String, identifier: String, stretch: 
 func _open_protocol_picker(title: String, keys: Array, names: Array, selected: String,
 		action: Callable, opener: Button, unavailable := []) -> void:
 	_close_protocol_picker(false)
-	var panel := _overlay(510,0,true)
-	var box := panel.get_parent() as PanelContainer
-	var root_screen := _screen
-	_protocol_picker = box.get_parent().get_parent()
+	var panel := _overlay(510,0)
+	_protocol_picker = panel.get_parent().get_parent().get_parent()
 	_protocol_picker.name = "ProtocolPicker"
 	_protocol_picker_opener = opener
-	var resize := func():
-		_fit_overlay(box,Vector2(900,1060) if root_screen.size.x < root_screen.size.y else Vector2(510,396),true)
-	_protocol_picker.resized.connect(resize)
-	resize.call()
 	var heading := _label(panel,title,21,TEXT)
 	heading.name = "ProtocolPickerTitle"
 	_fit_protocol_picker_control(heading,38,90,21,44)
@@ -4067,6 +4066,13 @@ func _open_protocol_picker(title: String, keys: Array, names: Array, selected: S
 			focus = item
 	var close := _button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_protocol_picker,"CloseProtocolPicker")
 	_fit_protocol_picker_control(close,38,100,16,37)
+	var rows := _protocol_picker_rows
+	var fit := func():
+		var maximum := Vector2(900,1060) if _screen.size.x < _screen.size.y else Vector2(510,396)
+		_fit_list_dialog(panel,rows,maximum)
+	_protocol_picker.resized.connect(fit)
+	rows.minimum_size_changed.connect(fit)
+	fit.call()
 	(focus if focus != null else close).grab_focus()
 
 func _fit_protocol_picker_control(control: Control, height: float, tall_height: float, font: int, tall_font: int) -> void:
@@ -4839,6 +4845,19 @@ func _fit_overlay(box: PanelContainer, minimum: Vector2, compact: bool) -> void:
 	var preferred := minimum if compact else minimum.max(_screen.size * Vector2(0.92,0.84))
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
+func _fit_list_dialog(panel: VBoxContainer, rows: VBoxContainer, preferred: Vector2) -> void:
+	var box := panel.get_parent() as PanelContainer
+	var scroll := rows.get_parent() as ScrollContainer
+	var available := _screen.size - Vector2(PAGE_MARGIN.x*2,OVERLAY_VERTICAL_INSET*2)
+	var margins := box.get_theme_stylebox("panel").get_minimum_size()
+	var fixed_height := margins.y + panel.get_theme_constant("separation") * (panel.get_child_count()-1)
+	for child: Control in panel.get_children():
+		if child != scroll:
+			fixed_height += child.get_combined_minimum_size().y
+	var max_list_height := maxf(0.0,minf(preferred.y,available.y)-fixed_height)
+	scroll.custom_minimum_size.y = minf(rows.get_combined_minimum_size().y,max_list_height)
+	box.custom_minimum_size.x = minf(preferred.x,available.x)
+
 func _identity_ink(key: String, kind: Crest.Kind) -> Color:
 	return Crest.unit_color(key) if kind == Crest.Kind.UNIT else ENEMY_WHITE
 
@@ -5133,9 +5152,9 @@ func _close_settings() -> void:
 	_restore_field_tool_focus("DemoSettings")
 
 func _settings_panel() -> void:
-	var panel := _overlay(520,0)
+	var panel := _overlay(510,0)
 	panel.get_parent().name = "DemoSettingsPanel"
-	_fit_portrait_panel_width(panel,560)
+	_fit_portrait_panel_width(panel,510)
 	_story_copy(panel,_settings_text("設定","Settings"),25,46,TEXT)
 	var slot := _row(panel,12)
 	var slot_label := _story_copy(slot,_settings_text("セーブデータ　1枠","Save data · 1 slot"),17,29,ACCENT)
@@ -5197,9 +5216,9 @@ func _close_save_prompt() -> void:
 	_render()
 
 func _save_confirmation() -> void:
-	var panel := _overlay(480,0)
+	var panel := _overlay(360,0)
 	panel.get_parent().name = "SaveConfirmPanel"
-	_fit_portrait_panel_width(panel,560)
+	_fit_portrait_panel_width(panel,360,760)
 	var saving := _save_prompt == "save"
 	var title := _settings_text("セーブを上書き","Overwrite save") if saving else _settings_text("セーブをロード","Load save")
 	var message := _settings_text("既存のセーブデータを上書きする","Replace the existing save?") if saving else (
@@ -5329,11 +5348,11 @@ func _developer_panel() -> void:
 	_fit_orientation_control(close,38,96,15,40)
 	close.grab_focus()
 
-func _fit_portrait_panel_width(panel: VBoxContainer, width: float) -> void:
+func _fit_portrait_panel_width(panel: VBoxContainer, width: float, portrait_width := 1040.0) -> void:
 	var box := panel.get_parent() as PanelContainer
 	var screen := _screen
 	var resize := func():
-		box.custom_minimum_size.x = minf(1040.0,screen.size.x-80.0) if screen.size.x < screen.size.y else width
+		box.custom_minimum_size.x = minf(portrait_width,screen.size.x-80.0) if screen.size.x < screen.size.y else width
 	screen.resized.connect(resize)
 	resize.call()
 
