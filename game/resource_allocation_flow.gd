@@ -45,6 +45,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption = _add_label("AllocationCaption",Locale.text("リソース総量"),TOTAL_COLOR)
 	_reading = _add_label("AllocationTotal","",TOTAL_COLOR)
+	_reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for key: String in Capacity.CATEGORIES:
 		_category_labels[key] = _label_pair("Allocation",key,Locale.text(Capacity.LABELS[key]),_category_color(key))
 	for key: String in DETAIL:
@@ -62,9 +63,9 @@ func fit_portrait(portrait: bool) -> void:
 		label.add_theme_font_size_override("font_size",roundi(preferred*TEXT_SCALE*orientation_scale))
 	_layout()
 
-## 配分案の帯と、適用前の実際の残量・使用数を表示する。
+## 配分案の帯と、適用後の見込残量、保管と接続の使用数を表示する。
 func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary,
-		connected: int, actual_energy: int) -> void:
+		connected: int) -> void:
 	_total = total*UNIT_SCALE
 	_courses = {
 		"maintenance": {"remaining":_usage_units(int(budget.maintenance),energy)},
@@ -84,7 +85,7 @@ func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Arra
 			_detail_totals[branch] += int(_courses[key][branch])
 		var values: Array = _category_labels[key]
 		values[1].text = str(int(budget[key]))
-	var actual := modules.merged({"remaining":actual_energy,"stored":int(storage[0]),"connected":connected})
+	var actual := modules.merged({"remaining":int(energy[0]),"stored":int(storage[0]),"connected":connected})
 	for key: String in DETAIL:
 		var values: Array = _detail_labels[key]
 		values[1].text = str(int(actual[key])) if actual.has(key) else ""
@@ -158,7 +159,8 @@ func _layout() -> void:
 	_reading.reset_size()
 	_caption.position = Vector2(0,(size.y-_caption.size.y-_reading.size.y)*0.5)
 	_reading.position = Vector2(0,_caption.position.y+_caption.size.y)
-	var source := maxf(_caption.size.x,_reading.size.x)+gap*1.5
+	_reading.size.x = maxf(_caption.size.x,_reading.size.x)
+	var source := _reading.size.x+gap*1.5
 
 	var middle := _column_size(_category_labels)
 	var detail := _column_size(_detail_labels)

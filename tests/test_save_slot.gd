@@ -36,6 +36,7 @@ func _run() -> void:
 	_archive_round_trip(game,config)
 	_compute_round_trip(config)
 	_check_resource_round_trip(config)
+	_check_resize_refill_round_trip(config)
 	_update_compatibility(config)
 	_check_old_version_rejected(config)
 	_expect(Save.write(Session.new(config,926),path) == OK,"検証用に現行形式の保存を作る")
@@ -118,22 +119,40 @@ func _check_resource_round_trip(config: Dictionary) -> void:
 	before_update.initial_budgets = {"maintenance":35,"modules":40,"storage":15,"facility":10}
 	before_update.facilities["1,1"].connection_cost = 1
 	var game := Session.new(before_update,88)
-	var maximum := game.maintenance_limit()
+	game.maintenance -= 1
+	var remaining := game.maintenance
 	var plan := game.capacity_budget()
 	plan.maintenance += 1
 	plan.modules -= 1
 	var item := game.grant("actions")
-	_expect(game.apply_capacity_plan(plan) and game.equip(item,"sift") and game.maintenance == maximum,
+	_expect(game.apply_capacity_plan(plan) and game.equip(item,"sift") and game.maintenance == remaining,
 		"新しい予算と採用状態を作る")
 	_expect(Save.write(game,path) == OK,"初期配分の更新前に編集した配分を保存する")
 	var saved_bytes := FileAccess.get_file_as_bytes(path)
 	var result := Save.read(config,path)
 	if _expect(result.error == OK and not result.adjusted,"新しい初期値の設定から現行セーブを読み込める"):
 		_expect(result.game.capacity_budget() == plan and result.game.module_usage() == game.module_usage()
-			and result.game.inventory == game.inventory and result.game.maintenance == maximum
+			and result.game.inventory == game.inventory and result.game.maintenance == remaining
 			and result.game.maintenance_limit() == game.maintenance_limit() and result.game.reserve_limit() == game.reserve_limit(),
 			"保存した配分、採用品、エネルギーの残量と上限、保管枠を復元する")
 	_expect(FileAccess.get_file_as_bytes(path) == saved_bytes,"ロードでセーブデータを書き換えない")
+
+# REQ-001-S02
+func _check_resize_refill_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,88)
+	var original := game.capacity_budget()
+	var smaller := original.duplicate()
+	smaller.maintenance -= 4
+	smaller.modules += 4
+	game.maintenance -= 2
+	_expect(game.apply_capacity_plan(smaller) and game.maintenance == game.maintenance_limit()
+		and Save.write(game,path) == OK,"消費した後で縮小し、表示上満タンの状態を保存する")
+	var loaded := Save.read(config,path)
+	if _expect(loaded.error == OK and not loaded.adjusted,"縮小済みの状態を復元する"):
+		var resumed: Session = loaded.game
+		var remaining := resumed.maintenance
+		_expect(resumed.apply_capacity_plan(original) and resumed.maintenance == remaining,
+			"読込を挟んでも再拡張でエネルギーを補充しない")
 
 # REQ-062-S02
 func _check_old_version_rejected(config: Dictionary) -> void:

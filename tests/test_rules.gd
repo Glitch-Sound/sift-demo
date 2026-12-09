@@ -442,6 +442,11 @@ func _test_allocations() -> void:
 	var energy: int = game.capacity_budget().maintenance
 	var storage: int = game.capacity_budget().storage
 	var unit: int = game.data.maintenance_per_capacity
+	_expect(_set_resource_budget(game,"maintenance",energy+2)
+		and game.maintenance == original+2*unit and game.maintenance_limit() == original+2*unit,
+		"満タンから配分を増やすと残量と新上限がそろう")
+	_expect(_set_resource_budget(game,"maintenance",energy) and game.maintenance == original,
+		"満タンの縮小は新上限まで切り詰める")
 	game.maintenance -= 2
 	var before: int = game.maintenance
 	var initial: Dictionary = game.data.initial_budgets
@@ -454,6 +459,12 @@ func _test_allocations() -> void:
 	_expect(_set_resource_budget(game,"storage",storage+1)
 		and game.reserve_limit() == original_slots+int(game.data.storage_per_capacity),
 		"中円のストレージ予算で保管枠を増やす")
+	var depleted: int = game.maintenance
+	_expect(_set_resource_budget(game,"maintenance",energy-3)
+		and game.maintenance == game.maintenance_limit(),"消費後の縮小は従来どおり切り詰める")
+	var clamped: int = game.maintenance
+	_expect(clamped <= depleted and _set_resource_budget(game,"maintenance",energy+1)
+		and game.maintenance == clamped,"消費後の縮小と再拡張で残量を増やせない")
 	game.grant("force")
 	var held: Array = game.inventory.duplicate(true)
 	var budget: Dictionary = game.capacity_budget()

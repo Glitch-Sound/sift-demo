@@ -57,6 +57,7 @@ func _run() -> void:
 		_finish()
 		return
 	await _check_list_dialogs()
+	await _check_backdrop_input()
 	# REQ-064-S02
 	var settings := _button("DemoSettings")
 	var manual := _button("DemoManual")
@@ -91,6 +92,7 @@ func _run() -> void:
 	screen._render()
 	await _frames()
 	_expect(not Saves.can_save(game),"候補の精算前はセーブできない")
+	await _check_pending_loot_backdrop()
 	await _click("ConfirmLoot")
 	await _click("DemoSettings")
 	screen._coach_seen = {"map":true,"compute":true,"capacity":true,"loadout":true}
@@ -108,7 +110,7 @@ func _run() -> void:
 	await _check_english_resource_dashboard()
 	await _click("DemoSave")
 	_expect(screen.find_child("SaveConfirmPanel",true,false) != null,"上書き前に確認する")
-	await _click("CancelSaveConfirm")
+	await _cancel_save_on_backdrop()
 	await _click("DemoLoad")
 	_expect(screen.find_child("SaveConfirmPanel",true,false) == null and screen.game != game
 		and screen.game.position == at,"未保存の進行がなければ確認なしでロードする")
@@ -187,6 +189,90 @@ func _check_list_dialogs() -> void:
 	_expect(_dialog_list_at_end(scroll,_button("CloseProtocolPicker")),
 		"長い候補一覧の末尾までスクロールしても閉じるボタンを表示する")
 	await _click("CloseProtocolPicker")
+
+# REQ-070-S01
+func _cancel_save_on_backdrop() -> void:
+	var before := FileAccess.get_file_as_bytes(save_path)
+	var point := Vector2(8,8)
+	_backdrop_mouse(point,true)
+	_backdrop_mouse(point,false)
+	await _frames()
+	_expect(_button("AcceptSaveConfirm") == null and _button("DemoSave") != null
+		and FileAccess.get_file_as_bytes(save_path) == before,"背景で上書き確認を取り消し、設定と既存セーブを保つ")
+	if _button("AcceptSaveConfirm") != null:
+		await _click("CancelSaveConfirm")
+
+# REQ-070-S01 / REQ-070-S02
+func _check_backdrop_input() -> void:
+	await _click("Loadout")
+	var parent := screen.find_child("LoadoutPanel",true,false) as Control
+	if not _expect(is_instance_valid(parent),"編成管理を開く"):
+		return
+	var selected: Array[String] = []
+	var values: Array[String] = ["one","two"]
+	screen._open_protocol_picker("候補",values,values,"",func(key): selected.append(key),null)
+	await _frames()
+	var point := Vector2(8,8)
+	var panel := screen.find_child("ProtocolPickerTitle",true,false) as Control
+	_backdrop_mouse(panel.get_global_rect().get_center(),true)
+	_backdrop_mouse(point,false)
+	await _frames()
+	_expect(_button("CloseProtocolPicker") != null,"内側から外側に離しても候補選択を閉じない")
+	_backdrop_mouse(point,true)
+	var motion := InputEventMouseMotion.new()
+	motion.position = Vector2(50,8)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(motion,true)
+	_backdrop_mouse(point,false)
+	await _frames()
+	_expect(_button("CloseProtocolPicker") != null,"外側のドラッグも短いクリックと区別する")
+	_backdrop_touch(point,0,true)
+	_backdrop_touch(point,1,true)
+	_backdrop_touch(point,1,false)
+	_backdrop_touch(point,0,false)
+	await _frames()
+	_expect(_button("CloseProtocolPicker") != null,"複数指の操作では閉じない")
+	_backdrop_touch(point,0,true)
+	_backdrop_mouse(point,true,InputEvent.DEVICE_ID_EMULATION)
+	_backdrop_touch(point,0,false)
+	_backdrop_mouse(point,false,InputEvent.DEVICE_ID_EMULATION)
+	await _frames()
+	_expect(is_instance_valid(parent) and _button("CloseLoadout") != null
+		and _button("CloseProtocolPicker") == null and selected.is_empty(),"背景のタップは候補選択だけを閉じ、編成を閉じたり選択したりしない")
+	if _button("CloseProtocolPicker") != null:
+		await _click("CloseProtocolPicker")
+	_backdrop_mouse(point,true)
+	_backdrop_mouse(point,false)
+	await _frames()
+	_expect(_button("CloseLoadout") == null and screen.game.position == Vector2i(1,1),"もう一度のクリックで編成を閉じ、地図を動かさない")
+	if _button("CloseLoadout") != null:
+		await _click("CloseLoadout")
+
+# REQ-070-S03
+func _check_pending_loot_backdrop() -> void:
+	var before := screen.game.loot.duplicate()
+	_backdrop_mouse(Vector2(8,8),true)
+	_backdrop_mouse(Vector2(8,8),false)
+	await _frames()
+	_expect(not before.is_empty() and screen.game.loot == before and _button("ConfirmLoot") != null,
+		"背景を押してもアーカイブの未精算を確定しない")
+
+func _backdrop_touch(point: Vector2,index: int,pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.position = point
+	event.index = index
+	event.pressed = pressed
+	root.push_input(event,true)
+
+func _backdrop_mouse(point: Vector2,pressed: bool,device := 0) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = point
+	event.global_position = point
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	event.pressed = pressed
+	event.device = device
+	root.push_input(event,true)
 
 func _dialog_list_at_end(scroll: ScrollContainer, close: Button) -> bool:
 	var bar := scroll.get_v_scroll_bar()

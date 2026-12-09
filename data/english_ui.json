@@ -297,7 +297,7 @@
   "敵解析　Lv.%dで習得": "Enemy Analysis unlocks at Lv.%d",
   "%s %d  /  表示基準 %d": "%s %d  /  Scale %d",
   "電脳制御｜追加効果とサポートの発動率を上げ、攻撃と回復、不利相性をわずかに補正": "Cyber Control · Boosts effect and support trigger rates and slightly improves attack, healing, and unfavorable matchups",
-  "　移動のみ・配分変更後は帰還して補充": "  Movement only · Return to refill after reallocation",
+  "　移動のみ・消費済みなら帰還して補充": "  Movement only · Return to refill after spending energy",
   "内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入": "Inner: HW / SW   ·   Middle: Category   ·   Outer: Used",
   "□ 内周   ○ 中周   境界をドラッグ": "□ Inner   ○ Middle   Drag the boundaries",
   "モジュール合成": "Module Fusion",

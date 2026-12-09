@@ -541,7 +541,7 @@ func _check_rematch_screen() -> void:
 	await _capture("guard-rematch")
 	screen._close_encounter_confirmation()
 
-# REQ-052-S01
+# REQ-052-S01, REQ-072-S01
 func _read_block_intro(title: String) -> void:
 	var done := screen.find_child("CloseBlockIntro",true,false) as Button
 	if not _expect(done != null and _text_present(title),"初入場の導入を表示する: " + title):
@@ -552,8 +552,13 @@ func _read_block_intro(title: String) -> void:
 	done.pressed.emit()
 	await _frames()
 	_expect(screen.find_child("CloseBlockIntro",true,false) == null,"導入を閉じて探索を始める")
-	var header := screen.find_child("MapBlockName",true,false) as Label
-	_expect(header != null and header.text.contains(title),"探索の見出しにも同じブロック名を表示する")
+	_expect(screen.find_child("MapBlockName",true,false) == null and screen.find_child("RunState",true,false) == null,
+		"導入文は従来どおり表示し、通常探索にブロックと待機状態の行は置かない")
+	if screen.find_child("FreightPassage",true,false) == null:
+		var area := screen._map_area
+		var map := area.get_parent() as Control
+		_expect(absf(area.get_global_rect().position.y-map.get_global_rect().position.y) <= 1.0,
+			"通常のマップ表示を内側の上端から使う")
 
 # REQ-052-S01
 func _read_startup_story() -> void:
@@ -817,7 +822,7 @@ func _check_battle_entry() -> void:
 	fixture.queue_free()
 	await _frames()
 
-# REQ-023-S01
+# REQ-023-S01, REQ-070-S03
 func _check_battle_result_tap() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)

@@ -15,6 +15,7 @@ const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 const CoachOverlay := preload("res://game/coach_overlay.gd")
+const DialogBackdrop := preload("res://game/dialog_backdrop.gd")
 const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
 const ResourceAllocationFlow := preload("res://game/resource_allocation_flow.gd")
@@ -305,6 +306,7 @@ var _protocol_picker: Control
 var _protocol_picker_scroll: ScrollContainer
 var _protocol_picker_rows: VBoxContainer
 var _protocol_picker_opener: Button
+var _dialog_backdrop := DialogBackdrop.new()
 var _list_touch_scroll := preload("res://game/list_touch_scroll.gd").new()
 var _draft_budget := {}
 var _drag_budget := {}
@@ -360,6 +362,7 @@ func _cancel_pointer_input() -> void:
 	_battle_result_pointer = BATTLE_RESULT_NO_POINTER
 	_battle_result_emulated_left = false
 	_list_touch_scroll.cancel()
+	_dialog_backdrop.cancel()
 
 func _input(event: InputEvent) -> void:
 	# 暗転や一覧に入力を渡す前に追跡し、途中で離した指を残さない。
@@ -371,7 +374,7 @@ func _input(event: InputEvent) -> void:
 	if is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
-	if _handle_battle_result_tap(event) or _handle_protocol_picker(event) or _handle_list_touch(event):
+	if _handle_dialog_backdrop(event) or _handle_battle_result_tap(event) or _handle_protocol_picker(event) or _handle_list_touch(event):
 		get_viewport().set_input_as_handled()
 		return
 	var map_handled := _handle_map_input(event)
@@ -1089,6 +1092,8 @@ func _show_coach() -> void:
 	done.focus_next = NodePath(".")
 	done.focus_previous = NodePath(".")
 	overlay.attach_card(card.get_parent())
+	overlay.set_meta(DialogBackdrop.PANEL,card.get_parent())
+	overlay.set_meta(DialogBackdrop.DISMISS,_finish_coach)
 	done.grab_focus()
 
 func _current_map_coach_targets(identifiers: Array[String]) -> Array[Control]:
@@ -1343,9 +1348,7 @@ func _collection_panel() -> void:
 	var rows := game.collection_entries(_collection_open,true) if preview else actual
 	if _collection_open == "protocols" and not preview:
 		rows = actual.filter(func(row): return row.collected)
-	var panel := _overlay(890,600)
-	if _collection_open == "modules":
-		_fit_portrait_panel_width(panel,890)
+	var panel := _overlay(890,600,false,_close_collection)
 	panel.get_parent().name = "CollectionPanel"
 	var heading := _row(panel,12)
 	var info: Array = COLLECTION_TOOLS[_collection_open]
@@ -1869,21 +1872,15 @@ func _capacity_key(parent: Control, key: String, layer: int, font_size := 15) ->
 	return entry
 
 func _map(parent: VBoxContainer, resources: Control) -> void:
-	var top := _row(parent,8)
-	var caption: String = game.region_at(game.position).name
-	if game.data.has("campaign"):
-		var block := game.sector_number(game.position)
-		caption = "%d / 4  ·  %s" % [block,game.data.campaign.blocks[block-1].name]
-	var point := _label(top,"%s   %02d,%02d" % [caption,game.position.x,game.position.y],15,ACCENT)
-	point.name = "MapBlockName"
-	point.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var status := DemoLocale.text("走破完了") if game.completed else (DemoLocale.text("探索中") if game.underway else DemoLocale.text("待機中"))
-	if game.campaign_stage == 4:
-		status += DemoLocale.text("  ·  解除後")
-	var state := _label(top,status,14,LIME)
-	state.name = "RunState"
-	state.mouse_filter = Control.MOUSE_FILTER_PASS
-	state.tooltip_text = "SEED %d" % game.seed
+	if game.completed:
+		var status := DemoLocale.text("走破完了")
+		if game.campaign_stage == 4:
+			status += DemoLocale.text("  ·  解除後")
+		var state := _label(parent,status,14,LIME)
+		state.name = "RunState"
+		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		state.mouse_filter = Control.MOUSE_FILTER_PASS
+		state.tooltip_text = "SEED %d" % game.seed
 	var passage_cost := game.freight_passage_cost()
 	if passage_cost >= 0:
 		var color := AMBER if game.maintenance <= passage_cost and not game.developer.free_energy else MUTED
@@ -1952,22 +1949,61 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 func _map_legend(parent: Control) -> void:
 	var legend := _column(parent,4)
 	legend.name = "MapLegend"
-	var terrain := _row(legend,14)
-	terrain.alignment = BoxContainer.ALIGNMENT_CENTER
+	legend.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var column_gap := 6
+	var terrain := _row(legend,column_gap)
 	var kinds := MAP_TERRAIN_LEGEND if game.data.has("campaign") else LEGACY_TERRAIN_LEGEND
 	for kind in kinds:
 		_map_legend_item(terrain,kind)
-	var locations := _row(legend,20)
-	locations.alignment = BoxContainer.ALIGNMENT_CENTER
-	_map_legend_item(locations,"current",DemoLocale.text("現在地"))
-	_map_legend_item(locations,"return",DemoLocale.text("帰還先"))
-	var network := _row(locations,12)
+	var locations := _row(legend,column_gap)
+	var lower := [
+		_map_legend_item(locations,"current",DemoLocale.text("現在地")),
+		_map_legend_item(locations,"return",DemoLocale.text("帰還先")),
+	]
+	var network := _row(locations,column_gap)
 	network.name = "Legend_network"
-	_map_legend_item(network,"site",DemoLocale.text("ノード：未確保"))
-	_map_legend_item(network,"offline",DemoLocale.text("未接続"))
-	_map_legend_item(network,"base",DemoLocale.text("接続済"))
+	for kind: String in ["site","offline","base"]:
+		var name: String = {"site":"ノード：未確保","offline":"未接続","base":"接続済"}[kind]
+		lower.append(_map_legend_item(network,kind,DemoLocale.text(name)))
+	var upper := terrain.get_children()
+	var fit := _fit_map_legend.bind(parent,upper,lower,column_gap)
+	_screen.resized.connect(fit)
+	fit.call()
 
-func _map_legend_item(parent: Control, kind: String, caption_first := "") -> HBoxContainer:
+func _fit_map_legend(parent: Control, upper: Array[Node], lower: Array, gap: int) -> void:
+	var panel := parent.get_parent() as PanelContainer
+	var field := panel.get_parent() as HBoxContainer
+	var padding := panel.get_theme_stylebox("panel").get_minimum_size().x
+	var available := _screen.size.x-PAGE_MARGIN.x*2-FIELD_TOOLS_WIDTH-_field_sidebar_width() \
+		-field.get_theme_constant("separation")*2-padding
+	var font_size := 16
+	var widths: Array[float] = []
+	for candidate in range(16,11,-1):
+		widths.clear()
+		var total := float(gap*(upper.size()-1))
+		for index in upper.size():
+			var width := _map_legend_width(upper[index],candidate)
+			if index < lower.size():
+				width = maxf(width,_map_legend_width(lower[index],candidate))
+			widths.append(width)
+			total += width
+		font_size = candidate
+		if total <= available:
+			break
+	for group in [upper,lower]:
+		for index in group.size():
+			var item := group[index] as HBoxContainer
+			var caption := item.get_child(1) as Label
+			caption.add_theme_font_size_override("font_size",font_size)
+			item.custom_minimum_size.x = widths[index]
+
+func _map_legend_width(item: HBoxContainer, font_size: int) -> float:
+	var caption := item.get_child(1) as Label
+	var icon := item.get_child(0) as Control
+	var text_width := caption.get_theme_font("font").get_string_size(caption.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+	return icon.get_combined_minimum_size().x + item.get_theme_constant("separation") + ceilf(text_width)
+
+func _map_legend_item(parent: Control, kind: String, text := "") -> HBoxContainer:
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
 	var item := _row(parent,5)
 	item.name = "Legend_" + kind
@@ -1981,10 +2017,8 @@ func _map_legend_item(parent: Control, kind: String, caption_first := "") -> HBo
 		dot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		dot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		dot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var caption := _label(item,appearance.name if caption_first.is_empty() else caption_first,16,MUTED)
+	var caption := _label(item,appearance.name if text.is_empty() else text,16,MUTED)
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	if not caption_first.is_empty():
-		item.move_child(caption,0)
 	return item
 
 func _fit_map(resources: Control) -> void:
@@ -1993,7 +2027,12 @@ func _fit_map(resources: Control) -> void:
 	var gaps := Vector2(columns-1,rows-1) * TILE_GAP
 	var sidebar := _field_sidebar_width()
 	var preferred_width := _map_area.size.x+resources.size.x-sidebar-(sidebar-FIELD_TOOLS_WIDTH)
-	var space := (Vector2(minf(_map_area.size.x,preferred_width),_map_area.size.y)-gaps)/Vector2(columns,rows)
+	var fit_height := _map_area.size.y
+	if not game.completed:
+		# 表示範囲を広げてもマスの基準寸法を変えない。
+		var map := _map_area.get_parent() as VBoxContainer
+		fit_height -= ceilf(map.get_theme_font("font","Label").get_height(15)) + map.get_theme_constant("separation")
+	var space := (Vector2(minf(_map_area.size.x,preferred_width),fit_height)-gaps)/Vector2(columns,rows)
 	_map_edge = clampi(floori(minf(space.x,space.y)),MIN_TILE_EDGE,MAX_TILE_EDGE)
 	for cell in _map_grid.get_children():
 		cell.custom_minimum_size = Vector2.ONE*_map_edge
@@ -2273,7 +2312,7 @@ func _encounter_confirmation() -> void:
 	if game.can_decide_inheritance():
 		_inheritance_choice()
 		return
-	var panel := _overlay(480,0)
+	var panel := _overlay(480,0,false,_close_encounter_confirmation)
 	var post := game.guard_post(game.position)
 	var boss := post.is_empty()
 	var kind := "Boss" if boss else "Guard"
@@ -2316,7 +2355,7 @@ func _close_archive_restore() -> void:
 	_render()
 
 func _archive_restore() -> void:
-	var panel := _overlay(430,0)
+	var panel := _overlay(430,0,false,_close_archive_restore)
 	panel.get_parent().name = "ArchiveRestore"
 	_label(panel,DemoLocale.text("破損アーカイブ"),26,TEXT)
 	var archive := game.damaged_archive(game.position)
@@ -2336,7 +2375,7 @@ func _archive_restore() -> void:
 	close.grab_focus()
 
 func _inheritance_choice() -> void:
-	var panel := _overlay(600,0)
+	var panel := _overlay(600,0,false,_close_encounter_confirmation)
 	panel.get_parent().name = "InheritanceChoice"
 	_label(panel,DemoLocale.text("継承システム"),26,TEXT)
 	var intro := _wrap(panel,String(game.data.campaign.narrative.inheritance)+DemoLocale.text("\nすでに次のAIの起動準備が始まっている"),16,TEXT)
@@ -2385,7 +2424,7 @@ func _close_facilities() -> void:
 	_render()
 
 func _facility_panel() -> void:
-	var panel := _overlay(680,0)
+	var panel := _overlay(680,0,false,_close_facilities)
 	panel.get_parent().name = "FacilityPanel"
 	_label(panel,DemoLocale.text("ノード管理"),26,TEXT)
 	var gap := Control.new()
@@ -2472,7 +2511,7 @@ func _recruit_name(key: String) -> String:
 
 func _recruitment() -> void:
 	var notice := game.recruitment_notice
-	var panel := _overlay(555,0)
+	var panel := _overlay(555,0,false,func(): _act(game.dismiss_recruitment))
 	panel.get_parent().name = "RecruitmentPanel"
 	_label(panel,DemoLocale.text("ユニットが加入"),27,LIME)
 	_wrap(panel,DemoLocale.text("%sを確保") % notice.name,16,ACCENT).name = "ConfirmedFacility"
@@ -2652,7 +2691,7 @@ func _campaign_notice() -> void:
 
 func _forced_return() -> void:
 	var alert := game.return_alert
-	var panel := _overlay(440,0)
+	var panel := _overlay(440,0,false,_dismiss_return_alert)
 	_label(panel,DemoLocale.text("自動帰還"),27,LIME)
 	_wrap(panel,alert.reason,17,TEXT).name = "ForcedReturnReason"
 	if alert.needed > 0:
@@ -2798,7 +2837,7 @@ func _close_storage_step() -> void:
 	_render()
 
 func _storage() -> void:
-	var panel := _overlay(690,390)
+	var panel := _overlay(690,390,false,_close_storage_step)
 	_label(panel,DemoLocale.text("予備品の整理"),24,TEXT)
 	_label(panel,DemoLocale.text("ストレージ %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
 	var items := _scroll(panel)
@@ -2903,16 +2942,9 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 	return "%s %s" % [DemoLocale.text(STAT[item.stat]),value]
 
 func _loadout() -> void:
-	var panel := _overlay(1060,645)
+	var panel := _overlay(1060,645,false,_close_editor)
 	panel.get_parent().name = "LoadoutPanel"
-	var head := _row(panel,10)
-	var title := _label(head,DemoLocale.text("編成管理"),26,TEXT)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var limit := game.total_capacity()
-	var used := game.used_capacity()
-	var shared := _column(head,4)
-	_meter(shared,used,limit,ACCENT,8)
-	_label(shared,DemoLocale.text("総容量  %d / %d   ·   未投入 %d") % [used,limit,limit-used],16,LIME)
+	_label(panel,DemoLocale.text("編成管理"),26,TEXT)
 	var line := _row(panel,8)
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var party := _card(line,PANEL,EDGE,12)
@@ -3027,7 +3059,7 @@ func _apply_unit_formation() -> void:
 func _unit_formation() -> void:
 	var portrait := _formation_is_portrait()
 	var zoom := 3 if portrait else 1
-	var panel := _overlay(0,0) if portrait else _overlay(430,408)
+	var panel := _overlay(0,0,false,_close_unit_formation) if portrait else _overlay(430,408,false,_close_unit_formation)
 	var shell := panel.get_parent() as PanelContainer
 	shell.name = "UnitFormationPanel"
 	if portrait:
@@ -3342,12 +3374,15 @@ func _close_resources() -> void:
 	_restore_field_tool_focus("Resources")
 
 func _resource_panel() -> void:
-	var panel := _overlay(1030,560)
+	var panel := _overlay(1030,560,false,_close_resources)
 	panel.get_parent().name = "ResourceManager"
+	var heading := _label(panel,DemoLocale.text("リソース管理"),26,TEXT)
+	heading.name = "ResourceManagerTitle"
+	_fit_orientation_control(heading,36,68,26,46)
 	var editable := game.can_edit("allocation")
 	var passage_cost := game.freight_passage_cost()
 	if passage_cost >= 0:
-		_wrap(panel,_freight_advice(passage_cost)+DemoLocale.text("　移動のみ・配分変更後は帰還して補充"),15,MUTED).name = "FreightPassageBudget"
+		_wrap(panel,_freight_advice(passage_cost)+DemoLocale.text("　移動のみ・消費済みなら帰還して補充"),15,MUTED).name = "FreightPassageBudget"
 	var content := BoxContainer.new()
 	content.add_theme_constant_override("separation",18)
 	panel.add_child(content)
@@ -3471,13 +3506,21 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	var scroll := parent.get_parent() as ScrollContainer
 	var scrollbar := scroll.get_v_scroll_bar()
 	var fit_usage_inset := func():
+		if dashboard.vertical:
+			usage_inset.add_theme_constant_override("margin_left",0)
+			dashboard.add_theme_constant_override("separation",23)
+			return
 		var width_ratio := clampf(inverse_lerp(800.0,1200.0,window.size.x),0.0,1.0)
-		var desired := roundi(lerpf(16.0,44.0,width_ratio))
+		var desired_inset := roundi(lerpf(26.0,78.0,width_ratio))
+		var desired_gap := roundi(lerpf(28.0,54.0,width_ratio))
 		var width := scroll.size.x-inset.get_theme_constant("margin_left")
 		if scrollbar.visible:
 			width -= scrollbar.size.x
-		var free_width := maxi(0,floori(width-dashboard.get_combined_minimum_size().x))
-		usage_inset.add_theme_constant_override("margin_left",0 if dashboard.vertical else mini(desired,free_width))
+		var columns_width := uses.get_combined_minimum_size().x + module_column.get_combined_minimum_size().x
+		var spare := maxi(0,floori(width-columns_width))
+		var gap := mini(desired_gap,roundi(spare*0.45))
+		dashboard.add_theme_constant_override("separation",gap)
+		usage_inset.add_theme_constant_override("margin_left",mini(desired_inset,spare-gap))
 	window.size_changed.connect(fit_usage_inset)
 	usage_inset.tree_exiting.connect(func(): window.size_changed.disconnect(fit_usage_inset),CONNECT_ONE_SHOT)
 	scroll.resized.connect(fit_usage_inset)
@@ -3497,8 +3540,8 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		for row in basic_rows:
 			row.alignment = BoxContainer.ALIGNMENT_CENTER if stacked else BoxContainer.ALIGNMENT_BEGIN
 		for labels in columns_labels:
-			labels.custom_minimum_size.x = 350 if portrait else (224 if stacked else 168)
-		module_labels.custom_minimum_size.x = 350 if portrait else 224
+			labels.custom_minimum_size.x = 350 if portrait else (224 if stacked else 146)
+		module_labels.custom_minimum_size.x = 350 if portrait else 192
 		for graph in charts.values():
 			graph.custom_minimum_size = Vector2.ONE*diameter
 		for summary in summaries:
@@ -3527,7 +3570,7 @@ func _budget_module_legend(parent: Control, values: Dictionary) -> void:
 
 func _draft_energy() -> Array:
 	var maximum := game.maintenance_limit(_draft_budget)
-	return [mini(game.maintenance,maximum),maximum]
+	return [game.projected_maintenance(_draft_budget),maximum]
 
 func _drag_boundary(index: int, target: int, preview: Callable) -> void:
 	if _drag_budget.is_empty() or not game.can_edit("allocation"):
@@ -3545,7 +3588,7 @@ func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dict
 	var storage := _draft_storage()
 	var modules := game.module_usage()
 	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
-	flow.set_allocation(_draft_budget,game.total_capacity(),energy,storage,modules,int(amounts.facility),game.maintenance)
+	flow.set_allocation(_draft_budget,game.total_capacity(),energy,storage,modules,int(amounts.facility))
 	charts.maintenance.set_usage({"maintenance":energy[0]},int(energy[1]))
 	var module_budget := int(_draft_budget.modules)
 	charts.modules.set_usage(modules,module_budget)
@@ -3579,7 +3622,7 @@ func _close_fusion() -> void:
 	_render()
 
 func _module_fusion() -> void:
-	var panel := _overlay(480,292,true)
+	var panel := _overlay(480,292,true,_close_fusion)
 	panel.get_parent().name = "FusionPanel"
 	var parent := game.module_instance(_fusion_parent)
 	var material := game.module_instance(_fusion_material)
@@ -4040,7 +4083,7 @@ func _picker_field(parent: Control, label: String, identifier: String, stretch: 
 func _open_protocol_picker(title: String, keys: Array, names: Array, selected: String,
 		action: Callable, opener: Button, unavailable := []) -> void:
 	_close_protocol_picker(false)
-	var panel := _overlay(510,0)
+	var panel := _overlay(510,0,false,_close_protocol_picker)
 	_protocol_picker = panel.get_parent().get_parent().get_parent()
 	_protocol_picker.name = "ProtocolPicker"
 	_protocol_picker_opener = opener
@@ -4099,6 +4142,13 @@ func _handle_protocol_picker(event: InputEvent) -> bool:
 		_close_protocol_picker()
 		return true
 	return false
+
+func _handle_dialog_backdrop(event: InputEvent) -> bool:
+	var layer: Control
+	if is_instance_valid(_screen) and _screen.get_child_count() > 0:
+		layer = _screen.get_child(-1) as Control
+	var hole := _coach_overlay.highlight_rect() if is_instance_valid(_coach_overlay) else Rect2()
+	return _dialog_backdrop.handle(event,layer,_active_touches.size(),hole)
 
 func _handle_list_touch(event: InputEvent) -> bool:
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag
@@ -4823,7 +4873,7 @@ func _dialog_actions(panel: Control) -> HBoxContainer:
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	return actions
 
-func _overlay(width: float, height: float, compact := false) -> VBoxContainer:
+func _overlay(width: float, height: float, compact := false, dismiss := Callable()) -> VBoxContainer:
 	var shade := ColorRect.new()
 	shade.color = Color(INK,0.84)
 	_screen.add_child(shade)
@@ -4833,6 +4883,9 @@ func _overlay(width: float, height: float, compact := false) -> VBoxContainer:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := _card(center,LIFT,DIALOG_EDGE,18)
 	var box := panel.get_parent() as PanelContainer
+	if dismiss.is_valid():
+		shade.set_meta(DialogBackdrop.PANEL,box)
+		shade.set_meta(DialogBackdrop.DISMISS,dismiss)
 	box.custom_minimum_size = Vector2(width,height)
 	if height > 0:
 		var fit := _fit_overlay.bind(box,Vector2(width,height),compact)
@@ -5152,7 +5205,7 @@ func _close_settings() -> void:
 	_restore_field_tool_focus("DemoSettings")
 
 func _settings_panel() -> void:
-	var panel := _overlay(510,0)
+	var panel := _overlay(510,0,false,_close_settings)
 	panel.get_parent().name = "DemoSettingsPanel"
 	_fit_portrait_panel_width(panel,510)
 	_story_copy(panel,_settings_text("設定","Settings"),25,46,TEXT)
@@ -5216,7 +5269,7 @@ func _close_save_prompt() -> void:
 	_render()
 
 func _save_confirmation() -> void:
-	var panel := _overlay(360,0)
+	var panel := _overlay(360,0,false,_close_save_prompt)
 	panel.get_parent().name = "SaveConfirmPanel"
 	_fit_portrait_panel_width(panel,360,760)
 	var saving := _save_prompt == "save"
@@ -5318,7 +5371,7 @@ func _close_developer_layer() -> void:
 	_render()
 
 func _developer_panel() -> void:
-	var panel := _overlay(460,0)
+	var panel := _overlay(460,0,false,_close_developer_layer)
 	panel.get_parent().name = "DeveloperPanel"
 	_fit_portrait_panel_width(panel,460)
 	_story_copy(panel,DemoLocale.text("開発者モード"),24,48,TEXT)

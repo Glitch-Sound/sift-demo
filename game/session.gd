@@ -17,6 +17,7 @@ var seed: int
 var position := Vector2i.ZERO
 var registered_base := Vector2i.ZERO
 var maintenance: int
+var _maintenance_refill_locked := false
 var compute_held := 0
 var compute_pending := 0
 var compute_intake := {}
@@ -445,8 +446,12 @@ func apply_capacity_plan(budget: Dictionary) -> bool:
 	var issue := capacity_plan_issue(budget)
 	if not issue.is_empty():
 		return _reject(issue)
+	var maximum := maintenance_limit(budget)
+	var remaining := projected_maintenance(budget)
+	# 縮小で消費が隠れても、次の拡張で補充できる状態には戻さない。
+	_maintenance_refill_locked = _maintenance_refill_locked or (maintenance < maintenance_limit() and maximum <= maintenance)
 	_budgets = budget.duplicate()
-	maintenance = mini(maintenance,maintenance_limit())
+	maintenance = remaining
 	_log(Locale.text("容量配分を適用。"))
 	return true
 
@@ -454,6 +459,13 @@ func apply_capacity_plan(budget: Dictionary) -> bool:
 func part_budget_issue(key: String) -> String:
 	var item: Dictionary = data.items[key]
 	return Capacity.category_issue(_budgets,_capacity_commitments(),"modules",int(item.cost))
+
+## 配分案を適用した場合のエネルギー残量を返す。現在の残量と予算は変更しない。
+func projected_maintenance(budget: Dictionary) -> int:
+	var maximum := maintenance_limit(budget)
+	if maintenance == maintenance_limit() and not _maintenance_refill_locked:
+		return maximum
+	return mini(maintenance,maximum)
 
 ## 基礎値とエネルギー配分から最大エネルギーを返す。
 func maintenance_limit(budget := {}) -> int:
@@ -1485,6 +1497,7 @@ func _auto_return(reason: String, needed := 0) -> void:
 func _return(wipe: bool) -> void:
 	position = registered_base
 	maintenance = maintenance_limit()
+	_maintenance_refill_locked = false
 	underway = false
 	cycles += 1
 	if data.has("campaign"):

@@ -787,13 +787,16 @@ func _check_large_chest() -> void:
 		await _click("ConfirmLoot")
 		_expect(game.loot.is_empty() and game.reserve_free() == 0,"満杯でもすべて見送って探索を続けられる")
 
-# REQ-001-S02, REQ-001-S04
+# REQ-001-S02, REQ-001-S04, REQ-071-S01
 func _check_allocation_ui() -> void:
 	var game = screen.game
 	var supply: int = game.maintenance
 	var limit: int = game.maintenance_limit()
 	var slots: int = game.reserve_limit()
 	var initial: Dictionary = game.capacity_budget()
+	var loadout := screen.find_child("LoadoutPanel",true,false) as Control
+	_expect(loadout.find_children("*","Label",true,false).all(func(label): return not label.text.begins_with("総容量")),
+		"編成管理から総容量のグラフと数値を外す")
 	_expect(screen.find_child("AllocationTab",true,false) == null,"編成管理に予算タブを置かない")
 	await _click("CloseLoadout")
 	if window_probe:
@@ -826,8 +829,8 @@ func _check_allocation_ui() -> void:
 	draft.modules -= 8
 	draft.maintenance += 8
 	var expanded_limit := limit+8*int(game.data.maintenance_per_capacity)
-	_check_budget_usage(draft,used,[supply,expanded_limit],[reserve_count,slots],connected)
-	_check_allocation_flow(draft,[supply,expanded_limit],[reserve_count,slots],used,connected)
+	_check_budget_usage(draft,used,[expanded_limit,expanded_limit],[reserve_count,slots],connected)
+	_check_allocation_flow(draft,[expanded_limit,expanded_limit],[reserve_count,slots],used,connected)
 	var layers: Array = ring.call("sectors")
 	_expect(layers[0].size() == 1 and layers[0][0].end == 1.0,"内周の総容量を維持する")
 	await _push_budget_motion(handle,true)
@@ -861,6 +864,8 @@ func _check_allocation_ui() -> void:
 	_expect(game.capacity_budget() == initial and _map_geometry() == geometry and screen.find_child("ResourceManager",true,false) == null,
 		"Escで案を破棄し同じ地図へ戻る")
 
+	game.maintenance -= game.move_cost()
+	supply = game.maintenance
 	await _click("Resources")
 	await _drag_budget_value("maintenance",int(initial.maintenance)+1)
 	await _click("CloseResources")
@@ -1161,19 +1166,20 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	await _capture("recruit-capacity-" + key)
 	var showing := await _measure_facility_layouts(key,"notice")
 	_expect(showing == original,"加入通知を開いても同一寸法で枠、グリッド、マスを維持する")
-	var previous := screen.find_child("Tile_%d_%d" % [site.x-1,site.y],true,false) as Control
 	await _send_key(KEY_LEFT)
 	await _send_key(KEY_E)
 	await _send_key(KEY_I)
-	await _mouse(previous.get_global_rect().get_center())
-	var return_button := screen.find_child("Return",true,false) as Control
-	await _mouse(return_button.get_global_rect().get_center())
+	var notice := screen.find_child("RecruitmentPanel",true,false) as Control
+	await _mouse(notice.get_global_rect().position + Vector2(8,8))
 	_expect(game.position == site and game.registered_base == before and _label("JoinedMember").contains(name)
-		and screen.find_child("CloseLoadout",true,false) == null,"通知中にキーボードとマウスで背後を操作できない")
+		and screen.find_child("CloseLoadout",true,false) == null,"通知内の操作とキーボードで背後を操作できない")
 	if key == "pulse":
 		await _check_joining_tactical(key)
 	else:
-		await _click("DismissRecruitment")
+		var cycles_before_close: int = game.cycles
+		await _mouse(Vector2(4,4))
+		_expect(_label("JoinedMember").is_empty() and game.position == site and game.cycles == cycles_before_close,
+			"加入通知の外側は閉じるだけで背後を操作しない")
 	var closed := await _measure_facility_layouts(key,"closed")
 	_expect(closed == original,"通知を閉じても地図の配置とセル寸法を維持する")
 	_expect(screen.find_child("Interact",true,false) == null and not game.can_edit("gear"),"未接続ノードでは登録とHW変更を制限する")
@@ -2241,7 +2247,7 @@ func _check_map_legend() -> void:
 	var captions := {"current":"現在地","return":"帰還先","site":"ノード：未確保","offline":"未接続","base":"接続済"}
 	for kind in captions:
 		var badge := screen.find_child("Legend_" + kind,true,false) as Control
-		var caption := badge.get_child(0) as Label
+		var caption := badge.get_child(1) as Label
 		_expect(caption != null and caption.text == captions[kind],
 			"凡例は帰還先と接続状態の呼び方を区別する")
 
@@ -3728,7 +3734,7 @@ func _probe_start() -> bool:
 	print("全画面クライアント %s / 画面 %s" % [root.size,DisplayServer.screen_get_size(root.current_screen)])
 	_expect(DisplayServer.window_get_min_size(root.get_window_id()) == Vector2i(800,540),"実ウィンドウの最小寸法を設定する")
 	_check_viewport_fit()
-	_check_visible_controls(["RunState","Loadout","Tile_2_1"])
+	_check_visible_controls(["MapArea","Loadout","Tile_2_1"])
 	await _check_exploration_map()
 	_check_resource_gauges()
 	_check_field_layout()
@@ -3743,7 +3749,7 @@ func _probe_start() -> bool:
 		_expect(screen.find_child("MapArea",true,false) == same_map,"途中でリサイズしても探索画面を組み直さない")
 		_check_field_layout()
 		await _capture("resize-map-%dx%d" % [dims.x,dims.y])
-	_check_visible_controls(["RunState","Loadout","Tile_2_1"])
+	_check_visible_controls(["MapArea","Loadout","Tile_2_1"])
 	await _capture("display-01-standard")
 	return not failed
 
@@ -3874,9 +3880,8 @@ func _check_map_legend_rows() -> void:
 		if not _expect(items.map(func(item): return str(item.name).trim_prefix("Legend_")) == expected[index],"凡例の分類と順序が揃う"):
 			continue
 		var first := (items.front() as Control).get_global_rect()
-		var last := (items.back() as Control).get_global_rect()
-		_expect(absf((first.position.x + last.end.x) * 0.5 - bounds.get_center().x) <= 1.0
-			and first.position.y >= previous_bottom,"各段を中央に揃え、上下が重ならない")
+		_expect(first.position.x == bounds.position.x and first.position.y >= previous_bottom,
+			"両段の開始位置を揃え、上下が重ならない")
 		previous_bottom = first.end.y
 		var right := bounds.position.x
 		for item: Control in items:
@@ -3888,6 +3893,12 @@ func _check_map_legend_rows() -> void:
 	if _expect(network != null,"ノードの状態を1つにまとめる"):
 		_expect(network.get_children().map(func(item): return str(item.name)) == ["Legend_site","Legend_offline","Legend_base"],
 			"未確保、未接続、接続済をこの順で並べる")
+		var lower := ["current","return","site","offline","base"]
+		for index in lower.size():
+			var upper := (legend.get_child(0).get_child(index).get_child(0) as Control).get_global_rect()
+			var bottom := (legend.find_child("Legend_"+lower[index],true,false).get_child(0) as Control).get_global_rect()
+			_expect(absf(upper.position.x-bottom.position.x) <= 1.0 and upper.end.y <= bottom.position.y,
+				"対応列の図柄を縦に揃える: " + lower[index])
 
 func _is_sift_logo(logo: TextureRect) -> bool:
 	if logo == null or not logo.texture is DPITexture or logo.accessibility_name != "SIFT" \
@@ -4053,7 +4064,7 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	var headings := manager.find_children("*","Label",true,false).filter(func(label): return label.text == "リソース管理")
 	_expect(rect.end.y < dashboard.get_global_rect().position.y and rect.size.x > rect.size.y
 		and flow.mouse_filter == Control.MOUSE_FILTER_IGNORE and flow.focus_mode == Control.FOCUS_NONE
-		and headings.is_empty(),"小円の上に入力を受け付けない配分図を置き、独立見出しを外す")
+		and headings.size() == 1 and headings[0].name == "ResourceManagerTitle","リソース管理の見出しと、小円の上に入力を受け付けない配分図を置く")
 	var usage_rect := dashboard.get_global_rect()
 	var description := dashboard.find_child("BudgetDescription_maintenance",true,false) as Label
 	var body_line := description.get_theme_font("font").get_height(description.get_theme_font_size("font_size"))
@@ -4062,14 +4073,18 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 		"サンキー図を詳細の幅より狭く中央に置き、小円との間に本文2行分の余白を取る")
 	_expect(flow.get_children().all(func(label): return rect.grow(1.0).encloses(label.get_global_rect())),
 		"サンキー図のラベルと数値を図の領域内に収める")
-	_expect((flow.get_node("AllocationTotal") as Label).text == str(total),"左端に総容量の実数を表示する")
+	var total_label := flow.get_node("AllocationTotal") as Label
+	var total_title := flow.get_node("AllocationCaption") as Label
+	_expect(total_label.text == str(total) and total_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
+		and absf(total_title.get_global_rect().end.x - total_label.get_global_rect().end.x) <= 1.0,
+		"左列の右端に総容量の実数を揃える")
 	for key: String in Capacity.CATEGORIES:
 		_expect((flow.get_node("AllocationValue_"+key) as Label).text == str(int(budget[key])),
 			"中列の値が配分案と一致する: "+key)
-	var actual := modules.merged({"remaining":screen.game.maintenance,"stored":storage[0],"connected":connected})
+	var actual := modules.merged({"remaining":energy[0],"stored":storage[0],"connected":connected})
 	for key: String in actual:
 		_expect((flow.get_node("DetailValue_"+key) as Label).text == str(int(actual[key])),
-			"右端に実際の残量、枠数と使用容量を整数で表示する: "+key)
+			"右端に配分案の残量、枠数と使用容量を整数で表示する: "+key)
 	_expect(flow.get_node_or_null("AllocationUnits") == null,"総量の下に表示方法の注記を置かない")
 	_expect(flow.get_node_or_null("AllocationFreeReadings") == null,"空きの用途別数値欄を置かない")
 	var plot_bottom := 0.0
@@ -4092,17 +4107,17 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 		flow.add_child(sample)
 		sample.size = rect.size
 		sample.call("set_allocation",{"maintenance":30,"modules":30,"storage":30,"facility":10},100,
-			[1,3],[2,3],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4,1)
+			[1,3],[2,3],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4)
 		_check_allocation_routes(sample,{"maintenance":30,"modules":30,"storage":30,"facility":10},{
 			"maintenance":{"remaining":100,"free":200},"modules":{"slots":60,"triggers":10,"addon":20,"unassigned":10,"free":200},
 			"storage":{"stored":200,"free":100},"facility":{"connected":40,"free":60}})
 		sample.call("set_allocation",{"maintenance":30,"modules":30,"storage":30,"facility":10},100,
-			[29,29],[2,31],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4,39)
-		_expect((sample.get_node("DetailValue_remaining") as Label).text == "39"
+			[29,29],[2,31],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4)
+		_expect((sample.get_node("DetailValue_remaining") as Label).text == "29"
 			and (sample.get_node("DetailValue_stored") as Label).text == "2",
-			"上限を下げる案でも、適用前の実残量と保管中の枠数を示す")
+			"上限を下げる案では、適用時の残量と保管中の枠数を示す")
 		sample.call("set_allocation",{"maintenance":0,"modules":100,"storage":0,"facility":0},100,
-			[0,0],[0,0],{"slots":0,"triggers":0,"addon":100,"unassigned":0},0,0)
+			[0,0],[0,0],{"slots":0,"triggers":0,"addon":100,"unassigned":0},0)
 		_check_allocation_routes(sample,{"maintenance":0,"modules":100,"storage":0,"facility":0},{
 			"maintenance":{"remaining":0,"free":0},"modules":{"slots":0,"triggers":0,"addon":1000,"unassigned":0,"free":0},
 			"storage":{"stored":0,"free":0},"facility":{"connected":0,"free":0}})
