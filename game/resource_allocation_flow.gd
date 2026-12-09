@@ -21,6 +21,7 @@ const TEXT_SCALE := 0.93
 const FLOW_HEIGHT := 26.0
 const CHART_HEIGHT := 218.0
 const LABEL_SIZE := 14
+const NOTE_SIZE := 11
 const PORTRAIT_SCALE := 2.6
 const TOTAL_COLOR := Color("#aeb4bc")
 const FREE_COLOR := Color("#292d33")
@@ -29,6 +30,7 @@ const CURVE_STEPS := 64
 
 var _caption: Label
 var _reading: Label
+var _units_note: Label
 var _category_labels := {}
 var _detail_labels := {}
 var _courses := {}
@@ -45,6 +47,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption = _add_label("AllocationCaption",Locale.text("リソース総量"),TOTAL_COLOR)
 	_reading = _add_label("AllocationTotal","",TOTAL_COLOR)
+	_units_note = _add_label("AllocationUnits",Locale.text("右端は実数\n帯は配分比"),FREE_INK)
+	_units_note.add_theme_font_size_override("font_size",NOTE_SIZE)
 	for key: String in Capacity.CATEGORIES:
 		_category_labels[key] = _label_pair("Allocation",key,Locale.text(Capacity.LABELS[key]),_category_color(key))
 	for key: String in DETAIL:
@@ -58,12 +62,13 @@ func fit_portrait(portrait: bool) -> void:
 	_scale = DISPLAY_SCALE*orientation_scale
 	custom_minimum_size.y = CHART_HEIGHT*_scale
 	for label in get_children():
-		var preferred := 24 if label == _reading else LABEL_SIZE
+		var preferred := 24 if label == _reading else (NOTE_SIZE if label == _units_note else LABEL_SIZE)
 		label.add_theme_font_size_override("font_size",roundi(preferred*TEXT_SCALE*orientation_scale))
 	_layout()
 
-## 配分案、残量と上限、保管数と枠数、モジュール内訳、接続容量を同じ容量単位へ換算する。
-func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary, connected: int) -> void:
+## 配分案の帯と、適用前の実際の残量・使用数を表示する。
+func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary,
+		connected: int, actual_energy: int) -> void:
 	_total = total*UNIT_SCALE
 	_courses = {
 		"maintenance": {"remaining":_usage_units(int(budget.maintenance),energy)},
@@ -83,9 +88,10 @@ func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Arra
 			_detail_totals[branch] += int(_courses[key][branch])
 		var values: Array = _category_labels[key]
 		values[1].text = str(int(budget[key]))
+	var actual := modules.merged({"remaining":actual_energy,"stored":int(storage[0]),"connected":connected})
 	for key: String in DETAIL:
 		var values: Array = _detail_labels[key]
-		values[1].text = ("%.1f" % (float(_detail_totals[key])/UNIT_SCALE)).trim_suffix(".0")
+		values[1].text = str(int(actual[key])) if actual.has(key) else ""
 	_reading.text = str(total)
 	_layout()
 
@@ -156,6 +162,8 @@ func _layout() -> void:
 	_reading.reset_size()
 	_caption.position = Vector2(0,(size.y-_caption.size.y-_reading.size.y)*0.5)
 	_reading.position = Vector2(0,_caption.position.y+_caption.size.y)
+	_units_note.reset_size()
+	_units_note.position = Vector2(0,_reading.position.y+_reading.size.y+7.0*_scale)
 	var source := maxf(_caption.size.x,_reading.size.x)+gap*1.5
 
 	var middle := _column_size(_category_labels)

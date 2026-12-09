@@ -941,6 +941,10 @@ func _check_allocation_ui() -> void:
 	await _click("CloseResources")
 	game.region_at(Vector2i(2,1)).chance = 0
 	await _tile(2,1)
+	await _click("Resources")
+	_expect(_label("DetailValue_remaining") == str(int(game.maintenance)),
+		"移動後の右端はセッションのエネルギー残量と一致する")
+	await _click("CloseResources")
 	await _click("Return")
 	_expect(game.maintenance == limit,"帰還で中円の配分に対応する上限まで補充する")
 	await _check_overlapping_budget_boundaries()
@@ -4062,6 +4066,10 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	for key: String in Capacity.CATEGORIES:
 		_expect((flow.get_node("AllocationValue_"+key) as Label).text == str(int(budget[key])),
 			"中列の値が配分案と一致する: "+key)
+	var actual := modules.merged({"remaining":screen.game.maintenance,"stored":storage[0],"connected":connected})
+	for key: String in actual:
+		_expect((flow.get_node("DetailValue_"+key) as Label).text == str(int(actual[key])),
+			"右端に実際の残量、枠数と使用容量を整数で表示する: "+key)
 	var wanted := {
 		"maintenance":{"remaining":roundi(10.0*int(budget.maintenance)*int(energy[0])/maxi(1,int(energy[1])))},
 		"modules":{"slots":10*int(modules.slots),"triggers":10*int(modules.triggers),
@@ -4078,23 +4086,22 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 		flow.add_child(sample)
 		sample.size = rect.size
 		sample.call("set_allocation",{"maintenance":30,"modules":30,"storage":30,"facility":10},100,
-			[1,3],[2,3],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4)
+			[1,3],[2,3],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4,1)
 		_check_allocation_routes(sample,{"maintenance":30,"modules":30,"storage":30,"facility":10},{
 			"maintenance":{"remaining":100,"free":200},"modules":{"slots":60,"triggers":10,"addon":20,"unassigned":10,"free":200},
 			"storage":{"stored":200,"free":100},"facility":{"connected":40,"free":60}})
 		sample.call("set_allocation",{"maintenance":30,"modules":30,"storage":30,"facility":10},100,
-			[39,41],[1,31],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4)
-		_expect((sample.get_node("DetailValue_remaining") as Label).text == "28.5"
-			and (sample.get_node("DetailValue_stored") as Label).text == "1"
-			and (sample.get_node("DetailValue_free") as Label).text == "56.5",
-			"右端の数値は容量単位で端数と合計を読める")
+			[29,29],[2,31],{"slots":6,"triggers":1,"addon":2,"unassigned":1},4,39)
+		_expect((sample.get_node("DetailValue_remaining") as Label).text == "39"
+			and (sample.get_node("DetailValue_stored") as Label).text == "2",
+			"上限を下げる案でも、適用前の実残量と保管中の枠数を示す")
 		sample.call("set_allocation",{"maintenance":0,"modules":100,"storage":0,"facility":0},100,
-			[0,0],[0,0],{"slots":0,"triggers":0,"addon":100,"unassigned":0},0)
+			[0,0],[0,0],{"slots":0,"triggers":0,"addon":100,"unassigned":0},0,0)
 		_check_allocation_routes(sample,{"maintenance":0,"modules":100,"storage":0,"facility":0},{
 			"maintenance":{"remaining":0,"free":0},"modules":{"slots":0,"triggers":0,"addon":1000,"unassigned":0,"free":0},
 			"storage":{"stored":0,"free":0},"facility":{"connected":0,"free":0}})
 		_expect((sample.get_node("DetailValue_remaining") as Label).text == "0"
-			and (sample.get_node("DetailValue_free") as Label).text == "0","0予算と空き0の読み値は0を維持する")
+			and (sample.get_node("DetailValue_free") as Label).text.is_empty(),"残量0は0と表示し、空きはラベルと帯で示す")
 		sample.free()
 
 # REQ-068-S02, REQ-068-S03
@@ -4133,9 +4140,9 @@ func _check_allocation_routes(flow: Control, budget: Dictionary, wanted: Diction
 		_expect(observed.get(category,{}) == positive and Capacity.total(wanted[category]) == width,
 			"用途ごとに使用と空きで配分を使い切り0の帯を描かない: "+category)
 	_expect(Capacity.total(right_totals) == total_tenths,"右端のすべての帯の合計が総容量と一致する")
-	var available := float(right_totals.get("free",0))/10.0
-	_expect(is_equal_approx(float((flow.get_node("DetailValue_free") as Label).text),available),
-		"共通の空きの表示はすべての空きの帯の合計")
+	_expect((flow.get_node("DetailName_free") as Label).text == "空き"
+		and (flow.get_node("DetailValue_free") as Label).text.is_empty(),
+		"異なる単位を合わせた空きはラベルと帯で示し、数値を表示しない")
 
 # REQ-030-S04
 func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array, storage: Array, connected: int) -> void:
@@ -4266,6 +4273,12 @@ func _check_budget_dashboard_layout(dashboard: Control) -> void:
 			and is_equal_approx(charts[0].position.x,charts[1].position.x),
 			"縦画面では3用途の下にモジュールを表示する")
 	else:
+		var inset := charts[0].position.x-dashboard.get_global_rect().position.x
+		_expect(inset > 0.0,"横画面では小円グラフ群をサンバーストから離す")
+		if root.size.x >= 1200:
+			_expect(inset > charts[0].size.x*0.45,"標準横画面で小円の半径近くの余白を取る")
+		elif root.size.x <= 800:
+			_expect(inset < charts[0].size.x*0.45,"狭い横画面では凡例のために左余白を縮める")
 		var gap := groups[1].position.x-groups[0].end.x
 		_expect(gap > widest_inner_gap and gap < charts[0].size.x*0.5
 			and is_equal_approx(charts[0].position.y,charts[1].position.y),

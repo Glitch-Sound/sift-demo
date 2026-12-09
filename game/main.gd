@@ -3414,10 +3414,12 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var side := roundi(flow_frame.size.x*(1.0-ResourceAllocationFlow.DISPLAY_SCALE)*0.5)
 		flow_frame.add_theme_constant_override("margin_left",side)
 		flow_frame.add_theme_constant_override("margin_right",side))
+	var usage_inset := MarginContainer.new()
+	usage_inset.name = "BudgetDashboard"
+	detail.add_child(usage_inset)
 	var dashboard := BoxContainer.new()
-	dashboard.name = "BudgetDashboard"
 	dashboard.add_theme_constant_override("separation",23)
-	detail.add_child(dashboard)
+	usage_inset.add_child(dashboard)
 	var uses := _column(dashboard,22)
 	var module_column := _column(dashboard,0)
 	var charts := {}
@@ -3460,6 +3462,23 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		charts[key] = graph
 		summaries.append(summary)
 
+	var window := get_window()
+	var scroll := parent.get_parent() as ScrollContainer
+	var scrollbar := scroll.get_v_scroll_bar()
+	var fit_usage_inset := func():
+		var width_ratio := clampf(inverse_lerp(800.0,1200.0,window.size.x),0.0,1.0)
+		var desired := roundi(lerpf(16.0,44.0,width_ratio))
+		var width := scroll.size.x-inset.get_theme_constant("margin_left")
+		if scrollbar.visible:
+			width -= scrollbar.size.x
+		var free_width := maxi(0,floori(width-dashboard.get_combined_minimum_size().x))
+		usage_inset.add_theme_constant_override("margin_left",0 if dashboard.vertical else mini(desired,free_width))
+	window.size_changed.connect(fit_usage_inset)
+	usage_inset.tree_exiting.connect(func(): window.size_changed.disconnect(fit_usage_inset),CONNECT_ONE_SHOT)
+	scroll.resized.connect(fit_usage_inset)
+	scrollbar.visibility_changed.connect(fit_usage_inset)
+	dashboard.minimum_size_changed.connect(fit_usage_inset)
+
 	var resize_charts := func():
 		var portrait := _screen.size.x < _screen.size.y
 		var stacked := _screen.size.x < 780.0 or portrait
@@ -3479,6 +3498,7 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 			graph.custom_minimum_size = Vector2.ONE*diameter
 		for summary in summaries:
 			summary.custom_minimum_size.y = diameter
+		fit_usage_inset.call()
 	_screen.resized.connect(resize_charts)
 	resize_charts.call()
 	return charts
@@ -3520,7 +3540,7 @@ func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dict
 	var storage := _draft_storage()
 	var modules := game.module_usage()
 	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
-	flow.set_allocation(_draft_budget,game.total_capacity(),energy,storage,modules,int(amounts.facility))
+	flow.set_allocation(_draft_budget,game.total_capacity(),energy,storage,modules,int(amounts.facility),game.maintenance)
 	charts.maintenance.set_usage({"maintenance":energy[0]},int(energy[1]))
 	var module_budget := int(_draft_budget.modules)
 	charts.modules.set_usage(modules,module_budget)
