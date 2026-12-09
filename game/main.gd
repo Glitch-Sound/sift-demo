@@ -3405,8 +3405,15 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	var inset := MarginContainer.new()
 	inset.add_theme_constant_override("margin_top",8)
 	parent.add_child(inset)
-	var detail := _column(inset,14)
-	detail.add_child(flow)
+	var detail := _column(inset,0)
+	var flow_frame := MarginContainer.new()
+	flow_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	detail.add_child(flow_frame)
+	flow_frame.add_child(flow)
+	flow_frame.resized.connect(func():
+		var side := roundi(flow_frame.size.x*(1.0-ResourceAllocationFlow.DISPLAY_SCALE)*0.5)
+		flow_frame.add_theme_constant_override("margin_left",side)
+		flow_frame.add_theme_constant_override("margin_right",side))
 	var dashboard := BoxContainer.new()
 	dashboard.name = "BudgetDashboard"
 	dashboard.add_theme_constant_override("separation",23)
@@ -3457,6 +3464,9 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var portrait := _screen.size.x < _screen.size.y
 		var stacked := _screen.size.x < 780.0 or portrait
 		var diameter := 112.0 if portrait else ResourceUsageRing.MIN_DIAMETER
+		var description := summaries[0].get_node("BudgetDescription_maintenance") as Label
+		var line := description.get_theme_font("font").get_height(description.get_theme_font_size("font_size"))
+		detail.add_theme_constant_override("separation",ceili(line*2.0))
 		dashboard.vertical = stacked
 		inset.add_theme_constant_override("margin_left",0 if stacked else 30)
 		module_column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_FILL

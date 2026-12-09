@@ -4050,6 +4050,14 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	_expect(rect.end.y < dashboard.get_global_rect().position.y and rect.size.x > rect.size.y
 		and flow.mouse_filter == Control.MOUSE_FILTER_IGNORE and flow.focus_mode == Control.FOCUS_NONE
 		and headings.is_empty(),"小円の上に入力を受け付けない配分図を置き、独立見出しを外す")
+	var usage_rect := dashboard.get_global_rect()
+	var description := dashboard.find_child("BudgetDescription_maintenance",true,false) as Label
+	var body_line := description.get_theme_font("font").get_height(description.get_theme_font_size("font_size"))
+	_expect(rect.size.x < usage_rect.size.x and absf(rect.get_center().x-usage_rect.get_center().x) <= 1.0
+		and usage_rect.position.y-rect.end.y >= 2.0*body_line,
+		"サンキー図を詳細の幅より狭く中央に置き、小円との間に本文2行分の余白を取る")
+	_expect(flow.get_children().all(func(label): return rect.grow(1.0).encloses(label.get_global_rect())),
+		"サンキー図のラベルと数値を図の領域内に収める")
 	_expect((flow.get_node("AllocationTotal") as Label).text == str(total),"左端に総容量の実数を表示する")
 	for key: String in Capacity.CATEGORIES:
 		_expect((flow.get_node("AllocationValue_"+key) as Label).text == str(int(budget[key])),

@@ -16,6 +16,9 @@ const DETAIL := {
 	"free": "空き",
 }
 const UNIT_SCALE := 10
+const DISPLAY_SCALE := 0.88
+const TEXT_SCALE := 0.93
+const FLOW_HEIGHT := 26.0
 const CHART_HEIGHT := 218.0
 const LABEL_SIZE := 14
 const PORTRAIT_SCALE := 2.6
@@ -31,14 +34,14 @@ var _detail_labels := {}
 var _courses := {}
 var _detail_totals := {}
 var _total := 0
-var _scale := 1.0
+var _scale := DISPLAY_SCALE
 var _bands: Array[Dictionary] = []
 var _nodes: Array[Dictionary] = []
 var _mesh := ArrayMesh.new()
 
 func _init() -> void:
 	name = "BudgetAllocationFlow"
-	custom_minimum_size.y = CHART_HEIGHT
+	custom_minimum_size.y = CHART_HEIGHT*_scale
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption = _add_label("AllocationCaption",Locale.text("リソース総量"),TOTAL_COLOR)
 	_reading = _add_label("AllocationTotal","",TOTAL_COLOR)
@@ -51,11 +54,12 @@ func _init() -> void:
 
 ## 縦画面の縮小を補い、図の高さと文字を拡大する。
 func fit_portrait(portrait: bool) -> void:
-	_scale = PORTRAIT_SCALE if portrait else 1.0
+	var orientation_scale := PORTRAIT_SCALE if portrait else 1.0
+	_scale = DISPLAY_SCALE*orientation_scale
 	custom_minimum_size.y = CHART_HEIGHT*_scale
 	for label in get_children():
 		var preferred := 24 if label == _reading else LABEL_SIZE
-		label.add_theme_font_size_override("font_size",roundi(preferred*_scale))
+		label.add_theme_font_size_override("font_size",roundi(preferred*TEXT_SCALE*orientation_scale))
 	_layout()
 
 ## 配分案、残量と上限、保管数と枠数、モジュール内訳、接続容量を同じ容量単位へ換算する。
@@ -121,7 +125,7 @@ func _add_label(id: String, text: String, ink: Color) -> Label:
 	var label := Label.new()
 	label.name = id
 	label.text = text
-	label.add_theme_font_size_override("font_size",LABEL_SIZE)
+	label.add_theme_font_size_override("font_size",roundi(LABEL_SIZE*TEXT_SCALE))
 	label.add_theme_color_override("font_color",ink)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -162,8 +166,11 @@ func _layout() -> void:
 	var middle_left := lerpf(source,right,0.48)-middle_width*0.5
 	var middle_right := middle_left+middle_width
 
-	var row := detail.z+2.0*_scale
-	var span := maxf(0.0,size.y-row*DETAIL.size()-2.0*_scale)
+	var available := maxf(0.0,size.y-2.0*_scale)
+	# 文字を縮めて空いた高さは行間に残し、帯の太さを増やさない。
+	var spare := available-(detail.z+_scale)*DETAIL.size()
+	var span := clampf(spare,0.0,FLOW_HEIGHT*_scale)
+	var row := (available-span)/DETAIL.size()
 	var unit := span/maxi(1,_total)
 	var source_y := (size.y-span)*0.5
 	var middle_gap := (size.y-span)/Capacity.CATEGORIES.size()
