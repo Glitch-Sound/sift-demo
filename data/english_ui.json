@@ -871,7 +871,6 @@
   "加入時の初期武器をモジュールの増加予算に収める": "Starting weapons must fit the added module capacity",
   "総容量を4用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はモジュールに入る": "Allocate total capacity to four resources\nMove middle-ring dividers at a connected node\nCapacity gains go to Modules",
   "リソース総量": "Total Resources",
-  "エネ未充填": "Energy gap",
   "残量": "Remaining",
   "保管": "Stored",
   "接続分": "Connected",
