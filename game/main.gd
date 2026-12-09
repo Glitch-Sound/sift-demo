@@ -211,6 +211,8 @@ const PROLOGUE_PARAGRAPHS := [
 ]
 const MAP_TERRAIN_LEGEND := ["unknown","trail","wall","crate","field_log","ai","admin_key"]
 const LEGACY_TERRAIN_LEGEND := ["unknown","trail","wall","barrier","door","crate","ai"]
+const MAP_LEGEND_BASE_GAP := 6
+const MAP_LEGEND_MAX_GAP := 10
 
 var _bold_font_cache: FontVariation
 var game: Session
@@ -1950,12 +1952,11 @@ func _map_legend(parent: Control) -> void:
 	var legend := _column(parent,4)
 	legend.name = "MapLegend"
 	legend.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var column_gap := 6
-	var terrain := _row(legend,column_gap)
+	var terrain := _row(legend,MAP_LEGEND_BASE_GAP)
 	var kinds := MAP_TERRAIN_LEGEND if game.data.has("campaign") else LEGACY_TERRAIN_LEGEND
 	for kind in kinds:
 		_map_legend_item(terrain,kind)
-	var locations := _row(legend,column_gap)
+	var locations := _row(legend,MAP_LEGEND_BASE_GAP)
 	var lower: Array[Control] = [
 		_map_legend_item(locations,"current",DemoLocale.text("現在地")),
 		_map_legend_item(locations,"return",DemoLocale.text("帰還先")),
@@ -1965,7 +1966,7 @@ func _map_legend(parent: Control) -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	locations.add_child(spacer)
 	lower.append(spacer)
-	var network := _row(locations,column_gap)
+	var network := _row(locations,MAP_LEGEND_BASE_GAP)
 	network.name = "Legend_network"
 	var heading := _label(network,DemoLocale.text("ノード"),16,MUTED)
 	heading.name = "NodeLegendHeading"
@@ -1975,11 +1976,14 @@ func _map_legend(parent: Control) -> void:
 	lower.append(_map_legend_item(network,"site",DemoLocale.text("未確保")))
 	for kind: String in ["offline","base"]:
 		lower.append(_map_legend_item(network,kind))
-	var fit := _fit_map_legend.bind(parent,terrain.get_children(),lower,column_gap)
+	var fit := _fit_map_legend.bind(parent,terrain,locations,network,lower)
 	_screen.resized.connect(fit)
 	fit.call()
 
-func _fit_map_legend(parent: Control, upper: Array[Node], lower: Array[Control], gap: int) -> void:
+func _fit_map_legend(parent: Control, terrain: HBoxContainer, locations: HBoxContainer,
+		network: HBoxContainer, lower: Array[Control]) -> void:
+	var upper := terrain.get_children()
+	var gap_count := upper.size()-1
 	var panel := parent.get_parent() as PanelContainer
 	var field := panel.get_parent() as HBoxContainer
 	var padding := panel.get_theme_stylebox("panel").get_minimum_size().x
@@ -1987,16 +1991,21 @@ func _fit_map_legend(parent: Control, upper: Array[Node], lower: Array[Control],
 		-field.get_theme_constant("separation")*2-padding
 	var font_size := 16
 	var widths: Array[float] = []
+	var gap := MAP_LEGEND_BASE_GAP
 	for candidate in range(16,11,-1):
 		widths.clear()
-		var total := float(gap*(upper.size()-1))
+		var total := float(MAP_LEGEND_BASE_GAP*gap_count)
 		for index in upper.size():
 			var width := maxf(_map_legend_width(upper[index],candidate),_map_legend_width(lower[index],candidate))
 			widths.append(width)
 			total += width
 		font_size = candidate
 		if total <= available:
+			# 文字の寸法を決めた後の余りだけを、全段で同じ間隔に使う。
+			gap = mini(MAP_LEGEND_MAX_GAP,MAP_LEGEND_BASE_GAP+floori((available-total)/gap_count))
 			break
+	for row: HBoxContainer in [terrain,locations,network]:
+		row.add_theme_constant_override("separation",gap)
 	for group in [upper,lower]:
 		for index in group.size():
 			var item := group[index] as Control

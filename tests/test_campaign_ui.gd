@@ -355,6 +355,12 @@ func _check_inheritance_marker() -> void:
 	_expect(legend != null and legend.get_child(0) is Panel and legend.get_child(1) is Label
 		and legend.get_child(1).text == "AI" and not _text_present("ボス") and not _text_present("継承システム"),
 		"AIは図柄の右に表示し、継承システムは凡例に入れない")
+	var logs := screen.find_child("Legend_field_log",true,false) as Control
+	var ai_icon := legend.get_child(0) as Control
+	var ai_label := legend.get_child(1) as Control
+	_expect(legend.global_position.x-logs.get_global_rect().end.x >= 8.0
+		and is_equal_approx(ai_label.global_position.x-ai_icon.get_global_rect().end.x,5.0),
+		"余裕のある画面では凡例項目の間を広げ、図柄とラベルの距離を保つ")
 	for pair: Array in [["field_log","site"],["ai","offline"],["admin_key","base"]]:
 		var upper_icon := screen.find_child("Legend_"+pair[0],true,false).get_child(0) as Control
 		var lower_icon := screen.find_child("Legend_"+pair[1],true,false).get_child(0) as Control
