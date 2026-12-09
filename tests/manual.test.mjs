@@ -45,6 +45,26 @@ test('web loading has a local vector logo and keeps its progress indicator',()=>
 // REQ-001-S06
 test('manual explains energy allocation without retired equipment',()=>{
   const html = readFileSync(new URL('../manual/index.html',import.meta.url),'utf8');
-  assert.match(html,/出発前にHWのエネルギー配分を増やす/);
-  assert.doesNotMatch(html,/蓄電器|アドオン/);
+  assert.match(html,/出発前にエネルギー配分を増やし/);
+  assert.match(html,/中周は4用途への配分/);
+  assert.doesNotMatch(html,/蓄電器|HWとSW/);
+});
+
+// REQ-027-S01
+test('manual allocation values, accessible label and proportions follow the opening budget',()=>{
+  const tuning = JSON.parse(readFileSync(new URL('data/tuning.json',root),'utf8'));
+  const labels = ['エネルギー','モジュール','ストレージ','ネットワーク'];
+  const values = ['maintenance','modules','storage','facility'].map(key=>tuning.initial_budgets[key]);
+  const figure = html.match(/<div class="capacity" role="img" aria-label="([^"]+)">([^<]*(?:<span>\d+<\/span>)*)<\/div>/);
+  assert(figure);
+  assert.equal(figure[1],`初期配分。総容量${tuning.capacity}を${labels.map((label,index)=>label+values[index]).join('、')}に配分`);
+  assert.deepEqual([...figure[2].matchAll(/<span>(\d+)<\/span>/g)].map(match=>Number(match[1])),values);
+  const css = readFileSync(new URL('manual/guide.css',root),'utf8');
+  const defaultFlex = Number(css.match(/\.capacity span\{[^}]*?flex:(\d+)/)?.[1]);
+  const proportions = values.map((_,index)=>{
+    const overrides = css.match(new RegExp(`\\.capacity span:nth-child\\(${index+1}\\)\\{[^}]*?flex:(\\d+)`));
+    return overrides ? Number(overrides[1]) : defaultFlex;
+  });
+  const sum = proportions.reduce((total,value)=>total+value,0);
+  assert.deepEqual(proportions.map(value=>value/sum),values.map(value=>value/tuning.capacity));
 });

@@ -14,6 +14,8 @@ class Route extends Expedition:
 		[Vector2i(24,76),Vector2i(17,87)]
 	]
 	const LEVEL_TARGETS := [16,26,29,40]
+	const FREIGHT_BENDS := [Vector2i(79,70),Vector2i(79,73),Vector2i(81,73),Vector2i(81,76),
+		Vector2i(79,76),Vector2i(79,75),Vector2i(73,75),Vector2i(73,76),Vector2i(59,76)]
 	var fights := []
 	var deaths := 0
 	var wipes := 0
@@ -41,6 +43,8 @@ class Route extends Expedition:
 	var scouting := {}
 	var train_to_cap := false
 	var recovery_attempts := []
+	var transfers := []
+	var freight := {}
 
 	func _elapsed_seconds() -> float:
 		return battle_seconds + walk_steps*MOVE_SECONDS + rewards*REWARD_SECONDS + game.cycles*RETURN_SECONDS + relays*NODE_SECONDS + prep_visits*PREP_SECONDS
@@ -69,7 +73,7 @@ class Route extends Expedition:
 			return false
 		_fit_first_relay()
 		var first := _site_position(1)
-		if not _prepare(first,7) or (fit_relay and not _fit_owned_relay()) or not _take_boss_route(first) or not _fight_site():
+		if not _prepare(first,9) or (fit_relay and not _fit_owned_relay()) or not _take_boss_route(first) or not _fight_site():
 			return false
 		# 最初の認証後、次の中継地点まで余力がなければ手動で補充する。
 		if game.position != game.registered_base and game.maintenance < _path(MAIN_PATH[0][0]).size()*game.move_cost() + 30:
@@ -78,14 +82,29 @@ class Route extends Expedition:
 		for index in MAIN_PATH.size():
 			var route: Array = MAIN_PATH[index]
 			for node: Vector2i in route:
+				var departure := game.registered_base
+				if not _prepare_connection(node):
+					return false
+				var network := int(game.capacity_budget().facility)
+				var required := game.connection_capacity()+game.facility_cost(node)
 				if not _navigate(node) or not _checkpoint():
 					return false
+				transfers.append({"from":str(departure),"to":str(node),"needed":required,"budget":network,
+					"registered":str(game.registered_base),"connected":game.connection_capacity()})
 				_improve_equipment()
 				var energy_target := 144 if index >= 1 else 0
-				if game.freight_passage_cost() > 0:
-					energy_target = game.freight_passage_cost() + (105 if fit_relay else 46)
+				var energy_minimum := 0
+				var network_floor := 0
+				var passage := game.freight_passage_cost()
+				if passage > 0:
+					var destination := Vector2i(59,76)
+					if not _prepare_connection(destination):
+						return false
+					network_floor = game.connection_capacity()+game.facility_cost(destination)
+					energy_target = passage+46
+					energy_minimum = passage+12
 				if game.maintenance_limit() < energy_target:
-					if not _fit_energy(energy_target,game.freight_passage_cost()+75 if fit_relay and game.freight_passage_cost() > 0 else 0) or not _navigate(_adjacent_floor()) or not _return():
+					if not _fit_energy(energy_target,energy_minimum,network_floor) or not _navigate(_adjacent_floor()) or not _return():
 						return false
 			var target := _site_position(index+2)
 			if index == 3 and train_to_cap and not _scout_for_level(50,180):
@@ -110,18 +129,28 @@ class Route extends Expedition:
 				return Vector2i(int(site.at[0]),int(site.at[1]))
 		return Vector2i(-1,-1)
 
-	func _fit_energy(target: int, minimum_target := 0) -> bool:
+	func _prepare_connection(node: Vector2i) -> bool:
+		var budget := game.capacity_budget()
+		var need := game.connection_capacity()+game.facility_cost(node)
+		if int(budget.facility) >= need:
+			return true
+		if game.underway and not _return():
+			return false
+		return _allocate_expedition(0,need,0)
+
+	func _fit_energy(target: int, minimum_target := 0, network_floor := 0) -> bool:
 		var budget := game.capacity_budget()
 		var minimum := game.budget_minimum()
 		var shortfall := ceili(float(target-game.maintenance_limit())/int(game.data.maintenance_per_capacity))
-		for donor in ["skill","tactical","storage","components","facility"]:
-			var spare := 4 if donor in ["storage","facility"] else 0
-			var extra := mini(shortfall,maxi(0,int(budget[donor])-int(minimum[donor])-spare))
+		for donor in ["modules","storage","facility"]:
+			var floor := int(minimum[donor])
+			if donor == "storage":
+				floor += 2
+			elif donor == "facility":
+				floor = maxi(floor,network_floor)
+			var extra := mini(shortfall,maxi(0,int(budget[donor])-floor))
 			budget[donor] -= extra
 			budget.maintenance += extra
-			if donor in ["skill","tactical"]:
-				budget.software -= extra
-				budget.hardware += extra
 			shortfall -= extra
 		var planned := game.maintenance_limit(budget)
 		return ((shortfall == 0 or (minimum_target > 0 and planned >= minimum_target)) and game.apply_capacity_plan(budget)) \
@@ -129,14 +158,6 @@ class Route extends Expedition:
 
 	func _fit_first_relay() -> void:
 		# 認証戦は前のユニットが集中攻撃を受けるため、防具と貫通用の武器を攻撃役へ回す。
-		var budget := game.capacity_budget()
-		var add := mini(14,maxi(0,int(budget.skill)-int(game.budget_minimum().skill)))
-		if add > 0:
-			budget.software -= add
-			budget.skill -= add
-			budget.hardware += add
-			budget.components += add
-			game.apply_capacity_plan(budget)
 		_remove_redundant_weapon("patch")
 		var armor := game.inventory.filter(func(item): return item.owner == "pulse" and item.key == "reinforced_mesh")
 		if not armor.is_empty() and game.unequip(int(armor[0].id)):
@@ -154,45 +175,27 @@ class Route extends Expedition:
 		prep_visits += 1
 		if game.underway and not _return():
 			return false
-		# ノードで、実際に拾った衝突武器を攻撃役に、切断対属性の防具を先頭に回す。
-		var weapons := game.inventory.filter(func(item): return game.data.items[item.key].get("weapon",{}).get("attribute") == "impact")
-		var armor := game.inventory.filter(func(item): return game.data.items[item.key].get("armor_attribute","") == "cut")
-		weapons.sort_custom(func(a,b): return int(game.data.items[a.key].value) > int(game.data.items[b.key].value))
-		armor.sort_custom(func(a,b): return int(game.data.items[a.key].value) > int(game.data.items[b.key].value))
-		var reserve := game.capacity_budget()
-		var shift_needed := 2
+		# 空いたエネルギー配分を前衛の武器、防具と予備枠に回す。
+		var budget := game.capacity_budget()
+		var needed := maxi(int(game.budget_minimum().maintenance),_travel_cost(_site_position(1))+22-int(game.data.base_maintenance))
+		var spare := maxi(0,int(budget.maintenance)-needed)
+		budget.maintenance -= spare
+		var other := mini(spare,maxi(0,3-game.reserve_free()))
+		budget.storage += other
+		budget.modules += spare-other
+		if spare > 0:
+			if not game.apply_capacity_plan(budget) or not _navigate(_adjacent_floor()) or not _return():
+				return _fail("認証戦の準備配分")
+		_improve_equipment()
+		# 入手済みの衝突武器を揃えられる範囲で使い、予備の武器が無ければ採用品を温存する。
 		for member in ["sift","pulse"]:
-			shift_needed += game.inventory.filter(func(item): return item.owner == member).size()
-		var storage_shift := maxi(0,shift_needed-game.reserve_free())
-		reserve.maintenance -= storage_shift
-		reserve.storage += storage_shift
-		if storage_shift > 0 and not game.apply_capacity_plan(reserve):
-			return _fail("組み替え用の保管枠を確保できない")
-		var changing := ["sift","pulse"]
-		var adopted := game.inventory.filter(func(item): return item.owner in changing and game.data.items[item.key].get("stat","") not in ["power","armor"]).map(func(item): return [item.id,item.owner])
-		for member in changing:
-			if not game.set_active(member,false) or not game.set_active(member,true):
-				return _fail("先頭の役割を変更できない")
-		for item in adopted:
-			if not game.equip(item[0],item[1]):
-				return _fail("補助モジュールを戻せない")
-		for index in mini(2,weapons.size()):
-			var item: Dictionary = weapons[index]
-			var member: String = ["pulse","sift"][index]
-			if item.owner != member:
-				if not item.owner.is_empty() and not game.unequip(item.id):
-					return _fail("対策武器を取り外せない")
-				if not game.equip(item.id,member):
-					_remove_redundant_weapon(member)
-					var previous := game.inventory.filter(func(row): return row.owner == member and game.data.items[row.key].has("weapon"))
-					if previous.is_empty() or not game.unequip(previous[0].id) or not game.equip(item.id,member):
-						return _fail("対策武器を採用できない")
-			if not game.set_line(member,0,"enemy","gear:%d" % item.id):
-				return _fail("対策プロトコルを設定できない")
-		if not armor.is_empty() and armor[0].owner != "patch":
-			if (not armor[0].owner.is_empty() and not game.unequip(armor[0].id)) or not game.equip(armor[0].id,"patch"):
-				return _fail("対策防具を採用できない")
-		_improve_focus()
+			var weapons := game.inventory.filter(func(item): return item.owner.is_empty() \
+				and game.data.items[item.key].get("weapon",{}).get("attribute") == "impact")
+			weapons.sort_custom(func(a,b): return _weapon_score(a) > _weapon_score(b))
+			if not weapons.is_empty() and _put_counter_weapon(member,weapons[0]):
+				game.set_line(member,0,"enemy","gear:%d" % weapons[0].id)
+		if game.available_actions("patch").has("skill:restore"):
+			game.set_line("patch",0,"low","skill:restore")
 		return true
 
 	func _adjacent_floor() -> Vector2i:
@@ -222,6 +225,8 @@ class Route extends Expedition:
 				break
 			if game.maintenance < int(options[0].cost)+38 and game.underway and not _return():
 				return false
+			if game.campaign_stage >= 2 and _travel_cost(goal)*1.5+48 > game.maintenance:
+				break
 			if not _navigate(goal) or not _fight_site():
 				return false
 			_improve_equipment()
@@ -311,13 +316,29 @@ class Route extends Expedition:
 			from = point
 		return cost
 
+	func _freight_steps() -> Array[Vector2i]:
+		var from := game.position
+		var steps: Array[Vector2i] = []
+		for bend: Vector2i in FREIGHT_BENDS:
+			while from != bend:
+				var delta := bend-from
+				from += Vector2i(signi(delta.x),signi(delta.y))
+				steps.append(from)
+		return steps
+
 	func _navigate(target: Vector2i) -> bool:
 		for attempt in (3 if fit_relay else 1):
-			var path := _path(target)
+			var across_freight := game.position == Vector2i(81,70) and target == Vector2i(59,76)
+			var path := _freight_steps() if across_freight else _path(target)
 			if path.is_empty() and target != game.position:
 				return _fail("経路なし %s" % target)
 			var failure_start := errors.size()
+			var started := _party_state() if across_freight else {}
+			var items: Array = game.inventory.duplicate(true) if across_freight else []
 			if _walk(path):
+				if across_freight:
+					freight = {"before":started,"after":_party_state(),"arrival_cost":game.facility_cost(target),
+						"held_items_preserved":items.all(func(item): return game.inventory.has(item))}
 				return true
 			if attempt >= 2 or not _can_retry(failure_start):
 				return false
@@ -384,8 +405,8 @@ class Route extends Expedition:
 		for unit: String in game.active:
 			var stats := game.stats(unit)
 			allies[unit] = [stats.level,game.hp[unit],stats.hp]
-		return {"units":allies,"energy":game.maintenance,"energy_max":game.maintenance_limit(),
-			"compute":game.compute_held,"capacity":game.total_capacity()}
+		return {"units":allies,"energy":game.maintenance,"energy_max":game.maintenance_limit(),"budget":game.capacity_budget(),
+			"commitments":game.budget_minimum(),"reserves":game.reserve_count(),"compute":game.compute_held,"capacity":game.total_capacity()}
 
 	func settle() -> bool:
 		var at := game.position
@@ -566,7 +587,7 @@ class Route extends Expedition:
 		return {"cleared":game.completed,"ending":game.ending,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
 			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,"field_logs_by_block":logs_by_block,
 			"modules":claimed,"compute":collected_compute,"intakes":intake_history,
-			"field_combat_by_block":field_combat,"recovery_attempts":recovery_attempts,"pace":{"steps":walk_steps,"battle_seconds":battle_seconds,"estimated_seconds":_elapsed_seconds(),"levels":level_marks},"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
+			"field_combat_by_block":field_combat,"recovery_attempts":recovery_attempts,"transfers":transfers,"freight":freight,"pace":{"steps":walk_steps,"battle_seconds":battle_seconds,"estimated_seconds":_elapsed_seconds(),"levels":level_marks},"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
 
 func _initialize() -> void:
 	call_deferred("_run")

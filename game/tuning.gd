@@ -107,25 +107,30 @@ static func _upgrade_tactics(config: Dictionary) -> void:
 
 static func _upgrade_budget(config: Dictionary) -> void:
 	var budget: Variant = config.get("initial_budgets")
-	if not budget is Dictionary or budget.has("tactical"):
+	if not budget is Dictionary or budget.has("modules") or not _integer(config.get("capacity"),1):
 		return
-	if budget.has("protocol_actions"):
-		budget.tactical = budget.protocol_actions
-		budget.erase("protocol_actions")
-		return
-	if budget.size() != 9 or not _integer(config.get("capacity"),1):
-		return
-	if not _numeric_fields(budget,{"hardware":0,"software":0,"maintenance":0,"components":0,"storage":0,
-		"facility":0,"skill":0,"slots":0,"actions":0}):
-		return
-	if budget.hardware + budget.software > int(config.capacity) or (
-		budget.maintenance + budget.components + budget.storage + budget.facility > budget.hardware
-		or budget.skill + budget.slots + budget.actions > budget.software):
-		return
-	budget.tactical = int(budget.slots) + int(budget.actions)
-	budget.erase("slots")
-	budget.erase("actions")
-	config.initial_budgets = Capacity.complete_legacy_budget(budget,int(config.capacity))
+	var migrated := _legacy_config_budget(budget)
+	if not migrated.is_empty():
+		config.initial_budgets = Capacity.fill_budget(migrated,int(config.capacity))
+
+# デモの保存形式とは別に、旧版の調整JSONの予算キーを受け入れる。
+static func _legacy_config_budget(budget: Dictionary) -> Dictionary:
+	if budget.has("modules") or not budget.has("hardware"):
+		return budget.duplicate()
+	var tactical: Variant = budget.get("tactical",budget.get("protocol_actions"))
+	if tactical == null:
+		if not _integer(budget.get("slots"),0) or not _integer(budget.get("actions"),0):
+			return {}
+		tactical = int(budget.slots)+int(budget.actions)
+	var values := [budget.get("components"),budget.get("skill"),tactical,budget.get("addon",0)]
+	if not values.all(func(value): return _integer(value,0)):
+		return {}
+	var merged := {"modules":int(values[0])+int(values[1])+int(values[2])+int(values[3])}
+	for key in ["maintenance","storage","facility"]:
+		if not _integer(budget.get(key),0):
+			return {}
+		merged[key] = int(budget[key])
+	return merged
 
 static func _integer(value: Variant, minimum: int) -> bool:
 	return (value is float or value is int) and value >= minimum and value <= 2147483647 and value == floor(value)
@@ -317,8 +322,8 @@ static func _validate(data: Dictionary) -> String:
 		if not starter.is_empty():
 			var definition: Dictionary = data.items.get(starter,{})
 			if key == "sift" or definition.get("kind") != "gear" or definition.get("stat") != "power" \
-					or int(definition.cost) > ceili(float(data.recruit_capacity_bonus)/2.0):
-				return Locale.text("加入時の初期武器をコンポーネントの増加予算に収める")
+					or int(definition.cost) > int(data.recruit_capacity_bonus):
+				return Locale.text("加入時の初期武器をモジュールの増加予算に収める")
 	var inventory: Array = []
 	var reserves := 0
 	var gear_count := 0

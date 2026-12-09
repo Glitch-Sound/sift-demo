@@ -104,6 +104,7 @@ func _run() -> void:
 	_expect(screen._language_mode == "en" and Saves.signature(game) == saved_signature
 		and screen.find_child("DemoSettingsPanel",true,false) != null
 		and _button("DemoLoad").text == "Load","英語にしても探索状態と設定画面を保つ")
+	await _check_english_resource_dashboard()
 	await _click("DemoSave")
 	_expect(screen.find_child("SaveConfirmPanel",true,false) != null,"上書き前に確認する")
 	await _click("CancelSaveConfirm")
@@ -148,3 +149,36 @@ func _finish() -> void:
 			DirAccess.remove_absolute(path)
 	print("デモ設定: %s" % ("成功" if failed == 0 else "失敗"))
 	quit(int(failed != 0))
+
+# REQ-030-S04
+func _check_english_resource_dashboard() -> void:
+	await _click("CloseDemoSettings")
+	await _click("Resources")
+	var dashboard := screen.find_child("BudgetDashboard",true,false) as Control
+	if _expect(dashboard != null,"設定で英語に切り替えて用途別チャートを開く"):
+		var titles := {"maintenance":"Energy","modules":"Modules","storage":"Storage","facility":"Network"}
+		var descriptions := {"maintenance":"Powers travel and recovery","modules":"For gear and combat settings",
+			"storage":"Stores spare items","facility":"Connects nodes"}
+		for key in titles:
+			var label := dashboard.find_child("BudgetLabel_"+key,true,false) as Label
+			_expect(label != null and label.text == titles[key],"用途名を英語で読める: "+key)
+			var description := dashboard.find_child("BudgetDescription_"+key,true,false) as Label
+			_expect(description != null and description.text == descriptions[key] and description.get_line_count() in [1,2],
+				"用途説明を英語で2行以内に読める: "+key)
+		var legend := dashboard.find_child("BudgetModuleLegend",true,false)
+		if _expect(legend != null,"英語でもモジュールの凡例を表示する"):
+			var captions: Array[String] = []
+			for entry in legend.get_children():
+				captions.append((entry.get_child(1) as Label).text)
+			_expect(captions == ["Protocols","Triggers","Add-ons","Unassigned","Free Capacity"],
+				"未配分と空き容量を含め、5項目の名称を英語で読める")
+		_expect(dashboard.find_children("*","Label",true,false).size() == 22,
+			"英語でも補足を置かず、用途説明と凡例を表示する")
+		var game := screen.game
+		var limit := game.maintenance_limit()
+		var graph := dashboard.find_child("BudgetUsageChart_maintenance",true,false) as Control
+		var percent := graph.get_node_or_null("UsagePercent") as Label if graph != null else null
+		_expect(percent != null and percent.text == "%d%%" % roundi(100.0*(limit-game.maintenance)/limit),
+			"英語でもエネルギーの未充填割合を円の中央に表示する")
+	await _click("CloseResources")
+	await _click("DemoSettings")

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Save := preload("res://game/save_slot.gd")
+const Capacity := preload("res://game/capacity.gd")
 const Session := preload("res://game/session.gd")
 const Tuning := preload("res://game/tuning.gd")
 const SLOT := "user://test-save-slot-%s.dat"
@@ -34,8 +35,10 @@ func _run() -> void:
 	_expect(initial.error == OK and initial.game != null and Save.signature(initial.game) == saved,"初回の状態と64bitシードが一致する")
 	_archive_round_trip(game,config)
 	_compute_round_trip(config)
+	_check_resource_round_trip(config)
 	_update_compatibility(config)
-	_restore_addon_budget(config)
+	_check_old_version_rejected(config)
+	_expect(Save.write(Session.new(config,926),path) == OK,"検証用に現行形式の保存を作る")
 	_corrupt_or_incompatible(config)
 	DirAccess.remove_absolute(path)
 	print("セーブ検証: %d 件、失敗 %d 件" % [checks,failures])
@@ -109,34 +112,50 @@ func _compute_round_trip(config: Dictionary) -> void:
 	_expect(restored.compute_intake.goal == base and restored.compute_goal() == base+roundi(2.0*int(config.compute.facility_increment)/period),
 		"終了済みの周期と保存時点の切断前の最大値を両方引き継ぐ")
 
+# REQ-062-S02, REQ-027-S02
+func _check_resource_round_trip(config: Dictionary) -> void:
+	var before_update := config.duplicate(true)
+	before_update.initial_budgets = {"maintenance":35,"modules":40,"storage":15,"facility":10}
+	before_update.facilities["1,1"].connection_cost = 1
+	var game := Session.new(before_update,88)
+	var maximum := game.maintenance_limit()
+	var plan := game.capacity_budget()
+	plan.maintenance += 1
+	plan.modules -= 1
+	var item := game.grant("actions")
+	_expect(game.apply_capacity_plan(plan) and game.equip(item,"sift") and game.maintenance == maximum,
+		"新しい予算と採用状態を作る")
+	_expect(Save.write(game,path) == OK,"初期配分の更新前に編集した配分を保存する")
+	var saved_bytes := FileAccess.get_file_as_bytes(path)
+	var result := Save.read(config,path)
+	if _expect(result.error == OK and not result.adjusted,"新しい初期値の設定から現行セーブを読み込める"):
+		_expect(result.game.capacity_budget() == plan and result.game.module_usage() == game.module_usage()
+			and result.game.inventory == game.inventory and result.game.maintenance == maximum
+			and result.game.maintenance_limit() == game.maintenance_limit() and result.game.reserve_limit() == game.reserve_limit(),
+			"保存した配分、採用品、エネルギーの残量と上限、保管枠を復元する")
+	_expect(FileAccess.get_file_as_bytes(path) == saved_bytes,"ロードでセーブデータを書き換えない")
+
 # REQ-062-S02
-func _restore_addon_budget(config: Dictionary) -> void:
+func _check_old_version_rejected(config: Dictionary) -> void:
 	var game := Session.new(config,926)
-	if not _expect(Save.write(game,path) == OK,"移行検証用の進行を保存する"):
-		return
+	_expect(Save.write(game,path) == OK,"新しい保存形式で保存する")
 	var file := FileAccess.open(path,FileAccess.READ)
 	var payload: Dictionary = file.get_var(false).payload
 	file.close()
-	var budget: Dictionary = payload.optional._budgets
-	budget.addon = 4
-	budget.skill -= 4
-	payload.optional.maintenance = game.maintenance_limit()+2
-	payload.core._id += 1
-	payload.core.inventory.append({"id":payload.core._id,"key":"maintenance_cell","owner":"party"})
+	payload.version = 2
+	payload.optional._budgets = {"hardware":120,"software":80,"maintenance":35,"components":30,
+		"storage":35,"facility":20,"skill":55,"tactical":25}
 	_write_envelope({"payload":payload,"checksum":Save._digest(payload)})
-	var result := Save.read(config,path)
-	if _expect(result.error == OK and result.adjusted,"蓄電器を採用した旧版のデモから再開できる"):
-		var restored: Session = result.game
-		_expect(restored.inventory == game.inventory and restored.capacity_budget() == game.capacity_budget()
-			and restored.maintenance == game.maintenance_limit() and restored.position == game.position
-			and restored.protocols == game.protocols,"廃止装備だけを除き、配分と残量を補正して進行を引き継ぐ")
+	var bytes := FileAccess.get_file_as_bytes(path)
+	_expect(Save.read(config,path).error == ERR_FILE_UNRECOGNIZED and FileAccess.get_file_as_bytes(path) == bytes,
+		"旧形式を変更せずに読み込みを拒否する")
 
 func _update_compatibility(config: Dictionary) -> void:
 	var sample := Session.new(config,123)
 	sample._levels.sift = 7
 	sample._experience.sift = 8
 	sample.campaign_stage = 2
-	sample._grow_capacity_budget(sample.total_capacity()-int(sample._budgets.hardware)-int(sample._budgets.software))
+	sample._grow_capacity_budget(sample.total_capacity()-Capacity.total(sample._budgets))
 	sample.inventory[0]["fusion_count"] = 1
 	sample.inventory[0]["fusion_gains"] = {"value":2}
 	_expect(Save.write(sample,path) == OK,"更新前の育成・合成入りセーブを作る")
@@ -144,19 +163,13 @@ func _update_compatibility(config: Dictionary) -> void:
 	var entry: Dictionary = file.get_var(false)
 	file.close()
 	var current: Dictionary = entry.payload.duplicate(true)
-	var old: Dictionary = current.core.duplicate(true)
-	old.merge(current.optional)
-	var v1 := {"format":"SIFT","version":1,"state":old,"rng":current.rng,"events":["以前のログ"]}
-	_write_envelope({"payload":v1,"checksum":Save._digest(v1)})
-	var unmodified := Save.read(config,path)
-	_expect(unmodified.error == OK and Save.signature(unmodified.game) == Save.signature(sample),"初期形式を新しい読み込み処理で移行できる")
 	current.optional.erase("_compute_window")
 	current.optional.erase("coach_seen")
 	_write_envelope({"payload":current,"checksum":Save._digest(current)})
 	var before_window := Save.read(config,path)
 	_expect(before_window.error == OK and before_window.game.compute_goal() == int(config.compute.initial_goal)
 		and before_window.coach_seen.is_empty(),
-		"接続履歴が無い旧v2セーブも既存の目標で再開する")
+		"接続履歴が無い現行版のセーブも既存の目標で再開する")
 	current.optional.position = Vector2i(100000,100000)
 	current.optional.registered_base = current.optional.position
 	current.optional._ally_layout = {"sift":Vector2i(-1,-1)}

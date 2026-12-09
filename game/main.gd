@@ -17,6 +17,7 @@ const CapacityRing := preload("res://game/capacity_ring.gd")
 const CoachOverlay := preload("res://game/coach_overlay.gd")
 const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
+const ResourceUsageRing := preload("res://game/resource_usage_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
@@ -154,17 +155,17 @@ const LOG_ACTION_WIDTH := 226.0
 const LOG_NAME_MAX_WIDTH := 150.0
 const Modules := preload("res://game/combat_modules.gd")
 const KIND := Capacity.LABELS
-const BUDGET_GUIDE_INDENT := 20
-const BUDGET_GUIDE_GROUP_SPACE := 18
 const BUDGET_GUIDE := {
-	"hardware":"ユニットや探索に使う容量の合計",
-	"maintenance":"移動や回復に使えるエネルギーの最大量",
-	"components":"ステータス強化やギアの採用に使う容量",
-	"storage":"予備品を置ける枠数",
-	"facility":"各ノードの接続に使う容量",
-	"software":"スキルとタクティカルで分け合う容量",
-	"skill":"戦闘で使うスキルを採用するための容量",
-	"tactical":"プロトコルの行数やトリガー枠を増やすための容量",
+	"maintenance":"移動と回復に使う",
+	"modules":"装備、スキル、設定枠を収める",
+	"storage":"予備品を保管する枠",
+	"facility":"ノードを接続する容量",
+}
+const BUDGET_DESCRIPTIONS := {
+	"maintenance":"移動と回復に使う",
+	"modules":"装備や戦闘設定に使う",
+	"storage":"予備品を保管する",
+	"facility":"ノードの接続に使う",
 }
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
@@ -991,7 +992,7 @@ func _show_coach() -> void:
 	var target_names: Array[String] = []
 	if _screen.find_child("ResourceManager",true,false) != null:
 		key = "resources"
-		message = DemoLocale.text("総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える")
+		message = DemoLocale.text("総容量を4用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はモジュールに入る")
 		target_names = ["BudgetRing"]
 		restore = "CloseResources"
 	elif _facilities_open:
@@ -1075,7 +1076,7 @@ func _show_coach() -> void:
 	_wrap(card,message,17,TEXT).name = "CoachText"
 	var action_parent: Control = card
 	if key == "capacity":
-		_show_budget_guide(card,true)
+		_show_budget_guide(card)
 		var footer := MarginContainer.new()
 		footer.add_theme_constant_override("margin_top",16)
 		card.add_child(footer)
@@ -1730,11 +1731,11 @@ func _resource_readings(parent: Control) -> void:
 	var budget := game.capacity_budget()
 	var energy := [game.maintenance,game.maintenance_limit()]
 	var storage := [game.reserve_count(),game.reserve_limit()]
-	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage,false)
+	var ring := CapacityRing.new(budget,amounts,game.total_capacity(),energy,storage,false,game.module_usage())
 	ring.name = "CapacityGauge"
 	_capacity_gauge = ring
 	parent.add_child(ring)
-	_capacity_legend(parent,budget,amounts,energy)
+	_capacity_legend(parent,budget,amounts,energy,game.module_usage())
 	_compute_readings(parent)
 
 func _compute_readings(parent: Control) -> void:
@@ -1806,47 +1807,51 @@ func _reserve_reading_width(label: Label, longest: String) -> void:
 		sample += widest if glyph.is_valid_int() else glyph
 	label.custom_minimum_size.x = ceilf(font.get_string_size(sample,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x)
 
-func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, energy: Array) -> void:
+func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, energy: Array, modules: Dictionary) -> void:
 	var legend := _column(parent,4)
 	legend.name = "CapacityLegend"
-	for group in Capacity.GROUPS:
-		_capacity_key(legend,group,CapacityRing.Layer.INNER)
-		var column := _capacity_legend_items(legend)
-		for category in Capacity.GROUPS[group]:
-			var elements := column
-			var members: Array = Capacity.ELEMENTS[category]
-			if members.size() > 1:
-				_capacity_key(column,category,CapacityRing.Layer.MIDDLE)
-				elements = _capacity_legend_items(column)
-			for kind in members:
-				if kind == "maintenance":
-					_capacity_usage_key(elements,kind,int(energy[0]),int(energy[1]))
-				elif kind == "storage":
-					_capacity_usage_key(elements,kind,game.reserve_count(),game.reserve_limit())
-				else:
-					_capacity_usage_key(elements,kind,int(amounts[kind]),int(budget[category]))
+	for category in Capacity.CATEGORIES:
+		match category:
+			"maintenance":
+				_capacity_usage_key(legend,category,int(energy[0]),int(energy[1]))
+			"modules":
+				_capacity_usage_key(legend,category,Capacity.total(modules),int(budget.modules))
+				var entries := _capacity_legend_items(legend)
+				for kind in Capacity.MODULE_USES:
+					_capacity_usage_key(entries,kind,int(modules[kind]),int(budget.modules))
+				_capacity_usage_key(entries,"module_free",_module_free_capacity(modules,int(budget.modules)),0)
+			"storage":
+				_capacity_usage_key(legend,category,game.reserve_count(),game.reserve_limit())
+			"facility":
+				_capacity_usage_key(legend,category,int(amounts.facility),int(budget.facility))
 
-func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) -> void:
-	var entry := _capacity_key(parent,key,CapacityRing.Layer.OUTER)
-	var reading: String
-	match key:
-		"maintenance":
-			reading = "%d / %d" % [amount,limit]
-		"storage":
-			reading = DemoLocale.text("%d / %d 枠") % [amount,limit]
-		_:
-			reading = "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
-	var value := _label(entry,reading,15,MUTED)
+func _module_free_capacity(modules: Dictionary, budget: int) -> int:
+	return maxi(0,budget-Capacity.total(modules))
+
+func _capacity_usage_key(parent: Control, key: String, amount := 0, limit := 0) -> Label:
+	var layer := CapacityRing.Layer.MIDDLE if key == "modules" else CapacityRing.Layer.OUTER
+	var entry := _capacity_key(parent,key,layer)
+	var value := _label(entry,"",15,MUTED)
 	value.name = "CapacityRate_" + key
 	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	entry.mouse_filter = Control.MOUSE_FILTER_PASS
-	if key == "maintenance":
-		entry.tooltip_text = DemoLocale.text("エネルギー ") + reading
-	elif key == "storage":
-		entry.tooltip_text = DemoLocale.text("ストレージ ") + reading
-	else:
-		entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
+	_update_capacity_usage(value,key,amount,limit)
+	return value
+
+func _update_capacity_usage(value: Label, key: String, amount: int, limit: int) -> void:
+	var entry := value.get_parent() as Control
+	var reading := "%d / %d" % [amount,limit]
+	match key:
+		"maintenance":
+			entry.tooltip_text = DemoLocale.text("外周の色はエネルギーの未充填分")
+		"storage":
+			reading = DemoLocale.text("%d / %d 枠") % [amount,limit]
+			entry.tooltip_text = DemoLocale.text("ストレージ ") + reading
+		"module_free":
+			reading = str(amount)
+		_:
+			entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
+	value.text = reading
 
 func _capacity_legend_items(parent: Control) -> VBoxContainer:
 	var indent := MarginContainer.new()
@@ -1854,18 +1859,25 @@ func _capacity_legend_items(parent: Control) -> VBoxContainer:
 	parent.add_child(indent)
 	return _column(indent,1)
 
-func _capacity_key(parent: Control, key: String, layer: int) -> HBoxContainer:
+func _capacity_key(parent: Control, key: String, layer: int, font_size := 15) -> HBoxContainer:
 	var entry := _row(parent,4)
 	entry.name = "CapacityKey_" + key
-	var swatch := ColorRect.new()
-	swatch.name = "Swatch"
-	swatch.color = CapacityRing.PALETTES[layer][key]
-	swatch.custom_minimum_size = Vector2(9,9)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	entry.add_child(swatch)
-	var caption: String = KIND[key]
-	_label(entry,caption,15,TEXT)
+	entry.mouse_filter = Control.MOUSE_FILTER_PASS
+	if key == "module_free":
+		var indent := Control.new()
+		indent.custom_minimum_size.x = 9
+		indent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry.add_child(indent)
+	else:
+		var swatch := ColorRect.new()
+		swatch.name = "Swatch"
+		swatch.color = CapacityRing.PALETTES[layer][key]
+		swatch.custom_minimum_size = Vector2(9,9)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		entry.add_child(swatch)
+	var caption: String = KIND.get(key,"空きリソース")
+	_label(entry,DemoLocale.text(caption),font_size,TEXT)
 	return entry
 
 func _map(parent: VBoxContainer, resources: Control) -> void:
@@ -2964,29 +2976,18 @@ func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
 	var reading := _row(toolbar,18)
 	reading.name = "LoadoutUsage"
 	reading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var component_row := _row(reading,7)
-	var amounts := game.capacity_breakdown()
-	var stat := int(amounts.stat)
-	var gear := int(amounts.gear)
-	var component_limit := int(game.capacity_budget().components)
-	_loadout_usage_label(component_row,DemoLocale.text(Capacity.LABELS.components),"LoadoutUsageLabel_components",MUTED)
-	var component := Panel.new()
-	component.name = "LoadoutUsage_components"
-	component.custom_minimum_size = Vector2(90,7)
-	component.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	component.mouse_filter = Control.MOUSE_FILTER_PASS
-	component.add_theme_stylebox_override("panel",_style(INK,EDGE,2))
-	component_row.add_child(component)
-	_loadout_component_segment(component,"stat",0,stat,component_limit)
-	_loadout_component_segment(component,"gear",stat,gear,component_limit)
-	var breakdown := _row(component_row,0)
+	var module_row := _row(reading,7)
+	var used := Capacity.total(game.module_usage())
+	var limit := int(game.capacity_budget().modules)
 	var colors: Dictionary = CapacityRing.PALETTES[CapacityRing.Layer.OUTER]
-	_loadout_usage_label(breakdown,str(stat),"LoadoutUsageBreakdown_stat",colors.stat)
-	_loadout_usage_label(breakdown,"+","",MUTED)
-	_loadout_usage_label(breakdown,str(gear),"LoadoutUsageBreakdown_gear",colors.gear)
-	_loadout_usage_label(breakdown," / %d" % component_limit,"LoadoutUsageNumbers_components",TEXT)
-	var detail := "%s %d · %s %d" % [DemoLocale.text(Capacity.LABELS.stat),stat,DemoLocale.text(Capacity.LABELS.gear),gear]
-	_set_loadout_usage_hint(component,"components",stat+gear,component_limit,detail)
+	_loadout_usage_label(module_row,DemoLocale.text(KIND.modules),"LoadoutUsageLabel_modules",MUTED)
+	var meter := _meter(module_row,used,maxi(1,limit),colors.modules,7)
+	meter.name = "LoadoutUsage_modules"
+	meter.custom_minimum_size.x = 90
+	meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	meter.mouse_filter = Control.MOUSE_FILTER_PASS
+	_loadout_usage_label(module_row,"%d / %d" % [used,limit],"LoadoutUsageNumbers_modules",TEXT)
+	_set_loadout_usage_hint(meter,"modules",used,limit)
 	var storage_row := _row(reading,7)
 	var reserve_used := game.reserve_count()
 	var reserve_limit := game.reserve_limit()
@@ -3006,26 +3007,9 @@ func _loadout_usage_label(parent: Control, title: String, identifier: String, co
 	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fit_orientation_control(caption,16,25,13,20)
 
-func _set_loadout_usage_hint(meter: Control, category: String, used: int, limit: int, detail := "") -> void:
+func _set_loadout_usage_hint(meter: Control, category: String, used: int, limit: int) -> void:
 	meter.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
-	if not detail.is_empty():
-		meter.tooltip_text += "\n" + detail
 	meter.accessibility_name = "%s: %s" % [DemoLocale.text(Capacity.LABELS[category]),meter.tooltip_text]
-
-func _loadout_component_segment(meter: Control, key: String, offset: int, amount: int, limit: int) -> void:
-	var segment := ColorRect.new()
-	segment.name = "LoadoutUsageSegment_" + key
-	segment.color = CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key]
-	segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	meter.add_child(segment)
-	segment.anchor_left = clampf(float(offset)/maxi(1,limit),0.0,1.0)
-	segment.anchor_right = clampf(float(offset+amount)/maxi(1,limit),0.0,1.0)
-	segment.anchor_bottom = 1.0
-	segment.offset_left = 0.0
-	segment.offset_right = 0.0
-	segment.offset_top = 1.0
-	segment.offset_bottom = -1.0
-
 
 func _open_unit_formation() -> void:
 
@@ -3374,17 +3358,26 @@ func _resource_panel() -> void:
 	var passage_cost := game.freight_passage_cost()
 	if passage_cost >= 0:
 		_wrap(panel,_freight_advice(passage_cost)+DemoLocale.text("　移動のみ・配分変更後は帰還して補充"),15,MUTED).name = "FreightPassageBudget"
-	var content := _row(panel,18)
+	var content := BoxContainer.new()
+	content.add_theme_constant_override("separation",18)
+	panel.add_child(content)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
 	chart.custom_minimum_size.x = 350
-	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),game.total_capacity(),_draft_energy(),editable)
+	var ring := BudgetRing.new(_draft_budget,game.capacity_breakdown(_draft_budget),game.total_capacity(),_draft_energy(),_draft_storage(),game.module_usage(),editable)
 	ring.name = "BudgetRing"
 	chart.add_child(ring)
-	var guide := _label(chart,DemoLocale.text("内周 HW / SW   ·   中周 カテゴリ   ·   外周 投入"),14,MUTED)
+	var reflow := func():
+		var narrow := _screen.size.x < 780.0 or _screen.size.x < _screen.size.y
+		content.vertical = narrow
+		chart.custom_minimum_size.x = 0.0 if narrow else 350.0
+		ring.custom_minimum_size = Vector2(0,300) if narrow else Vector2(324,324)
+	panel.resized.connect(reflow)
+	reflow.call()
+	var guide := _wrap(chart,DemoLocale.text("内周 総容量  ·  中周 配分  ·  外周 使用"),14,MUTED)
 	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if editable:
-		var hint := _label(chart,DemoLocale.text("□ 内周   ○ 中周   境界をドラッグ"),14,ACCENT)
+		var hint := _label(chart,DemoLocale.text("中周の境界をドラッグ"),14,ACCENT)
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var list := _scroll(content)
@@ -3397,120 +3390,135 @@ func _resource_panel() -> void:
 	apply.custom_minimum_size.x = 76
 	_button(footer,DemoLocale.text("閉じる"),_close_resources,"CloseResources")
 
-	var inputs := {}
-	var preview := _review_budget.bind(ring,inputs,message,apply)
-	var groups := _row(list,8)
-	for group in Capacity.GROUPS:
-		var card := _card(groups,LIFT,EDGE,8)
-		(card.get_parent() as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_budget_input(card,group,KIND[group],editable,inputs,preview)
-		for category in Capacity.GROUPS[group]:
-			_budget_input(card,category,KIND[category],editable,inputs,preview)
-
-	_show_budget_guide(list)
-
+	var module_values := {}
+	var charts := _resource_dashboard(list,module_values)
+	var preview := _review_budget.bind(ring,charts,module_values,message,apply)
 	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
 	ring.boundary_moved.connect(_drag_boundary.bind(preview))
 	ring.drag_finished.connect(func(): _drag_budget.clear())
 	preview.call()
 
-func _show_budget_guide(parent: Control, compact := false) -> void:
-	var inset := MarginContainer.new()
-	inset.add_theme_constant_override("margin_left",BUDGET_GUIDE_INDENT)
-	parent.add_child(inset)
-	var guide := _column(inset,4)
+func _show_budget_guide(parent: Control) -> void:
+	var guide := _column(parent,4)
 	guide.name = "BudgetGuide"
-	var bold := FontVariation.new()
-	bold.base_font = WEB_FONT.base_font
-	bold.variation_opentype = {2003265652:700.0}
 	for key: String in BUDGET_GUIDE:
-		if Capacity.GROUPS.has(key):
-			var space := Control.new()
-			space.custom_minimum_size.y = 7 if compact and key == "software" else BUDGET_GUIDE_GROUP_SPACE
-			guide.add_child(space)
-		var row := _row(guide,12)
-		var title := _label(row,KIND[key],14,TEXT)
-		if Capacity.GROUPS.has(key):
-			title.add_theme_font_override("font",bold)
-		title.custom_minimum_size.x = 128
-		var description := _wrap(row,BUDGET_GUIDE[key],14,MUTED)
+		var row := _row(guide,10)
+		var title := _label(row,DemoLocale.text(KIND[key]),14,TEXT)
+		title.custom_minimum_size.x = 112
+		var description := _wrap(row,DemoLocale.text(BUDGET_GUIDE[key]),14,MUTED)
 		description.name = "BudgetGuide_"+key
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _budget_input(parent: Control, key: String, title: String, editable: bool,
-		inputs: Dictionary, preview: Callable) -> void:
-	var row := _row(parent,6)
-	var layer := CapacityRing.Layer.INNER if Capacity.GROUPS.has(key) else CapacityRing.Layer.MIDDLE
-	var swatch := ColorRect.new()
-	swatch.color = CapacityRing.PALETTES[layer][key]
-	swatch.custom_minimum_size = Vector2(8,8)
-	swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(swatch)
-	var label := _wrap(row,title,14,TEXT)
-	label.name = "BudgetLabel_"+key
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var input := SpinBox.new()
-	input.name = "Budget_"+key
-	input.custom_minimum_size.x = 76
-	input.max_value = game.total_capacity()
-	input.step = 1
-	input.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	input.editable = editable
-	input.get_line_edit().accessibility_name = DemoLocale.display(title)
-	row.add_child(input)
-	inputs[key] = input
-	input.value_changed.connect(_change_budget_input.bind(key,preview))
+func _resource_dashboard(parent: Control, module_values: Dictionary) -> Dictionary:
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_top",24)
+	parent.add_child(inset)
+	var dashboard := BoxContainer.new()
+	dashboard.name = "BudgetDashboard"
+	dashboard.add_theme_constant_override("separation",23)
+	inset.add_child(dashboard)
+	var uses := _column(dashboard,22)
+	var module_column := _column(dashboard,0)
+	var charts := {}
+	var basic_rows: Array[HBoxContainer] = []
+	var basic_labels: Array[VBoxContainer] = []
+	var summaries: Array[VBoxContainer] = []
+	for key: String in Capacity.CATEGORIES:
+		var is_module := key == "modules"
+		var row := _row(module_column if is_module else uses,16)
+		var graph := ResourceUsageRing.new()
+		graph.name = "BudgetUsageChart_"+key
+		graph.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(graph)
+
+		var labels := _column(row,0)
+		labels.custom_minimum_size.x = 224
+		if not is_module:
+			basic_rows.append(row)
+			basic_labels.append(labels)
+		labels.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var summary := _column(labels,4)
+		summary.alignment = BoxContainer.ALIGNMENT_CENTER
+		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][key]
+		var heading := _label(summary,DemoLocale.text(KIND[key]),19,color)
+		heading.name = "BudgetLabel_"+key
+		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var description := _wrap(summary,DemoLocale.text(BUDGET_DESCRIPTIONS[key]),15,ACCENT)
+		description.name = "BudgetDescription_"+key
+		if is_module:
+			var legend_inset := MarginContainer.new()
+			legend_inset.add_theme_constant_override("margin_top",12)
+			legend_inset.add_theme_constant_override("margin_bottom",12)
+			labels.add_child(legend_inset)
+			_budget_module_legend(legend_inset,module_values)
+		charts[key] = graph
+		summaries.append(summary)
+
+	var resize_charts := func():
+		var stacked := _screen.size.x < 780.0 or _screen.size.x < _screen.size.y
+		var diameter := 112.0 if _screen.size.x < _screen.size.y else ResourceUsageRing.MIN_DIAMETER
+		dashboard.vertical = stacked
+		inset.add_theme_constant_override("margin_left",0 if stacked else 30)
+		module_column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_FILL
+		for row in basic_rows:
+			row.alignment = BoxContainer.ALIGNMENT_CENTER if stacked else BoxContainer.ALIGNMENT_BEGIN
+		for labels in basic_labels:
+			labels.custom_minimum_size.x = 224 if stacked else 168
+		for graph in charts.values():
+			graph.custom_minimum_size = Vector2.ONE*diameter
+		for summary in summaries:
+			summary.custom_minimum_size.y = diameter
+	_screen.resized.connect(resize_charts)
+	resize_charts.call()
+	return charts
+
+func _budget_module_legend(parent: Control, values: Dictionary) -> void:
+	var legend := _column(parent,4)
+	legend.name = "BudgetModuleLegend"
+	legend.custom_minimum_size.x = 154
+	legend.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	for key in Capacity.MODULE_USES + ["module_free"]:
+		var entry := _capacity_key(legend,key,CapacityRing.Layer.OUTER,13)
+		entry.get_child(-1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var value := _label(entry,"",13,MUTED)
+		value.name = "BudgetModuleValue_"+key
+		_reserve_reading_width(value,"0000")
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		values[key] = value
 
 func _draft_energy() -> Array:
 	var maximum := game.maintenance_limit(_draft_budget)
 	return [mini(game.maintenance,maximum),maximum]
 
-func _drag_boundary(group: String, index: int, target: int, preview: Callable) -> void:
+func _drag_boundary(index: int, target: int, preview: Callable) -> void:
 	if _drag_budget.is_empty() or not game.can_edit("allocation"):
 		return
 	_draft_budget = _drag_budget.duplicate()
-	Capacity.move_boundary(_draft_budget,game.budget_minimum(),game.total_capacity(),group,index,target)
+	Capacity.move_boundary(_draft_budget,game.budget_minimum(),index,target)
 	preview.call()
 
-func _change_budget_input(value: float, key: String, preview: Callable) -> void:
-	if not game.can_edit("allocation"):
-		return
-	var requested := int(value)
-	var limit := game.total_capacity()
-	var minimum := game.budget_minimum()
-	if Capacity.GROUPS.has(key):
-		Capacity.move_boundary(_draft_budget,minimum,limit,"",0,requested if key == "hardware" else limit-requested)
-	else:
-		for group in Capacity.GROUPS:
-			var categories: Array = Capacity.GROUPS[group]
-			var index := categories.find(key)
-			if index < 0:
-				continue
-			var delta := requested-int(_draft_budget[key])
-			if index == categories.size()-1:
-				index -= 1
-				delta = -delta
-			var target := Capacity.boundary_offset(_draft_budget,group,index)+delta
-			Capacity.move_boundary(_draft_budget,minimum,limit,group,index,target)
-			break
-	preview.call()
+func _draft_storage() -> Array:
+	return [game.reserve_count(),Capacity.storage_limit(game.data,int(_draft_budget.storage))]
 
-func _review_budget(ring: BudgetRing, inputs: Dictionary, message: Label, apply: Button) -> void:
+func _review_budget(ring: BudgetRing, charts: Dictionary, module_values: Dictionary, message: Label, apply: Button) -> void:
 	var amounts := game.capacity_breakdown(_draft_budget)
 	var energy := _draft_energy()
-	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy)
-	for key in _draft_budget:
-		_refresh_budget_input(inputs[key],int(_draft_budget[key]))
+	var storage := _draft_storage()
+	var modules := game.module_usage()
+	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
+	var energy_unfilled := int(energy[1])-int(energy[0])
+	charts.maintenance.set_usage({"maintenance":energy_unfilled},int(energy[1]))
+	var module_budget := int(_draft_budget.modules)
+	charts.modules.set_usage(modules,module_budget)
+	for kind in Capacity.MODULE_USES:
+		module_values[kind].text = str(modules[kind])
+	module_values.module_free.text = str(_module_free_capacity(modules,module_budget))
+	charts.storage.set_usage({"storage":storage[0]},int(storage[1]))
+	charts.facility.set_usage({"facility":amounts.facility},int(_draft_budget.facility))
 	var issue := game.capacity_plan_issue(_draft_budget)
 	var dirty := _draft_budget != game.capacity_budget()
 	message.text = DemoLocale.display(issue)
 	apply.disabled = not issue.is_empty() or not dirty
-
-func _refresh_budget_input(input: SpinBox, value: int) -> void:
-	input.set_value_no_signal(value)
-	input.get_line_edit().text = str(value)
 
 func _apply_budget_edit() -> void:
 	if game.apply_capacity_plan(_draft_budget):
@@ -5128,7 +5136,7 @@ func _settings_feedback(parent: Control) -> void:
 	var line := ""
 	match _settings_result:
 		"saved": line = _settings_text("セーブした","Saved")
-		"incompatible": line = _settings_text("このセーブデータは読み込めない","This save cannot be loaded")
+		"incompatible": line = _settings_text("このセーブデータは現行版に対応していない","This save is incompatible with the current version")
 		"preferences": line = _settings_text("言語設定を保存できなかった","Could not save the language preference")
 		"error": line = _settings_text("セーブデータを保存できなかった","Could not save the game")
 	_story_copy(parent,line,15,26,LIME if _settings_result == "saved" else AMBER).name = "SaveFeedback"

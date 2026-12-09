@@ -100,7 +100,7 @@ func _play() -> void:
 	_check_capacity_legend()
 	if DisplayServer.get_name() == "headless":
 		var test_host := VBoxContainer.new()
-		screen._capacity_legend(test_host,game.capacity_budget(),game.capacity_breakdown(),[0,0])
+		screen._capacity_legend(test_host,game.capacity_budget(),game.capacity_breakdown(),[0,0],game.module_usage())
 		var rate := test_host.find_child("CapacityRate_maintenance",true,false) as Label
 		_expect(rate != null and rate.text == "0 / 0","エネルギー最大量が0でも実数を表示する")
 		test_host.free()
@@ -113,7 +113,7 @@ func _play() -> void:
 	for item in tuning.starting_items:
 		if not item.owner.is_empty():
 			start_used += int(tuning.items[item.item].cost)
-	_expect(initial_budget == tuning.initial_budgets and _label("CapacityReading") == "%d / %d" % [start_used,tuning.capacity]
+	_expect(initial_budget == tuning.initial_budgets and _label("CapacityReading") == str(int(tuning.capacity)) and game.used_capacity() == start_used
 		and game.maintenance_limit() == start_energy and game.reserve_limit() == start_slots
 		and _label("CapacityRate_maintenance") == "%d / %d" % [start_energy,start_energy],
 		"起動時の設備、装備と調整データの初期配分を表示する")
@@ -380,7 +380,7 @@ func _check_coach_marks() -> void:
 	_expect(screen.game.position == initial,"演算資源の案内も閉じるまで探索を始めない")
 	await _click("CoachDone")
 	await _verify_coach("capacity","coach-09-capacity")
-	var graph_notes := _read_capacity_notes()
+	_check_capacity_notes()
 	var graph_coach := screen.find_child("CoachOverlay",true,false) as Control
 	var ring := screen.find_child("CapacityGauge",true,false) as Control
 	var legend := screen.find_child("CapacityLegend",true,false) as Control
@@ -393,7 +393,6 @@ func _check_coach_marks() -> void:
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"3枚目で探索ガイドを終える")
 	await _click("Resources")
 	await _verify_coach("resources","coach-01-resources")
-	_expect(graph_notes == _read_capacity_notes(),"探索の容量グラフとリソース管理で説明を揃える")
 	await _send_key(KEY_ESCAPE)
 	_expect(screen.find_child("CoachOverlay",true,false) != null,"Escで初回案内をスキップできない")
 	await _click("CoachDone")
@@ -490,7 +489,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 			_expect(not copy.text.contains(paren),"案内にカッコ書きを含めない: " + key)
 		var lines := copy.text.split("\n",false)
 		if key == "resources":
-			_expect(copy.text == "総容量の配分は探索中いつでも確認できる\n配分を変更できるのは接続済みノードだけ\nユニットの加入、またはレベルアップにより総容量が増える",
+			_expect(copy.text == "総容量を4用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はモジュールに入る",
 				"リソース管理の案内は指定の3行で句点を付けない")
 		elif key == "capacity":
 			_expect(copy.text == "総容量のグラフで配分と使用量を確認できる","最後に総容量グラフの読み方を示す")
@@ -669,8 +668,11 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		else:
 			_expect(game.position == Expedition.AI and game.cycles == cycles_before_claim and game.return_alert.is_empty(),
 				"最終AIに勝利してエネルギーが残れば、交戦地点で走破を完了する")
-	_expect(game.summary.is_empty() and game.loot.is_empty() and game.inventory.size() == inventory_before + taken,
-		"ストレージに合わせて戦闘報酬を一度で確定する")
+	var lost := 0
+	if game.cycles != cycles_before_claim and game.compute_intake.get("cycle",-1) == game.cycles:
+		lost = game.compute_intake.get("lost",[]).size()
+	_expect(game.summary.is_empty() and game.loot.is_empty() and game.inventory.size() == inventory_before+taken-lost,
+		"ストレージに合わせて戦闘報酬を一度で確定してから周期の取込を精算する")
 
 # REQ-003-S02
 func _confirm_first_chest() -> void:
@@ -801,65 +803,99 @@ func _check_allocation_ui() -> void:
 	var ring := screen.find_child("BudgetRing",true,false) as Control
 	if not _expect(ring != null,"専用画面で予算の編集リングを開く"):
 		return
+	var used: Dictionary = game.module_usage()
+	var connected: int = game.connection_capacity()
+	var reserve_count: int = game.reserve_count()
+	_check_budget_usage(initial,used,[supply,limit],[reserve_count,slots],connected)
 	var center := ring.get_global_rect().get_center()
-	var inner := _budget_point(ring,"",0,initial.hardware)
-	var drag_preview := int(initial.hardware)+8
-	var drag_release := int(initial.hardware)+6
+	var starting := int(initial.maintenance)
 	var capacity: int = game.total_capacity()
+	var center_radius := minf(ring.size.x,ring.size.y)*0.5*CapacityRing.RADIUS_RATIOS[0]
+	var inner := center + Vector2.from_angle(TAU*starting/capacity-PI*0.5)*center_radius
 	_push_budget_button(inner,true)
-	await _push_budget_motion(_budget_point(ring,"",0,drag_preview),true)
-	_check_budget_plan(drag_preview,capacity-drag_preview,"内円のドラッグ中にHW/SWと子予算を追従")
+	await _push_budget_motion(inner+Vector2(70,0),true)
+	_push_budget_button(inner,false)
+	_expect(_budget_value("maintenance") == starting,"内周では配分を変更しない")
+	var handle := _budget_point(ring,0,starting)
+	_push_budget_button(handle,true)
+	await _push_budget_motion(_budget_point(ring,0,starting+8),true)
+	_expect(_budget_value("maintenance") == starting+8 and game.capacity_budget() == initial,
+		"中周のドラッグは適用前のプレビューにだけ反映する")
+	var draft := initial.duplicate()
+	draft.modules -= 8
+	draft.maintenance += 8
+	var expanded_limit := limit+8*int(game.data.maintenance_per_capacity)
+	_check_budget_usage(draft,used,[supply,expanded_limit],[reserve_count,slots],connected)
 	var layers: Array = ring.call("sectors")
-	_expect(is_equal_approx(float(layers[0][0].end),float(drag_preview)/capacity) and game.capacity_budget() == initial,
-		"ドラッグのプレビューだけが変わりゲーム状態は適用前のまま")
-	await _push_budget_motion(inner,true)
-	_expect(_budget_value("Budget_components") == int(initial.components),"同じドラッグで戻すと子の配分も開始時の値")
-	await _push_budget_motion(_budget_point(ring,"",0,drag_release),true)
+	_expect(layers[0].size() == 1 and layers[0][0].end == 1.0,"内周の総容量を維持する")
+	await _push_budget_motion(handle,true)
+	_expect(_budget_value("modules") == int(initial.modules),"ドラッグ中に戻すと開始時の配分に戻る")
+	await _push_budget_motion(_budget_point(ring,0,starting/2),true)
+	await _push_budget_motion(_budget_point(ring,0,0),true)
 	_push_budget_button(center+Vector2(0,ring.size.y),false)
-	await _push_budget_motion(_budget_point(ring,"",0,drag_release+6),false)
-	_check_budget_plan(drag_release,capacity-drag_release,"リングの外でリリースすると未押下の移動が反映されない")
-	var energy_budget := _budget_value("Budget_maintenance")
-	var component_budget := _budget_value("Budget_components")
-	var storage_budget := _budget_value("Budget_storage")
-	_push_budget_button(_budget_point(ring,"hardware",0,energy_budget),true)
-	await _push_budget_motion(_budget_point(ring,"hardware",0,0),true)
-	_push_budget_button(_budget_point(ring,"hardware",0,0),false)
-	await _frames()
-	_expect(_budget_value("Budget_maintenance") == game.budget_minimum().maintenance
-		and _budget_value("Budget_maintenance")+_budget_value("Budget_components") == energy_budget+component_budget
-		and _budget_value("Budget_storage") == storage_budget,"中円は隣接項目だけを動かし、投入済み容量で止まる")
-	await _enter_budget("Budget_skill",0)
-	_expect(_budget_value("Budget_tactical") == capacity-drag_release,"重なる境界を数値で0にできる")
-	await _enter_budget("Budget_skill",1)
-	_expect(_budget_value("Budget_tactical") == capacity-drag_release-1,"数値で重なった境界に1を戻せる")
-	_expect(screen.find_child("Budget_addon",true,false) == null,"SWに廃止した配分の入力を出さない")
+	await _push_budget_motion(_budget_point(ring,0,starting+8),false)
+	_expect(_budget_value("maintenance") == game.budget_minimum().maintenance
+		and _budget_value("modules")+_budget_value("maintenance") == initial.modules+starting
+		and _budget_value("storage") == initial.storage,"リリース後は動かず、隣接2項目の合計と下限を保つ")
+	await _drag_budget_value("maintenance",1)
+	_expect(_budget_value("maintenance") == 1,"境界をドラッグして0の用途へ容量を戻す")
+	await _check_touch_budget(ring,initial)
+	for retired in ["hardware","software","skill","tactical","components","addon"]:
+		_expect(screen.find_child("Budget_"+retired,true,false) == null,"旧区分の入力を表示しない: "+retired)
 	_expect(not ring.get_tooltip(ring.size * 0.5).is_empty(), "リソース管理の予算グラフには説明を残す")
-	var bounds := ["ResourceManager","BudgetRing","Budget_hardware","Budget_tactical","Budget_storage","BudgetMessage","ApplyBudget","CloseResources"]
+	var bounds := ["ResourceManager","BudgetRing","BudgetDashboard","BudgetLabel_storage","BudgetUsageChart_facility","BudgetMessage","ApplyBudget","CloseResources"]
 	_check_visible_controls(bounds)
-	_check_budget_alignment()
+
 	if window_probe:
 		_expect(root.size == Vector2i(800,540) and root.mode == Window.MODE_WINDOWED,"最小ウィンドウでドラッグと撮影を行う")
 		await _capture("resource-manager-800x540")
+		await _resize_for_probe(Vector2i(800,1000))
+		_check_visible_controls(["ResourceManager","BudgetRing","ApplyBudget","CloseResources"])
+		_check_budget_dashboard_layout(screen.find_child("BudgetDashboard",true,false))
+		await _check_scroll_end("BudgetScroll",false)
+		await _capture("resource-manager-portrait")
+		await _resize_for_probe(Vector2i(800,540))
 	await _send_key(KEY_ESCAPE)
 	_expect(game.capacity_budget() == initial and _map_geometry() == geometry and screen.find_child("ResourceManager",true,false) == null,
 		"Escで案を破棄し同じ地図へ戻る")
 
 	await _click("Resources")
-	await _enter_budget("Budget_maintenance",int(initial.maintenance)+1)
+	await _drag_budget_value("maintenance",int(initial.maintenance)+1)
 	await _click("CloseResources")
 	_expect(game.capacity_budget() == initial,"戻るボタンでも案を破棄する")
 	await _click("Resources")
-	await _enter_budget("Budget_maintenance",int(initial.maintenance)+1)
-	await _enter_budget("Budget_storage",int(initial.storage)+1)
+	await _drag_budget_value("maintenance",int(initial.maintenance)+1)
+	await _drag_budget_value("storage",int(initial.storage)+1)
 	_expect(game.capacity_budget() == initial and game.reserve_limit() == slots
-		and _budget_value("Budget_maintenance") == int(initial.maintenance)+1 and _budget_value("Budget_storage") == int(initial.storage)+1,
-		"中円の入力に配分案を表示し、適用前の実状態を維持する")
+		and _budget_value("maintenance") == int(initial.maintenance)+1 and _budget_value("storage") == int(initial.storage)+1,
+		"中円のドラッグで配分案だけを変更する")
+	draft = initial.duplicate()
+	draft.modules -= 1
+	draft.maintenance += 1
+	draft.storage += 1
+	draft.facility -= 1
+	var draft_energy := [supply,limit+int(game.data.maintenance_per_capacity)]
+	_check_budget_usage(draft,used,draft_energy,[reserve_count,slots+int(game.data.storage_per_capacity)],connected)
+	var full_network := draft.duplicate()
+	full_network.storage += int(draft.facility)-connected
+	full_network.facility = connected
+	await _drag_budget_value("storage",int(full_network.storage))
+	var full_storage_limit := int(game.data.base_storage)+int(full_network.storage)*int(game.data.storage_per_capacity)
+	_check_budget_usage(full_network,used,draft_energy,[reserve_count,full_storage_limit],connected)
+	await _drag_budget_value("storage",int(draft.storage))
+	var full_modules := draft.duplicate()
+	full_modules.modules = Capacity.total(used)
+	full_modules.storage += int(draft.modules)-int(full_modules.modules)
+	await _drag_budget_value("modules",int(full_modules.modules))
+	var module_storage_limit := int(game.data.base_storage)+int(full_modules.storage)*int(game.data.storage_per_capacity)
+	_check_budget_usage(full_modules,used,draft_energy,[reserve_count,module_storage_limit],connected)
+	await _drag_budget_value("modules",int(draft.modules))
 	var pending_apply := screen.find_child("ApplyBudget",true,false) as Button
 	_expect(_label("BudgetMessage").is_empty() and pending_apply != null and not pending_apply.disabled,
 		"適用可能な変更は状態ラベルを出さず適用ボタンを有効にする")
 	var pending_ring := screen.find_child("BudgetRing",true,false) as Control
 	var pending_outer: Array = pending_ring.call("sectors")[2]
-	var pending_share := float(int(initial.maintenance)+1)/int(game.total_capacity())*supply/(limit+int(game.data.maintenance_per_capacity))
+	var pending_share := float(int(initial.maintenance)+1)/int(game.total_capacity())*(1.0-float(supply)/(limit+int(game.data.maintenance_per_capacity)))
 	_expect(pending_outer[0].kind == "maintenance" and is_equal_approx(float(pending_outer[0].end),pending_share),
 		"未適用のエネルギー配分案もリングで確認できる")
 	await _click("ApplyBudget")
@@ -867,17 +903,17 @@ func _check_allocation_ui() -> void:
 		and game.reserve_limit() == slots + int(game.data.storage_per_capacity),"中円の予算適用で上限を変え、残量を補充しない")
 	var draft_ring := screen.find_child("BudgetRing",true,false) as Control
 	var outer: Array = draft_ring.call("sectors")[2]
-	var energy_share := float(game.capacity_budget().maintenance)/int(game.total_capacity())*supply/int(game.maintenance_limit())
+	var energy_share := float(game.capacity_budget().maintenance)/int(game.total_capacity())*(1.0-float(supply)/int(game.maintenance_limit()))
 	_expect(outer[0].kind == "maintenance" and is_equal_approx(float(outer[0].end),energy_share),
-		"外周の残量割合の分母も、新しい上限に変わる")
+		"外周の未充填割合の分母も、新しい上限に変わる")
 	await _capture("resource-limits-800x540")
-	await _enter_budget("Budget_storage",0,int(game.budget_minimum().storage))
-	_expect(_budget_value("Budget_storage") == game.budget_minimum().storage
+	await _drag_budget_value("storage",0,int(game.budget_minimum().storage))
+	_expect(_budget_value("storage") == game.budget_minimum().storage
 		and game.reserve_limit() == slots+1,"保管済みの品を失う予算で止まり、実際の保管枠は維持する")
 	await _click("CloseResources")
 	await _click("Resources")
 	var low := 3
-	await _enter_budget("Budget_maintenance",low)
+	await _drag_budget_value("maintenance",low)
 	await _click("ApplyBudget")
 	_expect(game.capacity_budget().maintenance == low and game.maintenance == game.maintenance_limit(),
 		"中円を縮めると残量を上限まで切り詰める")
@@ -895,8 +931,8 @@ func _check_allocation_ui() -> void:
 	await _click("CloseLoadout")
 
 	await _click("Resources")
-	await _enter_budget("Budget_maintenance",int(initial.maintenance))
-	await _enter_budget("Budget_storage",int(initial.storage))
+	await _drag_budget_value("maintenance",int(initial.maintenance))
+	await _drag_budget_value("storage",int(initial.storage))
 	await _click("ApplyBudget")
 	_expect(game.capacity_budget() == initial and game.maintenance < game.maintenance_limit(),
 		"予算を元に戻しても残量は増やさない")
@@ -905,9 +941,37 @@ func _check_allocation_ui() -> void:
 	await _tile(2,1)
 	await _click("Return")
 	_expect(game.maintenance == limit,"帰還で中円の配分に対応する上限まで補充する")
+	await _check_overlapping_budget_boundaries()
 	screen._start()
 	await _frames()
 	await _click("Loadout")
+
+# REQ-001-S04
+func _check_overlapping_budget_boundaries() -> void:
+	var game = screen.game
+	for item in game.inventory.duplicate():
+		if item.owner.is_empty():
+			game.discard_reserve(item.id)
+	await _click("Resources")
+	var ring := screen.find_child("BudgetRing",true,false) as Control
+	await _drag_budget_value("storage",0)
+	var graph := screen.find_child("BudgetUsageChart_storage",true,false) as Control
+	var percent := graph.get_node_or_null("UsagePercent") as Label
+	_expect(percent != null and percent.text == "0%" and graph.call("segments").is_empty(),
+		"配分0で基礎枠が空のストレージは0%と空弧を示す")
+	var left: Vector2 = ring.call("boundary_point",1)
+	var right: Vector2 = ring.call("boundary_point",2)
+	_expect(left.distance_to(right) >= 18.0,"使用0の区画の境界が重なってもハンドルを分ける")
+	var module_budget := _budget_value("modules")
+	var network_budget := _budget_value("facility")
+	await _drag_budget_value("storage",1)
+	_expect(_budget_value("modules") == module_budget and _budget_value("facility") == network_budget-1,
+		"右側の境界だけで0のストレージをネットワークから戻せる")
+	await _drag_budget_value("storage",0)
+	await _drag_budget_value("modules",module_budget-1)
+	_expect(_budget_value("storage") == 1 and _budget_value("facility") == network_budget,
+		"左側の境界でも0のストレージをモジュールから戻せる")
+	await _click("CloseResources")
 
 # REQ-001-S04
 func _check_resource_readonly() -> void:
@@ -916,38 +980,32 @@ func _check_resource_readonly() -> void:
 	var position: Vector2i = game.position
 	await _click("Resources")
 	var ring := screen.find_child("BudgetRing",true,false) as Control
-	var energy := screen.find_child("Budget_maintenance",true,false) as SpinBox
+	var energy := screen.find_child("BudgetUsageChart_maintenance",true,false) as Control
 	var apply := screen.find_child("ApplyBudget",true,false) as Button
-	if not _expect(ring != null and energy != null and not energy.editable and apply != null and apply.disabled,
+	if not _expect(ring != null and energy != null and apply != null and apply.disabled,
 		"接続外では資源の配分を閲覧できる"):
 		return
 	_expect(_label("BudgetMessage").contains("接続済みのノード"),"閲覧だけになる理由を表示する")
-	var start := _budget_point(ring,"",0,initial.hardware)
+	var start := _budget_point(ring,0,initial.maintenance)
 	_push_budget_button(start,true)
-	await _push_budget_motion(_budget_point(ring,"",0,initial.hardware+8),true)
+	await _push_budget_motion(_budget_point(ring,0,initial.maintenance+8),true)
 	_push_budget_button(start,false)
 	await _send_key(KEY_RIGHT)
-	_expect(_budget_value("Budget_hardware") == int(initial.hardware) and game.capacity_budget() == initial
+	_expect(_budget_value("maintenance") == int(initial.maintenance) and game.capacity_budget() == initial
 		and game.position == position,"閲覧ではリングも背後の地図も変更しない")
 	if window_probe:
 		await _capture("resource-manager-readonly")
 	await _click("CloseResources")
 
-func _budget_value(identifier: String) -> int:
-	var input := screen.find_child(identifier,true,false) as SpinBox
-	return int(input.value)
+func _budget_value(key: String) -> int:
+	var ring := screen.find_child("BudgetRing",true,false) as Control
+	for sector in ring.call("sectors")[CapacityRing.Layer.MIDDLE]:
+		if sector.kind == key:
+			return roundi((float(sector.end)-float(sector.start))*screen.game.total_capacity())
+	return 0
 
-func _check_budget_plan(hardware: int, software: int, reason: String) -> void:
-	var sums := {"hardware":hardware,"software":software}
-	for group in Capacity.GROUPS:
-		_expect(_budget_value("Budget_"+group) == sums[group],reason)
-		var subtotal := 0
-		for category in Capacity.GROUPS[group]:
-			subtotal += _budget_value("Budget_"+category)
-		_expect(subtotal == sums[group],"カテゴリの合計が親予算に一致")
-
-func _budget_point(ring: Control, group: String, index: int, units: int) -> Vector2:
-	var point: Vector2 = ring.call("boundary_point",group,index)
+func _budget_point(ring: Control, index: int, units: int) -> Vector2:
+	var point: Vector2 = ring.call("boundary_point",index)
 	var radius := point.distance_to(ring.size*0.5)
 	var turn := float(units)/int(screen.game.total_capacity())
 	return ring.get_global_rect().get_center()+Vector2.from_angle(TAU*turn-PI*0.5)*radius
@@ -968,44 +1026,45 @@ func _push_budget_motion(point: Vector2, held: bool) -> void:
 	root.push_input(event,true)
 	await _frames()
 
-# REQ-001-S04
-func _check_budget_alignment() -> void:
-	var ids: Array[String] = []
-	_expect(not _has_text("最大量への投入"),"別の最大量入力を置かない")
-	for key in Capacity.GROUPS.keys()+Capacity.ELEMENTS.keys():
-		ids.append("Budget_"+str(key))
-	for id in ids:
-		var input := screen.find_child(id,true,false) as SpinBox
-		if not _expect(input != null,"リソース管理の数値入力がある: " + id):
-			continue
-		var line := input.get_line_edit()
-		var style := line.get_theme_stylebox("normal")
-		var digits := str(screen.game.total_capacity())
-		var width := line.get_theme_font("font").get_string_size(digits,HORIZONTAL_ALIGNMENT_LEFT,-1,
-			line.get_theme_font_size("font_size")).x
-		_expect(line.alignment == HORIZONTAL_ALIGNMENT_RIGHT and style.get_margin(SIDE_RIGHT) > 0.0
-			and line.size.x >= width+style.get_margin(SIDE_LEFT)+style.get_margin(SIDE_RIGHT),
-			"増減ボタン手前の数値を余白付きで右揃えにする: " + id)
-
-func _enter_budget(identifier: String, amount: int, accepted := -1) -> void:
-	var input := screen.find_child(identifier,true,false) as SpinBox
-	if not _expect(input != null and input.editable,"予算の入力欄を操作できる: " + identifier):
-		return
-	var line := input.get_line_edit()
-	await _mouse(line.get_global_rect().get_center())
-	line.select_all()
-	for digit in str(amount):
-		var event := InputEventKey.new()
-		event.keycode = digit.unicode_at(0)
-		event.unicode = digit.unicode_at(0)
-		event.pressed = true
-		root.push_input(event,true)
-		event = event.duplicate()
-		event.pressed = false
-		root.push_input(event,true)
-	await _send_key(KEY_ENTER)
+func _drag_budget_value(key: String, amount: int, accepted := -1) -> void:
+	var ring := screen.find_child("BudgetRing",true,false) as Control
+	var index := Capacity.CATEGORIES.find(key)
+	var start := 0
+	for category in range(index+1):
+		start += _budget_value(Capacity.CATEGORIES[category])
+	var present := _budget_value(key)
+	var end := start+amount-present
+	var handle := _budget_point(ring,index,start)
+	_push_budget_button(handle,true)
+	await _push_budget_motion(_budget_point(ring,index,(start+end)*0.5),true)
+	var final := _budget_point(ring,index,end)
+	await _push_budget_motion(final,true)
+	_push_budget_button(final,false)
+	await _frames()
 	var expected := amount if accepted < 0 else accepted
-	_expect(input.value == expected,"入力欄に期待値を反映する: %s (%s/%d)" % [identifier,input.value,expected])
+	_expect(_budget_value(key) == expected,"境界ドラッグの配分 %s は %d" % [key,expected])
+
+func _check_touch_budget(ring: Control, initial: Dictionary) -> void:
+	var budget_before := _budget_value("maintenance")
+	var start := _budget_point(ring,0,budget_before)
+	var end := _budget_point(ring,0,budget_before+3)
+	var touch := InputEventScreenTouch.new()
+	touch.index = 2
+	touch.position = start
+	touch.pressed = true
+	root.push_input(touch,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = touch.index
+	drag.position = end
+	drag.relative = end-start
+	root.push_input(drag,true)
+	touch = touch.duplicate()
+	touch.pressed = false
+	touch.position = end
+	root.push_input(touch,true)
+	await _frames()
+	_expect(_budget_value("maintenance") == budget_before+3 and screen.game.capacity_budget() == initial,
+		"指のドラッグでも配分案だけを変える")
 
 # REQ-023-S01
 func _check_normal_battle() -> void:
@@ -1067,7 +1126,7 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	var cost: int = game.facility_cost(site)
 	var initial_capacity: int = game.used_capacity()
 	var budget: Dictionary = game.capacity_budget()
-	var total_before := int(budget.hardware) + int(budget.software)
+	var total_before := Capacity.total(budget)
 	var gain := int(game.data.recruit_capacity_bonus)
 	var starter: String = game.data.characters[key].get("starting_weapon","")
 	var used_after := initial_capacity + int(game.data.items[starter].cost if not starter.is_empty() else 0)
@@ -1086,7 +1145,7 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	_expect(_label("JoinedMember") == "%s（%s）" % [name,skill],"確保直後にユニットの名前と固有スキルを表示する")
 	_expect(_crest_shape("JoinedCrest") == Crest.shape_for(key,Crest.Kind.UNIT),"加入したユニットの紋を表示する")
 	_expect(_label("JoinedCapacity") == "総容量 +%d" % gain
-		and _label("CapacityReading").replace("\n"," ") == "%d / %d" % [used_after,total_before+gain],
+		and _label("CapacityReading") == str(total_before+gain) and game.used_capacity() == used_after,
 		"加入の増加量と更新された総容量を同時に表示する")
 	await _capture("recruit-capacity-" + key)
 	var showing := await _measure_facility_layouts(key,"notice")
@@ -1429,18 +1488,17 @@ func _check_three_member_hud() -> void:
 	await _click("Resources")
 	var ring := screen.find_child("BudgetRing",true,false) as Control
 	var budget: Dictionary = game.capacity_budget()
-	var boundary := int(budget.hardware+budget.skill)
-	_push_budget_button(_budget_point(ring,"software",0,boundary),true)
-	await _push_budget_motion(_budget_point(ring,"software",0,boundary+2),true)
-	_push_budget_button(_budget_point(ring,"software",0,boundary+2),false)
+	var boundary := int(budget.maintenance+budget.modules)
+	_push_budget_button(_budget_point(ring,1,boundary),true)
+	await _push_budget_motion(_budget_point(ring,1,boundary+2),true)
+	_push_budget_button(_budget_point(ring,1,boundary+2),false)
 	await _frames()
-	_expect(_budget_value("Budget_skill") == int(budget.skill)+2 and game.capacity_budget() == budget,
+	_expect(_budget_value("modules") == int(budget.modules)+2 and game.capacity_budget() == budget,
 		"標準サイズで中円をドラッグしてプレビューする")
 	await _capture("resource-drag-1200x800")
-	await _enter_budget("Budget_skill",int(budget.skill))
-	await _enter_budget("Budget_storage",6)
-	_check_visible_controls(["ApplyBudget","Budget_skill","Budget_storage"])
-	_check_budget_alignment()
+	await _drag_budget_value("modules",int(budget.modules))
+	await _drag_budget_value("storage",6)
+	_check_visible_controls(["ApplyBudget","BudgetLabel_modules","BudgetLabel_storage"])
 	await _capture("resource-manager-1200x800")
 	await _click("ApplyBudget")
 	_expect(game.capacity_budget().storage == 6 and game.reserve_limit() == 7,
@@ -1717,7 +1775,7 @@ func _capture_hardware_panels() -> void:
 	var energy_budget: int = game.data.initial_budgets.maintenance
 	var expected_limit := int(game.data.base_maintenance + energy_budget * game.data.maintenance_per_capacity)
 	var expected_remaining := expected_limit - int(game.data.move_cost)
-	var expected_used := 39 + energy_budget
+	var expected_used: int = 36 + game.facility_cost(Vector2i(2,5)) + energy_budget
 	_expect(game.position == Vector2i(3,5) and game.maintenance == expected_remaining and game.used_capacity() == expected_used,
 		"3体の探索を想定の位置、エネルギーと総容量で表示する")
 	for member: String in game.active:
@@ -1733,19 +1791,14 @@ func _capture_hardware_panels() -> void:
 			unused += float(sector.end) - float(sector.start)
 	var middle: Array = layers[1]
 	var expected_total := int(game.data.capacity) + 2 * int(game.data.recruit_capacity_bonus)
-	var expected_hw := int(game.data.initial_budgets.hardware) + 2 * ceili(int(game.data.recruit_capacity_bonus) / 2.0)
-	var split := float(expected_hw) / expected_total
 	var expected_gap := 1.0 - float(expected_used - energy_budget - 6) / expected_total
-	expected_gap -= float(energy_budget) / expected_total * expected_remaining / expected_limit
+	expected_gap -= float(energy_budget) / expected_total * (1.0-float(expected_remaining) / expected_limit)
 	expected_gap -= 6.0 / expected_total * game.reserve_count() / 7.0
-	_expect(_label("CapacityReading") == "%d / %d" % [expected_used,expected_total] and inner.size() == 2
-		and is_equal_approx(inner[0].end,split) and is_equal_approx(inner[1].start,split)
-		and middle.map(func(sector): return sector.kind) == ["maintenance","components","storage","facility","skill","tactical"]
-		and is_equal_approx(unused,expected_gap),"2回の加入後の配分を全層に反映し、エネルギーと他の弧の空きを描く")
-	var tactical: int = game.data.initial_budgets.tactical
-	_expect(_label("CapacityRate_slots") == "%d%%" % roundi(200.0/tactical)
-		and _label("CapacityRate_triggers") == "%d%%" % roundi(600.0/tactical),
-		"2種類の投入を同じタクティカル予算に対する比率で表示する")
+	_expect(_label("CapacityReading") == str(expected_total) and game.used_capacity() == expected_used and inner.size() == 1
+		and inner[0].end == 1.0 and middle.map(func(sector): return sector.kind) == Capacity.CATEGORIES
+		and is_equal_approx(unused,expected_gap),"加入後も全層と使用・空きの内訳を保つ")
+	_expect(_label("CapacityRate_modules") == "%d / %d" % [Capacity.total(game.module_usage()),game.capacity_budget().modules],
+		"モジュール全体の実投入と予算を表示する")
 	_expect(game.maintenance == expected_remaining and game.maintenance_limit() == expected_limit
 		and _label("CapacityRate_maintenance") == "%d / %d" % [expected_remaining,expected_limit],
 		"3体の探索で現在と最大のエネルギーを凡例に示す")
@@ -2198,8 +2251,8 @@ func _check_resource_gauges() -> void:
 		var title := graph.find_child("CapacityTitle",true,false) as Label
 		var total := graph.find_child("CapacityReading",true,false) as Label
 		if _expect(title != null and total != null,"中央に総容量の見出しと値を表示する"):
-			_expect(total.get_parent().get_children() == [title,total] and title.text == "総容量"
-				and total.text.replace("\n"," ") == "%d / %d" % [game.used_capacity(),game.total_capacity()],
+			_expect(total.get_parent().get_children() == [title,total] and title.text == "リソース総量"
+				and total.text == str(game.total_capacity()),
 				"中央の文字は総容量の見出しと値の2つ")
 			_expect(title.get_global_rect().end.y <= total.get_global_rect().position.y
 				and total.get_theme_font_size("font_size") > title.get_theme_font_size("font_size"),
@@ -2223,14 +2276,14 @@ func _check_resource_gauges() -> void:
 		var connected: Array = layers[2].filter(func(sector): return sector.kind == "facility")
 		_expect(connected.size() == 1 and is_equal_approx(connected[0].end-connected[0].start,ratio),
 			"ノード接続をハードウェアの扇に反映する")
-		_expect(layers.size() == 3 and _label("CapacityReading") == "%d / %d" % [game.used_capacity(),game.total_capacity()],"三層と中央の総容量を表示する")
+		_expect(layers.size() == 3 and _label("CapacityReading") == str(game.total_capacity()),"三層と中央の総容量を表示する")
 		var allocation: Dictionary = game.capacity_breakdown()
 		if int(allocation.maintenance) > 0:
-			_expect(layers[1][0].kind == "maintenance" and layers[2][0].kind == "maintenance"
+			_expect(layers[1][0].kind == "maintenance" and layers[2][0].kind == ("empty" if game.maintenance == game.maintenance_limit() else "maintenance")
 				and layers[1][0].start == 0.0 and layers[2][0].start == 0.0
-				and layers[1][1].kind == "components"
-				and layers[2].any(func(sector): return sector.kind == "stat"),
-				"12時から時計回りに最大エネルギー、能力値が並ぶ")
+				and layers[1][1].kind == "modules"
+				and layers[2].any(func(sector): return sector.kind == "addon"),
+				"12時から時計回りにエネルギー、モジュールが並ぶ")
 
 
 # REQ-022-S03
@@ -2255,8 +2308,8 @@ func _check_maintenance_move() -> void:
 		"エネルギーだけを消費して内周と中周を維持する")
 	var energy_end: float = before[1][0].end
 	var other_arcs := func(sector): return sector.start >= energy_end
-	_expect(after[2].filter(other_arcs) == before[2].filter(other_arcs) and after[2][0].end < before[2][0].end,
-		"エネルギーを消費しても他の弧は変わらず、エネルギー弧だけ短くなる")
+	_expect(after[2].filter(other_arcs) == before[2].filter(other_arcs) and after[2][0].kind == "maintenance" and (before[2][0].kind == "empty" or after[2][0].end > before[2][0].end),
+		"エネルギーを消費すると消費弧だけが伸びる")
 
 func _module_id(key: String, owner := "") -> int:
 	for item in screen.game.inventory:
@@ -2279,10 +2332,8 @@ func _capture_partial_capacity() -> void:
 	var graph := screen.find_child("CapacityGauge",true,false) as Control
 	var layers: Array = graph.call("sectors")
 	var inner: Array = layers[0]
-	var budget: Dictionary = game.capacity_budget()
-	if _expect(inner.size() == 2,"内周にHWとSWの予算を表示する"):
-		_expect(is_equal_approx(inner[0].end,float(budget.hardware)/int(game.total_capacity())) and inner[1].end == 1.0,
-			"投入を外しても現在の総容量を分母にした親予算を保つ")
+	if _expect(inner.size() == 1,"内周に総容量を表示する"):
+		_expect(inner[0].end == 1.0,"採用品を外しても総容量の内周は一周")
 	await _capture("capacity-mixed-800x540")
 	if window_probe:
 		await _resize_for_probe(Vector2i(1200,800))
@@ -2532,7 +2583,7 @@ func _check_loadout_capacity_bar(selected: String) -> void:
 		"切替ボタンと重ならず、容量表示を右端に揃える")
 	_check_loadout_switch_colors(parts,tactical,selected == "storage")
 	_expect(screen.find_child("LoadoutUsage_tactical",true,false) == null
-		and _label("LoadoutUsageLabel_components") == "コンポーネント"
+		and _label("LoadoutUsageLabel_modules") == "モジュール"
 		and _label("LoadoutUsageLabel_storage") == "ストレージ","切替先にかかわらず名前付きの2本を表示する")
 	var storage := reading.find_child("LoadoutUsage_storage",true,false) as ProgressBar
 	var storage_used: int = screen.game.reserve_count()
@@ -2541,29 +2592,16 @@ func _check_loadout_capacity_bar(selected: String) -> void:
 		and _label("LoadoutUsageNumbers_storage") == "%d / %d" % [storage_used,storage_limit]
 		and (storage.get_theme_stylebox("fill") as StyleBoxFlat).bg_color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].storage,
 		"持ち物の予備枠を使用数 / 上限で示す")
-	var component := reading.find_child("LoadoutUsage_components",true,false) as Control
+	var component := reading.find_child("LoadoutUsage_modules",true,false) as Control
 	_expect(component != null and storage != null
 		and component.get_global_rect().end.x < storage.global_position.x
 		and is_equal_approx(component.get_global_rect().get_center().y,storage.get_global_rect().get_center().y),
-		"コンポーネントとストレージを同じ高さで1行に並べる")
-	var stat := reading.find_child("LoadoutUsageSegment_stat",true,false) as ColorRect
-	var gear := reading.find_child("LoadoutUsageSegment_gear",true,false) as ColorRect
-	var total := int(amounts.stat) + int(amounts.gear)
-	var limit := int(budgets.components)
-	_expect(_label("LoadoutUsageNumbers_components") == " / %d" % limit
-		and _label("LoadoutUsageBreakdown_stat") == str(int(amounts.stat))
-		and _label("LoadoutUsageBreakdown_gear") == str(int(amounts.gear))
-		and component != null and component.tooltip_text.contains("ステータス %d" % int(amounts.stat))
-		and component.tooltip_text.contains("ギア %d" % int(amounts.gear)),
-		"内訳を色付きの数字で併記し、正式な名前はバーのヒントに残す")
-	_expect(component != null and stat != null and gear != null
-		and stat.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].stat
-		and gear.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].gear
-		and stat.anchor_left == 0.0 and is_equal_approx(stat.anchor_right,float(amounts.stat)/maxi(1,limit))
-		and is_equal_approx(gear.anchor_left,stat.anchor_right)
-		and is_equal_approx(gear.anchor_right,float(total)/maxi(1,limit)),
-		"ステータスとギアの色を分け、配分済み上限に対する長さを積み上げる")
-
+		"モジュールとストレージを同じ高さで1行に並べる")
+	var total := Capacity.category_total(amounts,"modules")
+	var limit := int(budgets.modules)
+	_expect(_label("LoadoutUsageNumbers_modules") == "%d / %d" % [total,limit]
+		and component != null and component.tooltip_text.contains("使用 %d · 残り %d" % [total,limit-total]),
+		"編成画面で共通モジュール予算の使用量を示す")
 
 # REQ-036-S01
 func _check_loadout_switch_colors(parts: Button, tactical: Button, is_storage: bool) -> void:
@@ -2725,7 +2763,7 @@ func _check_over_capacity_preview() -> void:
 	var game = screen.game
 	var held: Array = game.inventory.duplicate(true)
 	var old_price: int = int(game.data.items.clock.cost)
-	var price: int = int(game.capacity_budget().components)+1
+	var price: int = int(game.capacity_budget().modules)+1
 	game.data.items.clock.cost = price
 	await _choose_part_family("drive")
 	screen._render()
@@ -2734,10 +2772,10 @@ func _check_over_capacity_preview() -> void:
 	var cost := screen.find_child("PartCapacity_3",true,false) as Label
 	var button := screen.find_child("Equip_3",true,false) as Button
 	_expect(cost != null and cost.text == "容量 %d" % price and cost.get_theme_color("font_color") == screen.RED
-		and button != null and button.tooltip_text.contains("コンポーネント予算") and not _has_text("採用後"),
+		and button != null and button.tooltip_text.contains("モジュール予算") and not _has_text("採用後"),
 		"容量不足なら容量だけ赤く、理由は採用ボタンで確認できる")
 	await _click("Equip_3")
-	_expect(game.inventory == held and game.notice.contains("コンポーネント予算"),"容量超過の品は状態を変えず採用を拒否する")
+	_expect(game.inventory == held and game.notice.contains("モジュール予算"),"容量超過の品は状態を変えず採用を拒否する")
 	await _capture("04-capacity-limit")
 	game.data.items.clock.cost = old_price
 	if display_probe:
@@ -3579,6 +3617,10 @@ func _check_first_start() -> void:
 		return
 	_expect(screen.find_child("BudgetApplyHint",true,false) == null
 		and screen.find_child("AllocationStorage",true,false) == null,"確定の説明文と予備品整理ボタンを置かない")
+	var manager := screen.find_child("ResourceManager",true,false) as Control
+	_expect(manager.find_children("*","SpinBox",true,false).is_empty()
+		and manager.find_children("*","LineEdit",true,false).is_empty(),"配分はドラッグだけで変更する")
+	_expect(manager.find_child("BudgetDashboard",true,false) != null,"4用途のチャートを表示する")
 	var untouched_apply := screen.find_child("ApplyBudget",true,false) as Button
 	var exit_button := screen.find_child("CloseResources",true,false) as Button
 	_expect(exit_button != null and untouched_apply.get_parent() == exit_button.get_parent()
@@ -3588,16 +3630,10 @@ func _check_first_start() -> void:
 	_check_button_role(exit_button,"")
 	_expect(_label("BudgetMessage").is_empty() and untouched_apply != null and untouched_apply.disabled,
 		"未変更の配分は状態ラベルを出さず適用ボタンを無効にする")
-	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetGuide"])
+	_check_visible_controls(["ResourceManager","CloseResources","BudgetRing","ApplyBudget","BudgetDashboard"])
 	_expect(_label("BudgetLabel_facility") == "ネットワーク","容量種別の表記はネットワークのままにする")
-	var terms := {"hardware":["ユニット","探索"],"software":["スキル","タクティカル"],"maintenance":["移動","回復"],
-		"components":["ステータス","ギア"],"storage":["予備品"],"facility":["ノード","接続"],"skill":["スキル"],"tactical":["プロトコル","トリガー"]}
-	for key: String in terms:
-		var title_text := _label("BudgetLabel_"+key)
-		var help := _label("BudgetGuide_"+key)
-		_expect(title_text == Capacity.LABELS[key] and not help.contains("。"),"項目名だけを表示し説明は句点を使わない: " + key)
-		for term: String in terms[key]:
-			_expect(help.contains(term),"項目の影響を説明する: %s / %s" % [key,term])
+	for key: String in Capacity.CATEGORIES:
+		_expect(_label("BudgetLabel_"+key) == Capacity.LABELS[key],"用途名を表示する: "+key)
 	await _capture("ux-first-resources")
 	if screen.find_child("CloseResources",true,false) != null:
 		await _click("CloseResources")
@@ -3619,15 +3655,15 @@ func _check_restart_without_resources() -> void:
 	_expect(screen.find_child("ResourceManager",true,false) == null,"再開始でもリソース管理を自動表示しない")
 	_expect(screen.game.capacity_budget() == screen.game.data.initial_budgets,"再開始後は既定の配分で探索する")
 
-func _read_capacity_notes() -> Dictionary:
-	var notes := {}
-	var keys := ["hardware","maintenance","components","storage","facility","software","skill","tactical"]
-	for key: String in keys:
-		var description := _label("BudgetGuide_" + key)
-		_expect(not description.is_empty(),"容量項目の説明がある: " + key)
-		_check_visible_controls(["BudgetGuide_" + key])
-		notes[key] = description
-	return notes
+func _check_capacity_notes() -> void:
+	var terms := {"maintenance":["移動","回復"],"modules":["装備","スキル","設定枠"],
+		"storage":["予備品"],"facility":["ノード","接続"]}
+	for key: String in Capacity.CATEGORIES:
+		var description := _label("BudgetGuide_"+key)
+		_expect(not description.is_empty() and not description.contains("。"),"探索の案内に用途の短い説明がある: "+key)
+		for term: String in terms[key]:
+			_expect(description.contains(term),"探索の案内で用途を説明する: "+key+" / "+term)
+		_check_visible_controls(["BudgetGuide_"+key])
 
 # REQ-028-S01, REQ-030-S02
 func _check_joining_tactical(key: String) -> void:
@@ -3975,68 +4011,185 @@ func _check_capacity_ring_pixels() -> void:
 		"描画した弧を内周、中周、外周の順で明るくする")
 	var energy: Dictionary = layers[1][0]
 	var game = screen.game
-	var ratio := float(game.maintenance) / int(game.maintenance_limit())
+	var ratio := 1.0-float(game.maintenance) / int(game.maintenance_limit())
 	var arc: Dictionary = layers[2][0]
-	var portion := (float(arc.end) - float(arc.start)) / (float(energy.end) - float(energy.start))
-	_expect(arc.kind == "maintenance" and arc.start == energy.start and is_equal_approx(portion,ratio),
-		"外周エネルギーが実残量の割合で中周区間を埋める")
+	var portion := (float(arc.end) - float(arc.start)) / (float(energy.end) - float(energy.start)) if arc.kind == "maintenance" else 0.0
+	_expect(arc.start == energy.start and is_equal_approx(portion,ratio) and (arc.kind == "empty") == (ratio == 0.0),
+		"外周エネルギーが未充填の割合で中周区間を埋める")
 	var tail_angle := TAU * lerpf(energy.start,energy.end,0.95) - PI * 0.5
 	var tail := Vector2.from_angle(tail_angle)
 	var tail_point := center + tail * radius * 0.88
 	var tail_pixel := frame.get_pixelv(Vector2i(transform * tail_point))
 	var panel_pixel := frame.get_pixelv(Vector2i(transform * (center + tail * radius * 0.94)))
-	_expect((tail_pixel != panel_pixel) == (ratio > 0.95),"末尾は消費後に背景、満量でエネルギー色")
+	_expect((tail_pixel != panel_pixel) == (ratio > 0.95),"残量に相当する区間は背景")
 	_expect(graph.get_tooltip(tail_point).is_empty(),"探索の外周エネルギーもホバーで説明を出さない")
-	print("容量リング実画素 %s / 充足率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
+	print("容量リング実画素 %s / 消費率 %.6f / 各周の輝度範囲 %s / 背景と照合した区間 %d" % [root.size,portion,levels,blanks])
+
+# REQ-030-S04
+func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array, storage: Array, connected: int) -> void:
+	var dashboard := screen.find_child("BudgetDashboard",true,false) as Control
+	if not _expect(dashboard != null,"4用途のダッシュボードを表示する"):
+		return
+	var scroll := screen.find_child("BudgetScroll",true,false) as ScrollContainer
+	if screen.size.x >= screen.size.y:
+		_expect(scroll.get_global_rect().encloses(dashboard.get_global_rect()),"横画面では全チャートを初期表示で読める")
+	var expected := {
+		"maintenance": [int(energy[1])-int(energy[0]),energy[1]],
+		"modules": [Capacity.total(modules),budget.modules],
+		"storage": storage,
+		"facility": [connected,budget.facility],
+	}
+	for key in expected:
+		var target: Array = expected[key]
+		var graph := dashboard.find_child("BudgetUsageChart_"+key,true,false) as Control
+		_expect(_budget_value(key) == int(budget[key]),"中周が配分案を示す: "+key)
+		if not _expect(graph != null,"用途別のチャートがある: "+key):
+			continue
+		var ratio := float(target[0])/float(target[1]) if int(target[1]) > 0 else 0.0
+		var arcs: Array = graph.call("segments")
+		_expect((arcs.is_empty() if ratio == 0.0 else not arcs.is_empty() and is_equal_approx(float(arcs.back().end),ratio)),
+			"外周と同じ分母で使用割合を描く: "+key)
+		var label := graph.get_node_or_null("UsagePercent") as Label
+		var reading := "%d%%" % roundi(ratio*100.0) if int(target[1]) > 0 else "—"
+		_expect(label != null and label.text == reading
+			and label.get_global_rect().get_center().is_equal_approx(graph.get_global_rect().get_center()),
+			"割合の整数%を円内中央に表示する: "+key)
+		if label != null and ratio == 1.0:
+			_expect(label.text == "100%" and label.get_combined_minimum_size().length() < graph.size.x * 0.84,
+				"満量の100%が円弧の内側に収まる: "+key)
+		if key == "modules":
+			var kinds := Capacity.MODULE_USES.filter(func(kind): return int(modules[kind]) > 0)
+			_expect(arcs.map(func(arc): return arc.kind) == kinds,"モジュールでは使用中の分類だけ弧を描く")
+			for arc in arcs:
+				_expect(is_equal_approx(float(arc.end)-float(arc.start),float(modules[arc.kind])/int(budget.modules)),
+					"各分類の弧が配分案に占める割合を表す: "+arc.kind)
+	_check_module_dashboard_legend(dashboard,modules,int(budget.modules))
+	_check_budget_dashboard_layout(dashboard)
+
+# REQ-030-S03, REQ-030-S04
+func _check_module_dashboard_legend(dashboard: Control, modules: Dictionary, budget: int) -> void:
+	var legend := dashboard.find_child("BudgetModuleLegend",true,false) as VBoxContainer
+	if not _expect(legend != null,"モジュールの容量を1項目ずつ縦に表示する"):
+		return
+	var description := dashboard.find_child("BudgetDescription_modules",true,false) as Label
+	var legend_rect := legend.get_global_rect()
+	var description_rect := description.get_global_rect()
+	var inset_rect := (legend.get_parent() as Control).get_global_rect()
+	var row_gap := legend.get_theme_constant("separation")
+	_expect(absf(legend_rect.position.x-description_rect.position.x) <= 1.0
+		and legend_rect.position.y-description_rect.end.y > row_gap
+		and dashboard.get_global_rect().encloses(legend_rect),
+		"凡例を用途説明の左端に揃える")
+	_expect(legend_rect.position.y-inset_rect.position.y > row_gap
+		and inset_rect.end.y-legend_rect.end.y > row_gap,
+		"凡例の上下に行間より広い余白を置く")
+	var keys := ["slots","triggers","addon","unassigned","module_free"]
+	var order: Array[String] = []
+	var value_columns: Array[Rect2] = []
+	for entry in legend.get_children():
+		order.append(str(entry.name).trim_prefix("CapacityKey_"))
+	_expect(order == keys,"プロトコル、トリガー、アドオン、未配分、空きの順に並ぶ")
+	for key in keys:
+		var value := legend.find_child("BudgetModuleValue_"+key,true,false) as Label
+		var used := int(modules[key]) if key != "module_free" else budget-Capacity.total(modules)
+		if not _expect(value != null and value.text == str(used),"配分案の容量を実数で表示する: "+key):
+			continue
+		var column := value.get_global_rect()
+		_expect(value.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and column.size.x > 20.0
+			and (value_columns.is_empty() or (is_equal_approx(column.size.x,value_columns[0].size.x)
+			and is_equal_approx(column.end.x,value_columns[0].end.x) and column.position.y >= value_columns[-1].end.y)),
+			"各数値は十分な幅を持つ同じ列で右揃えにする: "+key)
+		value_columns.append(column)
+		var swatch := value.get_parent().get_node_or_null("Swatch") as ColorRect
+		if key == "module_free":
+			_expect(swatch == null,"空きに色を付けない")
+		else:
+			_expect(swatch != null and swatch.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key],
+				"凡例の色が弧の色と一致する: "+key)
+
+# REQ-030-S03, REQ-030-S04
+func _check_budget_dashboard_layout(dashboard: Control) -> void:
+	_expect(dashboard.find_children("*","PanelContainer",true,false).is_empty()
+		and dashboard.find_children("*","Separator",true,false).is_empty(),
+		"4用途にカードの背景や枠、罫線を置かない")
+	_expect(dashboard.find_children("*","Label",true,false).size() == 22,
+		"4用途のラベルとモジュール専用の凡例だけを表示する")
+	var descriptions := {"maintenance":"移動と回復に使う","modules":"装備や戦闘設定に使う",
+		"storage":"予備品を保管する","facility":"ノードの接続に使う"}
+	var charts: Array[Rect2] = []
+	var groups: Array[Rect2] = []
+	var widest_inner_gap := 0.0
+	for key: String in Capacity.CATEGORIES:
+		var graph := dashboard.find_child("BudgetUsageChart_"+key,true,false) as Control
+		var title := dashboard.find_child("BudgetLabel_"+key,true,false) as Label
+		var description := dashboard.find_child("BudgetDescription_"+key,true,false) as Label
+		if not _expect(graph != null and title != null and description != null,"用途名、円と説明がある: "+key):
+			return
+		var chart := graph.get_global_rect()
+		var heading := title.get_global_rect()
+		var copy := description.get_global_rect()
+		var labels := heading.merge(copy)
+		var group := chart.merge(labels)
+		widest_inner_gap = maxf(widest_inner_gap,labels.position.x-chart.end.x)
+		_expect(heading.end.y <= copy.position.y and is_equal_approx(heading.position.x,copy.position.x)
+			and title.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT
+			and absf(labels.get_center().y-chart.get_center().y) <= 1.0,
+			"円の右に用途名と説明を左揃えで積み、円の中心に揃える: "+key)
+		var ink := description.get_theme_color("font_color")
+		_expect(description.text == descriptions[key] and description.get_line_count() in [1,2]
+			and is_equal_approx(ink.r,ink.g) and is_equal_approx(ink.g,ink.b)
+			and ink.get_luminance() > 0.25,"読みやすい灰色で用途を1行または2行で説明する: "+key)
+		_expect(labels.position.x > chart.end.x and dashboard.get_global_rect().encloses(group),
+			"円とラベルのまとまりをダッシュボード内に収める: "+key)
+		_expect(chart.size.x >= 76.0 and chart.size.x <= 112.0 and is_equal_approx(chart.size.x,chart.size.y)
+			and (charts.is_empty() or charts[0].size.is_equal_approx(chart.size)),
+			"4用途の円を同径で表示する: "+key)
+		charts.append(chart)
+		groups.append(group)
+	_expect(groups[2].position.y-groups[0].end.y > widest_inner_gap
+		and groups[3].position.y-groups[2].end.y > widest_inner_gap,
+		"左列の用途間は円とラベルの間隔より広くする")
+	_expect(charts[0].end.y < charts[2].position.y and charts[2].end.y < charts[3].position.y
+		and is_equal_approx(charts[0].position.x,charts[2].position.x)
+		and is_equal_approx(charts[0].position.x,charts[3].position.x),
+		"エネルギー、ストレージ、ネットワークは同じ列に上から並ぶ")
+	if screen.size.x < screen.size.y:
+		_expect(charts[3].end.y < charts[1].position.y
+			and is_equal_approx(charts[0].position.x,charts[1].position.x),
+			"縦画面では3用途の下にモジュールを表示する")
+	else:
+		var gap := groups[1].position.x-groups[0].end.x
+		_expect(gap > widest_inner_gap and gap < charts[0].size.x*0.5
+			and is_equal_approx(charts[0].position.y,charts[1].position.y),
+			"横画面ではモジュールをエネルギーと同じ高さから右に表示する")
 
 # REQ-022-S03
 func _check_capacity_legend() -> void:
 	var legend := screen.find_child("CapacityLegend",true,false) as Control
 	if not _expect(legend != null,"総容量の凡例が見える"):
 		return
-	var hw := legend.find_child("CapacityKey_hardware",true,false) as Control
-	var sw := legend.find_child("CapacityKey_software",true,false) as Control
-	if not _expect(hw != null and sw != null and is_equal_approx(hw.global_position.x,sw.global_position.x)
-			and sw.global_position.y > hw.get_global_rect().end.y,"同じ列のHWの下にSWを置く"):
-		return
-	var keys := ["hardware","maintenance","components","stat","gear","storage","facility","software","skill","tactical","slots","triggers"]
-	var labels := ["HW","エネルギー","コンポーネント","ステータス","ギア","ストレージ","ネットワーク","SW","スキル","タクティカル","プロトコル","トリガー"]
-	var categories := {"maintenance":"maintenance","stat":"components","gear":"components","storage":"storage",
-		"facility":"facility","skill":"skill","slots":"tactical","triggers":"tactical"}
-	_expect(legend.find_child("CapacityKey_empty",true,false) == null,"常時表示の凡例には未配分を置かない")
-	var amounts: Dictionary = screen.game.capacity_breakdown()
-	var budget: Dictionary = screen.game.capacity_budget()
-	var bottom := legend.get_global_rect().position.y
-	for index in keys.size():
-		var key: String = keys[index]
+	var game = screen.game
+	var budget: Dictionary = game.capacity_budget()
+	var modules: Dictionary = game.module_usage()
+	var expected := {
+		"maintenance":"%d / %d" % [game.maintenance,game.maintenance_limit()],
+		"modules":"%d / %d" % [Capacity.total(modules),budget.modules],
+		"storage":"%d / %d 枠" % [game.reserve_count(),game.reserve_limit()],
+		"facility":"%d / %d" % [game.connection_capacity(),budget.facility],
+	}
+	for kind in Capacity.MODULE_USES:
+		expected[kind] = "%d / %d" % [modules[kind],budget.modules]
+	for key in expected:
 		var entry := legend.find_child("CapacityKey_" + key,true,false) as Control
-		if not _expect(entry != null,"予算ゼロの種別も凡例に載せる: " + key):
-			return
-		var swatch := entry.get_node("Swatch") as ColorRect
-		var caption := entry.get_child(1) as Label
-		var rect := entry.get_global_rect()
-		var layer := 2 if categories.has(key) else (0 if key in ["hardware","software"] else 1)
-		_expect(caption != null and caption.text == labels[index] and rect.position.y >= bottom
-			and swatch.color == CapacityRing.PALETTES[layer][key] and legend.get_global_rect().encloses(rect),
-			"凡例の色、名前、順序と領域: " + key)
-		bottom = rect.end.y
-		if categories.has(key):
-			var rate := entry.get_node("CapacityRate_" + key) as Label
-			var limit: int = budget[categories[key]]
-			var amount: int = amounts[key]
-			if key == "maintenance":
-				limit = int(screen.game.maintenance_limit())
-				amount = int(screen.game.maintenance)
-				var fraction := "%d / %d" % [amount,limit]
-				_expect(entry.tooltip_text == "エネルギー " + fraction,"凡例のホバーにエネルギーの現在量と最大量を示す")
-			var expected := "%d%%" % roundi(float(amount)*100.0/limit) if limit > 0 else "—"
-			if key == "maintenance":
-				expected = "%d / %d" % [amount,limit]
-			elif key == "storage":
-				expected = "%d / %d 枠" % [screen.game.reserve_count(),screen.game.reserve_limit()]
-			_expect(rate.text == expected and rate.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
-				and is_equal_approx(rate.get_global_rect().end.x,legend.get_global_rect().end.x),
-				"百分率と凡例の右端が揃う: " + key)
+		if not _expect(entry != null,"実際の使用と親予算を示す: " + key):
+			continue
+		var layer := CapacityRing.Layer.MIDDLE if key == "modules" else CapacityRing.Layer.OUTER
+		_expect(entry.get_node("Swatch").color == CapacityRing.PALETTES[layer][key]
+			and _label("CapacityRate_"+key) == expected[key],"弧と同じ色の凡例で実数を表示: " + key)
+	var free := legend.find_child("CapacityKey_module_free",true,false) as Control
+	_expect(free != null and free.get_node_or_null("Swatch") == null
+		and _label("CapacityRate_module_free") == str(int(budget.modules)-Capacity.total(modules)),
+		"探索でもモジュールの空き容量を無着色で表示する")
 
 func _probe_overlay_sizes(panel_name: String, controls: Array, tag: String) -> void:
 	var original := screen.find_child(controls[0],true,false)

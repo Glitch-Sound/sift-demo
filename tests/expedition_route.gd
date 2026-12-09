@@ -3,6 +3,7 @@ extends RefCounted
 
 const Session := preload("res://game/session.gd")
 const Tuning := preload("res://game/tuning.gd")
+const Capacity := preload("res://game/capacity.gd")
 const AI := Vector2i(17,1)
 const HOME := Vector2i(1,1)
 const PULSE := Vector2i(21,8)
@@ -32,17 +33,23 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	var patch_branch := [Vector2i(2,6),Vector2i(2,7),Vector2i(2,8),Vector2i(1,8),Vector2i(1,9),Vector2i(1,10),Vector2i(1,11),
 		Vector2i(1,12),Vector2i(1,13),Vector2i(2,13),Vector2i(2,14),Vector2i(2,15),Vector2i(2,16)] if campaign else []
 	var pulse_branch := [Vector2i(21,9),Vector2i(21,10),Vector2i(21,11),Vector2i(20,11),Vector2i(19,11)] if campaign else []
-	var refill_plan := Callable()
-	if campaign:
-		var extra := (patch_branch.size()+pulse_branch.size())*int(game.data.move_cost)
-		var storage_shift := mini(12,game.reserve_free())
-		refill_plan = _allocate_expedition.bind(19+extra-storage_shift,1,storage_shift)
-	if not _walk(patch_route+patch_branch) or not _checkpoint(refill_plan):
-		return false
+	var patch_checkpoint: Vector2i = patch_branch.back() if campaign else PATCH
+	var pulse_checkpoint: Vector2i = pulse_branch.back() if campaign else PULSE
+	var first_network := game.facility_cost(patch_checkpoint)+game.facility_cost(pulse_checkpoint)
 	var patch_exit := _reverse_branch(PATCH,patch_branch)
-	if not campaign:
-		_allocate_expedition(19,1)
-	game.set_active("patch",true)
+	var east := patch_exit + _east_from(3,11,5) + [Vector2i(11,4),Vector2i(12,4),Vector2i(12,5)]
+	var pulse_route := _east_from(13,21,5) + [Vector2i(21,6),Vector2i(21,7),PULSE]
+	# 東行きの歩数に、経路の開通と戦闘後の回復に使う余裕を加える。
+	var east_supply := (east.size()+pulse_route.size()+pulse_branch.size())*game.move_cost()+17
+	var prepare := func() -> bool:
+		if not game.set_active("patch",true):
+			return _fail("修復ノードでTRIAGEを編成")
+		# 長い支線に向けて、持っている予備品と補給分を収めた残りを振り替える。
+		var storage := int(game.capacity_budget().storage)
+		var extra_energy := maxi(0,east_supply-game.maintenance_limit())
+		return _allocate_expedition(extra_energy,first_network,storage,2)
+	if not _walk(patch_route+patch_branch) or not _checkpoint(prepare):
+		return false
 	# 新規加入時は攻撃1行。先頭に回復を追加し、対象がいなければ攻撃する。
 	if not game.set_line("patch",1,"low","skill:mend") or not game.move_line("patch",1,-1):
 		return _fail("PATCHに回復を設定")
@@ -53,17 +60,20 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 		return false
 	_weapon("scatter","patch",1)
 	_equip("cells","sift")
-	var east := patch_exit + _east_from(3,11,5) + [Vector2i(11,4),Vector2i(12,4),Vector2i(12,5)]
-	var pulse_route := _east_from(13,21,5) + [Vector2i(21,6),Vector2i(21,7),PULSE]
 	if not _walk(east) or not _walk(pulse_route+pulse_branch) or not _checkpoint():
 		return false
-	var pulse_exit := _reverse_branch(PULSE,pulse_branch)
-	_allocate_expedition(23,0)
-	game.set_active("pulse",true)
+	if not game.set_active("pulse",true):
+		return _fail("観測ノードでBURSTを編成")
+	var onward: int = game.facility_cost(pulse_checkpoint)
+	if campaign:
+		onward += game.facility_cost(Vector2i(41,2))
+	if not _allocate_expedition(23,onward,6,4):
+		return false
 	game.set_line("pulse",0,"enemy","skill:surge")
 	_equip("force","pulse")
 	_equip("reinforced_mesh","pulse")
 	_weapon("coil","patch",1)
+	var pulse_exit := _reverse_branch(PULSE,pulse_branch)
 	var side := pulse_exit + [Vector2i(22,8),Vector2i(23,8),Vector2i(23,9),Vector2i(23,10),Vector2i(24,10),Vector2i(25,10),
 		Vector2i(26,10),Vector2i(26,9),Vector2i(26,8)]
 	var bottom := pulse_exit + _east_from(22,29,8)
@@ -74,7 +84,8 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 		if not _walk(side) or not _return():
 			return false
 		_equip("repair_cache","patch")
-		_allocate_expedition(8,0,14)
+		if not _allocate_expedition(22,onward,14,4):
+			return false
 		if not _walk(bottom + right + core) or not _return():
 			return false
 		_equip("flux_core","pulse")
@@ -125,6 +136,7 @@ func settle() -> bool:
 		return _fail("%s %s" % [old_pos,reason])
 	return true
 
+
 func _reverse_branch(junction: Vector2i, branch: Array) -> Array:
 	if branch.is_empty():
 		return []
@@ -159,20 +171,26 @@ func _checkpoint(before_refill := Callable()) -> bool:
 	if not game.disconnect_facility(old):
 		return _fail("以前のノードを解除")
 	relays += 1
-	if before_refill.is_valid():
-		before_refill.call()
+	if before_refill.is_valid() and not before_refill.call():
+		return false
 	return _return()
 
-func _allocate_expedition(energy: int, network: int, storage := 0) -> void:
-	var amount := energy + network
+func _allocate_expedition(energy: int, network: int, storage := 0, free_slots := 0) -> bool:
 	var budget := game.capacity_budget()
-	budget.software -= amount
-	budget.skill -= amount
-	budget.hardware += amount
-	budget.maintenance += energy + storage
-	budget.storage -= storage
-	budget.facility += network
-	game.apply_capacity_plan(budget)
+	var minimum := game.budget_minimum()
+	var extra_network := maxi(0,network-int(budget.facility))
+	var target_storage := maxi(int(budget.storage)-storage,
+		Capacity.storage_needed(game.data,game.reserve_count()+free_slots))
+	var from_storage := int(budget.storage)-target_storage
+	var available := int(budget.modules)-int(minimum.modules)+from_storage-extra_network
+	if available < 0:
+		return _fail("次の接続に必要なネットワーク %d" % network)
+	energy = mini(energy,available)
+	budget.maintenance += energy
+	budget.storage -= from_storage
+	budget.facility += extra_network
+	budget.modules += from_storage - energy - extra_network
+	return game.apply_capacity_plan(budget) or _fail("出発前の配分 %s" % str(budget))
 
 func _equip(key: String, owner: String) -> int:
 	for item in game.inventory:

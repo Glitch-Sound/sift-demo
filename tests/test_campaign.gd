@@ -1276,22 +1276,17 @@ func _check_freight_passage(original: Dictionary) -> void:
 	var planned := 16*heavy+18*int(config.move_cost)
 	_expect(game.freight_passage_cost() == planned,"片道の目安に帯内と帯外の移動費のみを合計する")
 	var baseline := game.capacity_budget()
-	baseline.maintenance = 133
-	baseline.components += 40
-	baseline.storage += 10
-	baseline.skill += 70
-	baseline.hardware = baseline.maintenance+baseline.components+baseline.storage+baseline.facility
-	baseline.software = baseline.skill+baseline.tactical
+	baseline.maintenance = planned-int(config.base_maintenance)-20
+	baseline.storage = 55
+	baseline.facility = game.connection_capacity()+game.facility_cost(destination)
+	baseline.modules = game.total_capacity()-int(baseline.maintenance)-int(baseline.storage)-int(baseline.facility)
 	_expect(game.apply_capacity_plan(baseline),"中盤の通常配分を適用する")
-	for donor in ["","storage","skill"]:
+	for donor in ["","storage","modules"]:
 		var budget := baseline.duplicate()
 		if donor != "":
 			var extra := planned + 12 - game.maintenance_limit(baseline)
 			budget.maintenance += extra
 			budget[donor] -= extra
-			if donor == "skill":
-				budget.hardware += extra
-				budget.software -= extra
 		_expect(game.apply_capacity_plan(budget),"配分を選べる: " + donor)
 		game.underway = true
 		_expect(game.return_to_base(),"帰還で配分後の上限まで充電する")
@@ -1345,9 +1340,11 @@ func _check_log_locations(config: Dictionary) -> void:
 				empty_ends.append(key)
 	_expect(empty_ends.is_empty(),"本編に空の行き止まりがない: " + str(empty_ends))
 
-# REQ-057-S02
+# REQ-057-S02, REQ-025-S04
 func _check_read_log(config: Dictionary) -> void:
 	var game := Session.new(_deterministic_config(config),int(config.seed))
+	_expect(config.facilities.values().all(func(node): return int(node.connection_cost) == 4),
+		"起点を含む本編4ブロックの全ノードが容量4を使う")
 	var logs: Dictionary = config.campaign.get("field_logs",{})
 	if logs.is_empty():
 		_expect(false,"探索ログ報酬が定義されている")
@@ -1364,12 +1361,17 @@ func _check_read_log(config: Dictionary) -> void:
 	var energy := game.maintenance
 	var walk_cost := game.move_cost()
 	_expect(game.move(at-source) and game.total_capacity() == initial+gain
-		and int(game.capacity_budget().hardware)+int(game.capacity_budget().software) == int(budget.hardware)+int(budget.software)+gain
+		and int(game.capacity_budget().modules) == int(budget.modules)+gain
 		and game.maintenance == energy-walk_cost and game.story_notice.get("detail") == logs[key].body
 		and game.story_notice.get("capacity_bonus") == gain,"ログを踏むだけで本文と容量を取得し、通常の移動費だけを使う")
 	_expect(not game.move(source-at),"ログ表示中は続けて移動できない")
 	_expect(game.dismiss_story() and game.return_to_base() and game.total_capacity() == initial+gain,
 		"帰還後も獲得分は残る")
+	var expanded := game.capacity_budget()
+	expanded.facility += gain
+	expanded.modules -= gain
+	_expect(game.apply_capacity_plan(expanded) and game.capacity_budget().facility == int(budget.facility)+gain,
+		"探索ログでモジュールに増えた分を、帰還先でネットワークへ振り替えられる")
 	game.position = source
 	_expect(game.move(at-source) and game.story_notice.is_empty() and game.total_capacity() == initial+gain,
 		"再訪しても表示や容量加算は起きない")

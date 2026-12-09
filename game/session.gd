@@ -373,6 +373,37 @@ func capacity_breakdown(budget := {}) -> Dictionary:
 	costs.storage = int(plan.storage)
 	return costs
 
+## 採用済みモジュールの費用を、現行設定と常時有効な効果に分類する。
+func module_usage() -> Dictionary:
+	var usage := {"slots":0,"triggers":0,"addon":0,"unassigned":0}
+	for unit in active:
+		var definition: Dictionary = data.characters[unit]
+		usage.addon += int(definition.cost) + int(definition.skill_cost)
+	for instance in inventory:
+		var owner: String = instance.owner
+		if owner.is_empty():
+			continue
+		var item: Dictionary = data.items[instance.key]
+		var kind := _module_use(instance,item,owner)
+		usage[kind] += int(item.cost)
+	return usage
+
+func _module_use(instance: Dictionary, item: Dictionary, owner: String) -> String:
+	if item.kind in ["slots","triggers"]:
+		return item.kind
+	var action := ""
+	if item.kind == "gear" and item.stat == "power":
+		action = Combat.GEAR_PREFIX + str(instance.id)
+	elif item.kind == "skill":
+		action = Combat.SUPPORT_PREFIX + str(instance.id) if item.has("support") else "skill:" + str(item.value)
+	if action.is_empty():
+		return "addon"
+	if protocols.get(owner,[]).any(func(line): return line.action == action):
+		return "slots"
+	if triggers.get(owner,[]).any(func(rule): return rule.action == action):
+		return "triggers"
+	return "unassigned"
+
 ## 採用品、ノードと予備品を保持できる最小の予算。
 func budget_minimum() -> Dictionary:
 	var required := _capacity_commitments()
@@ -422,9 +453,9 @@ func apply_capacity_plan(budget: Dictionary) -> bool:
 ## 個体採用がカテゴリ予算に収まらない理由を返す。
 func part_budget_issue(key: String) -> String:
 	var item: Dictionary = data.items[key]
-	return Capacity.category_issue(_budgets,_capacity_commitments(),Capacity.category_for(item.kind),int(item.cost))
+	return Capacity.category_issue(_budgets,_capacity_commitments(),"modules",int(item.cost))
 
-## 基礎値とHWの配分から最大エネルギーを返す。
+## 基礎値とエネルギー配分から最大エネルギーを返す。
 func maintenance_limit(budget := {}) -> int:
 	var plan := _budgets if budget.is_empty() else budget
 	return int(data.base_maintenance) + int(plan.maintenance) * int(data.maintenance_per_capacity)
@@ -1130,12 +1161,7 @@ func _recruit_bonus(unit: String) -> int:
 	return int(campaign.extra_recruit_capacity) if campaign.get("new_units",{}).has(unit) else int(data.recruit_capacity_bonus)
 
 func _grow_capacity_budget(bonus: int) -> void:
-	var hardware_bonus := ceili(bonus / 2.0)
-	var software_bonus := bonus - hardware_bonus
-	_budgets.hardware += hardware_bonus
-	_budgets.components += hardware_bonus
-	_budgets.software += software_bonus
-	_budgets.skill += software_bonus
+	_budgets.modules += bonus
 
 ## 最終 AI との交戦に必要な稼働数が足りない理由を返す。足りる場合は空文字。
 func boss_party_issue() -> String:

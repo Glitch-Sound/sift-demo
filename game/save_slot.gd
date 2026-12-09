@@ -8,7 +8,7 @@ const Targets := preload("res://game/protocol_targets.gd")
 
 const PATH := "user://sift-save-v1.dat"
 const _FORMAT := "SIFT"
-const _VERSION := 2
+const _VERSION := 3
 const _MAX_BYTES := 1024 * 1024 * 4
 const _COACH_KEYS := ["map","compute","capacity","resources","nodes","loadout","tactical","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
@@ -85,7 +85,7 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	var payload: Variant = envelope.payload
 	if not payload is Dictionary or payload.get("format") != _FORMAT:
 		return _result(ERR_FILE_CORRUPT)
-	if payload.get("version") not in [1,_VERSION] or not payload.get("version") is int:
+	if payload.get("version") != _VERSION or not payload.get("version") is int:
 		return _result(ERR_FILE_UNRECOGNIZED)
 	if envelope.checksum != _digest(payload):
 		return _result(ERR_FILE_CORRUPT)
@@ -103,7 +103,6 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	for key in _FIELDS:
 		state[key] = optional.get(key,{} if key in ["hp","protocols","triggers","_compute_window"] else original[key]) if key in _OPTIONAL else core[key]
 	var before := _digest(state)
-	_remove_retired_equipment(state)
 	_normalize_optional(config,state,original)
 	if not _valid_state(config,state):
 		return _result(ERR_FILE_CORRUPT)
@@ -126,22 +125,10 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	return {"game":game,"error":OK,"adjusted":before != _digest(_state(game)),
 		"coach_seen":_coach_flags(optional.get("coach_seen"))}
 
-# レイアウトの追加・削除はスキーマ版を増やさず許容する。必須データの改訂だけをここで順送りする。
 static func _sections(payload: Dictionary) -> Dictionary:
-	var core := {}
-	var optional := {}
-	if payload.version == 1 and payload.get("state") is Dictionary:
-		for key in payload.state:
-			if key in _OPTIONAL:
-				optional[key] = payload.state[key]
-			else:
-				core[key] = payload.state[key]
-	elif payload.version == _VERSION:
-		if payload.get("core") is Dictionary:
-			core = payload.core
-		if payload.get("optional") is Dictionary:
-			optional = payload.optional
-	return {"core":core,"optional":optional,"rng":payload.get("rng") if payload.get("rng") is Dictionary else {}}
+	return {"core":payload.core if payload.get("core") is Dictionary else {},
+		"optional":payload.optional if payload.get("optional") is Dictionary else {},
+		"rng":payload.rng if payload.get("rng") is Dictionary else {}}
 
 static func _coach_flags(value: Variant) -> Dictionary:
 	var flags := {}
@@ -150,17 +137,6 @@ static func _coach_flags(value: Variant) -> Dictionary:
 			if value.get(key) is bool and value[key]:
 				flags[key] = true
 	return flags
-
-# 廃止装備だけを除外し、直前の版のSW配分を維持する。
-static func _remove_retired_equipment(state: Dictionary) -> void:
-	if state.inventory is Array:
-		state.inventory = state.inventory.filter(func(item): return not (item is Dictionary
-			and item.get("key") in ["maintenance_cell","capacitor"]))
-	var budget: Variant = state._budgets
-	if budget is Dictionary and budget.has("addon"):
-		if _range(budget.get("skill"),0,2147483647) and _range(budget.addon,0,2147483647):
-			budget.skill += budget.addon
-		budget.erase("addon")
 
 static func _normalize_optional(config: Dictionary, state: Dictionary, original: Dictionary) -> void:
 	if not state.recruited is Array or not state.recruited.all(func(unit): return unit is String and config.characters.has(unit)) \
@@ -266,7 +242,7 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		return ERR_FILE_UNRECOGNIZED
 	minimum = Capacity.minimum_budget(commitments)
 	var free := total - Capacity.total(commitments)
-	for category in ["storage","maintenance","facility","components","skill","tactical"]:
+	for category in ["storage","maintenance","facility","modules"]:
 		var old: Variant = game._budgets.get(category,game.data.get("initial_budgets",{}).get(category,0))
 		var requested := int(old) if _range(old,0,2147483647) else 0
 		if category == "storage":
@@ -274,9 +250,7 @@ static func _restore_capacity(game: Session,start: Vector2i) -> Error:
 		var extra := mini(free,maxi(0,requested-int(minimum[category])))
 		minimum[category] += extra
 		free -= extra
-	minimum.components += free
-	minimum.hardware = minimum.maintenance + minimum.components + minimum.storage + minimum.facility
-	minimum.software = minimum.skill + minimum.tactical
+	minimum.modules += free
 	game._budgets = minimum
 	for unit in game.recruited:
 		game._normalize(unit)

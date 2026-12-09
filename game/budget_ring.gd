@@ -2,23 +2,26 @@ extends "res://game/capacity_ring.gd"
 ## 容量リングに乗せた境界ハンドルをドラッグして整数容量を選ぶ。
 
 signal drag_started
-signal boundary_moved(group: String, index: int, target: int)
+signal boundary_moved(index: int, target: int)
 signal drag_finished
 
 const HANDLE_FILL := Color("#e9f2f0")
 const HANDLE_EDGE := Color("#10171e")
-const HIT_RADIUS := 12.0
+const HIT_RADIUS := 15.0
+const HANDLE_SPACING := 21.0
 
 var _budget: Dictionary
 var _total: int
 var _editable: bool
-var _grabbed := {}
+var _grabbed := -1
+var _touch := -1
+var _start_offset := 0
 var _last_turn := 0.0
 var _movement := 0.0
 
 ## budget は予算案。amounts と energy は容量リングと同じ内訳。editable は操作可否。
-func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, editable: bool) -> void:
-	super(budget,amounts,total,energy)
+func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary, editable: bool) -> void:
+	super(budget,amounts,total,energy,storage,true,modules)
 	_budget = budget.duplicate()
 	_total = total
 	_editable = editable
@@ -29,75 +32,90 @@ func _init(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, e
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 ## 予算案とハンドルの位置を、その場で更新する。
-func refresh(budget: Dictionary, amounts: Dictionary, total: int, energy: Array) -> void:
+func refresh(budget: Dictionary, amounts: Dictionary, total: int, energy: Array, storage := [], modules := {}) -> void:
 	_budget = budget.duplicate()
-	super.refresh(budget,amounts,total,energy)
+	super.refresh(budget,amounts,total,energy,storage,modules)
 
-## 編集する境界のリング上の位置。単位はこのコントロールの論理px。
-func boundary_point(group: String, index: int) -> Vector2:
-	var offset := Capacity.boundary_offset(_budget,group,index)
+## 境界ハンドルの位置。周上で隣のハンドルに近い場合は半径方向に離す。
+func boundary_point(index: int) -> Vector2:
+	var point := _ring_point(index)
+	for other in range(Capacity.CATEGORIES.size()-1):
+		if other != index and point.distance_to(_ring_point(other)) < HANDLE_SPACING:
+			var direction := (point-size*0.5).normalized()
+			return point+direction*(index-1)*HANDLE_SPACING
+	return point
+
+func _ring_point(index: int) -> Vector2:
+	var offset := Capacity.boundary_offset(_budget,index)
 	var turn := float(offset)/_total
-	var layer := Layer.INNER if group.is_empty() else Layer.MIDDLE
-	var radius := minf(size.x,size.y)*0.5*float(RADIUS_RATIOS[layer])
+	var radius := minf(size.x,size.y)*0.5*float(RADIUS_RATIOS[Layer.MIDDLE])
 	return size*0.5 + Vector2.from_angle(turn*TAU-PI*0.5)*radius
-
-func _handles() -> Array[Dictionary]:
-	var result: Array[Dictionary] = [{"group":"","index":0}]
-	for group in Capacity.GROUPS:
-		for index in range(Capacity.GROUPS[group].size()-1):
-			result.append({"group":group,"index":index})
-	return result
 
 func _draw() -> void:
 	super._draw()
 	if not _editable:
 		return
-	for handle in _handles():
-		var point := boundary_point(handle.group,handle.index)
-		if handle.group.is_empty():
-			draw_rect(Rect2(point-Vector2(7,7),Vector2(14,14)),HANDLE_EDGE)
-			draw_rect(Rect2(point-Vector2(5,5),Vector2(10,10)),HANDLE_FILL)
-		else:
-			draw_circle(point,7,HANDLE_EDGE,true,-1.0,true)
-			draw_circle(point,5,HANDLE_FILL,true,-1.0,true)
+	for index in range(Capacity.CATEGORIES.size()-1):
+		var point := boundary_point(index)
+		var boundary := _ring_point(index)
+		if not point.is_equal_approx(boundary):
+			draw_line(boundary,point,HANDLE_FILL,1.0,true)
+		draw_circle(point,7,HANDLE_EDGE,true,-1.0,true)
+		draw_circle(point,5,HANDLE_FILL,true,-1.0,true)
 
 func _gui_input(event: InputEvent) -> void:
-	if not _editable:
+	if not _editable or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled and _grabbed < 0:
 			_begin_drag(event.position)
+			if _grabbed >= 0:
+				_touch = event.index
+		elif event.index == _touch:
+			_end_drag()
+	elif event is InputEventScreenDrag and event.index == _touch:
+		_move_drag(event.position)
+	elif _touch < 0 and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and _grabbed < 0:
+			_begin_drag(event.position)
+		elif not event.pressed:
+			_end_drag()
+	elif _touch < 0 and event is InputEventMouseMotion and _grabbed >= 0:
+		if event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			_move_drag(event.position)
 		else:
 			_end_drag()
-	elif event is InputEventMouseMotion and not _grabbed.is_empty():
-		if not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			_end_drag()
-			return
-		var turn := _turn_at(event.position)
-		_movement += wrapf(turn-_last_turn,-0.5,0.5)
-		_last_turn = turn
-		boundary_moved.emit(_grabbed.group,_grabbed.index,roundi(_grabbed.offset+_movement*_total))
-		accept_event()
 
 func _begin_drag(at: Vector2) -> void:
 	var nearest := HIT_RADIUS
-	for handle in _handles():
-		var distance := at.distance_to(boundary_point(handle.group,handle.index))
-		if distance < nearest:
+	var center := size*0.5
+	var radial_slop := minf(size.x,size.y)*0.029
+	for index in range(Capacity.CATEGORIES.size()-1):
+		var point := boundary_point(index)
+		var distance := at.distance_to(point)
+		if distance < nearest and absf(at.distance_to(center)-point.distance_to(center)) <= radial_slop:
 			nearest = distance
-			_grabbed = handle
-	if _grabbed.is_empty():
+			_grabbed = index
+	if _grabbed < 0:
 		return
-	_grabbed.offset = Capacity.boundary_offset(_budget,_grabbed.group,_grabbed.index)
+	_start_offset = Capacity.boundary_offset(_budget,_grabbed)
 	_last_turn = _turn_at(at)
 	_movement = 0.0
 	drag_started.emit()
 	accept_event()
 
+func _move_drag(at: Vector2) -> void:
+	var turn := _turn_at(at)
+	_movement += wrapf(turn-_last_turn,-0.5,0.5)
+	_last_turn = turn
+	boundary_moved.emit(_grabbed,roundi(_start_offset+_movement*_total))
+	accept_event()
+
 func _end_drag() -> void:
-	if _grabbed.is_empty():
+	if _grabbed < 0:
 		return
-	_grabbed = {}
+	_grabbed = -1
+	_touch = -1
 	drag_finished.emit()
 	accept_event()
 

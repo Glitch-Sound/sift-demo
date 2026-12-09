@@ -236,12 +236,12 @@
         [[5,44],[0,44]]
       ],
       "nodes": {
-        "41,2": {"name":"外周継送ノード","connection_cost":3,"recruit":""},
-        "10,26": {"name":"導管監視ノード","connection_cost":3,"recruit":""},
+        "41,2": {"name":"外周継送ノード","connection_cost":4,"recruit":""},
+        "10,26": {"name":"導管監視ノード","connection_cost":4,"recruit":""},
         "27,25": {"name":"地下搬送ノード","connection_cost":4,"recruit":""},
-        "2,16": {"name":"救難整備ノード","connection_cost":2,"recruit":""},
-        "19,11": {"name":"観測支線ノード","connection_cost":3,"recruit":""},
-        "41,47": {"name":"外周南端ノード","connection_cost":3,"recruit":""}
+        "2,16": {"name":"救難整備ノード","connection_cost":4,"recruit":""},
+        "19,11": {"name":"観測支線ノード","connection_cost":4,"recruit":""},
+        "41,47": {"name":"外周南端ノード","connection_cost":4,"recruit":""}
       },
       "archives": {
         "4,16": ["clock"],
@@ -340,15 +340,15 @@
         [[94,7],[94,0]]
       ],
       "nodes": {
-        "58,8": {"name":"制御入口ノード","connection_cost":3,"recruit":""},
-        "68,16": {"name":"演算中継ノード","connection_cost":3,"recruit":""},
-        "76,29": {"name":"配線制御ノード","connection_cost":3,"recruit":""},
+        "58,8": {"name":"制御入口ノード","connection_cost":4,"recruit":""},
+        "68,16": {"name":"演算中継ノード","connection_cost":4,"recruit":""},
+        "76,29": {"name":"配線制御ノード","connection_cost":4,"recruit":""},
         "82,41": {"name":"下層連絡ノード","connection_cost":4,"recruit":""},
-        "51,26": {"name":"照準校正ノード","connection_cost":3,"recruit":"prism"},
-        "63,36": {"name":"迂回配線ノード","connection_cost":3,"recruit":""},
-        "96,46": {"name":"断線監視ノード","connection_cost":3,"recruit":"relay"},
-        "67,44": {"name":"制御南端ノード","connection_cost":3,"recruit":""},
-        "87,26": {"name":"防護試験ノード","connection_cost":3,"recruit":"bulwark"}
+        "51,26": {"name":"照準校正ノード","connection_cost":4,"recruit":"prism"},
+        "63,36": {"name":"迂回配線ノード","connection_cost":4,"recruit":""},
+        "96,46": {"name":"断線監視ノード","connection_cost":4,"recruit":"relay"},
+        "67,44": {"name":"制御南端ノード","connection_cost":4,"recruit":""},
+        "87,26": {"name":"防護試験ノード","connection_cost":4,"recruit":"bulwark"}
       },
       "archives": {
         "54,22": ["attack_uplink"],
@@ -443,14 +443,14 @@
         [[55,92],[55,99]]
       ],
       "nodes": {
-        "76,58": {"name":"搬送入口ノード","connection_cost":3,"recruit":""},
-        "81,70": {"name":"駆動管制ノード","connection_cost":3,"recruit":""},
-        "59,76": {"name":"西向搬送ノード","connection_cost":3,"recruit":""},
-        "53,53": {"name":"信号残響ノード","connection_cost":3,"recruit":"echo"},
-        "83,80": {"name":"駆動試験ノード","connection_cost":3,"recruit":"drift"},
-        "54,87": {"name":"遮断処理ノード","connection_cost":3,"recruit":"null"},
-        "96,95": {"name":"搬送南東ノード","connection_cost":3,"recruit":""},
-        "86,52": {"name":"搬送北端ノード","connection_cost":3,"recruit":""}
+        "76,58": {"name":"搬送入口ノード","connection_cost":4,"recruit":""},
+        "81,70": {"name":"駆動管制ノード","connection_cost":4,"recruit":""},
+        "59,76": {"name":"西向搬送ノード","connection_cost":4,"recruit":""},
+        "53,53": {"name":"信号残響ノード","connection_cost":4,"recruit":"echo"},
+        "83,80": {"name":"駆動試験ノード","connection_cost":4,"recruit":"drift"},
+        "54,87": {"name":"遮断処理ノード","connection_cost":4,"recruit":"null"},
+        "96,95": {"name":"搬送南東ノード","connection_cost":4,"recruit":""},
+        "86,52": {"name":"搬送北端ノード","connection_cost":4,"recruit":""}
       },
       "archives": {
         "56,52": ["coil"],
@@ -539,14 +539,14 @@
         [[28,91],[28,97]]
       ],
       "nodes": {
-        "43,78": {"name":"中枢入口ノード","connection_cost":3,"recruit":""},
-        "35,68": {"name":"監査中継ノード","connection_cost":3,"recruit":""},
-        "24,76": {"name":"深層管理ノード","connection_cost":3,"recruit":""},
+        "43,78": {"name":"中枢入口ノード","connection_cost":4,"recruit":""},
+        "35,68": {"name":"監査中継ノード","connection_cost":4,"recruit":""},
+        "24,76": {"name":"深層管理ノード","connection_cost":4,"recruit":""},
         "17,87": {"name":"主幹保全ノード","connection_cost":4,"recruit":""},
-        "22,54": {"name":"隔離北端ノード","connection_cost":3,"recruit":""},
-        "8,52": {"name":"高架保全ノード","connection_cost":3,"recruit":""},
-        "41,94": {"name":"中枢南端ノード","connection_cost":3,"recruit":""},
-        "28,97": {"name":"残電監視ノード","connection_cost":3,"recruit":""}
+        "22,54": {"name":"隔離北端ノード","connection_cost":4,"recruit":""},
+        "8,52": {"name":"高架保全ノード","connection_cost":4,"recruit":""},
+        "41,94": {"name":"中枢南端ノード","connection_cost":4,"recruit":""},
+        "28,97": {"name":"残電監視ノード","connection_cost":4,"recruit":""}
       },
       "archives": {
         "47,95": ["mesh"],

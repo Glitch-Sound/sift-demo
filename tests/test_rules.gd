@@ -24,6 +24,7 @@ func _run() -> void:
 	tuning_script = load("res://game/tuning.gd")
 	combat_script = load("res://game/combat.gd")
 	_test_site_depletion()
+	_test_unified_module_budget()
 	_test_capacity()
 	_test_shared_gear()
 	_test_gear_action()
@@ -69,6 +70,7 @@ func _run() -> void:
 	_test_facility()
 	_test_facility_revisit()
 	_test_disconnections()
+	_test_network_tradeoff()
 	_test_reserve_protection()
 	_test_compute_drops()
 	_test_compute_intake()
@@ -263,16 +265,16 @@ func _check_formation_footprints(origins: Array, dimensions: Vector2i, sizes := 
 
 func _budget_fixture(game, requested: Dictionary) -> void:
 	var budget := Capacity.minimum_budget(game.capacity_breakdown())
-	for group in Capacity.GROUPS:
-		for category in Capacity.GROUPS[group]:
-			if requested.has(category):
-				budget[group] += int(requested[category]) - int(budget[category])
-				budget[category] = requested[category]
-	_expect(game.apply_capacity_plan(Capacity.complete_legacy_budget(budget,game.total_capacity())),"検査用の予算に振り替え: " + game.notice)
+	for category in requested:
+		budget[category] = requested[category]
+	var leftover: int = game.total_capacity()-Capacity.total(budget)
+	var destination := "maintenance" if requested.has("modules") else "modules"
+	budget[destination] += leftover
+	_expect(game.apply_capacity_plan(budget),"検査用の予算に振り替え: " + game.notice)
 
 func _set_resource_budget(game, kind: String, target: int) -> bool:
 	var budget: Dictionary = game.capacity_budget()
-	budget.components += int(budget[kind])-target
+	budget.modules += int(budget[kind])-target
 	budget[kind] = target
 	return game.apply_capacity_plan(budget)
 
@@ -321,6 +323,41 @@ func _settle(game) -> void:
 		game.step_battle()
 	_expect(false, "戦闘が150刻みで終了しなかった")
 
+# REQ-001-S07
+func _test_unified_module_budget() -> void:
+	var game = _session()
+	var plan: Dictionary = game.capacity_budget()
+	_expect(plan.keys().size() == 4 and plan.get("modules",0) == game.data.initial_budgets.modules, "総容量を4用途で配分する")
+	var id: int = game.grant("scatter")
+	var used: int = game.used_capacity()
+	var free: int = game.reserve_count()
+	var cost := int(game.data.items.scatter.cost)
+	_expect(game.unequip(_id(game,"mesh","sift")), "攻撃の試験前にギア枠を空ける")
+	var before: Dictionary = game.call("module_usage")
+	_expect(game.equip(id,"sift"), "行動モジュールを採用できる")
+	var adopted: Dictionary = game.call("module_usage")
+	_expect(adopted.unassigned == before.unassigned+cost, "採用直後は未配分に入る")
+	var after_equip: int = game.used_capacity()
+	_expect(game.set_line("sift",1,"enemy","gear:"+str(id)), "新しい攻撃を登録する")
+	var assigned: Dictionary = game.call("module_usage")
+	_expect(assigned.unassigned == before.unassigned and game.used_capacity() == after_equip, "登録は容量を二重消費しない")
+	_expect(game.unequip(id) and game.reserve_count() == free+1 and game.used_capacity() < used, "外すとモジュール予算へ戻す")
+
+	var revive: int = game.grant("restart_code")
+	var memory: int = game.grant("actions")
+	_expect(game.equip(revive,"sift") and game.equip(memory,"sift"),"蘇生とトリガーメモリを採用する")
+	var revive_cost := int(game.data.items.restart_code.cost)
+	var idle: Dictionary = game.module_usage()
+	var shared := int(game.used_capacity())
+	_expect(game.set_trigger("sift",0,"ally_down","skill:restart") and game.module_usage().triggers == idle.triggers+revive_cost,
+		"トリガーだけから参照すると対応する内訳に移る")
+	_expect(game.set_line("sift",2,"ally_down","skill:restart") and game.module_usage().triggers == idle.triggers
+		and game.module_usage().slots == idle.slots+revive_cost and game.used_capacity() == shared,
+		"両方から参照してもプロトコルに一度計上する")
+	_expect(game.remove_line("sift",2) and game.module_usage().triggers == idle.triggers+revive_cost,
+		"プロトコルを外すと残されたトリガー分類へ移る")
+
+
 # REQ-001-S01
 func _test_capacity() -> void:
 	var game = _session()
@@ -331,7 +368,7 @@ func _test_capacity() -> void:
 	var initial_attack: int = game.stats("sift").attack
 	var unit_cost: int = game.data.items.force.cost
 	game.data.capacity = initial_cost + 2 * unit_cost
-	_budget_fixture(game,{"components":Capacity.category_total(game.capacity_breakdown(),"components")+2*unit_cost})
+	_budget_fixture(game,{"modules":Capacity.category_total(game.capacity_breakdown(),"modules")+2*unit_cost})
 	var first := _id(game, "force")
 	_expect(game.equip(first, "sift") and game.equip(_id(game, "force"), "sift"), "同種の2個体を採用できる")
 	_expect(game.stats("sift").attack == initial_attack + 2 * int(game.data.items.force.value), "能力値は個体ごとに加算")
@@ -436,8 +473,8 @@ func _test_allocations() -> void:
 func _test_energy_from_allocation() -> void:
 	var game = _session()
 	var budget: Dictionary = game.capacity_budget()
-	_expect(not budget.has("addon") and budget.software == budget.skill + budget.tactical,
-		"SWはスキルとタクティカルだけに配分する")
+	_expect(not budget.has("addon") and budget.has("modules"),
+		"アドオンは配分の用途にしない")
 	_expect(not game.data.items.has("maintenance_cell") and not game.data.items.has("capacitor")
 		and not game.data.items.values().any(func(item): return item.kind == "maintenance"),
 		"現行デモには上限を増やす装備を置かない")
@@ -452,30 +489,26 @@ func _test_capacity_budget_transfer() -> void:
 	data.base_maintenance = 20
 	data.characters.sift.cost = 2
 	data.facilities["1,1"].connection_cost = 2
+	data.facilities["6,1"].connection_cost = 2
 	data.starting_items = [{"item":"cutter","owner":"sift"}]
-	data.initial_budgets = {"hardware":16,"software":4,"maintenance":2,"components":8,"storage":3,"facility":3,
-		"skill":1,"tactical":3}
+	data.initial_budgets = {"maintenance":2,"modules":12,"storage":3,"facility":3}
 	var game = session_script.new(data,7419)
 	var home: Vector2i = game.registered_base
 	var observer := Vector2i(6,1)
 	var before: Dictionary = game.capacity_budget()
 	var incomplete := before.duplicate()
-	incomplete.software -= 1
+	incomplete.modules -= 1
 	_expect(not game.apply_capacity_plan(incomplete) and game.notice.contains("未配分")
 		and game.capacity_budget() == before,"総容量を使い切らない変更は保持して拒否")
 	var invalid := before.duplicate()
-	invalid.hardware += 1
+	invalid.modules += 1
 	_expect(not game.apply_capacity_plan(invalid) and game.notice.contains("総容量")
 		and game.capacity_budget() == before,"総容量を超える親予算を拒否する")
-	invalid = before.duplicate()
-	invalid.components += 4
-	_expect(not game.apply_capacity_plan(invalid) and game.notice.contains("HW予算")
-		and game.capacity_budget() == before,"親の予算を超えるカテゴリを拒否する")
-	incomplete = before.duplicate()
-	incomplete.tactical -= 1
-	_expect(not game.apply_capacity_plan(incomplete) and game.notice.contains("SW予算に 1 未配分")
-		and game.capacity_budget() == before,
-		"親に空きがある候補も拒否し、投入を保持する")
+	var underfunded := before.duplicate()
+	underfunded.storage += int(underfunded.modules)
+	underfunded.modules = 0
+	_expect(not game.apply_capacity_plan(underfunded) and game.notice.contains("モジュール予算")
+		and game.capacity_budget() == before,"採用済みモジュールの下限を守る")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
 	before = game.capacity_budget()
@@ -485,7 +518,7 @@ func _test_capacity_budget_transfer() -> void:
 		"ネットワーク3に投入2の場合は容量2の接続を拒否する")
 	game.return_to_base()
 	var draft := before.duplicate()
-	draft.components -= 1
+	draft.modules -= 1
 	draft.facility += 1
 	_expect(game.apply_capacity_plan(draft) and game.capacity_budget() == draft,"コンポーネントの空き1をノードへ振り替える")
 	for point in [Vector2i(2,1),Vector2i(3,1),Vector2i(4,1),Vector2i(5,1),observer]:
@@ -500,34 +533,21 @@ func _test_budget_boundaries() -> void:
 	var game = _session()
 	var budget: Dictionary = game.capacity_budget()
 	var limits: Dictionary = game.budget_minimum()
-	var splitter: Variant = Capacity
-	if not splitter.has_method("move_boundary"):
-		_expect(false,"容量リングの境界を整数で振り替える")
-		return
 	var total := int(game.data.capacity)
 	var original := budget.duplicate()
-	splitter.call("move_boundary",budget,limits,total,"",0,total)
-	_expect(budget.software == limits.software and budget.hardware+budget.software == total
-		and game.capacity_plan_issue(budget).is_empty(),
-		"内円を縮めても採用と接続の下限を保ち、両親の子の合計が合う")
-	splitter.call("move_boundary",budget,limits,total,"",0,original.hardware)
-	_expect(budget.software == original.software and budget.tactical == budget.software-limits.skill,
-		"空き0から親を広げると優先の子に足す")
-	budget = original.duplicate()
-	splitter.call("move_boundary",budget,limits,total,"hardware",0,0)
-	_expect(budget.maintenance == limits.maintenance and budget.maintenance+budget.components == original.maintenance+original.components
-		and budget.storage == original.storage,"中円の境界は同じ親の隣接2区画だけを動かす")
-	splitter.call("move_boundary",budget,limits,total,"software",0,0)
-	_expect(budget.skill == 0 and budget.tactical == budget.software,"未投入カテゴリを0にできる")
-	splitter.call("move_boundary",budget,limits,total,"software",0,budget.hardware+1)
-	_expect(budget.skill == 1 and game.capacity_plan_issue(budget).is_empty(),
-		"0のカテゴリに空きから1を戻せる")
+	Capacity.move_boundary(budget,limits,0,0)
+	_expect(budget.maintenance == limits.maintenance and budget.maintenance+budget.modules == original.maintenance+original.modules
+		and budget.storage == original.storage and Capacity.total(budget) == total,"最初の境界はエネルギーとモジュールの間だけを動かす")
+	Capacity.move_boundary(budget,limits,0,1)
+	_expect(budget.maintenance == 1 and game.capacity_plan_issue(budget).is_empty(),"0の用途に配分を戻せる")
+	Capacity.move_boundary(budget,limits,2,total)
+	_expect(budget.facility == limits.facility and Capacity.total(budget) == total,"右端で接続済みノードの下限を保つ")
 
 
 # REQ-003-S04
 func _test_storage() -> void:
 	var game = _session()
-	_budget_fixture(game,{"components":16,"facility":3,"skill":1})
+	_budget_fixture(game,{"facility":game.connection_capacity()+game.facility_cost(Vector2i(6,1))})
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
 	game.connect_facility(game.position)
@@ -557,7 +577,7 @@ func _test_storage() -> void:
 # REQ-022-S03
 func _test_resource_rings() -> void:
 	var game = _session()
-	_budget_fixture(game,{"storage":3,"maintenance":2,"tactical":2})
+	_budget_fixture(game,{"storage":3,"maintenance":2})
 	game.equip(_id(game,"slots"),"sift")
 	var before := _ring_for(game)
 	var radii: Array = CapacityRing.RADIUS_RATIOS
@@ -566,15 +586,13 @@ func _test_resource_rings() -> void:
 		and radii[1]-radii[0] > stroke and radii[2]-radii[1] > stroke
 		and radii[2]-radii[0] < 0.28,"細い3層の間隔と中央余白を保つ")
 	game.move(Vector2i.RIGHT)
-	game.remove_line("sift",0)
-	game.grant("force")
 	var moved := _ring_for(game)
 	var energy_end: float = before[1][0].end
 	var other_arcs := func(sector): return sector.start >= energy_end
 	_expect(moved[0] == before[0] and moved[1] == before[1]
 		and moved[2].filter(other_arcs) == before[2].filter(other_arcs)
-		and moved[2][0].end < before[2][0].end,"移動で外周のエネルギー弧だけ短くなる")
-	game.discard_reserve(_id(game,"force"))
+		and before[2][0].kind == "empty" and moved[2][0].kind == "maintenance",
+		"移動で外周にエネルギー消費の弧が出る")
 	game.return_to_base()
 	_expect(_ring_for(game) == before,"帰還で残量が補充されて元の弧に戻る")
 	_set_resource_budget(game,"storage",4)
@@ -592,7 +610,7 @@ func _test_energy_outer_arc() -> void:
 	var game = _session()
 	var budget: Dictionary = game.capacity_budget()
 	var amounts: Dictionary = game.capacity_breakdown()
-	var cases := [[21,23,21.0/23.0],[23,23,1.0],[0,23,0.0],[5,0,0.0],[-1,23,0.0],[24,23,1.0]]
+	var cases := [[21,23,2.0/23.0],[23,23,0.0],[0,23,1.0],[5,0,0.0],[-1,23,1.0],[24,23,0.0]]
 	var previous := []
 	for sample in cases:
 		var chart := CapacityRing.new(budget,amounts,game.total_capacity(),sample.slice(0,2))
@@ -604,7 +622,7 @@ func _test_energy_outer_arc() -> void:
 			_expect(drawn.size() == 1 and drawn[0].start == 0.0 and is_equal_approx(drawn[0].end,span),
 				"外周のエネルギー弧を中周予算に収め、凡例の丸めを使わない")
 		else:
-			_expect(drawn.is_empty(),"エネルギー残量または最大量が0以下なら空白")
+			_expect(drawn.is_empty(),"満タンまたは最大量0ならエネルギー弧は空白")
 		if span < end:
 			var blank: Array = layers[2].filter(func(sector): return sector.kind == "empty" and is_equal_approx(sector.end,end))
 			_expect(blank.size() == 1 and is_equal_approx(blank[0].start,span),"エネルギー区間の残りを背景にする")
@@ -621,7 +639,7 @@ func _test_storage_outer_arc() -> void:
 	var amounts: Dictionary = game.capacity_breakdown()
 	var capacity: int = game.total_capacity()
 	var energy := [game.maintenance,game.maintenance_limit()]
-	var start := float(budget.maintenance+budget.components)/capacity
+	var start := float(budget.maintenance+budget.modules)/capacity
 	var width := float(budget.storage)/capacity
 	var previous := []
 	for sample in [[0,9,0.0],[1,0,0.0],[2,9,2.0/9.0],[6,9,6.0/9.0],[9,9,1.0]]:
@@ -638,7 +656,7 @@ func _test_storage_outer_arc() -> void:
 			var blank: Array = layers[2].filter(func(sector):
 				return sector.kind == "empty" and is_equal_approx(sector.end,start+width) and sector.start >= start)
 			_expect(blank.size() == 1 and is_equal_approx(blank[0].start,filled)
-				and blank[0].hint.begins_with("ストレージ %d / %d 枠" % [sample[0],sample[1]]),"空き区間を塗らず、ホバーで枠数を知らせる")
+				and blank[0].hint.begins_with("ストレージ %d / %d" % [sample[0],sample[1]]),"空き区間を塗らず、ホバーで枠数を知らせる")
 		var stable: Array = layers[2].filter(func(sector): return sector.end <= start or sector.start >= start+width-0.000001)
 		var snapshot := [layers[0],layers[1],stable,ring.find_child("CapacityReading",true,false).text]
 		if not previous.is_empty():
@@ -648,27 +666,23 @@ func _test_storage_outer_arc() -> void:
 
 # REQ-022-S03
 func _test_capacity_mix() -> void:
-	var budget := {"hardware":16,"software":4,"maintenance":2,"components":8,"storage":3,"facility":3,
-		"skill":1,"tactical":3}
-	var amounts := {"maintenance":1,"stat":2,"gear":4,"storage":1,"facility":2,"skill":1,"slots":1,"triggers":1}
-	var ring := CapacityRing.new(budget,amounts,20,[1,2])
+	var budget := {"maintenance":2,"modules":12,"storage":3,"facility":3}
+	var amounts := {"maintenance":2,"stat":2,"gear":4,"storage":3,"facility":2,"skill":1,"slots":1,"triggers":1}
+	var usage := {"slots":5,"triggers":1,"addon":2,"unassigned":1}
+	var ring := CapacityRing.new(budget,amounts,20,[1,2],[1,3],true,usage)
 	var layers := ring.sectors()
-	_expect(_ranges(layers[0]) == [["hardware",0,16],["software",16,20]],
-		"内周は親予算だけで全周を埋める")
-	_expect(_ranges(layers[1]) == [["maintenance",0,2],["components",2,10],["storage",10,13],["facility",13,16],
-		["skill",16,17],["tactical",17,20]],"中周はカテゴリ予算だけで各親の角度を埋める")
-	_expect(_ranges(layers[2]) == [["maintenance",0,1],["empty",1,2],["stat",2,4],["gear",4,8],["empty",8,10],
-		["storage",10,11],["empty",11,13],["facility",13,15],["empty",15,16],["skill",16,17],
-		["slots",17,18],["triggers",18,19],["empty",19,20]],
-		"外周で共通予算を分割して2要素を積み上げ、余りを背景にする")
-	budget.components -= 1
+	_expect(_ranges(layers[0]) == [["total",0,20]],"内周は総容量を一周で示す")
+	_expect(_ranges(layers[1]) == [["maintenance",0,2],["modules",2,14],["storage",14,17],["facility",17,20]],
+		"中周は4用途に配分する")
+	_expect(_ranges(layers[2]) == [["maintenance",0,1],["empty",1,2],["slots",2,7],["triggers",7,8],
+		["addon",8,10],["unassigned",10,11],["empty",11,14],["storage",14,15],["empty",15,17],
+		["facility",17,19],["empty",19,20]],"外周の分類と空白を用途の角度内に描く")
+	budget.modules -= 1
 	budget.facility += 1
-	var shifted := CapacityRing.new(budget,amounts,20,[1,2])
+	var shifted := CapacityRing.new(budget,amounts,20,[1,2],[1,3],true,usage)
 	var updated := shifted.sectors()
-	var widths := func(layer): return _ranges(layer).filter(func(sector): return sector[0] != "empty"
-		).map(func(sector): return [sector[0],sector[2]-sector[1]])
-	_expect(layers[0] == updated[0] and layers[1] != updated[1] and widths.call(layers[2]) == widths.call(updated[2]),
-		"カテゴリ振り替えは投入の絶対幅を変えない")
+	_expect(layers[0] == updated[0] and layers[1] != updated[1] and layers[2] != updated[2],
+		"配分を変えても内周は一周を保つ")
 	ring.free()
 	shifted.free()
 
@@ -680,14 +694,14 @@ func _test_capacity_sector_order() -> void:
 	var amounts := {}
 	for kind in Capacity.KINDS:
 		amounts[kind] = 1
-	var chart := CapacityRing.new(Capacity.minimum_budget(amounts),amounts,Capacity.total(amounts),[8,23])
+	var chart := CapacityRing.new(Capacity.minimum_budget(amounts),amounts,Capacity.total(amounts),[8,23],[1,1],true,{"slots":2,"triggers":1,"addon":1,"unassigned":1})
 	var layers := chart.sectors()
-	var expected := [["maintenance","components","storage","facility","skill","tactical"],
-		["maintenance","stat","gear","storage","facility","skill","slots","triggers"]]
+	var expected := [["maintenance","modules","storage","facility"],
+		["maintenance","slots","triggers","addon","unassigned","storage","facility"]]
 	for index in [1,2]:
 		var sectors: Array = layers[index].filter(func(sector): return sector.kind != "empty")
 		_expect(sectors.map(func(sector): return sector.kind) == expected[index-1] and sectors.front().start == 0.0,
-			"12時を起点にHWとSWのカテゴリと投入が既定順: 層 %d" % index)
+			"12時を起点に用途と実際の使用が既定順: 層 %d" % index)
 	chart.free()
 
 # REQ-022-S03
@@ -707,12 +721,12 @@ func _test_long_capacity_readings() -> void:
 	var total := chart.find_child("CapacityReading",true,false) as Label
 	var labels := total.get_parent() as Control
 	var radius := chart.custom_minimum_size.y * 0.5 * (float(CapacityRing.RADIUS_RATIOS[0])-CapacityRing.STROKE_RATIO*0.5)
-	_expect(total.text.replace("\n"," ") == "2147483647 / 2147483647"
+	_expect(total.text.replace("\n"," ") == "2147483647"
 		and labels.get_child_count() == 2 and labels.get_child(0).name == "CapacityTitle","最大級の桁でも中央に総容量だけを正確に表示する")
 	_expect(labels.get_combined_minimum_size().length()*0.5 < radius - 3
 		and labels.get_global_rect().get_center().distance_to(chart.get_global_rect().get_center()) <= 1.0,
 		"最大級の桁でもリングの内周から離れ、中央に収まる")
-	_expect(chart.sectors()[2][0].hint.contains("%d / %d" % [remaining,maximum]),
+	_expect(chart.sectors()[2][0].hint.contains(str(remaining)) and chart.sectors()[2][0].hint.contains(str(maximum)),
 		"最大級のエネルギーの整数は外周のホバーで読める")
 	chart.free()
 
@@ -732,7 +746,7 @@ func _test_facility_capacity_ring() -> void:
 
 func _ring_for(game) -> Array:
 	var band := CapacityRing.new(game.capacity_budget(),game.capacity_breakdown(),game.total_capacity(),
-		[game.maintenance,game.maintenance_limit()])
+		[game.maintenance,game.maintenance_limit()],[game.reserve_count(),game.reserve_limit()],true,game.module_usage())
 	var layers := band.sectors()
 	band.free()
 	return layers
@@ -771,15 +785,15 @@ func _test_field_recruitment() -> void:
 
 	var constrained = _session()
 	var limited: Dictionary = constrained.capacity_budget()
-	var invested := Capacity.category_total(constrained.capacity_breakdown(),"components")
-	limited.storage += int(limited.components)-invested
-	limited.components = invested
+	var invested := Capacity.category_total(constrained.capacity_breakdown(),"modules")
+	limited.storage += int(limited.modules)-invested
+	limited.modules = invested
 	_expect(constrained.apply_capacity_plan(limited),
-		"検査用に採用中の分だけコンポーネント予算を確保する")
-	constrained.data.characters.pulse.cost = ceili(int(constrained.data.recruit_capacity_bonus) / 2.0) + 1
+		"検査用に採用中の分だけモジュール予算を確保する")
+	constrained.data.characters.pulse.cost = int(constrained.data.recruit_capacity_bonus) + 1
 	_walk_to_observatory(constrained)
 	constrained.dismiss_recruitment()
-	_expect(not constrained.set_active("pulse",true) and constrained.notice.contains("コンポーネント予算")
+	_expect(not constrained.set_active("pulse",true) and constrained.notice.contains("モジュール予算")
 		and constrained.active == ["sift"],"必要なカテゴリ予算が足りないと編入しない")
 	var locked = _session()
 	_walk_to_observatory(locked)
@@ -923,7 +937,7 @@ func _test_all_loot() -> void:
 # REQ-004-S01
 func _test_independent_limits() -> void:
 	var game = _session()
-	_budget_fixture(game,{"tactical":8})
+	_budget_fixture(game,{})
 	_stock_from_first_chest(game)
 	var initial: Dictionary = game.stats("sift")
 	var memory := _id(game, "slots")
@@ -940,9 +954,10 @@ func _test_independent_limits() -> void:
 func _test_shared_protocol_budget() -> void:
 	var game = _session()
 	var budget: Dictionary = game.capacity_budget()
-	_expect(budget.has("tactical") and not budget.has("slots") and not budget.has("actions"),
-		"初期SWにはタクティカル予算がある")
-	_budget_fixture(game,{"tactical":int(game.data.items.actions.cost)})
+	_expect(budget.has("modules") and not budget.has("slots") and not budget.has("triggers"),
+		"初期配分にはモジュールの共通予算がある")
+	var fixed := Capacity.category_total(game.capacity_breakdown(),"modules")
+	_budget_fixture(game,{"modules":fixed+int(game.data.items.actions.cost)})
 	var memory := _id(game,"slots")
 	var core: int = game.grant("actions")
 	var initial: Dictionary = game.stats("sift")
@@ -950,12 +965,12 @@ func _test_shared_protocol_budget() -> void:
 	var held: Array = game.inventory.duplicate(true)
 	var used: Dictionary = game.capacity_breakdown()
 	budget = game.capacity_budget()
-	var required := int(game.data.items.slots.cost + game.data.items.actions.cost)
-	_expect(not game.equip(core,"sift") and game.notice.contains("タクティカル予算")
+	var required := fixed + int(game.data.items.slots.cost + game.data.items.actions.cost)
+	_expect(not game.equip(core,"sift") and game.notice.contains("モジュール予算")
 		and game.notice.contains("必要 %d" % required),"2種類の合計で共有上限を超えたら採用を拒否する")
 	_expect(game.inventory == held and game.capacity_budget() == budget and game.capacity_breakdown() == used
 		and game.stats("sift").triggers == initial.triggers,"拒否しても採用と各上限、投入を保持する")
-	_budget_fixture(game,{"tactical":required})
+	_budget_fixture(game,{"modules":required})
 	_expect(game.equip(core,"sift")
 		and game.stats("sift").slots == initial.slots + int(game.data.items.slots.value)
 		and game.stats("sift").triggers == initial.triggers + int(game.data.items.actions.value),
@@ -1076,7 +1091,7 @@ func _test_expansion() -> void:
 		game.move(Vector2i.RIGHT)
 	_expect(game.position == Vector2i(8,6) and game.loot == game.data.chests["8,6"], "拡張した南の分岐で設定された補給候補を開く")
 	game = _session()
-	_budget_fixture(game,{"facility":4})
+	_budget_fixture(game,{"facility":game.connection_capacity()+game.facility_cost(Vector2i(2,5))})
 	for step in range(4):
 		game.move(Vector2i.DOWN)
 	game.move(Vector2i.RIGHT)
@@ -1105,7 +1120,7 @@ func _test_expansion() -> void:
 # REQ-022-S02
 func _test_south_loop() -> void:
 	var game = _session()
-	_budget_fixture(game,{"facility":4})
+	_budget_fixture(game,{"facility":game.connection_capacity()+game.facility_cost(Vector2i(2,5))})
 	_walk_steps(game,[Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),Vector2i(2,5)])
 	game.dismiss_recruitment()
 	game.connect_facility(game.position)
@@ -1185,19 +1200,17 @@ func _test_encounters() -> void:
 # REQ-008-S01
 func _test_facility() -> void:
 	var game = _session()
-	_budget_fixture(game,{"facility":2,"components":14,"skill":1})
 	var base := Vector2i(1,1)
 	var observatory := Vector2i(6,1)
+	var connection: int = game.facility_cost(observatory)
+	var demand: int = game.connection_capacity() + connection
+	_budget_fixture(game,{"facility":demand-1})
 	var initial: int = game.used_capacity()
 	var original: Dictionary = game.capacity_budget()
 	var growth := int(game.data.recruit_capacity_bonus)
-	var hw_growth := ceili(growth / 2.0)
 	var expected := original.duplicate()
-	expected.hardware += hw_growth
-	expected.components += hw_growth
-	expected.software += growth-hw_growth
-	expected.skill += growth-hw_growth
-	_expect(game.connected_facilities.keys() == [base] and game.registered_base == base and game.connection_capacity() == 1,
+	expected.modules += growth
+	_expect(game.connected_facilities.keys() == [base] and game.registered_base == base and game.connection_capacity() == game.facility_cost(base),
 		"初期ノードは接続・登録済みで負担を計上する")
 	_walk_to_observatory(game)
 	_expect(game.owned_facilities.has(observatory) and game.recruited.has("pulse") and game.registered_base == base
@@ -1216,13 +1229,13 @@ func _test_facility() -> void:
 		and game.owned_facilities.has(observatory) and game.recruited.has("pulse") and game.inventory == held,
 		"接続容量が不足しても確保と加入と所持品を保持する")
 	game.return_to_base()
-	_budget_fixture(game,{"facility":3,"components":14,"skill":1})
+	_budget_fixture(game,{"facility":demand})
 	_walk_steps(game,[Vector2i(2,1),Vector2i(3,1),Vector2i(4,1),Vector2i(5,1),observatory])
 	var before_maintenance: int = game.maintenance
-	_expect(game.connect_facility(observatory) and game.used_capacity() == initial + 2 and game.registered_base == base
+	_expect(game.connect_facility(observatory) and game.used_capacity() == initial + connection and game.registered_base == base
 		and game.maintenance == before_maintenance and game.hp == before_hp and game.cycles == 1,
 		"接続で容量だけを使い、帰還登録、エネルギー、HPと周期に影響しない")
-	_expect(not game.connect_facility(observatory) and game.used_capacity() == initial + 2
+	_expect(not game.connect_facility(observatory) and game.used_capacity() == initial + connection
 		and game.set_active("pulse",true) and game.available_actions("pulse").has("skill:surge"),
 		"二重接続で容量を重ねず、接続済みのノードで出撃を変更できる")
 
@@ -1290,7 +1303,7 @@ func _test_disconnections() -> void:
 	var discovered: Dictionary = game.discovered.duplicate()
 	var opened: Dictionary = game.opened.duplicate()
 	var inventory: Array = game.inventory.duplicate(true)
-	_expect(game.disconnect_facility(observer) and game.used_capacity() == old_capacity - 2 and game.registered_base == base,
+	_expect(game.disconnect_facility(observer) and game.used_capacity() == old_capacity - game.facility_cost(observer) and game.registered_base == base,
 		"接続済みのノードからの解除で空きが増え、登録先を変えない")
 	_expect(game.owned_facilities.has(observer) and game.discovered == discovered and game.opened == opened and game.inventory == inventory
 		and game.recruited.has("pulse") and game.active.has("pulse") and game.available_actions("pulse").has("skill:surge"),
@@ -1302,6 +1315,48 @@ func _test_disconnections() -> void:
 		and game.used_capacity() == old_capacity,"現地の再接続で元の負担に戻り加入を繰り返さない")
 	_expect(game.register_base() and game.disconnect_facility(base) and game.registered_base == observer
 		and game.connected_facilities.keys() == [observer],"別のノードを登録すると旧帰還先の解除が可能になる")
+
+# REQ-025-S04, REQ-027-S01
+func _test_network_tradeoff() -> void:
+	var game = _session()
+	var home := Vector2i(1,1)
+	var first := Vector2i(2,5)
+	var next := Vector2i(6,1)
+	var initial: Dictionary = game.capacity_budget()
+	_expect(game.total_capacity() == 100 and initial == {"maintenance":30,"modules":30,"storage":30,"facility":10},
+		"総容量100を30、30、30、10に配分して始める")
+	_expect(game.maintenance == game.maintenance_limit() and game.reserve_count() <= game.reserve_limit()
+		and game.capacity_plan_issue(initial).is_empty(),"新規開始時は装備、接続と予備品が収まり、エネルギーは満量")
+	_expect([home,first,next].all(func(p): return game.facility_cost(p) == 4)
+		and game.connection_capacity() == 4,"起点も他のノードと同じ容量4を使う")
+	_expect(_walk_steps(game,[Vector2i(1,2),Vector2i(1,3),Vector2i(1,4),Vector2i(1,5),first]),
+		"初期エネルギーで最初のノードに着く")
+	game.dismiss_recruitment()
+	_expect(game.connect_facility(first) and game.register_base() and game.return_to_base()
+		and game.connected_facilities.has(home) and game.connection_capacity() == 8,
+		"予算10で起点と最初のノードを接続し、任意の方を帰還先にできる")
+	var connected_plan: Dictionary = game.capacity_budget()
+	game.position = next
+	game.owned_facilities[next] = true
+	_expect(not game.connect_facility(next) and game.notice.contains("容量が 2 不足（必要 4 / 空き 2）")
+		and game.registered_base == first and game.connection_capacity() == 8 and game.capacity_budget() == connected_plan,
+		"予算10では3つ目を拒否し、必要4と空き2、元の帰還先を示す")
+	game.position = first
+	var draft := connected_plan.duplicate()
+	draft.facility = 11
+	draft.modules -= 1
+	_expect(game.apply_capacity_plan(draft),"接続済みの現地でネットワークへ振り替える")
+	game.position = next
+	_expect(not game.connect_facility(next) and game.connection_capacity() == 8,"予算11でも3つ目には足りない")
+	game.position = first
+	draft.facility = 12
+	draft.modules -= 1
+	_expect(game.apply_capacity_plan(draft),"出発前に3つ目に必要な予算12を確保できる")
+	game.position = next
+	_expect(game.connect_facility(next) and game.connection_capacity() == 12 and game.registered_base == first,
+		"予算12なら3つ目を接続でき、登録先は維持される")
+	_expect(game.register_base() and game.disconnect_facility(first) and game.registered_base == next
+		and game.connection_capacity() == 8,"新しい帰還先を登録して、前の通常ノードを解除する")
 
 # REQ-025-S02
 func _test_reserve_protection() -> void:
@@ -1417,8 +1472,7 @@ func _require_compute(config: Dictionary) -> bool:
 func _test_tuning() -> void:
 	var config := _data()
 	config.capacity += 3
-	config.initial_budgets.hardware += 3
-	config.initial_budgets.components += 3
+	config.initial_budgets.modules += 3
 	var path := OS.get_temp_dir().path_join("sift-test-tuning-%d.json" % OS.get_process_id())
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify(config))
@@ -1462,7 +1516,7 @@ func _test_tuning() -> void:
 		"旧調整JSONの装備と敵威力を読み込める")
 	game = session_script.new(result.data,371)
 	var legacy_budget: Dictionary = game.capacity_budget()
-	_expect(int(legacy_budget.hardware)+int(legacy_budget.software) == int(config.capacity)
+	_expect(Capacity.total(legacy_budget) == int(config.capacity)
 		and int(legacy_budget.facility) == game.connection_capacity(),"予算のない旧JSONは投入を保ち、残りを割り当てる")
 	config.initial_budgets = {"hardware":50,"software":50,"maintenance":1,"components":14,"storage":2,
 		"facility":3,"skill":1,"slots":0,"actions":6}
@@ -1470,8 +1524,7 @@ func _test_tuning() -> void:
 	file.store_string(JSON.stringify(config))
 	file.close()
 	result = tuning_script.read(path)
-	_expect(result.error.is_empty() and result.data.initial_budgets.tactical == 49
-		and result.data.initial_budgets.hardware == int(config.capacity) - 50
+	_expect(result.error.is_empty() and result.data.initial_budgets.modules == int(config.capacity)-6
 		and not result.data.initial_budgets.has("slots") and not result.data.initial_budgets.has("actions"),
 		"旧予算の合算と全額配分を読込時だけ補う")
 	config.initial_budgets.erase("slots")
@@ -1487,7 +1540,7 @@ func _test_tuning() -> void:
 	file.store_string(JSON.stringify(config))
 	file.close()
 	result = tuning_script.read(path)
-	_expect(result.error.is_empty() and result.data.initial_budgets.tactical == 49
+	_expect(result.error.is_empty() and result.data.initial_budgets.modules == int(config.capacity)-6
 		and result.data.items.actions.kind == "triggers" and result.data.items.actions.stat == "triggers"
 		and result.data.items.actions.cost == config.items.actions.cost and result.data.base_trigger_slots == 0
 		and result.data.trigger_hp_percent == 50 and not result.data.has("base_actions"),

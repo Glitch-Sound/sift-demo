@@ -776,8 +776,12 @@ func _check_enemy_exit() -> void:
 			and fixture.find_child("FormationCrest_enemy_1",true,false) != null,
 			"戦闘不能の味方と生存している敵の表示は維持する")
 		if not fast:
-			await create_timer(0.55).timeout
+			var redraw_after := Time.get_ticks_msec() + ceili(Main.ENEMY_DISSOLVE_SECONDS * 1000.0)
+			await create_timer(Main.ENEMY_DISSOLVE_SECONDS + 0.09).timeout
 			_expect(fixture.find_child("EnemyDissolve_0",true,false) == null,"再描画しなくても消滅を完了する")
+			# 再描画はタイマーの進行時間ではなく単調時計で終了を判定する。
+			while Time.get_ticks_msec() < redraw_after:
+				await process_frame
 		fixture._render()
 		_expect(fixture.find_child("FormationCrest_enemy_0",true,false) == null,
 			"敵の紋を盤面に薄く残さない")

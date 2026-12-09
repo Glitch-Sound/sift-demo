@@ -1,6 +1,6 @@
 {
   "seed": 7419,
-  "capacity": 200,
+  "capacity": 100,
   "recruit_capacity_bonus": 24,
   "max_party": 3,
   "progression": {"level_cap":10,"xp_per_win":2,"xp_by_level":[4,5,6,7,9,13,18,24,31],"capacity_per_level":2},
@@ -34,9 +34,7 @@
   "base_storage": 1,
   "storage_per_capacity": 1,
   "initial_budgets": {
-    "hardware": 120, "software": 80,
-    "maintenance": 35, "components": 30, "storage": 35, "facility": 20,
-    "skill": 55, "tactical": 25
+    "maintenance": 30, "modules": 30, "storage": 30, "facility": 10
   },
   "reveal_radius": 1,
   "move_cost": 2,
@@ -70,9 +68,9 @@
   ],
   "guard_posts": {"4,3":{"enemy":"guard","clue":"正面からの削り合いは不利"}},
   "facilities": {
-    "1,1": {"name":"中継ノード 01","connection_cost":1,"recruit":""},
-    "2,5": {"name":"修復ノード","connection_cost":3,"recruit":"patch"},
-    "21,8": {"name":"観測ノード","connection_cost":2,"recruit":"pulse"}
+    "1,1": {"name":"中継ノード 01","connection_cost":4,"recruit":""},
+    "2,5": {"name":"修復ノード","connection_cost":4,"recruit":"patch"},
+    "21,8": {"name":"観測ノード","connection_cost":4,"recruit":"pulse"}
   },
   "chests": {
     "3,1": ["force","actions"],
