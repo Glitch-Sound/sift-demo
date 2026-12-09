@@ -15,13 +15,18 @@ const DETAIL := {
 	"connected": "接続分",
 	"free": "空き",
 }
+const FREE_LABELS := {
+	"maintenance": "エネ未充填",
+	"modules": "モジュール",
+	"storage": "ストレージ",
+	"facility": "ネットワーク",
+}
 const UNIT_SCALE := 10
 const DISPLAY_SCALE := 0.88
 const TEXT_SCALE := 0.93
 const FLOW_HEIGHT := 26.0
 const CHART_HEIGHT := 218.0
 const LABEL_SIZE := 14
-const NOTE_SIZE := 11
 const PORTRAIT_SCALE := 2.6
 const TOTAL_COLOR := Color("#aeb4bc")
 const FREE_COLOR := Color("#292d33")
@@ -30,7 +35,8 @@ const CURVE_STEPS := 64
 
 var _caption: Label
 var _reading: Label
-var _units_note: Label
+var _free_grid := GridContainer.new()
+var _free_readings := {}
 var _category_labels := {}
 var _detail_labels := {}
 var _courses := {}
@@ -47,13 +53,18 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption = _add_label("AllocationCaption",Locale.text("リソース総量"),TOTAL_COLOR)
 	_reading = _add_label("AllocationTotal","",TOTAL_COLOR)
-	_units_note = _add_label("AllocationUnits",Locale.text("右端は実数\n帯は配分比"),FREE_INK)
-	_units_note.add_theme_font_size_override("font_size",NOTE_SIZE)
 	for key: String in Capacity.CATEGORIES:
 		_category_labels[key] = _label_pair("Allocation",key,Locale.text(Capacity.LABELS[key]),_category_color(key))
 	for key: String in DETAIL:
 		var ink := FREE_INK if key == "free" else _detail_color(key)
 		_detail_labels[key] = _label_pair("Detail",key,Locale.text(DETAIL[key]),ink)
+	_free_grid.name = "AllocationFreeReadings"
+	_free_grid.columns = 2
+	_free_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_free_grid)
+	for key: String in Capacity.CATEGORIES:
+		_free_readings[key] = _add_label("FreeReading_"+key,"",FREE_INK,_free_grid)
+	_free_grid.minimum_size_changed.connect(_layout)
 	resized.connect(_layout)
 
 ## 縦画面の縮小を補い、図の高さと文字を拡大する。
@@ -61,8 +72,10 @@ func fit_portrait(portrait: bool) -> void:
 	var orientation_scale := PORTRAIT_SCALE if portrait else 1.0
 	_scale = DISPLAY_SCALE*orientation_scale
 	custom_minimum_size.y = CHART_HEIGHT*_scale
-	for label in get_children():
-		var preferred := 24 if label == _reading else (NOTE_SIZE if label == _units_note else LABEL_SIZE)
+	_free_grid.add_theme_constant_override("h_separation",roundi(16.0*_scale))
+	_free_grid.add_theme_constant_override("v_separation",roundi(2.0*_scale))
+	for label in find_children("*","Label",true,false):
+		var preferred := 24 if label == _reading else LABEL_SIZE
 		label.add_theme_font_size_override("font_size",roundi(preferred*TEXT_SCALE*orientation_scale))
 	_layout()
 
@@ -92,6 +105,14 @@ func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Arra
 	for key: String in DETAIL:
 		var values: Array = _detail_labels[key]
 		values[1].text = str(int(actual[key])) if actual.has(key) else ""
+	var free := {
+		"maintenance": int(energy[1])-int(energy[0]),
+		"modules": int(budget.modules)-Capacity.total(modules),
+		"storage": int(storage[1])-int(storage[0]),
+		"facility": int(budget.facility)-connected,
+	}
+	for key: String in Capacity.CATEGORIES:
+		_free_readings[key].text = "%s %d" % [Locale.text(FREE_LABELS[key]),maxi(0,int(free[key]))]
 	_reading.text = str(total)
 	_layout()
 
@@ -127,7 +148,7 @@ func _label_pair(prefix: String, key: String, title: String, ink: Color) -> Arra
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	return [_add_label(prefix+"Name_"+key,title,ink),value]
 
-func _add_label(id: String, text: String, ink: Color) -> Label:
+func _add_label(id: String, text: String, ink: Color, parent: Control = null) -> Label:
 	var label := Label.new()
 	label.name = id
 	label.text = text
@@ -135,7 +156,8 @@ func _add_label(id: String, text: String, ink: Color) -> Label:
 	label.add_theme_color_override("font_color",ink)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(label)
+	var host := parent if parent != null else self
+	host.add_child(label)
 	return label
 
 func _column_size(labels: Dictionary) -> Vector3:
@@ -158,12 +180,14 @@ func _layout() -> void:
 	if _courses.is_empty():
 		return
 	var gap := 7.0*_scale
+	var plot_height := CHART_HEIGHT*_scale
+	_free_grid.reset_size()
+	_free_grid.position = Vector2(maxf(0.0,size.x-_free_grid.size.x),plot_height+gap)
+	custom_minimum_size.y = _free_grid.position.y+_free_grid.size.y
 	_caption.reset_size()
 	_reading.reset_size()
-	_caption.position = Vector2(0,(size.y-_caption.size.y-_reading.size.y)*0.5)
+	_caption.position = Vector2(0,(plot_height-_caption.size.y-_reading.size.y)*0.5)
 	_reading.position = Vector2(0,_caption.position.y+_caption.size.y)
-	_units_note.reset_size()
-	_units_note.position = Vector2(0,_reading.position.y+_reading.size.y+7.0*_scale)
 	var source := maxf(_caption.size.x,_reading.size.x)+gap*1.5
 
 	var middle := _column_size(_category_labels)
@@ -174,14 +198,14 @@ func _layout() -> void:
 	var middle_left := lerpf(source,right,0.48)-middle_width*0.5
 	var middle_right := middle_left+middle_width
 
-	var available := maxf(0.0,size.y-2.0*_scale)
+	var available := maxf(0.0,plot_height-2.0*_scale)
 	# 文字を縮めて空いた高さは行間に残し、帯の太さを増やさない。
 	var spare := available-(detail.z+_scale)*DETAIL.size()
 	var span := clampf(spare,0.0,FLOW_HEIGHT*_scale)
 	var row := (available-span)/DETAIL.size()
 	var unit := span/maxi(1,_total)
-	var source_y := (size.y-span)*0.5
-	var middle_gap := (size.y-span)/Capacity.CATEGORIES.size()
+	var source_y := (plot_height-span)*0.5
+	var middle_gap := (plot_height-span)/Capacity.CATEGORIES.size()
 	var middle_y := middle_gap
 	var detail_y := _scale
 	var destinations := {}

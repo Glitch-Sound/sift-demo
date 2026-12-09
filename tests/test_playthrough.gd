@@ -944,6 +944,8 @@ func _check_allocation_ui() -> void:
 	await _click("Resources")
 	_expect(_label("DetailValue_remaining") == str(int(game.maintenance)),
 		"移動後の右端はセッションのエネルギー残量と一致する")
+	_expect(_label("FreeReading_maintenance") == "エネ未充填 %d" % (int(game.maintenance_limit())-int(game.maintenance)),
+		"移動後は残量と別に未充填の実数を表示する")
 	await _click("CloseResources")
 	await _click("Return")
 	_expect(game.maintenance == limit,"帰還で中円の配分に対応する上限まで補充する")
@@ -4070,6 +4072,9 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	for key: String in actual:
 		_expect((flow.get_node("DetailValue_"+key) as Label).text == str(int(actual[key])),
 			"右端に実際の残量、枠数と使用容量を整数で表示する: "+key)
+	_expect(flow.get_node_or_null("AllocationUnits") == null,"総量の下に表示方法の注記を置かない")
+	_check_free_readings(flow,[maxi(0,int(energy[1])-int(screen.game.maintenance)),
+		int(budget.modules)-Capacity.total(modules),int(storage[1])-int(storage[0]),int(budget.facility)-connected])
 	var wanted := {
 		"maintenance":{"remaining":roundi(10.0*int(budget.maintenance)*int(energy[0])/maxi(1,int(energy[1])))},
 		"modules":{"slots":10*int(modules.slots),"triggers":10*int(modules.triggers),
@@ -4101,8 +4106,23 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 			"maintenance":{"remaining":0,"free":0},"modules":{"slots":0,"triggers":0,"addon":1000,"unassigned":0,"free":0},
 			"storage":{"stored":0,"free":0},"facility":{"connected":0,"free":0}})
 		_expect((sample.get_node("DetailValue_remaining") as Label).text == "0"
-			and (sample.get_node("DetailValue_free") as Label).text.is_empty(),"残量0は0と表示し、空きはラベルと帯で示す")
+			and (sample.get_node("DetailValue_free") as Label).text.is_empty(),"残量0は0と表示し、共通の空きに合計値を置かない")
+		_check_free_readings(sample,[0,0,0,0])
 		sample.free()
+
+# REQ-068-S02, REQ-068-S03
+func _check_free_readings(flow: Control, expected: Array) -> void:
+	var rows := flow.get_node_or_null("AllocationFreeReadings") as GridContainer
+	if not _expect(rows != null and rows.get_child_count() == 4,"空きの近くに4用途それぞれの実数を表示する"):
+		return
+	var titles := ["エネ未充填","モジュール","ストレージ","ネットワーク"]
+	for index in titles.size():
+		_expect((rows.get_child(index) as Label).text == "%s %d" % [titles[index],expected[index]],
+			"空きの整数が配分案の上限と実用量の差に一致する: "+titles[index])
+	var free_label := flow.get_node("DetailName_free") as Label
+	_expect(rows.position.y >= free_label.position.y + free_label.size.y
+		and rows.position.x + rows.size.x <= flow.size.x + 1.0,
+		"空きの帯の下に置き、図の幅に収める")
 
 # REQ-068-S02, REQ-068-S03
 func _check_allocation_routes(flow: Control, budget: Dictionary, wanted: Dictionary) -> void:

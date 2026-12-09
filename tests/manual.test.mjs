@@ -42,13 +42,15 @@ test('web loading has a local vector logo and keeps its progress indicator',()=>
   assert(options.includes('#36383a') && options.includes('#202224'));
 });
 
-// REQ-001-S06
-test('manual explains energy allocation without retired equipment',()=>{
+// REQ-001-S06, REQ-068-S02
+test('manual explains energy allocation and the separate free readings',()=>{
   const html = readFileSync(new URL('../manual/index.html',import.meta.url),'utf8');
+  const freeReading = '空きは用途ごとの整数で、エネルギー未充填は上限と残量の差。';
   assert.match(html,/出発前にエネルギー配分を増やし/);
   assert.match(html,/中周は4用途への配分/);
   assert.match(html,/エネルギーは残量の割合を示す/);
-  assert.doesNotMatch(html,/蓄電器|HWとSW|未充填|空きリソース/);
+  assert(html.includes(freeReading));
+  assert.doesNotMatch(html.replace(freeReading,''),/蓄電器|HWとSW|未充填|空きリソース/);
 });
 
 // REQ-027-S01
