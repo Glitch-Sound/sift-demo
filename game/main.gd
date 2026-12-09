@@ -3339,10 +3339,6 @@ func _close_resources() -> void:
 func _resource_panel() -> void:
 	var panel := _overlay(1030,560)
 	panel.get_parent().name = "ResourceManager"
-	var title := _row(panel,10)
-	var heading := _label(title,DemoLocale.text("リソース管理"),26,TEXT)
-	_fit_orientation_control(heading,0,0,26,42)
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var editable := game.can_edit("allocation")
 	var passage_cost := game.freight_passage_cost()
 	if passage_cost >= 0:
@@ -3514,7 +3510,7 @@ func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dict
 	var storage := _draft_storage()
 	var modules := game.module_usage()
 	ring.refresh(_draft_budget,amounts,game.total_capacity(),energy,storage,modules)
-	flow.set_allocation(_draft_budget,game.total_capacity())
+	flow.set_allocation(_draft_budget,game.total_capacity(),energy,storage,modules,int(amounts.facility))
 	charts.maintenance.set_usage({"maintenance":energy[0]},int(energy[1]))
 	var module_budget := int(_draft_budget.modules)
 	charts.modules.set_usage(modules,module_budget)

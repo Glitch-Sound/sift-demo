@@ -1,131 +1,265 @@
 extends Control
-## 総容量から4用途への配分を、太さが配分に比例する帯で表示する。
+## 総容量、用途、内訳の間で同じ容量を比較できるサンキー図を表示する。
 
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 const Locale := preload("res://game/localization.gd")
 
-const CHART_HEIGHT := 114.0
+const DETAIL := {
+	"remaining": "残量",
+	"slots": "プロトコル",
+	"triggers": "トリガー",
+	"addon": "アドオン",
+	"unassigned": "未配分",
+	"stored": "保管",
+	"connected": "接続分",
+	"free": "空き",
+}
+const UNIT_SCALE := 10
+const CHART_HEIGHT := 218.0
 const LABEL_SIZE := 14
-const LABEL_GAP := 12.0
 const PORTRAIT_SCALE := 2.6
-const INK := Color("#e9f2f0")
+const TOTAL_COLOR := Color("#aeb4bc")
+const FREE_COLOR := Color("#292d33")
+const FREE_INK := Color("#a3aab3")
+const CURVE_STEPS := 64
 
-var _total_caption: Label
-var _total_reading: Label
-var _names := {}
-var _values := {}
-var _budget := {}
+var _caption: Label
+var _reading: Label
+var _category_labels := {}
+var _detail_labels := {}
+var _courses := {}
+var _detail_totals := {}
 var _total := 0
-var _bands: Array[Dictionary] = []
 var _scale := 1.0
-var _source_x := 0.0
-var _destination_x := 0.0
+var _bands: Array[Dictionary] = []
+var _nodes: Array[Dictionary] = []
+var _mesh := ArrayMesh.new()
 
 func _init() -> void:
 	name = "BudgetAllocationFlow"
 	custom_minimum_size.y = CHART_HEIGHT
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_total_caption = _add_label("AllocationCaption",Locale.text("リソース総量"),LABEL_SIZE,INK)
-	_total_reading = _add_label("AllocationTotal","",24,INK)
-	for kind: String in Capacity.CATEGORIES:
-		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][kind]
-		_names[kind] = _add_label("AllocationName_"+kind,Locale.text(Capacity.LABELS[kind]),LABEL_SIZE,color)
-		var value := _add_label("AllocationValue_"+kind,"",LABEL_SIZE,INK)
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		_values[kind] = value
+	_caption = _add_label("AllocationCaption",Locale.text("リソース総量"),TOTAL_COLOR)
+	_reading = _add_label("AllocationTotal","",TOTAL_COLOR)
+	for key: String in Capacity.CATEGORIES:
+		_category_labels[key] = _label_pair("Allocation",key,Locale.text(Capacity.LABELS[key]),_category_color(key))
+	for key: String in DETAIL:
+		var ink := FREE_INK if key == "free" else _detail_color(key)
+		_detail_labels[key] = _label_pair("Detail",key,Locale.text(DETAIL[key]),ink)
 	resized.connect(_layout)
 
-## 縦画面でのビューポート縮小を補い、図の高さと文字を拡大する。
+## 縦画面の縮小を補い、図の高さと文字を拡大する。
 func fit_portrait(portrait: bool) -> void:
 	_scale = PORTRAIT_SCALE if portrait else 1.0
 	custom_minimum_size.y = CHART_HEIGHT*_scale
 	for label in get_children():
-		var preferred := 24 if label == _total_reading else LABEL_SIZE
+		var preferred := 24 if label == _reading else LABEL_SIZE
 		label.add_theme_font_size_override("font_size",roundi(preferred*_scale))
 	_layout()
 
-## 総容量と4用途の配分案を容量単位で表示する。
-func set_allocation(budget: Dictionary, total: int) -> void:
-	_budget = budget.duplicate()
-	_total = total
-	_total_reading.text = str(total)
-	for kind: String in Capacity.CATEGORIES:
-		_values[kind].text = str(int(budget[kind]))
+## 配分案、残量と上限、保管数と枠数、モジュール内訳、接続容量を同じ容量単位へ換算する。
+func set_allocation(budget: Dictionary, total: int, energy: Array, storage: Array, modules: Dictionary, connected: int) -> void:
+	_total = total*UNIT_SCALE
+	_courses = {
+		"maintenance": {"remaining":_usage_units(int(budget.maintenance),energy)},
+		"modules": {},
+		"storage": {"stored":_usage_units(int(budget.storage),storage)},
+		"facility": {"connected":connected*UNIT_SCALE},
+	}
+	for key: String in Capacity.MODULE_USES:
+		_courses.modules[key] = int(modules[key])*UNIT_SCALE
+	_detail_totals.clear()
+	for key: String in DETAIL:
+		_detail_totals[key] = 0
+	for key: String in Capacity.CATEGORIES:
+		var portion := int(budget[key])*UNIT_SCALE
+		_courses[key].free = portion-Capacity.total(_courses[key])
+		for branch: String in _courses[key]:
+			_detail_totals[branch] += int(_courses[key][branch])
+		var values: Array = _category_labels[key]
+		values[1].text = str(int(budget[key]))
+	for key: String in DETAIL:
+		var values: Array = _detail_labels[key]
+		values[1].text = ("%.1f" % (float(_detail_totals[key])/UNIT_SCALE)).trim_suffix(".0")
+	_reading.text = str(total)
 	_layout()
 
-## 描画する帯の用途、両端の開始位置、太さと色を返す。
+## 描画順、用途と内訳、容量の十分の一単位、太さと端点色を持つ帯を返す。
 func bands() -> Array[Dictionary]:
 	return _bands
 
-func _add_label(id: String, text: String, font_size: int, ink: Color) -> Label:
+func _usage_units(budget: int, reading: Array) -> int:
+	var allocation := budget*UNIT_SCALE
+	var maximum := int(reading[1])
+	var current := clampi(int(reading[0]),0,maximum)
+	if allocation <= 0 or current <= 0:
+		return 0
+	if current == maximum:
+		return allocation
+	return clampi(roundi(float(allocation)*current/maximum),1,allocation-1)
+
+func _category_color(key: String) -> Color:
+	return CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][key]
+
+func _detail_color(key: String) -> Color:
+	if key == "free":
+		return FREE_COLOR
+	var palette: Dictionary = CapacityRing.PALETTES[CapacityRing.Layer.OUTER]
+	match key:
+		"remaining": return palette.maintenance
+		"stored": return palette.storage
+		"connected": return palette.facility
+	return palette[key]
+
+func _label_pair(prefix: String, key: String, title: String, ink: Color) -> Array:
+	var value := _add_label(prefix+"Value_"+key,"",ink)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return [_add_label(prefix+"Name_"+key,title,ink),value]
+
+func _add_label(id: String, text: String, ink: Color) -> Label:
 	var label := Label.new()
 	label.name = id
 	label.text = text
-	label.add_theme_font_size_override("font_size",font_size)
+	label.add_theme_font_size_override("font_size",LABEL_SIZE)
 	label.add_theme_color_override("font_color",ink)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 	return label
 
-func _layout() -> void:
-	if _budget.is_empty():
-		return
-	_bands.clear()
-	_total_caption.reset_size()
-	_total_reading.reset_size()
-	var total_height := _total_caption.size.y+_total_reading.size.y
-	_total_caption.position = Vector2(0,(size.y-total_height)*0.5)
-	_total_reading.position = Vector2(0,_total_caption.position.y+_total_caption.size.y)
-	var gap := LABEL_GAP*_scale
-	_source_x = maxf(_total_caption.size.x,_total_reading.size.x)+gap
+func _column_size(labels: Dictionary) -> Vector3:
+	var metrics := Vector3.ZERO
+	for pair: Array in labels.values():
+		var title: Vector2 = pair[0].get_minimum_size()
+		var value: Vector2 = pair[1].get_minimum_size()
+		metrics.x = maxf(metrics.x,title.x)
+		metrics.y = maxf(metrics.y,value.x)
+		metrics.z = maxf(metrics.z,maxf(title.y,value.y))
+	return metrics
 
-	var title_width := 0.0
-	var value_width := 0.0
-	var row := 0.0
-	for kind: String in Capacity.CATEGORIES:
-		var title: Vector2 = _names[kind].get_minimum_size()
-		var value: Vector2 = _values[kind].get_minimum_size()
-		title_width = maxf(title_width,title.x)
-		value_width = maxf(value_width,value.x)
-		row = maxf(row,maxf(title.y,value.y))
-	var label_x := size.x-title_width-value_width-gap
-	_destination_x = label_x-gap
-	# 各行に文字の高さを確保し、余った高さだけを比率に応じて帯へ配る。
-	var flow_height := maxf(0.0,size.y-row*Capacity.CATEGORIES.size())
-	var source_y := (size.y-flow_height)*0.5
-	var row_start := 0.0
-	for kind: String in Capacity.CATEGORIES:
-		var thickness := flow_height*float(_budget[kind])/_total if _total > 0 else 0.0
-		var center_y := row_start+(row+thickness)*0.5
-		_names[kind].size = Vector2(title_width,row)
-		_names[kind].position = Vector2(label_x,center_y-row*0.5)
-		_values[kind].size = Vector2(value_width,row)
-		_values[kind].position = Vector2(size.x-value_width,center_y-row*0.5)
-		if thickness > 0.0:
-			_bands.append({"kind":kind,"source":source_y,"destination":center_y-thickness*0.5,
-				"thickness":thickness,"color":CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE][kind]})
-		source_y += thickness
-		row_start += row+thickness
+func _position_pair(pair: Array, at: Vector2, metrics: Vector3, gap: float) -> void:
+	pair[0].position = at
+	pair[0].size = Vector2(metrics.x,metrics.z)
+	pair[1].position = at+Vector2(metrics.x+gap,0.0)
+	pair[1].size = Vector2(metrics.y,metrics.z)
+
+func _layout() -> void:
+	if _courses.is_empty():
+		return
+	var gap := 7.0*_scale
+	_caption.reset_size()
+	_reading.reset_size()
+	_caption.position = Vector2(0,(size.y-_caption.size.y-_reading.size.y)*0.5)
+	_reading.position = Vector2(0,_caption.position.y+_caption.size.y)
+	var source := maxf(_caption.size.x,_reading.size.x)+gap*1.5
+
+	var middle := _column_size(_category_labels)
+	var detail := _column_size(_detail_labels)
+	var right_label := size.x-detail.x-detail.y-gap
+	var right := right_label-gap
+	var middle_width := middle.x+middle.y+gap
+	var middle_left := lerpf(source,right,0.48)-middle_width*0.5
+	var middle_right := middle_left+middle_width
+
+	var row := detail.z+2.0*_scale
+	var span := maxf(0.0,size.y-row*DETAIL.size()-2.0*_scale)
+	var unit := span/maxi(1,_total)
+	var source_y := (size.y-span)*0.5
+	var middle_gap := (size.y-span)/Capacity.CATEGORIES.size()
+	var middle_y := middle_gap
+	var detail_y := _scale
+	var destinations := {}
+	_bands.clear()
+	_nodes.clear()
+	var source_color: Color = CapacityRing.PALETTES[CapacityRing.Layer.INNER].total
+	if span > 0.0 and _total > 0:
+		_nodes.append(_band("total","total",_total,unit,Vector2(source-3.0*_scale,source_y),
+			Vector2(source,source_y),source_color,source_color))
+
+	for key: String in DETAIL:
+		var thickness := int(_detail_totals[key])*unit
+		var center_y := detail_y+(row+thickness)*0.5
+		destinations[key] = center_y-thickness*0.5
+		_position_pair(_detail_labels[key],Vector2(right_label,center_y-detail.z*0.5),detail,gap)
+		detail_y += row+thickness
+
+	var used: Array[Dictionary] = []
+	var free: Array[Dictionary] = []
+	for key: String in Capacity.CATEGORIES:
+		var units := Capacity.total(_courses[key])
+		var color := _category_color(key)
+		_position_pair(_category_labels[key],Vector2(middle_left,middle_y-middle.z-gap*0.5),middle,gap)
+		if units > 0 and span > 0.0:
+			var width := units*unit
+			_bands.append(_band("total",key,units,unit,Vector2(source,source_y),Vector2(middle_left,middle_y),source_color,color))
+			_nodes.append(_band(key,key,units,unit,Vector2(middle_left,middle_y),Vector2(middle_right,middle_y),color,color))
+			_split_category(key,unit,Vector2(middle_right,middle_y),right,destinations,free,used)
+			source_y += width
+		middle_y += units*unit+middle_gap
+	_bands = free+_bands+used
+	_build_mesh()
 	queue_redraw()
 
-func _draw() -> void:
-	if _destination_x <= _source_x:
-		return
-	if not _bands.is_empty():
-		var top := float(_bands.front().source)
-		var bottom := float(_bands.back().source)+float(_bands.back().thickness)
-		draw_rect(Rect2(_source_x-4.0*_scale,top,4.0*_scale,bottom-top),CapacityRing.PALETTES[CapacityRing.Layer.INNER].total)
+func _split_category(key: String, unit: float, source: Vector2, right: float, destinations: Dictionary,
+		free: Array[Dictionary], used: Array[Dictionary]) -> void:
+	var cursor := source
+	for branch: String in _courses[key]:
+		var units := int(_courses[key][branch])
+		if units <= 0:
+			continue
+		var endpoint := Vector2(right,destinations[branch])
+		var target := free if branch == "free" else used
+		target.append(_band(key,branch,units,unit,cursor,endpoint,_category_color(key),_detail_color(branch)))
+		cursor.y += units*unit
+		destinations[branch] += units*unit
+
+func _band(from: String, to: String, units: int, unit: float, start: Vector2, finish: Vector2,
+		from_color: Color, to_color: Color) -> Dictionary:
+	return {"from":from,"to":to,"units":units,"thickness":units*unit,"start":start,"finish":finish,
+		"from_color":from_color,"to_color":to_color}
+
+func _build_mesh() -> void:
+	_mesh.clear_surfaces()
+	var vertices := PackedVector2Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
 	for band: Dictionary in _bands:
-		var points := PackedVector2Array()
-		var lower := PackedVector2Array()
-		for step in range(25):
-			var t := float(step)/24.0
-			var y := lerpf(band.source,band.destination,smoothstep(0.0,1.0,t))
-			var x := lerpf(_source_x,_destination_x,t)
-			points.append(Vector2(x,y))
-			lower.append(Vector2(x,y+float(band.thickness)))
-		lower.reverse()
-		points.append_array(lower)
-		draw_colored_polygon(points,band.color)
+		if band.finish.x > band.start.x:
+			_tessellate(band,vertices,colors,indices)
+	for node: Dictionary in _nodes:
+		_tessellate(node,vertices,colors,indices,1)
+	if indices.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_2D_VERTICES)
+
+func _tessellate(band: Dictionary, vertices: PackedVector2Array, colors: PackedColorArray,
+		indices: PackedInt32Array, steps := CURVE_STEPS) -> void:
+	var edge := 0.8*_scale
+	var width := float(band.thickness)
+	var origin := vertices.size()
+	for step in range(steps+1):
+		var t := float(step)/steps
+		var x := lerpf(band.start.x,band.finish.x,t)
+		var center := lerpf(band.start.y,band.finish.y,smoothstep(0.0,1.0,t))
+		var blend := smoothstep(0.0,0.62,t) if band.to == "free" else t
+		var color: Color = band.from_color.lerp(band.to_color,blend)
+		var clear := Color(color,0.0)
+		vertices.append_array(PackedVector2Array([Vector2(x,center-edge),Vector2(x,center),
+			Vector2(x,center+width),Vector2(x,center+width+edge)]))
+		colors.append_array(PackedColorArray([clear,color,color,clear]))
+		if step == 0:
+			continue
+		var offset := origin+(step-1)*4
+		for lane in range(3):
+			var base := offset+lane
+			indices.append_array(PackedInt32Array([base,base+4,base+1,base+1,base+4,base+5]))
+
+func _draw() -> void:
+	if _mesh.get_surface_count() > 0:
+		draw_mesh(_mesh,null)
