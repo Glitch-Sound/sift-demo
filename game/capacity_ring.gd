@@ -53,7 +53,9 @@ func _add_branch(layers: Array, branch: Dictionary, depth: int, start: float, to
 	if reading.is_empty() and int(branch.value) >= 0:
 		reading = str(branch.value)
 	var hint: String = branch.title if reading.is_empty() else "%s %s" % [branch.title,reading]
-	layers[depth].append({"kind":branch.kind,"id":branch.id,"start":start/total,"end":finish/total,"hint":hint})
+	# サンキーでは「消費」と示す区間も、円では従来どおり着色しない。
+	var kind: String = "empty" if branch.kind == "spent" else branch.kind
+	layers[depth].append({"kind":kind,"id":branch.id,"start":start/total,"end":finish/total,"hint":hint})
 	var next := start
 	for child in branch.children:
 		_add_branch(layers,child,depth+1,next,total)

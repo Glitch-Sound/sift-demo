@@ -869,6 +869,7 @@
   "加入時の初期武器をモジュールの増加予算に収める": "Starting weapons must fit the added module capacity",
   "リソース総量": "Total Resources",
   "残量": "Remaining",
+  "消費": "Spent",
   "保管": "Stored",
   "接続分": "Connected",
   "空き": "Free",

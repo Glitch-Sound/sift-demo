@@ -11,7 +11,7 @@ const GEAR_SLOTS := 2
 const LABELS := {
 	"maintenance":"エネルギー","modules":"モジュール","stat":"ステータス","gear":"ギア","slots":"プロトコル",
 	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル",
-	"unassigned":"未配分","stored":"保管","remaining":"残量","connected":"接続","empty":"空き",
+	"unassigned":"未配分","stored":"保管","remaining":"残量","spent":"消費","connected":"接続","empty":"空き",
 }
 
 ## 出撃中のユニット、装備とノード接続から、8種類それぞれの総容量負担を返す。
@@ -122,7 +122,8 @@ static func module_share(storage: int, equipped: int, stored: int) -> int:
 ## 実数ラベルとは別に、用途ごとに親と子の図形面積を容量単位で揃える。
 static func tree(budget: Dictionary, energy: Array, storage: Dictionary, modules: Dictionary, connected: int) -> Dictionary:
 	var energy_budget := int(budget.maintenance)
-	var energy_used := energy_budget * clampf(float(energy[0])/int(energy[1]),0.0,1.0) if int(energy[1]) > 0 else 0.0
+	var energy_remaining := energy_budget * clampf(float(energy[0])/int(energy[1]),0.0,1.0) if int(energy[1]) > 0 else 0.0
+	var energy_spent := clampi(int(energy[1])-int(energy[0]),0,maxi(0,int(energy[1])))
 	var storage_budget := int(budget.storage)
 	var module_budget := int(storage.modules)
 	var stock := int(storage.stock)
@@ -134,8 +135,8 @@ static func tree(budget: Dictionary, energy: Array, storage: Dictionary, modules
 	module_branches.append(_branch("module_free",module_budget-total(modules)))
 	return _branch("total",total(budget),total(budget),[
 		_branch("maintenance",energy_budget,energy_budget,[
-			_branch("remaining",energy_used,int(energy[0]),[],"%d / %d" % energy),
-			_branch("maintenance_free",energy_budget-energy_used),
+			_branch("remaining",energy_remaining,int(energy[0]),[],"%d / %d" % energy),
+			_branch("spent",energy_budget-energy_remaining,energy_spent),
 		]),
 		_branch("storage",storage_budget,storage_budget,[
 			_branch("modules",module_budget,total(modules),module_branches,"%d / %d" % [total(modules),module_budget]),

@@ -13,6 +13,7 @@ const PORTRAIT_SCALE := 2.6
 const TOTAL_COLOR := Color("#aeb4bc")
 const FREE_INK := Color("#a3aab3")
 const FREE_BAND := Color("#30343d")
+const SPENT_INK := Color("#89996e")
 const SHARED_FREE := "shared_free"
 const CURVE_STEPS := 64
 const LABEL_GAP := 8.0
@@ -74,6 +75,8 @@ func bands() -> Array[Dictionary]:
 	return _bands
 
 func _color(branch: Dictionary, depth: int) -> Color:
+	if branch.kind == "spent":
+		return SPENT_INK
 	return FREE_INK if branch.kind == "empty" else CapacityRing.PALETTES[depth][branch.kind]
 
 func _label_pair(prefix: String, key: String, title: String, ink: Color) -> Array:

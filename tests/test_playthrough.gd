@@ -4067,7 +4067,7 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	_expect(flow.mouse_filter == Control.MOUSE_FILTER_IGNORE and flow.focus_mode == Control.FOCUS_NONE
 		and rect.size.x < usage_rect.size.x and absf(usage_rect.position.y-rect.end.y-2.0*body_line) <= 1.0,
 		"配分図は入力を受け付けず、幅を抑えて小円まで本文2行分空ける")
-	_expect(flow.get_children().all(func(label): return rect.grow(1.0).encloses(label.get_global_rect())),
+	_expect(flow.get_children().all(func(label): return not label.visible or rect.grow(1.0).encloses(label.get_global_rect())),
 		"ラベルをサンキー図の領域に収める")
 	var total_label := flow.get_node("AllocationTotal") as Label
 	var total_title := flow.get_node("AllocationCaption") as Label
@@ -4076,7 +4076,7 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 		"左列の右端に総容量の実数を揃える")
 	for key: String in Capacity.CATEGORIES:
 		_expect((flow.get_node("AllocationValue_"+key) as Label).text == str(int(budget[key])),"中列の値が配分案と一致する: "+key)
-	var actual := modules.merged({"remaining":energy[0],"stored":storage[0],"connected":connected,"modules":Capacity.total(modules)})
+	var actual := modules.merged({"remaining":energy[0],"spent":int(energy[1])-int(energy[0]),"stored":storage[0],"connected":connected,"modules":Capacity.total(modules)})
 	for key: String in actual:
 		_expect((flow.get_node("DetailValue_"+key) as Label).text == str(int(actual[key])),"内訳の値は整数の実数: "+key)
 	var stock := Capacity.storage_needed(screen.game.data,int(storage[0]))
@@ -4087,7 +4087,7 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	_expect(free_titles.size() == 1 and flow.has_node("DetailName_shared_free"),"空きのラベルは第4列の1か所だけ")
 	_check_allocation_routes(flow,{
 		"total":budget,
-		"maintenance":{"remaining":energy_span,"shared_free":float(budget.maintenance)-energy_span},
+		"maintenance":{"remaining":energy_span,"spent":float(budget.maintenance)-energy_span},
 		"storage":{"modules":module_share,"stored":stock,"shared_free":int(budget.storage)-module_share-stock},
 		"facility":{"connected":connected,"shared_free":int(budget.facility)-connected},
 		"modules":modules.merged({"shared_free":module_share-used}),
@@ -4105,10 +4105,15 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 		var target: Vector2 = empty_bands[0].finish if not empty_bands.is_empty() else Vector2.ZERO
 		var common := sample.get_node("DetailName_shared_free") as Label
 		var inner := sample.get_node("DetailName_modules") as Label
-		_expect(empty_sources == ["facility","maintenance","modules","storage"]
+		_expect(empty_sources == ["facility","modules","storage"]
 			and empty_bands.all(func(band): return band.to == "shared_free" and is_equal_approx(band.finish.x,target.x))
 			and common.position.x > inner.position.x,
-			"全4枝の空きは第4列の同じ出口に集約する")
+			"消費を除く3枝の空きは第4列の同じ出口に集約する")
+		var spent_band: Array = sample.call("bands").filter(func(band): return band.to == "spent")
+		_expect((sample.get_node("DetailName_spent") as Label).text == "消費"
+			and (sample.get_node("DetailValue_spent") as Label).text == "12"
+			and spent_band.size() == 1 and spent_band[0].from == "maintenance" and not spent_band[0].empty,
+			"エネルギーの消費量を第3列へ分離し、空きには流さない")
 		sample.call("set_allocation",Capacity.tree({"maintenance":0,"storage":100,"facility":0},
 			[0,0],{"modules":100,"stock":0,"count":1,"limit":1},{"unassigned":100},0))
 		_check_allocation_routes(sample,{"total":{"storage":100},"storage":{"modules":100},"modules":{"unassigned":100}})
