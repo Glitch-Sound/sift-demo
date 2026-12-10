@@ -499,6 +499,7 @@
   "%s へ帰還。エネルギーを補充。探索 %d 周期終了。": "Returned to %s and refilled energy. Cycle %d complete",
   "演算資源を%d取込（目標%d）。予備品を%d個喪失。": "Intake: %d compute (goal %d). Lost %d reserves",
   "エネルギーを使い切った": "Out of energy",
+  "戦闘後の回復に必要なエネルギーが足りない": "Not enough energy to fully heal after battle",
   "旧人類 AI を停止。走破完了。": "Old World AI stopped. Expedition complete",
   "戦闘終了 | %s · 撃破 %d · 候補 %d · エネルギー −%d。": "Battle ended | %s · Defeated %d · Rewards %d · Energy −%d",
   "勝利": "Victory",

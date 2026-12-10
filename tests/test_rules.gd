@@ -87,6 +87,7 @@ func _run() -> void:
 	_test_ranked_actions()
 	_test_trigger_editor()
 	_test_recovery()
+	_test_recovery_shortfall()
 	_test_wipe()
 	_test_escape()
 	_test_unit_growth()
@@ -1662,9 +1663,9 @@ func _test_recovery() -> void:
 		and game.compute_claimable() == payout and game.compute_held == 0, "枯渇帰還の前に獲得候補と演算資源を提示する")
 	_expect(game.confirm_all_loot() and game.position == Vector2i(1, 1) and game.cycles == 1
 		and game.maintenance == game.maintenance_limit()
-		and game.return_alert.get("reason") == "エネルギーを使い切った"
+		and game.return_alert.get("reason") == "戦闘後の回復に必要なエネルギーが足りない"
 		and game.return_alert.get("available") == 0
-		and game.reserve_count() == reserve_before + 1 and game.compute_held == payout, "獲得確定後に戦闘後回復の枯渇で帰還し、報酬を保持する")
+		and game.reserve_count() == reserve_before + 1 and game.compute_held == payout, "獲得確定後に戦闘後の回復不足で帰還し、報酬を保持する")
 	_expect(not game.confirm_loot([]) and game.dismiss_return_alert() and game.cycles == 1, "報酬の再操作や帰還通知の確認で周期を二重に進めない")
 	game = _session()
 	_walk_to_observatory(game)
@@ -1677,6 +1678,42 @@ func _test_recovery() -> void:
 	game.start_battle(["scout"], false)
 	_settle(game)
 	_expect(game.hp.pulse == int(game.data.recovery_hp), "エネルギーを払い戦闘不能のユニットを戦後に復旧する")
+
+# REQ-006-S03, REQ-006-S06
+func _test_recovery_shortfall() -> void:
+	for case: Dictionary in [{"chunks":2,"energy":3},{"chunks":1,"energy":2},{"chunks":1,"energy":3}]:
+		var game = _session()
+		game.move(Vector2i.RIGHT)
+		game.data.recovery_cost = 2
+		game.hp.sift -= case.chunks * int(game.data.recovery_hp)
+		game.maintenance = case.energy
+		game.data.compute.enemy_drop_percent = 100
+		game.start_battle(["scout"], false)
+		game.combat.skip_as_victory()
+		game.step_battle()
+		var shortfall: bool = case.chunks == 2
+		var maximum: int = game.stats("sift").hp
+		var payout: int = game.data.compute.enemy_amount
+		_expect(game.hp.sift == maximum - (int(game.data.recovery_hp) if shortfall else 0)
+			and game.maintenance == case.energy - 2 and game.summary.after_spend == 2
+			and game.position == Vector2i(2,1) and game.cycles == 0 and game.return_alert.is_empty(),
+			"戦闘後回復の実績を保持し、結果を閉じる前には帰還しない")
+		_expect(game.confirm_loot(game.loot.map(func(_key): return false)) and game.compute_held == payout,
+			"戦闘報酬の演算資源を確定し、全滅扱いにしない")
+		if shortfall:
+			_expect(game.position == Vector2i(1,1) and game.cycles == 1
+				and game.hp.sift == maximum - int(game.data.recovery_hp) and game.maintenance == game.maintenance_limit()
+				and game.return_alert.get("reason") == "戦闘後の回復に必要なエネルギーが足りない"
+				and game.return_alert.get("available") == 1,
+				"残りが正でも全快できなければ帰還してHPを維持し、回復不足の理由を通知する")
+		elif case.energy == 2:
+			_expect(game.position == Vector2i(1,1) and game.cycles == 1 and game.hp.sift == maximum
+				and game.return_alert.get("reason") == "エネルギーを使い切った",
+				"ちょうど全快した場合は回復不足ではなく使い切りで帰還する")
+		else:
+			_expect(game.position == Vector2i(2,1) and game.cycles == 0 and game.hp.sift == maximum
+				and game.maintenance == 1 and game.return_alert.is_empty(),
+				"全快してエネルギーが残れば帰還しない")
 
 # REQ-015-S01
 func _test_wipe() -> void:

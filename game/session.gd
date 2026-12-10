@@ -279,7 +279,7 @@ func dismiss_story() -> bool:
 	story_notice.clear()
 	if resume_walk:
 		_roll_encounter(revisit)
-		_finish_if_empty()
+		_finish_exploration_event()
 	return true
 
 ## AI撃破後の発信元で、維持と破壊を選べるか返す。
@@ -1104,7 +1104,7 @@ func _count_walk(next: Vector2i, cost: int) -> void:
 
 func _cross_admin_link(destination: Vector2i) -> bool:
 	_arrive(destination,tile_at(destination),false)
-	_finish_if_empty()
+	_finish_exploration_event()
 	return true
 
 ## 全体表示または探索で、地図上に表示してよい座標かを返す。
@@ -1153,7 +1153,7 @@ func _arrive(point: Vector2i, tile: String, walking: bool, revisit := false) -> 
 			if walking:
 				_roll_encounter(revisit)
 	if walking:
-		_finish_if_empty()
+		_finish_exploration_event()
 	return true
 
 ## 現在地に隣接する障害物または扉を開通する。
@@ -1171,7 +1171,7 @@ func clear_tile(point: Vector2i) -> bool:
 	opened[point] = true
 	discovered[point] = true
 	_log(Locale.text("%s。通路が開いた。エネルギー −%d。") % [action,cost])
-	_finish_if_empty()
+	_finish_exploration_event()
 	return true
 
 func _secure_facility(site: Dictionary) -> void:
@@ -1258,7 +1258,7 @@ func dismiss_recruitment() -> bool:
 	if recruitment_notice.is_empty():
 		return false
 	recruitment_notice.clear()
-	_finish_if_empty()
+	_finish_exploration_event()
 	return true
 
 ## 戦闘またはアーカイブの候補をすべて確定する。候補がなければ何もしない。
@@ -1293,9 +1293,10 @@ func confirm_loot(decisions: Array) -> bool:
 	compute_pending = 0
 	if received > 0:
 		_log(Locale.text("演算資源 +%d。") % received)
+	var recovery_shortfall := bool(summary.get("recovery_shortfall",false))
 	loot.clear()
 	summary.clear()
-	_finish_if_empty()
+	_finish_exploration_event(recovery_shortfall)
 	return true
 
 ## 現在地が接続済みなら、帰還先に登録する。
@@ -1594,10 +1595,12 @@ func _settle_compute_intake() -> void:
 		compute_intake["waived"] = true
 	_log(Locale.text("演算資源を%d取込（目標%d）。予備品を%d個喪失。") % [invested,goal,lost.size()])
 
-func _finish_if_empty() -> void:
+func _finish_exploration_event(recovery_shortfall := false) -> void:
 	if combat != null or not summary.is_empty() or not loot.is_empty() or not recruitment_notice.is_empty():
 		return
-	if maintenance <= 0 and underway and not developer.free_energy:
+	if recovery_shortfall:
+		_auto_return(Locale.text("戦闘後の回復に必要なエネルギーが足りない"))
+	elif maintenance <= 0 and underway and not developer.free_energy:
 		_auto_return(Locale.text("エネルギーを使い切った"))
 	_commit_campaign_site()
 	if _finish_pending:
@@ -1697,6 +1700,7 @@ func _settle_battle() -> void:
 				_collected_enemies[key] = true
 	var unlocked := ""
 	var after_spend := 0
+	var recovery_shortfall := false
 	var growth := {"xp_awards":{},"level_ups":[],"capacity_gained":0}
 	combat = null
 	for actor in battle.allies:
@@ -1717,6 +1721,7 @@ func _settle_battle() -> void:
 				compute_pending += _battle_revisit_compute if _battle_revisit_compute > 0 else _roll_compute("enemy")
 		_roll_module_drops(defeated.size())
 		after_spend = _recover()
+		recovery_shortfall = active.any(func(character: String) -> bool: return hp[character] < stats(character).hp)
 	_battle_revisit_compute = 0
 	if battle.result == "win":
 		if not site.is_empty():
@@ -1731,7 +1736,7 @@ func _settle_battle() -> void:
 			_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance
 	summary = {"result":battle.result,"boss":_boss_battle,"campaign_kind":site.get("kind",""),"campaign_name":site.get("name",""),"round":battle.round_number,"defeated":defeated,
-		"battle_spend":battle_spend,"after_spend":after_spend,
+		"battle_spend":battle_spend,"after_spend":after_spend,"recovery_shortfall":recovery_shortfall,
 		"protocol_unlocked":unlocked,"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
 		"capacity_gained":growth.capacity_gained,
 		"total_spend":battle_spend + after_spend,"metrics":battle.metrics,"executed":battle.executed,

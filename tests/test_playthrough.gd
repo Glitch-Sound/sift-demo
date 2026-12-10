@@ -3169,7 +3169,7 @@ func _check_fighter_icons() -> void:
 		"行動回数と装甲は名前の段で確認できる")
 
 
-# REQ-003-S03, REQ-006-S03
+# REQ-003-S03, REQ-006-S06
 func _check_depleted_battle_rewards() -> void:
 	screen._start()
 	await _frames()
@@ -3179,6 +3179,7 @@ func _check_depleted_battle_rewards() -> void:
 		region.chance = 0
 	await _tile(2,1)
 	game.maintenance = 0
+	game.hp.sift -= 1
 	game.cycles = 1
 	game.data.enemies.scout.hp = 1
 	game.start_battle(["scout","scout"],false)
@@ -3224,7 +3225,7 @@ func _check_depleted_battle_rewards() -> void:
 		await _capture("scrolled-result-%dx%d" % [dims.x,dims.y])
 	await _click("ClaimAllLoot")
 	_expect(game.inventory.size() == before + 2 and game.position == Vector2i(1,1) and game.cycles == 2
-		and _label("ForcedReturnReason").contains("使い切った"),"戦闘の全取得後に一度だけ帰還する")
+		and _label("ForcedReturnReason") == "戦闘後の回復に必要なエネルギーが足りない","戦闘の全取得後に回復不足を通知して一度だけ帰還する")
 	await _capture("depleted-result-return")
 	await _click("DismissReturn")
 	_expect(game.cycles == 2,"帰還通知の確認で周期を繰り返し進めない")
