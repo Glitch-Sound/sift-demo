@@ -987,6 +987,15 @@ func _check_node_arrival() -> void:
 	_expect(effect != null and effect.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"初回到達だけ地図内に入力を遮らない輪を表示する")
 	if effect != null:
+		effect.set_process(false)
+		effect.call("_process", 0.48)
+		await _frames()
+		var rim := effect.get_child(0) as ColorRect
+		var material := rim.material as ShaderMaterial
+		var radii: Variant = material.get_shader_parameter("wave_radii")
+		var powers: Variant = material.get_shader_parameter("wave_powers")
+		_expect(radii is Vector2 and powers is Vector2 and radii.x > radii.y and radii.y > 0.0
+			and powers.x > 0.0 and powers.y > 0.0,"先行する輪と遅れて広がる輪を同時に描く")
 		effect.call("_process", 2.0)
 		await _frames()
 		_expect(not is_instance_valid(effect),"輪の演出後に描画を破棄する")
