@@ -15,6 +15,8 @@ const FREE_INK := Color("#a3aab3")
 const FREE_BAND := Color("#30343d")
 const SHARED_FREE := "shared_free"
 const CURVE_STEPS := 64
+const LABEL_GAP := 8.0
+const FREE_LANE_GAP := 13.0
 
 var _caption: Label
 var _reading: Label
@@ -38,10 +40,14 @@ func fit_portrait(portrait: bool) -> void:
 	var orientation_scale := PORTRAIT_SCALE if portrait else 1.0
 	_scale = DISPLAY_SCALE*orientation_scale
 	custom_minimum_size.y = (CHART_HEIGHT+36.0 if portrait else CHART_HEIGHT)*_scale
+	_layout()
+
+func _fit_labels(factor: float) -> void:
 	for label in get_children():
 		var preferred := 24 if label == _reading else LABEL_SIZE
-		label.add_theme_font_size_override("font_size",roundi(preferred*TEXT_SCALE*orientation_scale))
-	_layout()
+		var font_size := maxi(10,floori(preferred*TEXT_SCALE*_scale/DISPLAY_SCALE*factor))
+		if label.get_theme_font_size("font_size") != font_size:
+			label.add_theme_font_size_override("font_size",font_size)
 
 ## 帯は配分容量で描き、ラベルにはゲーム内の整数の実値を表示する。
 func set_allocation(tree: Dictionary) -> void:
@@ -109,6 +115,15 @@ func _position_pair(pair: Array, at: Vector2, metrics: Vector3, gap: float, stac
 	pair[1].position = at+Vector2(metrics.x+gap,0.0)
 	pair[1].size = Vector2(metrics.y,metrics.z)
 
+func _measure_columns(columns: Array) -> Array[Vector3]:
+	var metrics: Array[Vector3] = [Vector3.ZERO]
+	for depth in range(1,columns.size()):
+		var labels := {}
+		for branch in columns[depth]:
+			labels[branch.id] = _labels[branch.id]
+		metrics.append(_column_size(labels))
+	return metrics
+
 func _layout() -> void:
 	if _tree.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 		return
@@ -116,13 +131,21 @@ func _layout() -> void:
 	var empty_units := _collect_column(_tree,0,columns)
 	columns[3].append({"id":SHARED_FREE,"kind":"empty","units":empty_units})
 	_labels[SHARED_FREE][0].visible = empty_units > 0.0
-	var metrics: Array[Vector3] = [Vector3.ZERO]
-	for depth in range(1,columns.size()):
-		var labels := {}
-		for branch in columns[depth]:
-			labels[branch.id] = _labels[branch.id]
-		metrics.append(_column_size(labels))
-	var gap := 4.0*_scale
+	var label_scale := 1.0
+	_fit_labels(label_scale)
+	var metrics := _measure_columns(columns)
+	# 縦画面でも左右の文字と帯を表示できる幅を残す。
+	for attempt in range(3):
+		var needed := maxf(_caption.get_minimum_size().x,_reading.get_minimum_size().x)
+		for depth in range(1,metrics.size()):
+			needed += maxf(metrics[depth].x,metrics[depth].y)
+		var target := size.x-48.0*_scale
+		if needed <= target:
+			break
+		label_scale *= clampf(target/maxf(1.0,needed),0.50,0.96)
+		_fit_labels(label_scale)
+		metrics = _measure_columns(columns)
+	var gap := LABEL_GAP*_scale
 	_caption.reset_size()
 	_reading.reset_size()
 	var source := maxf(_caption.size.x,_reading.size.x)
@@ -140,20 +163,32 @@ func _layout() -> void:
 		widths.append(width)
 		sum += width
 	var spacing := maxf(0.0,(size.x-sum)/3.0)
-	var endpoint_gap := minf(gap,spacing*0.2)
+	var endpoint_gap := minf(5.0*_scale,spacing*0.16)
 	var span := FLOW_HEIGHT*_scale
 	var unit := span/maxf(1.0,float(_tree.units))
 	var left := 0.0
 	var points := {}
+	var bypass_x := 0.0
+	var free_height := empty_units*unit
+	var free_bottom_pad := metrics[3].z*(1.55 if stacked else 0.6)
+	var free_top := size.y-free_height-free_bottom_pad
+	var upper_bottom := free_top-FREE_LANE_GAP*_scale
 	for depth in columns.size():
 		var branches: Array = columns[depth]
 		var share := 0.0
 		for branch in branches:
-			share += float(branch.units)
-		var top := (size.y-share*unit)/branches.size()
+			if branch.id != SHARED_FREE:
+				share += float(branch.units)
+		var bottom := upper_bottom if depth >= 2 and empty_units > 0.0 else size.y
+		var row_count := branches.size()-(1 if depth == 3 else 0)
+		var top := maxf(0.0,(bottom-share*unit)/maxi(1,row_count))
 		var cursor := top*0.5
 		for branch in branches:
 			var thickness := float(branch.units)*unit
+			if branch.id == SHARED_FREE:
+				if empty_units <= 0.0:
+					continue
+				cursor = free_top
 			var metric := metrics[depth]
 			var label_y := cursor+(thickness-metric.z)*0.5
 			if depth == 0:
@@ -163,9 +198,12 @@ func _layout() -> void:
 				_position_pair(_labels[branch.id],Vector2(left,label_y),metric,gap,stacked)
 			points[branch.id] = {"left":Vector2(left-endpoint_gap,cursor),"right":Vector2(left+widths[depth]+endpoint_gap,cursor)}
 			cursor += thickness+top
+		if depth == 2:
+			bypass_x = left-endpoint_gap
 		left += float(widths[depth])+spacing
 	_bands.clear()
-	_connect_branches(_tree,0,points,unit,[0.0])
+	_connect_branches(_tree,0,points,unit)
+	_route_free_bands(bypass_x)
 	_build_mesh()
 	queue_redraw()
 
@@ -178,7 +216,7 @@ func _collect_column(branch: Dictionary, depth: int, columns: Array) -> float:
 		empty_units += _collect_column(child,depth+1,columns)
 	return empty_units
 
-func _connect_branches(branch: Dictionary, depth: int, points: Dictionary, unit: float, free_offset: Array) -> void:
+func _connect_branches(branch: Dictionary, depth: int, points: Dictionary, unit: float) -> void:
 	var start: Vector2 = points[branch.id].right
 	for child in branch.children:
 		var units := float(child.units)
@@ -186,16 +224,29 @@ func _connect_branches(branch: Dictionary, depth: int, points: Dictionary, unit:
 		if units > 0.0:
 			var target: String = SHARED_FREE if empty else child.id
 			var finish: Vector2 = points[target].left
-			if empty:
-				finish.y += float(free_offset[0])
-				free_offset[0] += units*unit
-			var from_ink := _color(branch,depth).lerp(FREE_BAND,0.62) if empty else _color(branch,depth)
+			var from_ink := _color(branch,depth)
 			var to_ink := FREE_BAND if empty else _color(child,depth+1)
 			_bands.append({"from":branch.id,"to":target,"units":units,"thickness":units*unit,"start":start,
 				"finish":finish,"from_color":from_ink,"to_color":to_ink,"empty":empty})
 			start.y += units*unit
 		if not empty and not child.children.is_empty():
-			_connect_branches(child,depth+1,points,unit,free_offset)
+			_connect_branches(child,depth+1,points,unit)
+
+func _route_free_bands(bypass_x: float) -> void:
+	var free := _bands.filter(func(band): return band.empty)
+	# 第3列の下を平行に通る。近いモジュールからの帯はその上に合流する。
+	free.sort_custom(func(a, b):
+		var a_long: bool = a.start.x < bypass_x
+		var b_long: bool = b.start.x < bypass_x
+		return (not a_long if a_long != b_long else a.start.y < b.start.y))
+	var offset := 0.0
+	for band: Dictionary in free:
+		var finish: Vector2 = band.finish
+		finish.y += offset
+		band.finish = finish
+		offset += float(band.thickness)
+		if band.start.x < bypass_x:
+			band.bend_end = bypass_x
 
 func _build_mesh() -> void:
 	_mesh.clear_surfaces()
@@ -222,10 +273,13 @@ func _tessellate(band: Dictionary, vertices: PackedVector2Array, colors: PackedC
 	for step in range(steps+1):
 		var t := float(step)/steps
 		var x := lerpf(band.start.x,band.finish.x,t)
-		var center := lerpf(band.start.y,band.finish.y,smoothstep(0.0,1.0,t))
-		var slope: float = (band.finish.y-band.start.y)/(band.finish.x-band.start.x)*6.0*t*(1.0-t)
+		var bend_end := float(band.get("bend_end",band.finish.x))
+		var bend_width := maxf(1.0,bend_end-band.start.x)
+		var progress := clampf((x-band.start.x)/bend_width,0.0,1.0)
+		var center := lerpf(band.start.y,band.finish.y,smoothstep(0.0,1.0,progress))
+		var slope: float = (band.finish.y-band.start.y)/bend_width*6.0*progress*(1.0-progress)
 		var edge := 0.8*_scale*sqrt(1.0+slope*slope)
-		var color: Color = band.from_color.lerp(band.to_color,t)
+		var color: Color = band.from_color.lerp(band.to_color,progress)
 		var clear := Color(color,0.0)
 		vertices.append_array(PackedVector2Array([Vector2(x,center-edge),Vector2(x,center),
 			Vector2(x,center+width),Vector2(x,center+width+edge)]))
