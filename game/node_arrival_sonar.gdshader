@@ -2,6 +2,7 @@ shader_type canvas_item;
 render_mode unshaded;
 uniform vec2 extent;
 uniform vec2 origin;
+uniform vec2 frame_fade;
 uniform vec2 wave_radii;
 uniform vec2 wave_powers;
 
@@ -16,8 +17,7 @@ float ring(float distance_to_center, float radius, float width) {
 void fragment() {
 	vec2 p = UV * extent;
 	float distance_from_frame = min(min(p.x,extent.x-p.x),min(p.y,extent.y-p.y));
-	float margin = clamp(min(extent.x,extent.y)*0.15, 35.0, 88.0);
-	float mask = smoothstep(13.0, margin, distance_from_frame);
+	float mask = smoothstep(frame_fade.x,frame_fade.y,distance_from_frame);
 	float radial = length(p - origin);
 	float lead = ring(radial,wave_radii.x,1.52) * wave_powers.x;
 	float echo = ring(radial,wave_radii.y,1.16) * wave_powers.y * 0.72;
