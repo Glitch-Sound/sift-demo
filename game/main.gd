@@ -165,7 +165,7 @@ const BUDGET_GUIDE := {
 const BUDGET_DESCRIPTIONS := {
 	"maintenance":"移動と回復に使う",
 	"modules":"装備や戦闘設定に使う",
-	"storage":"モジュールと予備品で共有する",
+	"storage":"モジュールと予備品",
 	"facility":"ノードの接続に使う",
 }
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
@@ -3541,13 +3541,10 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		heading.name = "BudgetLabel_"+key
 		_fit_orientation_control(heading,0,0,19,34)
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var description := _wrap(summary,DemoLocale.text(BUDGET_DESCRIPTIONS[key]),15,ACCENT)
+		var copy := DemoLocale.text(BUDGET_DESCRIPTIONS[key])
+		var description := _wrap(summary,copy,15,ACCENT) if is_module else _label(summary,copy,15,ACCENT)
 		description.name = "BudgetDescription_"+key
 		_fit_orientation_control(description,0,0,15,29)
-		if key == "storage":
-			var stored := _label(summary,"",14,MUTED)
-			_fit_orientation_control(stored,0,0,14,27)
-			module_values.stored = stored
 		if is_module:
 			var legend_inset := MarginContainer.new()
 			legend_inset.add_theme_constant_override("margin_top",12)
@@ -3590,6 +3587,7 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var line := description.get_theme_font("font").get_height(description.get_theme_font_size("font_size"))
 		detail.add_theme_constant_override("separation",ceili(line*2.0))
 		dashboard.vertical = stacked
+		uses.add_theme_constant_override("separation",22 if stacked else 12)
 		inset.add_theme_constant_override("margin_left",0 if stacked else 30)
 		module_column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_FILL
 		for row in basic_rows:
@@ -3645,7 +3643,6 @@ func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dict
 	charts.modules.set_usage(modules,int(storage.modules))
 	for kind in Capacity.MODULE_USES:
 		module_values[kind].text = str(modules[kind])
-	module_values.stored.text = DemoLocale.text("保管 %d / %d 枠") % [storage.count,storage.limit]
 	charts.storage.set_usage({"modules":Capacity.total(modules),"stored":storage.stock},int(_draft_budget.storage))
 	charts.facility.set_usage({"connected":game.connection_capacity()},int(_draft_budget.facility))
 	var issue := game.capacity_plan_issue(_draft_budget)

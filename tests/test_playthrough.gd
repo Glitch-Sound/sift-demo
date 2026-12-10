@@ -4145,6 +4145,9 @@ func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array,
 	var scroll := screen.find_child("BudgetScroll",true,false) as ScrollContainer
 	if screen.size.x >= screen.size.y:
 		_expect(scroll.get_global_rect().encloses(dashboard.get_global_rect()),"横画面では全チャートを初期表示で読める")
+		var vertical_bar := scroll.get_v_scroll_bar()
+		_expect(not vertical_bar.visible and vertical_bar.max_value <= vertical_bar.page+0.5,
+			"横画面ではスクロールバーを隠すだけでなく、全チャートが高さに収まる")
 	var stock := Capacity.storage_needed(screen.game.data,int(storage[0]))
 	var used := Capacity.total(modules)
 	var module_share := clampi(floori(int(budget.storage)*0.5),used,int(budget.storage)-stock)
@@ -4232,6 +4235,12 @@ func _check_budget_dashboard_layout(dashboard: Control) -> void:
 	_expect(energy.end.y < storage.position.y and storage.end.y < network.position.y
 		and is_equal_approx(energy.position.x,storage.position.x) and is_equal_approx(storage.position.x,network.position.x),
 		"エネルギー、ストレージ、ネットワークを同じ列にこの順で置く")
+	_expect(is_equal_approx(storage.get_center().y-energy.get_center().y,network.get_center().y-storage.get_center().y),
+		"3用途の小円の中心を等間隔にする")
+	var storage_description := dashboard.find_child("BudgetDescription_storage",true,false) as Label
+	_expect(storage_description.text == "モジュールと予備品" and storage_description.get_line_count() == 1
+		and storage_description.get_parent().get_child_count() == 2,
+		"ストレージの説明は1行のみで、保管件数は併記しない")
 	for area in [energy,network,storage,modules]:
 		_expect(dashboard.get_global_rect().encloses(area) and area.size == energy.size,
 			"すべての小円が等径でダッシュボードに収まる")

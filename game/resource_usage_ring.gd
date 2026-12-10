@@ -3,7 +3,7 @@ extends Control
 
 const CapacityRing := preload("res://game/capacity_ring.gd")
 const OUTLINE := Color("#38434a")
-const MIN_DIAMETER := 76.0
+const MIN_DIAMETER := 64.0
 
 var _segments: Array[Dictionary] = []
 var _reading := Label.new()

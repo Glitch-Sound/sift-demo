@@ -296,12 +296,12 @@ func _check_english_resource_dashboard() -> void:
 	if _expect(dashboard != null,"設定で英語に切り替えて用途別チャートを開く"):
 		var titles := {"maintenance":"Energy","modules":"Modules","storage":"Storage","facility":"Network"}
 		var descriptions := {"maintenance":"Powers travel and recovery","modules":"For gear and combat settings",
-			"storage":"Shared by modules and spare items","facility":"Connects nodes"}
+			"storage":"Modules and spare items","facility":"Connects nodes"}
 		for key in titles:
 			var label := dashboard.find_child("BudgetLabel_"+key,true,false) as Label
 			_expect(label != null and label.text == titles[key],"用途名を英語で読める: "+key)
 			var description := dashboard.find_child("BudgetDescription_"+key,true,false) as Label
-			_expect(description != null and description.text == descriptions[key] and description.get_line_count() in [1,2],
+			_expect(description != null and description.text == descriptions[key] and (description.get_line_count() == 1 if key == "storage" else description.get_line_count() in [1,2]),
 				"用途説明を英語で2行以内に読める: "+key)
 		var legend := dashboard.find_child("BudgetModuleLegend",true,false)
 		if _expect(legend != null,"英語でもモジュールの凡例を表示する"):
@@ -310,8 +310,8 @@ func _check_english_resource_dashboard() -> void:
 				captions.append((entry.get_child(1) as Label).text)
 			_expect(captions == ["Protocols","Triggers","Unassigned"],
 				"未配分を含む3項目の名称を英語で読める")
-		_expect(dashboard.find_children("*","Label",true,false).size() == 19,
-			"英語でも補足を置かず、用途説明と凡例を表示する")
+		_expect(dashboard.find_children("*","Label",true,false).size() == 18,
+			"英語でもストレージの保管件数を併記せず、用途説明と凡例だけを表示する")
 		var game := screen.game
 		var limit := game.maintenance_limit()
 		var graph := dashboard.find_child("BudgetUsageChart_maintenance",true,false) as Control

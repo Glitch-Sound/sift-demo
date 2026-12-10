@@ -886,6 +886,7 @@
   "ノードの接続に使う": "Connects nodes",
   "3用途の配分を指定する": "Specify allocations for all three resources",
   "ノード：": "Node:",
+  "モジュールと予備品": "Modules and spare items",
   "モジュールと予備品で共有する": "Shared by modules and spare items",
   "保管 %d / %d 枠": "Stored %d / %d slots",
   "内周 総容量  ·  中周 配分  ·  外周 内訳": "Inner: total  ·  Middle: allocation  ·  Outer: breakdown",
