@@ -12,6 +12,8 @@ const LABEL_SIZE := 14
 const PORTRAIT_SCALE := 2.6
 const TOTAL_COLOR := Color("#aeb4bc")
 const FREE_INK := Color("#a3aab3")
+const FREE_BAND := Color("#30343d")
+const SHARED_FREE := "shared_free"
 const CURVE_STEPS := 64
 
 var _caption: Label
@@ -46,10 +48,12 @@ func set_allocation(tree: Dictionary) -> void:
 	_tree = tree
 	_reading.text = str(tree.value)
 	_update_labels(tree,0)
+	if not _labels.has(SHARED_FREE):
+		_labels[SHARED_FREE] = _label_pair("Detail",SHARED_FREE,Locale.text("空き"),FREE_INK)
 	_layout()
 
 func _update_labels(branch: Dictionary, depth: int) -> void:
-	if depth > 0:
+	if depth > 0 and branch.kind != "empty":
 		var id: String = branch.id
 		if not _labels.has(id):
 			_labels[id] = _label_pair("Allocation" if depth == 1 else "Detail",id,branch.title,_color(branch,depth))
@@ -109,7 +113,9 @@ func _layout() -> void:
 	if _tree.is_empty() or size.x <= 0.0 or size.y <= 0.0:
 		return
 	var columns := [[],[],[],[]]
-	_collect_column(_tree,0,columns)
+	var empty_units := _collect_column(_tree,0,columns)
+	columns[3].append({"id":SHARED_FREE,"kind":"empty","units":empty_units})
+	_labels[SHARED_FREE][0].visible = empty_units > 0.0
 	var metrics: Array[Vector3] = [Vector3.ZERO]
 	for depth in range(1,columns.size()):
 		var labels := {}
@@ -159,34 +165,47 @@ func _layout() -> void:
 			cursor += thickness+top
 		left += float(widths[depth])+spacing
 	_bands.clear()
-	_connect_branches(_tree,0,points,unit)
+	_connect_branches(_tree,0,points,unit,[0.0])
 	_build_mesh()
 	queue_redraw()
 
-func _collect_column(branch: Dictionary, depth: int, columns: Array) -> void:
+func _collect_column(branch: Dictionary, depth: int, columns: Array) -> float:
+	if branch.kind == "empty":
+		return float(branch.units)
 	columns[depth].append(branch)
+	var empty_units := 0.0
 	for child in branch.children:
-		_collect_column(child,depth+1,columns)
+		empty_units += _collect_column(child,depth+1,columns)
+	return empty_units
 
-func _connect_branches(branch: Dictionary, depth: int, points: Dictionary, unit: float) -> void:
+func _connect_branches(branch: Dictionary, depth: int, points: Dictionary, unit: float, free_offset: Array) -> void:
 	var start: Vector2 = points[branch.id].right
 	for child in branch.children:
 		var units := float(child.units)
+		var empty: bool = child.kind == "empty"
 		if units > 0.0:
-			var finish: Vector2 = points[child.id].left
-			_bands.append({"from":branch.id,"to":child.id,"units":units,"thickness":units*unit,"start":start,
-				"finish":finish,"from_color":_color(branch,depth),"to_color":_color(child,depth+1),"empty":child.kind == "empty"})
+			var target: String = SHARED_FREE if empty else child.id
+			var finish: Vector2 = points[target].left
+			if empty:
+				finish.y += float(free_offset[0])
+				free_offset[0] += units*unit
+			var from_ink := _color(branch,depth).lerp(FREE_BAND,0.62) if empty else _color(branch,depth)
+			var to_ink := FREE_BAND if empty else _color(child,depth+1)
+			_bands.append({"from":branch.id,"to":target,"units":units,"thickness":units*unit,"start":start,
+				"finish":finish,"from_color":from_ink,"to_color":to_ink,"empty":empty})
 			start.y += units*unit
-		_connect_branches(child,depth+1,points,unit)
+		if not empty and not child.children.is_empty():
+			_connect_branches(child,depth+1,points,unit,free_offset)
 
 func _build_mesh() -> void:
 	_mesh.clear_surfaces()
 	var vertices := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	for band: Dictionary in _bands:
-		if not band.empty and band.finish.x > band.start.x:
-			_tessellate(band,vertices,colors,indices)
+	for empty in [true,false]:
+		for band: Dictionary in _bands:
+			if band.empty == empty and band.finish.x > band.start.x:
+				_tessellate(band,vertices,colors,indices)
 	if indices.is_empty():
 		return
 	var arrays := []

@@ -1243,7 +1243,9 @@ func _check_map_pan_and_zoom() -> void:
 		screen._zoom_map(0.8)
 		if not detent_waited and screen._map_zoom <= screen.MAP_COMPACT_BELOW:
 			detent_waited = true
-			await create_timer(0.30,true,false,true).timeout
+			# Wait on the same monotonic clock as the zoom detent.
+			while Time.get_ticks_msec() <= screen._map_compact_pause_until:
+				await process_frame
 	var compact := screen.find_child("CompactMap",true,false) as TextureRect
 	var grid := screen.find_child("MapGrid",true,false) as GridContainer
 	_expect(grid.scale.x <= 0.3 and compact != null and compact.visible and compact.texture != null and not grid.visible,

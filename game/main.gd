@@ -3518,9 +3518,9 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	var columns_labels: Array[VBoxContainer] = []
 	var module_labels: VBoxContainer
 	var summaries: Array[VBoxContainer] = []
-	for key: String in ["maintenance","facility","storage","modules"]:
+	for key: String in ["maintenance","storage","facility","modules"]:
 		var is_module := key == "modules"
-		var row := _row(module_column if key in ["storage","modules"] else uses,16)
+		var row := _row(module_column if is_module else uses,16)
 		var graph := ResourceUsageRing.new()
 		graph.name = "BudgetUsageChart_"+key
 		graph.size_flags_vertical = Control.SIZE_SHRINK_BEGIN

@@ -48,7 +48,7 @@ test('manual explains energy allocation and the free bands',()=>{
   assert.match(html,/出発前にエネルギー配分を増やし/);
   assert.match(html,/中周は3用途への配分/);
   assert.match(html,/エネルギーは残量の割合を示す/);
-  assert.match(html,/空きは帯に色を付けない/);
+  assert.match(html,/空きの帯は右端の1か所にまとまる/);
   assert.doesNotMatch(html,/蓄電器|HWとSW|未充填|空きリソース/);
 });
 

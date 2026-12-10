@@ -4083,23 +4083,37 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	var used := Capacity.total(modules)
 	var module_share := clampi(floori(int(budget.storage)*0.5),used,int(budget.storage)-stock)
 	var energy_span := float(budget.maintenance)*int(energy[0])/maxi(1,int(energy[1]))
+	var free_titles := flow.get_children().filter(func(label): return label.text == "空き")
+	_expect(free_titles.size() == 1 and flow.has_node("DetailName_shared_free"),"空きのラベルは第4列の1か所だけ")
 	_check_allocation_routes(flow,{
 		"total":budget,
-		"maintenance":{"remaining":energy_span,"maintenance_free":float(budget.maintenance)-energy_span},
-		"storage":{"modules":module_share,"stored":stock,"storage_free":int(budget.storage)-module_share-stock},
-		"facility":{"connected":connected,"facility_free":int(budget.facility)-connected},
-		"modules":modules.merged({"module_free":module_share-used}),
+		"maintenance":{"remaining":energy_span,"shared_free":float(budget.maintenance)-energy_span},
+		"storage":{"modules":module_share,"stored":stock,"shared_free":int(budget.storage)-module_share-stock},
+		"facility":{"connected":connected,"shared_free":int(budget.facility)-connected},
+		"modules":modules.merged({"shared_free":module_share-used}),
 	})
 	if check_edges:
 		var sample: Control = flow.get_script().new()
 		sample.hide()
 		flow.add_child(sample)
 		sample.size = rect.size
+		sample.call("set_allocation",Capacity.tree({"maintenance":40,"storage":50,"facility":10},
+			[39,51],{"modules":25,"stock":1,"count":2,"limit":40},{"slots":4,"triggers":0,"unassigned":7},4))
+		var empty_bands: Array = sample.call("bands").filter(func(band): return band.empty)
+		var empty_sources: Array = empty_bands.map(func(band): return band.from)
+		empty_sources.sort()
+		var target: Vector2 = empty_bands[0].finish if not empty_bands.is_empty() else Vector2.ZERO
+		var common := sample.get_node("DetailName_shared_free") as Label
+		var inner := sample.get_node("DetailName_modules") as Label
+		_expect(empty_sources == ["facility","maintenance","modules","storage"]
+			and empty_bands.all(func(band): return band.to == "shared_free" and is_equal_approx(band.finish.x,target.x))
+			and common.position.x > inner.position.x,
+			"全4枝の空きは第4列の同じ出口に集約する")
 		sample.call("set_allocation",Capacity.tree({"maintenance":0,"storage":100,"facility":0},
 			[0,0],{"modules":100,"stock":0,"count":1,"limit":1},{"unassigned":100},0))
 		_check_allocation_routes(sample,{"total":{"storage":100},"storage":{"modules":100},"modules":{"unassigned":100}})
 		_expect((sample.get_node("DetailValue_remaining") as Label).text == "0"
-			and (sample.get_node("DetailValue_storage_free") as Label).text.is_empty(),"0を実数表示し、空きの異単位を合計しない")
+			and (sample.get_node("DetailValue_shared_free") as Label).text.is_empty(),"0を実数表示し、空きの異単位を合計しない")
 		sample.free()
 
 # REQ-068-S02, REQ-068-S03
@@ -4108,7 +4122,7 @@ func _check_allocation_routes(flow: Control, wanted: Dictionary) -> void:
 	for band: Dictionary in flow.call("bands"):
 		_expect(float(band.units) > 0 and float(band.thickness) > 0 and band.finish.x > band.start.x,
 			"正の容量だけが右に進む帯になる: %s / %s" % [band.from,band.to])
-		_expect(band.empty == str(band.to).ends_with("_free"),"空きは着色しない")
+		_expect(band.empty == (band.to == "shared_free"),"空きは単一の終点に向かう")
 		if not observed.has(band.from):
 			observed[band.from] = {}
 		observed[band.from][band.to] = band.units
@@ -4215,15 +4229,16 @@ func _check_budget_dashboard_layout(dashboard: Control) -> void:
 	var network: Rect2 = graph.call("facility")
 	var storage: Rect2 = graph.call("storage")
 	var modules: Rect2 = graph.call("modules")
-	_expect(energy.end.y < network.position.y and storage.end.y < modules.position.y,
-		"ネットワークはエネルギーの下、モジュールは親のストレージの下に並べる")
+	_expect(energy.end.y < storage.position.y and storage.end.y < network.position.y
+		and is_equal_approx(energy.position.x,storage.position.x) and is_equal_approx(storage.position.x,network.position.x),
+		"エネルギー、ストレージ、ネットワークを同じ列にこの順で置く")
 	for area in [energy,network,storage,modules]:
 		_expect(dashboard.get_global_rect().encloses(area) and area.size == energy.size,
 			"すべての小円が等径でダッシュボードに収まる")
 	if screen.size.x < screen.size.y:
-		_expect(network.end.y < storage.position.y,"縦ではエネルギーとネットワークの後にストレージの詳細を積む")
+		_expect(network.end.y < modules.position.y,"縦では基本の3用途の後にモジュールを積む")
 	else:
-		_expect(energy.end.x < storage.position.x and energy.position.y == storage.position.y,"横ではストレージを右列へ置く")
+		_expect(energy.end.x < modules.position.x and is_equal_approx(energy.position.y,modules.position.y),"横ではモジュールだけを右列に置く")
 
 # REQ-022-S03
 func _check_capacity_legend() -> void:

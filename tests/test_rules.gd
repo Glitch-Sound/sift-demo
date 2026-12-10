@@ -331,9 +331,9 @@ func _settle(game) -> void:
 func _test_shared_storage_pool() -> void:
 	var game = _session()
 	var budget: Dictionary = game.capacity_budget()
-	_expect(budget == {"maintenance":30,"storage":60,"facility":10},"初期配分はエネルギー30／ストレージ60／ネットワーク10")
+	_expect(budget == {"maintenance":40,"storage":50,"facility":10},"初期配分はエネルギー40／ストレージ50／ネットワーク10")
 	var occupied := Capacity.total(game.module_usage())
-	var stock_limit := int(game.data.base_storage)+(60-occupied)*int(game.data.storage_per_capacity)
+	var stock_limit := int(game.data.base_storage)+(int(budget.storage)-occupied)*int(game.data.storage_per_capacity)
 	while game.reserve_count() < stock_limit:
 		var id: int = game.grant("force")
 		if id < 0:
@@ -361,7 +361,7 @@ func _test_shared_storage_pool() -> void:
 		var id: int = outfitted.grant("force")
 		_expect(outfitted.equip(id,"sift"),"モジュールは保管側の空きを借りられる")
 	var deployed := Capacity.total(outfitted.module_usage())
-	_expect(deployed > 30 and int(outfitted.storage_usage().modules) == deployed
+	_expect(deployed > int(budget.storage)/2 and int(outfitted.storage_usage().modules) == deployed
 		and outfitted.capacity_budget() == budget,"採用品を守るために自動枠だけを広げる")
 
 
@@ -1353,8 +1353,8 @@ func _test_network_tradeoff() -> void:
 	var first := Vector2i(2,5)
 	var next := Vector2i(6,1)
 	var initial: Dictionary = game.capacity_budget()
-	_expect(game.total_capacity() == 100 and initial == {"maintenance":30,"storage":60,"facility":10},
-		"総容量100を30、60、10に配分して始める")
+	_expect(game.total_capacity() == 100 and initial == {"maintenance":40,"storage":50,"facility":10},
+		"総容量100を40、50、10に配分して始める")
 	_expect(game.maintenance == game.maintenance_limit() and game.reserve_count() <= game.reserve_limit()
 		and game.capacity_plan_issue(initial).is_empty(),"新規開始時は装備、接続と予備品が収まり、エネルギーは満量")
 	_expect([home,first,next].all(func(p): return game.facility_cost(p) == 4)
