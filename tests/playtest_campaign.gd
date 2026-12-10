@@ -185,7 +185,7 @@ class Route extends Expedition:
 			if not game.apply_capacity_plan(budget) or not _navigate(_adjacent_floor()) or not _return():
 				return _fail("認証戦の準備配分")
 		_improve_equipment()
-		# 入手済みの衝突武器を揃えられる範囲で使い、予備の武器が無ければ採用品を温存する。
+		# 入手済みの衝撃武器を揃えられる範囲で使い、予備の武器が無ければ採用品を温存する。
 		for member in ["sift","pulse"]:
 			var weapons := game.inventory.filter(func(item): return item.owner.is_empty() \
 				and game.data.items[item.key].get("weapon",{}).get("attribute") == "impact")

@@ -2,7 +2,7 @@ extends RefCounted
 ## 戦闘モジュールの属性、追加効果と表示名を定義する。
 
 const Locale := preload("res://game/localization.gd")
-const ATTRIBUTES := {"cut":"切断","cyber":"電脳","bullet":"貫通","impact":"衝突"}
+const ATTRIBUTES := {"cut":"切断","cyber":"電脳","bullet":"貫通","impact":"衝撃"}
 const STRONG_AGAINST := {"cut":"cyber","cyber":"bullet","bullet":"impact","impact":"cut"}
 const EFFECTS := {"burn":"延焼","shock":"感電","virus":"ウイルス","delay":"遅延"}
 const STATUS_NAMES := {"burn":"延焼","shock":"感電","virus":"感染","delay":"遅延"}

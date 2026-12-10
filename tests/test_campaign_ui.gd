@@ -144,7 +144,7 @@ func _check_field_armor_screen() -> void:
 	var impact := badges.get_node_or_null("impact") as TextureRect if badges != null else null
 	var armor := screen.find_child("FighterOffense_enemy_0",true,false).get_node_or_null("armor") as TextureRect
 	_expect(impact != null and armor != null and impact.texture != null and armor.texture != null
-		and impact.tooltip_text.ends_with("衝突") and armor.tooltip_text == "装甲","通常敵の名前の段に装甲、HPの段に対属性を表示する")
+		and impact.tooltip_text.ends_with("衝撃") and armor.tooltip_text == "装甲","通常敵の名前の段に装甲、HPの段に対属性を表示する")
 	for _action in 4:
 		if screen.game.combat == null or _text_present("装甲軽減"):
 			break
