@@ -56,6 +56,7 @@ func _run() -> void:
 	if not _expect(screen.game != null,"新規開始で探索へ進む"):
 		_finish()
 		return
+	await _check_japanese_resource_descriptions()
 	await _check_list_dialogs()
 	await _check_backdrop_input()
 	# REQ-064-S02
@@ -287,6 +288,19 @@ func _finish() -> void:
 	quit(int(failed != 0))
 
 # REQ-030-S04
+func _check_japanese_resource_descriptions() -> void:
+	await _click("Resources")
+	var dashboard := screen.find_child("BudgetDashboard",true,false)
+	if _expect(dashboard != null,"日本語のリソース管理を開く"):
+		var descriptions := {"maintenance":"移動と回復","facility":"ノードの接続",
+			"storage":"モジュールと予備品","modules":"装備と戦闘設定"}
+		for key in descriptions:
+			var label := dashboard.find_child("BudgetDescription_"+key,true,false) as Label
+			_expect(label != null and label.text == descriptions[key] and label.get_line_count() == 1,
+				"日本語の用途説明を1行で読める: "+key)
+	await _click("CloseResources")
+
+# REQ-030-S04
 func _check_english_resource_dashboard() -> void:
 	await _click("CloseDemoSettings")
 	var node_heading := screen.find_child("NodeLegendHeading",true,false) as Label
@@ -295,8 +309,8 @@ func _check_english_resource_dashboard() -> void:
 	var dashboard := screen.find_child("BudgetDashboard",true,false) as Control
 	if _expect(dashboard != null,"設定で英語に切り替えて用途別チャートを開く"):
 		var titles := {"maintenance":"Energy","modules":"Modules","storage":"Storage","facility":"Network"}
-		var descriptions := {"maintenance":"Powers travel and recovery","modules":"For gear and combat settings",
-			"storage":"Modules and spare items","facility":"Connects nodes"}
+		var descriptions := {"maintenance":"Travel and recovery","modules":"Gear and combat settings",
+			"storage":"Modules and spare items","facility":"Node connections"}
 		for key in titles:
 			var label := dashboard.find_child("BudgetLabel_"+key,true,false) as Label
 			_expect(label != null and label.text == titles[key],"用途名を英語で読める: "+key)

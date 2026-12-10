@@ -163,10 +163,10 @@ const BUDGET_GUIDE := {
 	"facility":"ノードを接続する容量",
 }
 const BUDGET_DESCRIPTIONS := {
-	"maintenance":"移動と回復に使う",
-	"modules":"装備や戦闘設定に使う",
+	"maintenance":"移動と回復",
+	"modules":"装備と戦闘設定",
 	"storage":"モジュールと予備品",
-	"facility":"ノードの接続に使う",
+	"facility":"ノードの接続",
 }
 const STAT := {"hp":"HP","attack":"攻撃","armor":"装甲","speed":"速度","cyb":"CYB","power":"威力",
 	"maintenance":"最大量","slots":"行数","triggers":"設定枠"}
