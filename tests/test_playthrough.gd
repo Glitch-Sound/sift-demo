@@ -4066,7 +4066,9 @@ func _check_allocation_flow(budget: Dictionary, energy: Array, storage: Array, m
 	var usage_rect := dashboard.get_global_rect()
 	_expect(flow.mouse_filter == Control.MOUSE_FILTER_IGNORE and flow.focus_mode == Control.FOCUS_NONE
 		and rect.size.x < usage_rect.size.x and absf(usage_rect.position.y-rect.end.y-2.0*body_line) <= 1.0,
-		"配分図は入力を受け付けず、幅を抑えて小円まで本文2行分空ける")
+		"配分図は入力を受け付けず、小円まで本文2行分空ける")
+	if screen.size.x >= screen.size.y:
+		_expect(rect.size.x >= 0.98*usage_rect.size.x,"横画面の配分図は左右の余白を詰めて右ペイン全体に広げる")
 	_expect(flow.get_children().all(func(label): return not label.visible or rect.grow(1.0).encloses(label.get_global_rect())),
 		"ラベルをサンキー図の領域に収める")
 	var total_label := flow.get_node("AllocationTotal") as Label
@@ -4237,11 +4239,6 @@ func _check_budget_dashboard_layout(dashboard: Control) -> void:
 	var network: Rect2 = graph.call("facility")
 	var storage: Rect2 = graph.call("storage")
 	var modules: Rect2 = graph.call("modules")
-	_expect(energy.end.y < storage.position.y and storage.end.y < network.position.y
-		and is_equal_approx(energy.position.x,storage.position.x) and is_equal_approx(storage.position.x,network.position.x),
-		"エネルギー、ストレージ、ネットワークを同じ列にこの順で置く")
-	_expect(is_equal_approx(storage.get_center().y-energy.get_center().y,network.get_center().y-storage.get_center().y),
-		"3用途の小円の中心を等間隔にする")
 	var storage_description := dashboard.find_child("BudgetDescription_storage",true,false) as Label
 	_expect(storage_description.text == "モジュールと予備品" and storage_description.get_line_count() == 1
 		and storage_description.get_parent().get_child_count() == 2,
@@ -4250,9 +4247,18 @@ func _check_budget_dashboard_layout(dashboard: Control) -> void:
 		_expect(dashboard.get_global_rect().encloses(area) and area.size == energy.size,
 			"すべての小円が等径でダッシュボードに収まる")
 	if screen.size.x < screen.size.y:
-		_expect(network.end.y < modules.position.y,"縦では基本の3用途の後にモジュールを積む")
+		_expect(energy.end.y < network.position.y and network.end.y < storage.position.y and storage.end.y < modules.position.y,
+			"縦ではエネルギー、ネットワーク、ストレージ、モジュールを順に積む")
 	else:
-		_expect(energy.end.x < modules.position.x and is_equal_approx(energy.position.y,modules.position.y),"横ではモジュールだけを右列に置く")
+		_expect(energy.position.x == network.position.x and energy.end.y < network.position.y,
+			"横ではエネルギーとネットワークを左列に縦置きする")
+		_expect(energy.end.x < storage.position.x and storage.end.x < modules.position.x
+			and energy.position.y == storage.position.y and storage.position.y == modules.position.y,
+			"横ではストレージが中央、モジュールが右で、3列は上揃え")
+		var budget_ring := screen.find_child("BudgetRing",true,false) as Control
+		var detail := screen.find_child("BudgetScroll",true,false) as ScrollContainer
+		_expect(detail.get_global_rect().position.x-budget_ring.get_global_rect().end.x <= 12.0,
+			"サンバーストと右ペインの間隔を詰める")
 
 # REQ-022-S03
 func _check_capacity_legend() -> void:

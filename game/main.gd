@@ -3434,7 +3434,7 @@ func _resource_panel() -> void:
 	if passage_cost >= 0:
 		_wrap(panel,_freight_advice(passage_cost)+DemoLocale.text("　移動のみ・消費済みなら帰還して補充"),15,MUTED).name = "FreightPassageBudget"
 	var content := BoxContainer.new()
-	content.add_theme_constant_override("separation",18)
+	content.add_theme_constant_override("separation",10)
 	panel.add_child(content)
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var chart := _column(content,7)
@@ -3447,7 +3447,7 @@ func _resource_panel() -> void:
 		var narrow := _screen.size.x < 780.0 or portrait
 		flow.fit_portrait(portrait)
 		content.vertical = narrow
-		chart.custom_minimum_size.x = 0.0 if narrow else 350.0
+		chart.custom_minimum_size.x = 0.0 if narrow else 324.0
 		ring.custom_minimum_size = Vector2(0,300) if narrow else Vector2(324,324)
 	panel.resized.connect(reflow)
 	reflow.call()
@@ -3501,38 +3501,36 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	detail.add_child(flow_frame)
 	flow_frame.add_child(flow)
 	flow_frame.resized.connect(func():
-		var scale := 0.96 if _screen.size.x < _screen.size.y else ResourceAllocationFlow.DISPLAY_SCALE
+		var scale := 0.96 if _screen.size.x < _screen.size.y else 0.99
 		var side := roundi(flow_frame.size.x*(1.0-scale)*0.5)
 		flow_frame.add_theme_constant_override("margin_left",side)
 		flow_frame.add_theme_constant_override("margin_right",side))
-	var usage_inset := MarginContainer.new()
-	usage_inset.name = "BudgetDashboard"
-	detail.add_child(usage_inset)
 	var dashboard := BoxContainer.new()
+	dashboard.name = "BudgetDashboard"
 	dashboard.add_theme_constant_override("separation",23)
-	usage_inset.add_child(dashboard)
-	var uses := _column(dashboard,22)
-	var module_column := _column(dashboard,14)
+	detail.add_child(dashboard)
+	var travel_column := _column(dashboard,20)
+	var storage_column := _column(dashboard,0)
+	var module_column := _column(dashboard,0)
+	var columns := {"maintenance":travel_column,"facility":travel_column,"storage":storage_column,"modules":module_column}
+	for column in [travel_column,storage_column,module_column]:
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var charts := {}
-	var basic_rows: Array[HBoxContainer] = []
-	var columns_labels: Array[VBoxContainer] = []
-	var module_labels: VBoxContainer
+	var rows: Array[HBoxContainer] = []
+	var labels_by_use := {}
 	var summaries: Array[VBoxContainer] = []
-	for key: String in ["maintenance","storage","facility","modules"]:
+	for key: String in columns:
 		var is_module := key == "modules"
-		var row := _row(module_column if is_module else uses,16)
+		var row := _row(columns[key],12)
+		rows.append(row)
 		var graph := ResourceUsageRing.new()
 		graph.name = "BudgetUsageChart_"+key
 		graph.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(graph)
 
 		var labels := _column(row,0)
-		labels.custom_minimum_size.x = 224
-		if not is_module:
-			basic_rows.append(row)
-			columns_labels.append(labels)
-		else:
-			module_labels = labels
+		labels_by_use[key] = labels
+		labels.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		labels.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		var summary := _column(labels,4)
 		summary.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3542,7 +3540,7 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		_fit_orientation_control(heading,0,0,19,34)
 		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var copy := DemoLocale.text(BUDGET_DESCRIPTIONS[key])
-		var description := _wrap(summary,copy,15,ACCENT) if is_module else _label(summary,copy,15,ACCENT)
+		var description := _wrap(summary,copy,15,ACCENT) if is_module or key == "maintenance" else _label(summary,copy,15,ACCENT)
 		description.name = "BudgetDescription_"+key
 		_fit_orientation_control(description,0,0,15,29)
 		if is_module:
@@ -3554,31 +3552,6 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		charts[key] = graph
 		summaries.append(summary)
 
-	var window := get_window()
-	var scroll := parent.get_parent() as ScrollContainer
-	var scrollbar := scroll.get_v_scroll_bar()
-	var fit_usage_inset := func():
-		if dashboard.vertical:
-			usage_inset.add_theme_constant_override("margin_left",0)
-			dashboard.add_theme_constant_override("separation",23)
-			return
-		var width_ratio := clampf(inverse_lerp(800.0,1200.0,window.size.x),0.0,1.0)
-		var desired_inset := roundi(lerpf(26.0,78.0,width_ratio))
-		var desired_gap := roundi(lerpf(28.0,54.0,width_ratio))
-		var width := scroll.size.x-inset.get_theme_constant("margin_left")
-		if scrollbar.visible:
-			width -= scrollbar.size.x
-		var columns_width := uses.get_combined_minimum_size().x + module_column.get_combined_minimum_size().x
-		var spare := maxi(0,floori(width-columns_width))
-		var gap := mini(desired_gap,roundi(spare*0.45))
-		dashboard.add_theme_constant_override("separation",gap)
-		usage_inset.add_theme_constant_override("margin_left",mini(desired_inset,spare-gap))
-	window.size_changed.connect(fit_usage_inset)
-	usage_inset.tree_exiting.connect(func(): window.size_changed.disconnect(fit_usage_inset),CONNECT_ONE_SHOT)
-	scroll.resized.connect(fit_usage_inset)
-	scrollbar.visibility_changed.connect(fit_usage_inset)
-	dashboard.minimum_size_changed.connect(fit_usage_inset)
-
 	var resize_charts := func():
 		var portrait := _screen.size.x < _screen.size.y
 		var stacked := _screen.size.x < 780.0 or portrait
@@ -3587,19 +3560,19 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var line := description.get_theme_font("font").get_height(description.get_theme_font_size("font_size"))
 		detail.add_theme_constant_override("separation",ceili(line*2.0))
 		dashboard.vertical = stacked
-		uses.add_theme_constant_override("separation",30 if stacked else 20)
-		inset.add_theme_constant_override("margin_left",0 if stacked else 30)
-		module_column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_FILL
-		for row in basic_rows:
+		dashboard.add_theme_constant_override("separation",24 if stacked else 16)
+		travel_column.add_theme_constant_override("separation",24 if stacked else 20)
+		for row in rows:
+			row.add_theme_constant_override("separation",16 if stacked else 12)
 			row.alignment = BoxContainer.ALIGNMENT_CENTER if stacked else BoxContainer.ALIGNMENT_BEGIN
-		for labels in columns_labels:
-			labels.custom_minimum_size.x = 350 if portrait else (224 if stacked else 146)
-		module_labels.custom_minimum_size.x = 350 if portrait else 192
+		for key in labels_by_use:
+			var labels: VBoxContainer = labels_by_use[key]
+			labels.size_flags_horizontal = Control.SIZE_FILL if stacked else Control.SIZE_EXPAND_FILL
+			labels.custom_minimum_size.x = 350 if portrait else (224 if stacked else (124 if key == "maintenance" else 0))
 		for graph in charts.values():
 			graph.custom_minimum_size = Vector2.ONE*diameter
 		for summary in summaries:
 			summary.custom_minimum_size.y = diameter
-		fit_usage_inset.call()
 	_screen.resized.connect(resize_charts)
 	resize_charts.call()
 	return charts
