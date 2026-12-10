@@ -3509,11 +3509,13 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	dashboard.name = "BudgetDashboard"
 	dashboard.add_theme_constant_override("separation",23)
 	detail.add_child(dashboard)
-	var travel_column := _column(dashboard,20)
+	var travel_inset := MarginContainer.new()
+	dashboard.add_child(travel_inset)
+	var travel_column := _column(travel_inset,20)
 	var storage_column := _column(dashboard,0)
 	var module_column := _column(dashboard,0)
 	var columns := {"maintenance":travel_column,"facility":travel_column,"storage":storage_column,"modules":module_column}
-	for column in [travel_column,storage_column,module_column]:
+	for column in [travel_inset,storage_column,module_column]:
 		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var charts := {}
 	var rows: Array[HBoxContainer] = []
@@ -3552,6 +3554,21 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		charts[key] = graph
 		summaries.append(summary)
 
+	var fit_travel_inset := func():
+		var inset_left := 0
+		if not dashboard.vertical:
+			# 左列の元の取り分に収め、中央と右の列を押し動かさない。
+			var width := dashboard.size.x-2*dashboard.get_theme_constant("separation")
+			var storage_min := storage_column.get_combined_minimum_size().x
+			var module_min := module_column.get_combined_minimum_size().x
+			var slot := minf(width/3.0,minf((width-maxf(storage_min,module_min))/2.0,width-storage_min-module_min))
+			inset_left = clampi(floori(slot-travel_column.get_combined_minimum_size().x),0,18)
+		if travel_inset.get_theme_constant("margin_left") != inset_left:
+			travel_inset.add_theme_constant_override("margin_left",inset_left)
+	dashboard.resized.connect(fit_travel_inset)
+	for column in [travel_column,storage_column,module_column]:
+		column.minimum_size_changed.connect(fit_travel_inset)
+
 	var resize_charts := func():
 		var portrait := _screen.size.x < _screen.size.y
 		var stacked := _screen.size.x < 780.0 or portrait
@@ -3573,6 +3590,7 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 			graph.custom_minimum_size = Vector2.ONE*diameter
 		for summary in summaries:
 			summary.custom_minimum_size.y = diameter
+		fit_travel_inset.call()
 	_screen.resized.connect(resize_charts)
 	resize_charts.call()
 	return charts
