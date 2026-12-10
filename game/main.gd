@@ -3587,7 +3587,7 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var line := description.get_theme_font("font").get_height(description.get_theme_font_size("font_size"))
 		detail.add_theme_constant_override("separation",ceili(line*2.0))
 		dashboard.vertical = stacked
-		uses.add_theme_constant_override("separation",22 if stacked else 12)
+		uses.add_theme_constant_override("separation",30 if stacked else 20)
 		inset.add_theme_constant_override("margin_left",0 if stacked else 30)
 		module_column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_FILL
 		for row in basic_rows:
