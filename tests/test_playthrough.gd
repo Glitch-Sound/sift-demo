@@ -1691,6 +1691,7 @@ func _check_unconnected_recruit_weapon() -> void:
 	await _click("CloseLoadout")
 
 # REQ-028-S04
+# REQ-018-S02
 func _check_recruit_weapons_across_connection() -> void:
 	screen._start()
 	await _frames()
@@ -1738,6 +1739,26 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("PartsTab")
 	_expect(_label("PartOwner_1") == "GLITCH" and _label("PartOwner_6") == "TRIAGE",
 		"採用一覧の2本は別々のユニットの所有である")
+	var spare: int = game.grant("cutter")
+	screen._render()
+	await _frames()
+	_expect(screen.find_child("Equip_%d" % spare,true,false) != null,"予備品の採用操作は維持する")
+	var remove_sift := screen.find_child("Remove_1",true,false) as Button
+	var remove_patch := screen.find_child("Remove_6",true,false) as Button
+	_expect(remove_sift != null and not remove_sift.disabled and remove_patch != null and remove_patch.disabled
+		and screen.find_child("Fuse_1",true,false) != null and screen.find_child("Fuse_6",true,false) == null,
+		"GLITCH選択中はTRIAGEの解除と合成を無効にする")
+	if remove_patch != null and remove_patch.disabled:
+		await _mouse(remove_patch.get_global_rect().get_center())
+		_expect(game.module_instance(6).owner == "patch","無効な行を押しても装着先は変わらない")
+	await _click("Member_patch")
+	remove_sift = screen.find_child("Remove_1",true,false) as Button
+	remove_patch = screen.find_child("Remove_6",true,false) as Button
+	_expect(remove_sift != null and remove_sift.disabled and remove_patch != null and not remove_patch.disabled
+		and screen.find_child("Fuse_1",true,false) == null and screen.find_child("Fuse_6",true,false) != null,
+		"TRIAGEに切り替えると操作できる採用品が入れ替わる")
+	await _capture("selected-unit-equipment-lock")
+	await _click("Member_sift")
 	await _click("Remove_1")
 	await _click("Member_patch")
 	await _click("Active_patch")

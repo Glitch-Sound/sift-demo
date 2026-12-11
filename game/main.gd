@@ -3659,8 +3659,17 @@ func _apply_budget_edit() -> void:
 	_drag_budget.clear()
 	_render()
 
+func _can_change_part(instance: Dictionary) -> bool:
+	return not instance.is_empty() and (instance.owner.is_empty() or instance.owner == _member)
+
+func _remove_part(id: int) -> void:
+	if _can_change_part(game.module_instance(id)):
+		_act(game.unequip.bind(id))
+
 func _open_fusion(id: int) -> void:
 	var parent := game.module_instance(id)
+	if not _can_change_part(parent):
+		return
 	var material := game.preferred_fusion_material(parent)
 	if not game.fusion_issue(parent,material).is_empty():
 		return
@@ -3715,6 +3724,9 @@ func _fusion_reading(grid: GridContainer, heading: String, id: String, value: St
 
 func _confirm_fusion() -> void:
 	var parent := game.module_instance(_fusion_parent)
+	if not _can_change_part(parent):
+		_close_fusion()
+		return
 	var before: Dictionary = parent.get("fusion_gains",{}).duplicate()
 	var old_effect: String = parent.get("fusion_effect","")
 	if game.fuse_module(_fusion_parent,_fusion_material):
@@ -3775,7 +3787,8 @@ func _parts(parent: VBoxContainer) -> void:
 	var fusion_ids := {}
 	if game.can_edit("fusion"):
 		for instance in entries:
-			if game.fusion_cost(instance) > 0 and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty():
+			if _can_change_part(instance) and game.fusion_cost(instance) > 0 \
+					and game.fusion_issue(instance,game.preferred_fusion_material(instance)).is_empty():
 				fusion_ids[instance.id] = true
 	var show_profile := common_profile.is_empty()
 	for instance: Dictionary in selected + other:
@@ -3883,9 +3896,9 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 			row.add_child(fusion_cell)
 		fusion_cell.custom_minimum_size.x = PART_FUSION_WIDTH
 	if adopted:
-		var remove := _button(row,DemoLocale.text("外す"),func(): _act(game.unequip.bind(instance.id)),"Remove_%d" % instance.id)
+		var remove := _button(row,DemoLocale.text("外す"),_remove_part.bind(int(instance.id)),"Remove_%d" % instance.id)
 		_layout_part_action(remove)
-		remove.disabled = not game.can_edit(item.kind)
+		remove.disabled = not _can_change_part(instance) or not game.can_edit(item.kind)
 	else:
 		var owner := _member
 		var adopt := _button(row,DemoLocale.text("採用"),func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
