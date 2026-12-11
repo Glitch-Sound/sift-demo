@@ -81,6 +81,7 @@ func _wave(sweep: float, delay: float, start: float, limit: float) -> Vector3:
 	var travel := phase*(1.42-0.42*phase)
 	var radius := lerpf(start,limit,travel)
 	var opacity := smoothstep(0.0,0.09,phase)*(1.0-smoothstep(0.08,1.0,phase))
+	opacity *= 1.0-smoothstep(0.60,0.96,phase)
 	return Vector3(radius,opacity,phase)
 
 func _draw_cell_echoes(center: Vector2, edge: float, lead: Vector3) -> void:
