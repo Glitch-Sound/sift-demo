@@ -3278,7 +3278,7 @@ func _loadout() -> void:
 	var tabs := _row(middle,8)
 	_loadout_tab(tabs,"モジュール","parts","PartsTab")
 	_loadout_tab(tabs,"タクティカル","lines","LinesTab")
-	_loadout_usage_bars(tabs)
+	_loadout_storage_bar(tabs)
 	if not game.notice.is_empty():
 		_label(middle,game.notice,15,AMBER).name = "Notice"
 	match _tab:
@@ -3295,48 +3295,88 @@ func _loadout_tab(parent: Control, title: String, tab: String, identifier: Strin
 		style.bg_color = style.bg_color.lightened(0.105)
 		button.add_theme_stylebox_override(state,style)
 
-func _loadout_usage_bars(toolbar: HBoxContainer) -> void:
+func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(spacer)
-	var reading := _row(toolbar,18)
+
+	var reading := _row(toolbar,9)
 	reading.name = "LoadoutUsage"
+	reading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	reading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var module_row := _row(reading,7)
-	var used := Capacity.total(game.module_usage())
-	var limit := int(game.storage_usage().modules)
-	var colors: Dictionary = CapacityRing.PALETTES[CapacityRing.Layer.OUTER]
-	_loadout_usage_label(module_row,DemoLocale.text(KIND.modules),"LoadoutUsageLabel_modules",MUTED)
-	var meter := _meter(module_row,used,maxi(1,limit),colors.modules,7)
-	meter.name = "LoadoutUsage_modules"
-	meter.custom_minimum_size.x = 90
+	var title := _label(reading,DemoLocale.text(Capacity.LABELS.storage),13,MUTED)
+	title.name = "LoadoutStorageTitle"
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fit_orientation_control(title,16,25,13,20)
+	var meter := _row(reading,12)
+	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	meter.mouse_filter = Control.MOUSE_FILTER_PASS
-	_loadout_usage_label(module_row,"%d / %d" % [used,limit],"LoadoutUsageNumbers_modules",TEXT)
-	_set_loadout_usage_hint(meter,"modules",used,limit)
-	var storage_row := _row(reading,7)
-	var reserve_used := game.reserve_count()
-	var reserve_limit := game.reserve_limit()
-	_loadout_usage_label(storage_row,DemoLocale.text(Capacity.LABELS.stored),"LoadoutUsageLabel_storage",MUTED)
-	var storage := _meter(storage_row,reserve_used,maxi(1,reserve_limit),colors.stored,7)
-	storage.name = "LoadoutUsage_storage"
-	storage.custom_minimum_size.x = 80
-	storage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	storage.mouse_filter = Control.MOUSE_FILTER_PASS
-	_loadout_usage_label(storage_row,"%d / %d" % [reserve_used,reserve_limit],"LoadoutUsageNumbers_storage",TEXT)
-	_set_loadout_usage_hint(storage,"stored",reserve_used,reserve_limit)
+	var bar := ColorRect.new()
+	bar.name = "LoadoutStorageBar"
+	bar.color = ResourceAllocationFlow.FREE_BAND
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter.add_child(bar)
+	var resize := func():
+		bar.custom_minimum_size = Vector2(332,14) if _screen.size.y > _screen.size.x else Vector2(248,8)
+	_screen.resized.connect(resize)
+	resize.call()
 
-func _loadout_usage_label(parent: Control, title: String, identifier: String, color: Color) -> void:
-	var caption := _label(parent,title,13,color)
-	if not identifier.is_empty():
-		caption.name = identifier
-	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_fit_orientation_control(caption,16,25,13,20)
-
-func _set_loadout_usage_hint(meter: Control, category: String, used: int, limit: int) -> void:
-	meter.tooltip_text = DemoLocale.text("使用 %d · 残り %d") % [used,maxi(0,limit-used)]
-	meter.accessibility_name = "%s: %s" % [DemoLocale.text(Capacity.LABELS[category]),meter.tooltip_text]
+	var total := int(game.capacity_budget().storage)
+	var amounts := game.module_usage()
+	amounts["stored"] = int(game.storage_usage().stock)
+	var used := Capacity.total(amounts)
+	amounts["empty"] = maxi(0,total-used)
+	var palette: Dictionary = CapacityRing.PALETTES[CapacityRing.Layer.MODULES].merged({
+		"stored":CapacityRing.PALETTES[CapacityRing.Layer.OUTER].stored,
+		"empty":ResourceAllocationFlow.FREE_BAND,
+	})
+	var description := PackedStringArray()
+	var offset := 0
+	var boundaries: Array[float] = []
+	for kind: String in Capacity.MODULE_USES + ["stored","empty"]:
+		var amount := int(amounts[kind])
+		description.append("%s %d" % [DemoLocale.text(Capacity.LABELS[kind]),amount])
+		if amount <= 0 or offset >= total:
+			continue
+		if offset > 0:
+			boundaries.append(float(offset)/total)
+		var end := mini(total,offset+amount)
+		var segment := ColorRect.new()
+		segment.name = "LoadoutStorage_"+kind
+		segment.color = palette[kind]
+		segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_child(segment)
+		segment.anchor_left = float(offset)/total
+		segment.anchor_right = float(end)/total
+		segment.anchor_bottom = 1.0
+		segment.offset_left = 0.0
+		segment.offset_right = 0.0
+		segment.offset_top = 0.0
+		segment.offset_bottom = 0.0
+		offset = end
+	# 区切りは容量幅に足さず、隣接する色の境界の上だけに置く。
+	for index in boundaries.size():
+		var divider := ColorRect.new()
+		divider.name = "LoadoutStorageDivider_%d" % index
+		divider.color = INK
+		divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.add_child(divider)
+		divider.anchor_left = boundaries[index]
+		divider.anchor_right = boundaries[index]
+		divider.anchor_bottom = 1.0
+		divider.offset_left = -0.5
+		divider.offset_right = 0.5
+		divider.offset_top = 0.0
+		divider.offset_bottom = 0.0
+	var numbers := _label(meter,"%d / %d" % [used,total],13,TEXT)
+	numbers.name = "LoadoutStorageReading"
+	numbers.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	numbers.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fit_orientation_control(numbers,16,25,13,20)
+	_reserve_reading_width(numbers,"000 / 000")
+	bar.accessibility_name = "%s %d: %s" % [DemoLocale.text(Capacity.LABELS.storage),total,", ".join(description)]
 
 func _open_unit_formation() -> void:
 

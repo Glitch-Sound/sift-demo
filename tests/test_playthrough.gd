@@ -55,6 +55,19 @@ func _play() -> void:
 		quit(1)
 		return
 	var game = screen.game
+	if OS.get_cmdline_user_args().has("--probe-loadout-bar"):
+		await _click("Loadout")
+		_check_loadout_capacity_bar("storage")
+		game.grant("actions","sift")
+		for index in 8:
+			game.grant("force")
+		screen._render()
+		await _frames()
+		_check_loadout_capacity_bar("storage")
+		await _click("LinesTab")
+		_check_loadout_capacity_bar("tactical")
+		quit(int(failed))
+		return
 	_expect(game.seed == int(game.data.seed),"既定シードを画面の入口から読む")
 	if DisplayServer.get_name() != "headless" and OS.get_name() == "macOS":
 		await _wait_for_display(Window.MODE_FULLSCREEN)
@@ -2616,38 +2629,60 @@ func _check_part_columns() -> void:
 
 # REQ-018-S04
 func _check_loadout_capacity_bar(selected: String) -> void:
-	var budgets: Dictionary = screen.game.capacity_budget()
-	var amounts: Dictionary = screen.game.capacity_breakdown()
 	var parts := screen.find_child("PartsTab",true,false) as Button
 	var tactical := screen.find_child("LinesTab",true,false) as Button
 	var reading := screen.find_child("LoadoutUsage",true,false) as Control
-	if not _expect(parts != null and tactical != null and reading != null, "編成の切替行に容量を表示する"):
+	var bar := screen.find_child("LoadoutStorageBar",true,false) as Control
+	var title := screen.find_child("LoadoutStorageTitle",true,false) as Label
+	var numbers := screen.find_child("LoadoutStorageReading",true,false) as Label
+	if not _expect(parts != null and tactical != null and reading != null and bar != null and numbers != null, "編成の切替行にバーと使用量 / 総量を表示する"):
 		return
 	_expect(parts.get_parent() == reading.get_parent() and tactical.get_parent() == reading.get_parent()
 		and is_equal_approx(reading.get_global_rect().end.x,(parts.get_parent() as Control).get_global_rect().end.x)
-		and tactical.get_global_rect().end.x <= reading.global_position.x,
+		and tactical.get_global_rect().end.x <= reading.global_position.x
+		and bar.get_global_rect().end.x < numbers.global_position.x,
 		"切替ボタンと重ならず、容量表示を右端に揃える")
 	_check_loadout_switch_colors(parts,tactical,selected == "storage")
-	_expect(screen.find_child("LoadoutUsage_tactical",true,false) == null
-		and _label("LoadoutUsageLabel_modules") == "モジュール"
-		and _label("LoadoutUsageLabel_storage") == "保管","切替先にかかわらず名前付きの2本を表示する")
-	var storage := reading.find_child("LoadoutUsage_storage",true,false) as ProgressBar
-	var storage_used: int = screen.game.reserve_count()
-	var storage_limit: int = screen.game.reserve_limit()
-	_expect(storage != null and storage.value == storage_used and storage.max_value == maxi(1,storage_limit)
-		and _label("LoadoutUsageNumbers_storage") == "%d / %d" % [storage_used,storage_limit]
-		and (storage.get_theme_stylebox("fill") as StyleBoxFlat).bg_color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER].stored,
-		"持ち物の予備枠を使用数 / 上限で示す")
-	var component := reading.find_child("LoadoutUsage_modules",true,false) as Control
-	_expect(component != null and storage != null
-		and component.get_global_rect().end.x < storage.global_position.x
-		and is_equal_approx(component.get_global_rect().get_center().y,storage.get_global_rect().get_center().y),
-		"モジュールとストレージを同じ高さで1行に並べる")
-	var total := Capacity.category_total(amounts,"modules")
-	var limit := int(screen.game.storage_usage().modules)
-	_expect(_label("LoadoutUsageNumbers_modules") == "%d / %d" % [total,limit]
-		and component != null and component.tooltip_text.contains("使用 %d · 残り %d" % [total,limit-total]),
-		"編成画面で共通モジュール予算の使用量を示す")
+	_expect(title != null and title.text == "ストレージ" and title.get_global_rect().end.x < bar.global_position.x,
+		"ストレージのラベルをバーの左に1つ表示する")
+	_expect(reading.find_children("*","Label",true,false).size() == 2
+		and bar.find_children("*","Label",true,false).is_empty()
+		and bar.find_children("*","ProgressBar",true,false).is_empty()
+		and screen.find_child("LoadoutUsage_modules",true,false) == null
+		and screen.find_child("LoadoutUsage_storage",true,false) == null,
+		"用途名を並べず、名称1つ、バー1本、合計数値を表示する")
+	var amounts: Dictionary = screen.game.module_usage()
+	amounts["stored"] = int(screen.game.storage_usage().stock)
+	var total := int(screen.game.capacity_budget().storage)
+	var used := Capacity.total(amounts)
+	_expect(numbers.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT
+		and is_equal_approx(numbers.global_position.x-bar.get_global_rect().end.x,12.0),
+		"バーと使用量の実際の余白を約半分にする")
+	_expect(numbers.text == "%d / %d" % [used,total],"使用量は空きを除く容量で、総量はストレージの配分量")
+	amounts["empty"] = maxi(0,total-used)
+	var colors: Dictionary = CapacityRing.PALETTES[CapacityRing.Layer.MODULES].merged({
+		"stored":CapacityRing.PALETTES[CapacityRing.Layer.OUTER].stored,
+		"empty":preload("res://game/resource_allocation_flow.gd").FREE_BAND,
+	})
+	var offset := 0
+	var expected_dividers := []
+	for kind: String in Capacity.MODULE_USES + ["stored","empty"]:
+		var segment := bar.get_node_or_null("LoadoutStorage_"+kind) as ColorRect
+		var amount := int(amounts[kind])
+		var measure := float(maxi(1,total))
+		_expect((segment == null if amount == 0 else segment != null and segment.color == colors[kind]
+			and is_equal_approx(segment.anchor_left,float(offset)/measure)
+			and is_equal_approx(segment.anchor_right,float(offset+amount)/measure)),
+			"ストレージで共通の容量比と色を使う: "+kind)
+		if amount > 0 and offset > 0:
+			expected_dividers.append(float(offset)/measure)
+		offset += amount
+	var dividers := bar.find_children("LoadoutStorageDivider_*","ColorRect",false,false)
+	if _expect(dividers.size() == expected_dividers.size(),"区間の縦線は0幅を除いた境目だけに出す"):
+		for index in dividers.size():
+			var divider := dividers[index] as ColorRect
+			_expect(is_equal_approx(divider.anchor_left,expected_dividers[index])
+				and is_equal_approx(divider.offset_right-divider.offset_left,1.0), "使用区間の境目に1pxの縦線を出す")
 
 # REQ-036-S01
 func _check_loadout_switch_colors(parts: Button, tactical: Button, is_storage: bool) -> void:
