@@ -4,6 +4,7 @@ const NearRecruit := preload("res://tests/near_recruit_fixture.gd")
 const Expedition := preload("res://tests/expedition_route.gd")
 const Crest := preload("res://game/crest.gd")
 const Combat := preload("res://game/combat.gd")
+const Main := preload("res://game/main.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 
@@ -447,6 +448,7 @@ func _check_coach_marks() -> void:
 		if screen.game.combat == null:
 			break
 		await _click("StepBattle")
+	await _close_protocol_analysis()
 	_expect(screen.find_child("CoachOverlay",true,false) == null,"戦闘結果にコーチマークを出さない")
 	_expect(screen.find_child("ContinueBattle",true,false) != null,"戦闘結果では次へを直接選べる")
 	await _capture("result-without-coach")
@@ -590,6 +592,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 			await _capture("06-battle")
 	if not _expect(game.combat == null and not game.summary.is_empty(),"戦闘が決着する"):
 		return
+	await _close_protocol_analysis()
 	var report: Dictionary = game.summary
 	_check_growth_rows(report)
 	_expect(_label("BattleResult") == ("旧人類 AI 停止" if boss else "勝利"),"短い結果サマリーを表示")
@@ -2890,6 +2893,7 @@ func _check_wipe_details() -> void:
 			break
 		await _click("StepBattle")
 		_check_latest_actor_crest()
+	await _close_protocol_analysis()
 	if not _expect(_label("BattleResult") == "全滅", "全滅の短い要約"):
 		return
 	_check_reward_list(0)
@@ -2945,6 +2949,7 @@ func _check_escape_details() -> void:
 		if screen.game.combat != null and screen.game.combat.history.back().kind == "pass":
 			_expect(_latest_log("Result") == "行動なし" and _latest_log("Extra") == "順番送り"
 				and not _has_text("設定行なし"),"順番送りは実際の結果だけを表示する")
+	await _close_protocol_analysis()
 	if not _expect(_label("BattleResult") == "敵逃走","膠着した交戦の短い要約"):
 		return
 	_expect(_label("OutcomeDetails") == "HPとエネルギーが変わらず敵が逃走し、撃破済みの敵だけが報酬の対象", "膠着による決着を詳細で確認する")
@@ -3046,6 +3051,7 @@ func _check_retreat_button() -> void:
 	screen._render()
 	await _frames()
 	await _click("RetreatBattle")
+	await _close_protocol_analysis()
 	_expect(_label("BattleResult") == "逃走","逃走ボタンから結果画面まで進める")
 	await _click("ContinueBattle")
 	_expect(screen.game.combat == null and screen.game.summary.is_empty(),"現在地の探索に戻る")
@@ -3263,6 +3269,7 @@ func _check_depleted_battle_rewards() -> void:
 			break
 		await _click("StepBattle")
 	_expect(game.loot.size() == 2 and game.return_alert.is_empty(),"戦闘後に枯渇しても候補とサマリーを先に出す")
+	await _close_protocol_analysis()
 	await _click("LootChoice_0")
 	var before: int = game.inventory.size()
 	await _capture("depleted-result")
@@ -4629,6 +4636,15 @@ func _finish_arrival() -> void:
 	if wave != null and bool(screen.get("_node_arrival_holds_notice")):
 		wave.call("_process",float(wave.SECONDS))
 		await _frames()
+
+# REQ-012-S09
+func _close_protocol_analysis() -> void:
+	if screen.find_child("CloseProtocolAnalysis",true,false) == null:
+		return
+	await _click("CloseProtocolAnalysis")
+	await create_timer(Main.STORY_FADE_OUT_SECONDS+0.12).timeout
+	_expect(screen.find_child("CloseProtocolAnalysis",true,false) == null
+		and screen.find_child("ReportPanel",true,false) != null,"初回解析の後に戦闘結果に進む")
 
 func _click(identifier: String) -> void:
 	var control = screen.find_child(identifier,true,false)

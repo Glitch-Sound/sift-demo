@@ -278,8 +278,9 @@ static func _validate(data: Dictionary) -> String:
 			if key in ["virus","delay"] and (not _numeric_fields(status,{"secondary":1,"secondary_maximum":1}) \
 					or status.secondary > status.secondary_maximum or status.secondary_maximum > 100):
 				return Locale.text("感染と遅延の追加補正と上限を確認する")
-	if not _integer(data.get("protocol_unlock_interval",2),1):
-		return Locale.text("プロトコルの取得間隔は正の勝利数とする")
+	for key: String in ["protocol_basic_drop_percent","protocol_analysis_drop_percent","protocol_special_drop_percent"]:
+		if not _integer(data.get(key),0) or int(data[key]) > 100:
+			return Locale.text("プロトコルの取得率は0から100までにする")
 	var item_stats := {"gear":["power","hp","attack","armor","speed","cyb","accuracy"],"stat":["hp","attack","armor","speed","cyb"],
 		"slots":["slots"],"triggers":["triggers"],"skill":["skill"]}
 	for item in data.items.values():

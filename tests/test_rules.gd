@@ -394,6 +394,7 @@ func _test_unified_module_budget() -> void:
 	var shared := int(game.used_capacity())
 	_expect(game.set_trigger("sift",0,"ally_down","skill:restart") and game.module_usage().triggers == idle.triggers+revive_cost,
 		"トリガーだけから参照すると対応する内訳に移る")
+	game._collected_protocols.ally_down = true
 	_expect(game.set_line("sift",2,"ally_down","skill:restart") and game.module_usage().triggers == idle.triggers
 		and game.module_usage().slots == idle.slots+revive_cost and game.used_capacity() == shared,
 		"両方から参照してもプロトコルに一度計上する")
@@ -2550,20 +2551,23 @@ func _test_protocol_expansion() -> void:
 		"戦闘不能の味方にだけ蘇生し、エネルギーを使う")
 	var starter = _session()
 	_expect(not starter.set_line("sift",0,"enemy_any","gear:1"),"未取得条件は設定できない")
-	for win in 2:
-		starter.start_battle(["scout"],false)
-		starter.combat.enemies[0].hp = 0
-		starter.step_battle()
-		var decisions: Array = []
-		decisions.resize(starter.loot.size())
-		decisions.fill(false)
-		_expect(starter.confirm_loot(decisions),"報酬のない勝利も精算する")
-	_expect(starter.set_line("sift",0,"enemy_any","gear:1"),"2回の通常勝利で最初の追加条件が使える")
+	starter.data.protocol_basic_drop_percent = 100
+	starter.start_battle(["scout"],false)
+	starter.combat.enemies[0].hp = 0
+	starter.step_battle()
+	var decisions: Array = []
+	decisions.resize(starter.loot.size())
+	decisions.fill(false)
+	_expect(starter.confirm_loot(decisions),"報酬のない勝利も精算する")
+	_expect(starter.set_line("sift",0,"enemy_any","gear:1"),"勝利の抽選に当たると最初の追加条件が使える")
 	starter.data.items.row_fixture = starter.data.items.cutter.duplicate(true)
 	starter.data.items.row_fixture.weapon.pattern = "row"
 	var row_id: int = starter.grant("row_fixture")
-	_expect(row_id > 0 and starter.protocol_action_for("sift","enemy_row","gear:1").is_empty(),
-		"対応品を手に入れても未採用なら列を設定できない")
+	_expect(row_id > 0 and not starter.protocol_target_visible("enemy_row"),
+		"対応品を手に入れただけでは列の条件は開かない")
+	starter._collected_protocols.enemy_row = true
+	_expect(starter.protocol_action_for("sift","enemy_row","gear:1").is_empty(),
+		"列の条件が解放済みでも対応品を未採用なら設定できない")
 	starter.grant("row_fixture","sift")
 	var row_action: String = starter.protocol_action_for("sift","enemy_row","gear:1")
 	_expect(not row_action.is_empty() and starter.set_line("sift",0,"enemy_row",row_action)

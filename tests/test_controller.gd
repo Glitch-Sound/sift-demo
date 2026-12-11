@@ -142,7 +142,7 @@ func _edit_and_settle() -> void:
 	await _press(JOY_BUTTON_DPAD_LEFT)
 	_expect(screen.game.position == at,"十字キーでも移動する")
 
-# REQ-073-S04
+# REQ-073-S04, REQ-012-S09
 func _settle_battle() -> void:
 	var game = screen.game
 	game.data.module_drops = {"one_percent":100,"two_percent":0}
@@ -156,7 +156,10 @@ func _settle_battle() -> void:
 	screen._render()
 	await _frames()
 	await _press(JOY_BUTTON_A)
-	if not _expect(_control("ReportPanel") != null and _control("ContinueBattle") != null,"決定で戦闘ログから結果に進む"):
+	_expect(_control("ProtocolAnalysisNotice") != null and _focus() == "CloseProtocolAnalysis"
+		and _control("ReportPanel") == null,"初回解析の決定操作にフォーカスする")
+	await _press(JOY_BUTTON_A)
+	if not _expect(_control("ReportPanel") != null and _control("ContinueBattle") != null,"決定で戦闘ログの解析通知から結果に進む"):
 		return
 	await _press(JOY_BUTTON_B)
 	_expect(_control("ReportPanel") != null and not game.summary.is_empty(),"取消だけでは戦闘結果を確定しない")

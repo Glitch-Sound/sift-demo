@@ -92,6 +92,7 @@ var _combat_rng := RandomNumberGenerator.new()
 var _compute_drop_rng := RandomNumberGenerator.new()
 var _compute_loss_rng := RandomNumberGenerator.new()
 var _fusion_rng := RandomNumberGenerator.new()
+var _protocol_event_rng := RandomNumberGenerator.new()
 
 ## 検証済みの調整値と再現用シードから走破を初期化する。
 func _init(config: Dictionary, run_seed: int) -> void:
@@ -111,6 +112,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	_compute_drop_rng.seed = seed ^ 0xC034
 	_compute_loss_rng.seed = seed ^ 0x1095
 	_fusion_rng.seed = seed ^ 0xF056
+	_protocol_event_rng.seed = seed ^ 0x75BF
 	for y in data.map.size():
 		var start: int = data.map[y].find("B")
 		if start >= 0:
@@ -124,7 +126,6 @@ func _init(config: Dictionary, run_seed: int) -> void:
 		_id += 1
 		inventory.append({"id":_id,"key":item.item,"owner":item.owner})
 		_collected_modules[item.item] = true
-		_collect_module_protocol(item.item)
 	_budgets = Capacity.initial_budget(data,_capacity_commitments(),reserve_count())
 	maintenance = maintenance_limit()
 	_init_character("sift")
@@ -833,7 +834,6 @@ func grant(key: String, owner := "") -> int:
 	_id += 1
 	inventory.append({"id":_id,"key":key,"owner":owner})
 	_collected_modules[key] = true
-	_collect_module_protocol(key)
 	return _id
 
 ## 予備の個体をキャラまたは共通枠に採用する。不可時は理由を通知する。
@@ -989,26 +989,52 @@ func _target_action_valid(target: String, action: String, values: Dictionary) ->
 		return action.begins_with("skill:") and skill in values.skills and data.skills[skill].effect == "attack" and Modules.ATTRIBUTES.has(data.skills[skill].get("attribute",""))
 	return true
 
-func _collect_module_protocol(key: String) -> void:
-	var item: Dictionary = data.items[key]
-	var pattern: String = item.get("weapon",{}).get("pattern","")
-	var skill: Dictionary = data.skills.get(item.get("value",""),{})
-	if pattern in ["row","column"]:
-		_collected_protocols["enemy_"+pattern] = true
-	if item.kind == "skill" and skill.get("effect","") == "revive":
-		_collected_protocols.ally_down = true
-
 func _unlock_protocol_on_victory() -> String:
 	_protocol_wins += 1
-	if _protocol_wins % int(data.get("protocol_unlock_interval",2)) != 0:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed,"protocol_basic",_protocol_wins])
+	if rng.randi_range(1,100) > int(data.protocol_basic_drop_percent):
 		return ""
-	var order := Targets.reward_order()
-	var index := int(_protocol_wins / int(data.get("protocol_unlock_interval",2))) - 1
-	if index >= order.size():
+	for key: String in Targets.reward_order():
+		if not _collected_protocols.has(key):
+			_collected_protocols[key] = true
+			return Combat.target_name(key,data)
+	return ""
+
+func _roll_knockout_protocols(knockouts: Dictionary) -> Array[String]:
+	var unlocked: Array[String] = []
+	for key: String in Targets.SPECIAL:
+		if knockouts.has(key) and not _collected_protocols.has(key) and _protocol_event_rng.randi_range(1,100) <= int(data.protocol_special_drop_percent):
+			_collected_protocols[key] = true
+			unlocked.append(key)
+	return unlocked
+
+func _roll_protocol_analysis() -> String:
+	var pending: Array[String] = []
+	for key: String in Targets.definitions():
+		var family := Targets.analysis_family(key)
+		if not family.is_empty() and not _collected_protocols.has(key) and _collected_protocols.has(Targets.analysis_first(family)):
+			pending.append(key)
+	if pending.is_empty():
 		return ""
-	var key: String = order[index]
+	# 探索、戦闘、通常ドロップの乱数を消費せず、セーブから同じ結果を再現する。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([seed,"protocol_analysis",_protocol_wins])
+	if rng.randi_range(1,100) > int(data.protocol_analysis_drop_percent):
+		return ""
+	var key := pending[rng.randi_range(0,pending.size()-1)]
 	_collected_protocols[key] = true
 	return Combat.target_name(key,data)
+
+func _analyze_protocol_observations(observed: Dictionary) -> Array[String]:
+	var analyzed: Array[String] = []
+	for family: String in observed:
+		var key := Targets.analysis_first(family)
+		if not key.is_empty() and not _collected_protocols.has(key):
+			_collected_protocols[key] = true
+			analyzed.append(family)
+	analyzed.sort()
+	return analyzed
 
 ## 指定行を削除する。
 func remove_line(character: String, index: int) -> bool:
@@ -1712,6 +1738,9 @@ func _settle_battle() -> void:
 					key = Collections.site_unit_key(_key(position),str(site.kind))
 				_collected_enemies[key] = true
 	var unlocked := ""
+	var analyzed: Array[String] = []
+	var special: Array[String] = []
+	var analysis_drop := ""
 	var after_spend := 0
 	var recovery_shortfall := false
 	var growth := {"xp_awards":{},"level_ups":[],"capacity_gained":0}
@@ -1724,6 +1753,10 @@ func _settle_battle() -> void:
 		growth = _award_victory(battle,site)
 		if not developer.skip_battle:
 			unlocked = _unlock_protocol_on_victory()
+			analysis_drop = _roll_protocol_analysis()
+	if not developer.skip_battle:
+		analyzed = _analyze_protocol_observations(battle.protocol_observations)
+		special = _roll_knockout_protocols(battle.protocol_knockouts)
 	_guard_battle = false
 	if battle.result == "wipe":
 		_return(true)
@@ -1750,7 +1783,8 @@ func _settle_battle() -> void:
 	var battle_spend := _battle_pool - battle.maintenance
 	summary = {"result":battle.result,"boss":_boss_battle,"campaign_kind":site.get("kind",""),"campaign_name":site.get("name",""),"round":battle.round_number,"defeated":defeated,
 		"battle_spend":battle_spend,"after_spend":after_spend,"recovery_shortfall":recovery_shortfall,
-		"protocol_unlocked":unlocked,"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
+		"protocol_unlocked":unlocked,"protocol_analysis":analyzed,"protocol_special":special,"protocol_analysis_drop":analysis_drop,
+		"starting_maintenance":_battle_pool,"xp_awards":growth.xp_awards,"level_ups":growth.level_ups,
 		"capacity_gained":growth.capacity_gained,
 		"total_spend":battle_spend + after_spend,"metrics":battle.metrics,"executed":battle.executed,
 		"triggered":battle.triggered,"passed":battle.passed,"ranked_actions":battle.action_rankings(),

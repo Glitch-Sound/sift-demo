@@ -33,9 +33,27 @@ static func name_for(rule: String, fallback: int) -> String:
 static func reward_order() -> Array:
 	var first := ["enemy_any","ally_any","enemy_hp_min","ally_hp_min","weapon_weak","enemy_far","enemy_small","enemy_large"]
 	for key: String in _entries:
-		if key not in START and key not in first and not SPECIAL.has(key):
+		if key not in START and key not in first and not SPECIAL.has(key) and analysis_family(key).is_empty():
 			first.append(key)
 	return first
+
+## 戦闘の観測で開く対象条件に対応する属性または状態IDを返す。
+static func analysis_family(key: String) -> String:
+	var condition: Dictionary = _entries.get(key,{})
+	var argument := str(condition.get("arg",""))
+	if condition.get("op") in ["weak","resist"] and Modules.ATTRIBUTES.has(argument):
+		return argument
+	if condition.get("op") in ["state_on","state_off"] and Modules.STATUS_NAMES.has(argument):
+		return argument
+	return ""
+
+## 初回の解析で確定取得する条件IDを返す。
+static func analysis_first(family: String) -> String:
+	if Modules.ATTRIBUTES.has(family):
+		return "enemy_%s_weak" % family
+	if Modules.STATUS_NAMES.has(family):
+		return "enemy_%s_on" % family
+	return ""
 
 static func _add(rows: Dictionary, key: String, family: String, group: String, title: String, side: String, op: String, arg := "", full := "") -> void:
 	rows[key] = {"family":family,"group":group,"title":title,"name":full if not full.is_empty() else title,

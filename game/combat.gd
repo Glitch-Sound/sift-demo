@@ -32,6 +32,8 @@ var retreat_failed := false
 var _retreat_round := 0
 var round_number := 1
 var history: Array = []
+var protocol_observations := {}
+var protocol_knockouts := {}
 var metrics := {}
 var executed := {}
 var passed := {}
@@ -641,6 +643,8 @@ func _retry_roll(actor: Dictionary, effect: Dictionary, event: Dictionary) -> bo
 
 func _queue_hp_trigger(target: Dictionary, previous_hp: int) -> void:
 	if target.team == "ally" and previous_hp > int(target.hp):
+		if target.hp == 0:
+			protocol_knockouts[DOWN_TRIGGER] = true
 		_pending_triggers.append({"target":target,"previous_hp":previous_hp,"hp":target.hp,
 			"family":DOWN_TRIGGER if target.hp == 0 else LOW_HP_TRIGGER,"owner":0})
 
@@ -857,6 +861,12 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 	match effect.effect:
 		"attack":
 			_attack_damage(actor,target,effect,event,control,normalized)
+			var pattern := str(effect.get("pattern",""))
+			if actor.team == "ally" and target.team == "enemy" and event.defeated and pattern in ["row","column"]:
+				protocol_knockouts["enemy_"+pattern] = true
+			var attribute := str(effect.get("attribute",""))
+			if actor.team == "enemy" and target.team == "ally" and event.damage > 0 and Modules.ATTRIBUTES.has(attribute):
+				protocol_observations[attribute] = true
 			var status: String = effect.get("status","")
 			if target.hp > 0 and not status.is_empty():
 				var chance := _status_chance(actor,target,status)
@@ -1060,6 +1070,8 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 	event.status = kind
 	event.status_name = Locale.text(Modules.STATUS_NAMES[kind])
 	event.status_count = layers.size()
+	if actor.team == "enemy" and target.team == "ally":
+		protocol_observations[kind] = true
 	if kind == "burn":
 		_round_changed = true
 	elif kind == "delay":

@@ -24,7 +24,7 @@ const _OPTIONAL := ["position","registered_base","underway","maintenance","compu
 	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked"]
 
 const _RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
-	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng"]
+	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng","_protocol_event_rng"]
 
 ## 保存可能な探索中か返す。画面だけのモーダルは呼び出し元で扱う。
 static func can_save(game: Session) -> bool:

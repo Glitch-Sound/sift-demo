@@ -1058,7 +1058,12 @@ func _render_screen() -> void:
 	elif game.combat != null:
 		_battle()
 	elif not game.summary.is_empty():
-		_summary()
+		var observations: Array = game.summary.get("protocol_analysis",[])
+		var knockouts: Array = game.summary.get("protocol_special",[])
+		if observations.is_empty() and knockouts.is_empty():
+			_summary()
+		else:
+			_show_protocol_analysis(observations,knockouts)
 	elif not game.loot.is_empty():
 		_pickup()
 	elif not game.recruitment_notice.is_empty():
@@ -5129,9 +5134,7 @@ func _summary() -> void:
 	_label(summary,rounds,15,ACCENT).name = "ReportRound"
 	_label(summary,DemoLocale.text("撃破 %d") % report.defeated.size(),14,TEXT)
 	_battle_supplies(panel,report)
-	var new_protocol: String = report.get("protocol_unlocked","")
-	if not new_protocol.is_empty():
-		_wrap(panel,DemoLocale.text("プロトコル解放：")+new_protocol,14,LIME).name = "ProtocolUnlock"
+	_report_protocol_rewards(panel,report)
 
 	var columns := _row(panel,12)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -5157,6 +5160,45 @@ func _summary() -> void:
 	list.get_parent().name = "ReportRewardScroll"
 	_reward_rows(list,count)
 	_reward_actions(rewards,"ContinueBattle",true)
+
+func _show_protocol_analysis(families: Array, knockouts: Array) -> void:
+	var body := _story_layer("ProtocolAnalysisNotice",704.0)
+	_story_copy(body,DemoLocale.text("戦闘ログを解析"),30,48,TEXT).name = "ProtocolAnalysisTitle"
+	for family: String in families:
+		var name := DemoLocale.text(Modules.ATTRIBUTES.get(family,Modules.STATUS_NAMES.get(family,family)))
+		var detail := DemoLocale.text("%s系統のプロトコルを解放") % name
+		_story_copy(body,detail,22,40,LIME).name = "ProtocolAnalysisDetail" if family == families[0] else "ProtocolAnalysisFamily_"+family
+	for key: String in knockouts:
+		var detail := DemoLocale.text("プロトコル解放：")+Combat.target_name(key,game.data)
+		_story_copy(body,detail,22,40,LIME).name = "ProtocolAnalysisSpecial_"+key
+	var finish := func():
+		game.summary.erase("protocol_analysis")
+		game.summary.erase("protocol_special")
+		_render()
+	var done := _story_continue(body,finish,"CloseProtocolAnalysis")
+	var shade := _story_shade
+	var actions := done.get_parent() as HBoxContainer
+	var align_button := func():
+		var narrow := OS.has_feature("web") and int(JavaScriptBridge.eval("window.innerWidth",true)) < MIN_WINDOW_SIZE.x
+		actions.alignment = BoxContainer.ALIGNMENT_BEGIN if narrow else BoxContainer.ALIGNMENT_END
+	shade.resized.connect(align_button)
+	align_button.call()
+	shade.gui_input.connect(func(event: InputEvent):
+		var tap: bool = event is InputEventScreenTouch and not event.pressed and not event.canceled
+		var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed
+		if tap or click:
+			shade.accept_event()
+			_close_story_after_fade(finish))
+	done.grab_focus()
+
+func _report_protocol_rewards(parent: Control, report: Dictionary) -> void:
+	var unlocked := PackedStringArray()
+	for key: String in ["protocol_unlocked","protocol_analysis_drop"]:
+		var value: String = report.get(key,"")
+		if not value.is_empty():
+			unlocked.append(value)
+	if not unlocked.is_empty():
+		_wrap(parent,DemoLocale.text("プロトコル解放：")+DemoLocale.text("、").join(unlocked),14,LIME).name = "ProtocolUnlock"
 
 func _growth_report(parent: Control, report: Dictionary) -> void:
 	var advanced := {}
