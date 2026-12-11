@@ -1,6 +1,7 @@
 extends SceneTree
 ## 4ブロック版の画面が起動し、表示範囲の地図と進行通知を操作できることを確認する。
 
+const Sonar := preload("res://game/node_arrival_sonar.gd")
 const Crest := preload("res://game/crest.gd")
 const Session := preload("res://game/session.gd")
 const Main := preload("res://game/main.gd")
@@ -981,11 +982,11 @@ func _check_node_arrival() -> void:
 	var count := game.connected_facilities.size()
 	screen._tile(site)
 	await _frames()
-	var effect := screen._map_area.get_node_or_null("NodeArrivalSonar") as Control
+	var effect := screen.find_child("NodeArrivalSonar",true,false) as Control
 	_expect(game.position == site and game.owned_facilities.has(site) and game.connected_facilities.size() == count,
 		"初回到達の確保は接続を伴わない")
-	_expect(effect != null and effect.mouse_filter == Control.MOUSE_FILTER_IGNORE,
-		"初回到達だけ地図内に入力を遮らない輪を表示する")
+	_expect(effect != null and effect.get_parent() == screen._screen and effect.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"初回到達だけ画面全体に入力を遮らない輪を表示する")
 	if effect != null:
 		effect.set_process(false)
 		effect.call("_process", 0.48)
@@ -996,13 +997,54 @@ func _check_node_arrival() -> void:
 		var powers: Variant = material.get_shader_parameter("wave_powers")
 		_expect(radii is Vector2 and powers is Vector2 and radii.x > radii.y and radii.y > 0.0
 			and powers.x > 0.0 and powers.y > 0.0,"先行する輪と遅れて広がる輪を同時に描く")
-		effect.call("_process", 2.0)
+		var expected_origin := screen._map_area.global_position - screen._screen.global_position \
+			+ screen._map_local(Vector2(site),float(screen._map_edge+Main.TILE_GAP)*screen._map_grid.scale.x)
+		var origin: Vector2 = material.get_shader_parameter("origin")
+		_expect(origin.distance_to(expected_origin) < 1.0 and effect.size.is_equal_approx(screen._screen.size),
+			"広いレイヤーでも到達したマスに輪の中心を合わせる")
+		var near_side := minf(minf(origin.x,effect.size.x-origin.x),minf(origin.y,effect.size.y-origin.y))
+		effect.set("_elapsed",Sonar.SECONDS*0.75)
+		effect.queue_redraw()
+		await _frames()
+		var outward_radii: Vector2 = material.get_shader_parameter("wave_radii")
+		var outward_powers: Vector2 = material.get_shader_parameter("wave_powers")
+		_expect(outward_radii.x > near_side and outward_radii.y > near_side and outward_powers.y > 0.01
+			and outward_powers.x > 0.01 and outward_powers.x < powers.x,
+			"二つの輪は透過しながら近い画面端を横切る")
+		effect.set("_elapsed",Sonar.SECONDS*0.97)
+		effect.queue_redraw()
+		await _frames()
+		var far_side := Vector2(maxf(origin.x,effect.size.x-origin.x),maxf(origin.y,effect.size.y-origin.y)).length()
+		var final_radii: Vector2 = material.get_shader_parameter("wave_radii")
+		var final_powers: Vector2 = material.get_shader_parameter("wave_powers")
+		_expect(final_radii.y > far_side and final_powers.x < 0.015 and final_powers.y < 0.015,
+			"最後には遠い角の外まで進みほぼ透明になる")
+		if _expect(effect.has_method("_spark_sample"),"粒の明滅と移動は粒ごとに決まる"):
+			var first: Vector4 = effect.call("_spark_sample",Vector2.ZERO,Vector3(50,0.8,0.15),0.0)
+			var delayed: Vector4 = effect.call("_spark_sample",Vector2.ZERO,Vector3(50,0.8,0.15),1.0)
+			var early: Vector4 = effect.call("_spark_sample",Vector2.ZERO,Vector3(50,0.8,0.5),0.0)
+			var later: Vector4 = effect.call("_spark_sample",Vector2.ZERO,Vector3(50,0.8,0.5),1.0)
+			_expect(first.z > delayed.z and early.z > 0.0 and later.z > 0.0
+				and not is_equal_approx(early.w,later.w)
+				and Vector2(first.x,first.y).distance_to(Vector2(early.x,early.y)) > 1.0,
+				"粒は異なる時刻に光り、大きさと軌道も変化する")
+		effect.set("_elapsed",0.0)
+		effect.call("_process",1.86)
+		await _frames()
+		if _expect(is_instance_valid(effect),"輪は従来の終了時刻を過ぎても残る"):
+			var tail_start: Vector2 = material.get_shader_parameter("wave_powers")
+			effect.call("_process",0.35)
+			await _frames()
+			var tail_later: Vector2 = material.get_shader_parameter("wave_powers")
+			_expect(tail_start.y > tail_later.y and tail_later.y > 0.01,
+				"遅い輪も後半にかけて光が段階的に弱まる")
+			effect.call("_process",Sonar.SECONDS)
 		await _frames()
 		_expect(not is_instance_valid(effect),"輪の演出後に描画を破棄する")
 	screen._tile(approach)
 	screen._tile(site)
 	await _frames()
-	_expect(game.position == site and not screen._map_area.has_node("NodeArrivalSonar"),"再訪時は輪を表示しない")
+	_expect(game.position == site and screen.find_child("NodeArrivalSonar",true,false) == null,"再訪時は輪を表示しない")
 	game.position = previous
 	game.maintenance = energy
 	game.discovered = discovered

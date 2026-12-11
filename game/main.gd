@@ -578,9 +578,12 @@ func _begin_node_arrival(point: Vector2i) -> void:
 				explored.append(offset)
 	var geometry := func() -> Vector3:
 		var edge := _map_edge*_map_grid.scale.x
-		var center := _map_local(Vector2(point),float(_map_edge+TILE_GAP)*_map_grid.scale.x)
+		var cell := _map_local(Vector2(point),float(_map_edge+TILE_GAP)*_map_grid.scale.x)
+		var center := _map_area.global_position - _screen.global_position + cell
 		return Vector3(center.x,center.y,edge)
-	_node_arrival = NodeArrivalSonar.new(geometry,explored,float(TILE_GAP)/_map_edge)
+	var map_frame := func() -> Rect2:
+		return Rect2(_map_area.global_position - _screen.global_position,_map_area.size)
+	_node_arrival = NodeArrivalSonar.new(geometry,map_frame,explored,float(TILE_GAP)/_map_edge)
 	_node_arrival.name = "NodeArrivalSonar"
 	_node_arrival.finished.connect(_finish_node_arrival,CONNECT_ONE_SHOT)
 	_node_arrival_holds_notice = not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()
@@ -796,7 +799,7 @@ func _render_screen() -> void:
 	_field(layout)
 	_exploration_actions(layout)
 	if is_instance_valid(_node_arrival):
-		_map_area.add_child(_node_arrival)
+		_screen.add_child(_node_arrival)
 		_node_arrival.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if _node_arrival_holds_notice:
 		return

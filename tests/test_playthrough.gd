@@ -1146,14 +1146,21 @@ func _facility_join(key: String, site: Vector2i, name: String, facility: String,
 	await _click("Tile_%d_%d" % [site.x,site.y])
 	if key == "pulse":
 		# REQ-008-S06
-		var wave: Node = screen._map_area.get_node_or_null("NodeArrivalSonar")
+		var wave: Node = screen.find_child("NodeArrivalSonar",true,false)
 		_expect(screen.find_child("RecruitmentPanel",true,false) == null and wave != null,
 			"輪の間は加入通知を開かない")
 		screen._tile(site+Vector2i.LEFT)
 		screen._render()
 		_expect(game.position == site and screen.find_child("RecruitmentPanel",true,false) == null
-			and wave == screen._map_area.get_node_or_null("NodeArrivalSonar"),
+			and wave == screen.find_child("NodeArrivalSonar",true,false),
 			"連打や地図の再描画で移動や通知の先行を起こさない")
+		if is_instance_valid(wave):
+			wave.set_process(false)
+			wave.set("_elapsed",0.0)
+			wave.call("_process",1.86)
+			await _frames()
+			_expect(is_instance_valid(wave) and screen.find_child("RecruitmentPanel",true,false) == null,
+				"従来の演出時間を過ぎても余韻が終わるまでは加入通知を開かない")
 	await _finish_arrival()
 	_expect(game.registered_base == before and game.recruited.has(key) and game.owned_facilities.has(site)
 		and not game.connected_facilities.has(site) and game.used_capacity() == used_after,"到着で加入し、装備分のみ容量を使い、接続と帰還先は変更しない")
