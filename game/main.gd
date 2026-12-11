@@ -201,6 +201,7 @@ const DEVELOPER_NO_POINTER := -2
 const SILENT_TOOL_FOCUS := &"silent_tool_focus"
 const FIELD_FOOTER_HEIGHT := 38.0
 const COMPUTE_LABEL_GAP := 24.0
+const COMPUTE_LABEL_NUDGE := 10.0
 const COMPUTE_MIN_DIAMETER := 40.0
 # | は縦長画面でのみ使う改行位置。
 const PROLOGUE_PARAGRAPHS := [
@@ -2019,7 +2020,37 @@ func _resource_readings(parent: Control) -> void:
 	_capacity_gauge = ring
 	parent.add_child(ring)
 	_capacity_legend(parent,budget,amounts,energy,game.module_usage())
+	_field_progress(parent)
 	_compute_readings(parent)
+
+func _field_progress(parent: Control) -> void:
+	var top_space := Control.new()
+	top_space.custom_minimum_size.y = 12.0
+	top_space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	top_space.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(top_space)
+	var progress := _column(parent,2)
+	progress.name = "ExpeditionProgress"
+	progress.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var labels := {
+		"cells":"踏破マス","nodes":"確保ノード","logs":"探索ログ","archives":"アーカイブ",
+		"admin":"管理者キー","units":"ユニット","modules":"モジュール","enemies":"撃破した敵",
+		"protocols":"プロトコル","triggers":"トリガー",
+	}
+	var records := game.expedition_progress()
+	var ink := Color("#858c93")
+	for key: String in labels:
+		if not records.has(key):
+			continue
+		var row := _row(progress,14)
+		row.name = "ExpeditionProgress_"+key
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var title := _label(row,DemoLocale.text(labels[key]),12,ink)
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var value := _label(row,"%d%%" % int(records[key].percent),12,ink)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_reserve_reading_width(value,"100%")
 
 func _compute_readings(parent: Control) -> void:
 	var spacer := Control.new()
@@ -2077,7 +2108,10 @@ func _align_compute_chart(row: Control, chart: Control, numbers: Control) -> voi
 	chart.size = Vector2.ONE*diameter
 	chart.position = Vector2(left,center_y-diameter*0.5)
 	numbers.size = reading_size
-	numbers.position = Vector2(left+diameter+COMPUTE_LABEL_GAP,center_y-reading_size.y*0.5)
+	# 円の位置を保ち、右側の3行だけを空いている分だけ離す。
+	var text_left := left+diameter+COMPUTE_LABEL_GAP
+	var text_nudge := clampf(row.size.x-text_left-reading_size.x,0.0,COMPUTE_LABEL_NUDGE)
+	numbers.position = Vector2(text_left+text_nudge,center_y-reading_size.y*0.5)
 
 func _reserve_reading_width(label: Label, longest: String) -> void:
 	var font := label.get_theme_font("font")

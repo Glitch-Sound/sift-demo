@@ -3808,12 +3808,15 @@ func _check_compute_alignment(expect_full := false) -> void:
 	var block := screen.find_child("ComputeReadings",true,false) as Control
 	var chart_bounds := chart.get_global_rect()
 	var numbers_bounds := numbers.get_global_rect()
-	var combined := chart_bounds.merge(numbers_bounds)
 	var gap := numbers_bounds.position.x-chart_bounds.end.x
+	var former_numbers := Rect2(Vector2(chart_bounds.end.x+24.0,numbers_bounds.position.y),numbers_bounds.size)
+	var combined := chart_bounds.merge(numbers_bounds)
+	var old_combined := chart_bounds.merge(former_numbers)
 	var expected_diameter := minf(numbers.size.y,block.size.x-numbers.size.x-24.0)
-	_expect(absf(combined.get_center().x-gauge.get_global_rect().get_center().x) <= 0.5,
+	_expect(absf(old_combined.get_center().x-gauge.get_global_rect().get_center().x) <= 0.5,
 		"演算資源の円と文字を合わせた中心を総容量と揃える")
-	_expect(absf(gap-24.0) <= 0.5,"演算資源の円と文字の間に余白を取る")
+	var spare := maxf(0.0,block.get_global_rect().end.x-former_numbers.end.x)
+	_expect(absf(gap-(24.0+minf(10.0,spare))) <= 0.5,"円は維持し、文字のみ収まる範囲で右へ移す")
 	_expect(is_equal_approx(chart.size.x,chart.size.y) and absf(chart.size.x-expected_diameter) < 1.1
 		and block.get_global_rect().grow(0.5).encloses(combined),
 		"円は3行の高さを基準に、ブロックが収まらない場合だけ縮める")

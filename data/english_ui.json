@@ -1,4 +1,7 @@
 {
+  "踏破マス": "Tiles visited",
+  "確保ノード": "Nodes secured",
+  "撃破した敵": "Enemies defeated",
   "通常遭遇の強さ、割合と個体設定を確認する": "Check field encounter tiers, weights and enemy profiles",
   "廃墟をうろつく敵対個体": "A hostile unit roaming the ruins",
   "弱": "Light",

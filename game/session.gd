@@ -11,6 +11,7 @@ const Targets := preload("res://game/protocol_targets.gd")
 const Collections := preload("res://game/collection_catalog.gd")
 const Campaign := preload("res://game/campaign.gd")
 const Rewards := preload("res://game/reward_pools.gd")
+const ExpeditionProgress := preload("res://game/expedition_progress.gd")
 
 var data: Dictionary
 var seed: int
@@ -32,6 +33,7 @@ var ending := ""
 const PASSIVE_LEVEL := 20
 var unlocked_capstones := {}
 var _walked_tiles := {}
+var _expedition_progress: ExpeditionProgress
 var _released_walked_tiles := {}
 var _fork_steps := 0
 var _fork_reward_cycle := -1
@@ -1205,6 +1207,17 @@ func boss_party_issue() -> String:
 	var fallback := 1 if site.get("kind") == "optional" else int(data.get("boss_min_party",1))
 	var required := int(site.get("min_party",fallback))
 	return Locale.text("稼働中のユニットが%d体必要") % required if active.size() < required else ""
+
+## 既存の走破履歴で探索と図鑑の全体達成率を返す。
+func expedition_progress() -> Dictionary:
+	if _expedition_progress == null:
+		_expedition_progress = ExpeditionProgress.new(data)
+	return _expedition_progress.summary({
+		"cells":_walked_tiles,"nodes":owned_facilities,"logs":_read_field_logs,
+		"archives":_archive_compute_rolls,"admin":{"access":true} if feature_unlocked("admin_key") else {},
+		"units":recruited,"modules":_collected_modules,"enemies":_collected_enemies,
+		"protocols":_collected_protocols,"triggers":_collected_triggers,
+	})
 
 ## 種別ごとの閲覧用項目と取得状況を返す。装備や設定を外しても履歴は維持する。
 func collection_entries(category: String, preview := false) -> Array[Dictionary]:
