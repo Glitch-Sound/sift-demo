@@ -298,6 +298,10 @@ func _check_japanese_resource_descriptions() -> void:
 			var label := dashboard.find_child("BudgetDescription_"+key,true,false) as Label
 			_expect(label != null and label.text == descriptions[key] and label.get_line_count() == 1,
 				"日本語の用途説明を1行で読める: "+key)
+		var legend := dashboard.find_child("BudgetStorageLegend",true,false)
+		if _expect(legend != null,"ストレージの凡例を表示する"):
+			var titles := legend.get_children().map(func(entry): return (entry.get_child(1) as Label).text)
+			_expect(titles == ["モジュール","保管"],"ストレージの凡例には使用中の2分類だけを表示する")
 	await _click("CloseResources")
 
 # REQ-030-S04
@@ -324,8 +328,14 @@ func _check_english_resource_dashboard() -> void:
 				captions.append((entry.get_child(1) as Label).text)
 			_expect(captions == ["Protocols","Triggers","Unassigned"],
 				"未配分を含む3項目の名称を英語で読める")
-		_expect(dashboard.find_children("*","Label",true,false).size() == 18,
-			"英語でもストレージの保管件数を併記せず、用途説明と凡例だけを表示する")
+		var storage_legend := dashboard.find_child("BudgetStorageLegend",true,false)
+		if _expect(storage_legend != null,"英語でもストレージの凡例を表示する"):
+			var captions: Array[String] = []
+			for entry in storage_legend.get_children():
+				captions.append((entry.get_child(1) as Label).text)
+			_expect(captions == ["Modules","Stored"],"ストレージの2項目の名前を英語で読める")
+		_expect(dashboard.find_children("*","Label",true,false).size() == 22,
+			"用途説明と凡例だけを表示し、保管件数は出さない")
 		var game := screen.game
 		var limit := game.maintenance_limit()
 		var graph := dashboard.find_child("BudgetUsageChart_maintenance",true,false) as Control

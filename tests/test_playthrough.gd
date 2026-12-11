@@ -263,6 +263,7 @@ func _play() -> void:
 		await _check_large_chest()
 	await _check_depleted_recruitment()
 	await _check_enemy_identity()
+	await _check_pair_battle_log()
 	await _check_long_battle_log()
 	for kind in ["attack","heal","guard","pass"]:
 		_expect(checked_actions.has(kind),"行動者の紋を確認した行動: " + kind)
@@ -3271,6 +3272,49 @@ func _check_depleted_recruitment() -> void:
 	_expect(game.cycles == 1 and game.recruited.count("patch") == 1,"通知を閉じても加入と帰還を繰り返さない")
 
 # REQ-023-S02
+func _check_pair_battle_log() -> void:
+	var data: Dictionary = screen.game.data.duplicate(true)
+	var session: Script = screen.game.get_script()
+	var game = session.new(data,int(data.seed))
+	screen.game = game
+	game.start_battle(["guard","runner"],false)
+	screen._paused = true
+	var history: Array = game.combat.history
+	var pair := "高出力警備AI、追跡兵"
+	var event := {"kind":"attack","actor":game.combat.allies[0].name,"actor_key":"sift","team":"ally",
+		"target":"追跡兵","action":"guard","field_action":"火撒筒・05で攻撃","damage":29,"spend":0,
+		"attack_attribute":"bullet","attack_effects":["burn"]}
+	history.append(event)
+	screen._render()
+	await _frames()
+	var scroll := screen.find_child("BattleLogScroll",true,false) as ScrollContainer
+	var rows := scroll.get_node("BattleLogRows") as VBoxContainer
+	var old_action := rows.get_child(0).find_child("LogAction",true,false) as Label
+	var old_x := old_action.global_position.x
+	var combined := event.duplicate()
+	combined.target = pair
+	combined.damage = 50
+	history.append(combined)
+	screen._render()
+	await _frames()
+	_expect(scroll == screen.find_child("BattleLogScroll",true,false)
+		and is_equal_approx(old_x,old_action.global_position.x),"二体を攻撃した行を追加しても既存の列をずらさない")
+	var original := root.size
+	for dims: Vector2i in [Vector2i(1200,800),Vector2i(800,540)]:
+		await _resize_for_probe(dims)
+		var target := rows.get_child(1).find_child("LogTarget",true,false) as Label
+		var action := rows.get_child(1).find_child("LogAction",true,false) as Label
+		var outcome := rows.get_child(1).find_child("LogResult",true,false) as Label
+		_expect(target.text == pair and target.get_line_count() == 1 and target.size.x >= target.get_theme_font("font").get_string_size(pair,HORIZONTAL_ALIGNMENT_LEFT,-1,target.get_theme_font_size("font_size")).x,
+			"高出力警備AIと追跡兵を省略せず対象欄の1行に並べる: " + str(dims))
+		_expect(target.get_global_rect().end.x < action.global_position.x
+			and is_equal_approx(old_action.global_position.x,action.global_position.x)
+			and outcome.get_global_rect().end.x <= scroll.get_global_rect().end.x,
+			"対象欄を広げても行動と結果の列が揃い、狭幅でも隠れない: " + str(dims))
+		await _capture("battle-log-pair-%dx%d" % [dims.x,dims.y])
+	await _resize_for_probe(original)
+
+# REQ-023-S02
 func _check_long_battle_log() -> void:
 	var data: Dictionary = screen.game.data.duplicate(true)
 	data.characters.sift.hp = 500
@@ -4198,6 +4242,22 @@ func _check_budget_usage(budget: Dictionary, modules: Dictionary, energy: Array,
 				_expect(is_equal_approx(float(arc.end)-float(arc.start),float(modules[arc.kind])/module_share),
 					"各分類の弧が配分案に占める割合を表す: "+arc.kind)
 	_check_module_dashboard_legend(dashboard,modules)
+	var storage_legend := dashboard.find_child("BudgetStorageLegend",true,false) as VBoxContainer
+	if _expect(storage_legend != null and storage_legend.get_child_count() == 2,"ストレージに2行の凡例を表示する"):
+		var description := dashboard.find_child("BudgetDescription_storage",true,false) as Label
+		var rect := storage_legend.get_global_rect()
+		_expect(absf(rect.position.x-description.global_position.x) <= 1.0
+			and rect.position.y > description.get_global_rect().end.y,
+			"ストレージの凡例は用途説明の左端と揃えて説明の下に置く")
+		var values := {"modules":used,"stored":stock}
+		for index in 2:
+			var key: String = values.keys()[index]
+			var row := storage_legend.get_child(index)
+			var value := row.get_node("BudgetStorageValue_"+key) as Label
+			var swatch := row.get_node("Swatch") as ColorRect
+			_expect(value != null and value.text == str(values[key]) and value.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
+				and swatch.color == CapacityRing.PALETTES[CapacityRing.Layer.OUTER][key],
+				"使用容量を円と同色で右揃えにする: "+key)
 	_check_budget_dashboard_layout(dashboard)
 
 # REQ-030-S03, REQ-030-S04

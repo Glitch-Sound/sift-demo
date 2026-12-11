@@ -3475,9 +3475,9 @@ func _resource_panel() -> void:
 		_fit_orientation_control(action,0,100,16,38)
 	_fit_orientation_control(message,0,0,14,27)
 
-	var module_values := {}
-	var charts := _resource_dashboard(list,flow,module_values)
-	var preview := _review_budget.bind(ring,flow,charts,module_values,message,apply)
+	var legend_values := {"modules":{},"storage":{}}
+	var charts := _resource_dashboard(list,flow,legend_values)
+	var preview := _review_budget.bind(ring,flow,charts,legend_values,message,apply)
 	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
 	ring.boundary_moved.connect(_drag_boundary.bind(preview))
 	ring.drag_finished.connect(func(): _drag_budget.clear())
@@ -3494,7 +3494,7 @@ func _show_budget_guide(parent: Control) -> void:
 		description.name = "BudgetGuide_"+key
 		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_values: Dictionary) -> Dictionary:
+func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, legend_values: Dictionary) -> Dictionary:
 	var inset := MarginContainer.new()
 	inset.add_theme_constant_override("margin_top",8)
 	parent.add_child(inset)
@@ -3548,12 +3548,8 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 		var description := _wrap(summary,copy,15,ACCENT) if is_module or key == "maintenance" else _label(summary,copy,15,ACCENT)
 		description.name = "BudgetDescription_"+key
 		_fit_orientation_control(description,0,0,15,29)
-		if is_module:
-			var legend_inset := MarginContainer.new()
-			legend_inset.add_theme_constant_override("margin_top",12)
-			legend_inset.add_theme_constant_override("margin_bottom",12)
-			labels.add_child(legend_inset)
-			_budget_module_legend(legend_inset,module_values)
+		if legend_values.has(key):
+			_budget_usage_legend(labels,key,legend_values[key])
 		charts[key] = graph
 		summaries.append(summary)
 
@@ -3598,19 +3594,28 @@ func _resource_dashboard(parent: Control, flow: ResourceAllocationFlow, module_v
 	resize_charts.call()
 	return charts
 
-func _budget_module_legend(parent: Control, values: Dictionary) -> void:
-	var legend := _column(parent,4)
-	legend.name = "BudgetModuleLegend"
-	legend.custom_minimum_size.x = 154
-	legend.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	for key in Capacity.MODULE_USES:
-		var entry := _capacity_key(legend,key,CapacityRing.Layer.MODULES,13)
+func _budget_usage_legend(parent: Control, category: String, values: Dictionary) -> void:
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_top",12)
+	inset.add_theme_constant_override("margin_bottom",12)
+	parent.add_child(inset)
+	var storage := category == "storage"
+	var prefix := "BudgetStorage" if storage else "BudgetModule"
+	var layer := CapacityRing.Layer.OUTER if storage else CapacityRing.Layer.MODULES
+	var keys := ["modules","stored"] if storage else Capacity.MODULE_USES
+	var legend := _column(inset,4)
+	legend.name = prefix+"Legend"
+	legend.size_flags_horizontal = Control.SIZE_FILL if storage else Control.SIZE_SHRINK_BEGIN
+	if not storage:
+		legend.custom_minimum_size.x = 154
+	for key: String in keys:
+		var entry := _capacity_key(legend,key,layer,13)
 		var title := entry.get_child(-1) as Label
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fit_orientation_control(title,0,0,13,26)
 		var value := _label(entry,"",13,MUTED)
 		_fit_orientation_control(value,0,0,13,26)
-		value.name = "BudgetModuleValue_"+key
+		value.name = prefix+"Value_"+key
 		_reserve_reading_width(value,"0000")
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		values[key] = value
@@ -3626,7 +3631,7 @@ func _drag_boundary(index: int, target: int, preview: Callable) -> void:
 	Capacity.move_boundary(_draft_budget,game.budget_minimum(),index,target)
 	preview.call()
 
-func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dictionary, module_values: Dictionary, message: Label, apply: Button) -> void:
+func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dictionary, legend_values: Dictionary, message: Label, apply: Button) -> void:
 	var energy := _draft_energy()
 	var storage := game.storage_usage(_draft_budget)
 	var modules := game.module_usage()
@@ -3635,9 +3640,13 @@ func _review_budget(ring: BudgetRing, flow: ResourceAllocationFlow, charts: Dict
 	flow.set_allocation(tree)
 	charts.maintenance.set_usage({"remaining":energy[0]},int(energy[1]))
 	charts.modules.set_usage(modules,int(storage.modules))
-	for kind in Capacity.MODULE_USES:
-		module_values[kind].text = str(modules[kind])
-	charts.storage.set_usage({"modules":Capacity.total(modules),"stored":storage.stock},int(_draft_budget.storage))
+	var storage_values := {"modules":Capacity.total(modules),"stored":storage.stock}
+	charts.storage.set_usage(storage_values,int(_draft_budget.storage))
+	var usages := {"modules":modules,"storage":storage_values}
+	for category in usages:
+		var quantities: Dictionary = usages[category]
+		for kind in legend_values[category]:
+			legend_values[category][kind].text = str(quantities[kind])
 	charts.facility.set_usage({"connected":game.connection_capacity()},int(_draft_budget.facility))
 	var issue := game.capacity_plan_issue(_draft_budget)
 	var dirty := _draft_budget != game.capacity_budget()
@@ -4300,14 +4309,27 @@ func _append_battle_log(parent: VBoxContainer, battle: Combat) -> void:
 		previous.get_node("BattleEventMarker").color = Color.TRANSPARENT
 		previous.find_child("LatestBattleEvent",true,false).name = "BattleEventHeadline"
 	if count < battle.history.size():
-		var name_width := 32.0
 		var font := parent.get_theme_font("font","Label")
-		for actor: Dictionary in battle.allies + battle.enemies:
-			name_width = maxf(name_width,ceilf(font.get_string_size(DemoLocale.display(actor.name),HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x))
-		name_width = minf(name_width,LOG_NAME_MAX_WIDTH)
+		var name_widths := _battle_log_name_widths(battle,font)
 		for index in range(count,battle.history.size()):
-			_battle_event(_battle_lines,battle.history[index],index == battle.history.size() - 1,name_width)
+			_battle_event(_battle_lines,battle.history[index],index == battle.history.size() - 1,name_widths.x,name_widths.y)
 	_restore_battle_scroll.call_deferred(parent,_battle_log,_battle_log_offset)
+
+func _battle_log_name_widths(battle: Combat, font: Font) -> Vector2:
+	var actor_width := 32.0
+	var pair_width := 0.0
+	var separator := ceilf(font.get_string_size("、",HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
+	# 対象の履歴で幅を変えず、同じ陣営の二体分を先に確保する。
+	for team: Array in [battle.allies,battle.enemies]:
+		var widths: Array[float] = []
+		for actor: Dictionary in team:
+			var width := ceilf(font.get_string_size(DemoLocale.display(actor.name),HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
+			widths.append(width)
+			actor_width = maxf(actor_width,width)
+		if widths.size() >= 2:
+			widths.sort()
+			pair_width = maxf(pair_width,widths[-1]+widths[-2]+separator)
+	return Vector2(minf(actor_width,LOG_NAME_MAX_WIDTH),minf(maxf(actor_width,pair_width),LOG_NAME_MAX_WIDTH))
 
 func _restore_battle_scroll(parent: Control, scroll: ScrollContainer, offset: int) -> void:
 	await get_tree().process_frame
@@ -4559,7 +4581,7 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> HBoxC
 	icons.visible = icons.get_child_count() > 0
 	return icons
 
-func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width: float) -> void:
+func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width: float, target_width := 0.0) -> void:
 	var action: String = event.get("field_action",game.action_name(event.action))
 	var outcome := ""
 	var extra := ""
@@ -4628,13 +4650,13 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, name_width:
 	var body := _battle_log_row(parent,color,event)
 	var columns := _row(body,LOG_COLUMN_GAP)
 	columns.name = "LatestBattleEvent" if latest else "BattleEventHeadline"
-	_battle_log_cell(columns,event.actor,name_width,_identity_name_ink(event.actor_key,Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT)).name = "LogActor"
+	_battle_log_cell(columns,event.actor,actor_width,_identity_name_ink(event.actor_key,Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT)).name = "LogActor"
 	var arrow := _label(columns,"" if event.target.is_empty() else "→",LOG_FONT_SIZE,MUTED)
 	arrow.name = "LogArrow"
 	arrow.custom_minimum_size.x = 18
 	arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	arrow.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_battle_log_cell(columns,event.target,name_width,_battle_target_name_ink(event)).name = "LogTarget"
+	_battle_log_cell(columns,event.target,maxf(actor_width,target_width),_battle_target_name_ink(event)).name = "LogTarget"
 	var action_slot := MarginContainer.new()
 	action_slot.name = "LogActionSlot"
 	action_slot.add_theme_constant_override("margin_left",LOG_ACTION_INSET)
