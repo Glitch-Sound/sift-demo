@@ -55,6 +55,12 @@ func _play() -> void:
 		quit(1)
 		return
 	var game = screen.game
+	if OS.get_cmdline_user_args().has("--probe-field-readings"):
+		_check_capacity_legend()
+		await _check_compute_goal_scale()
+		print("探索の資源表示: " + ("失敗" if failed else "成功"))
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-loadout-bar"):
 		await _click("Loadout")
 		_check_loadout_capacity_bar("storage")
@@ -127,7 +133,7 @@ func _play() -> void:
 			start_used += int(tuning.items[item.item].cost)
 	_expect(initial_budget == tuning.initial_budgets and _label("CapacityReading") == str(int(tuning.capacity)) and game.used_capacity() == start_used
 		and game.maintenance_limit() == start_energy and game.reserve_limit() == start_slots
-		and _label("CapacityRate_maintenance") == "%d / %d" % [start_energy,start_energy],
+		and _label("CapacityRate_maintenance") == "%d / %d" % [start_energy,start_energy-int(tuning.base_maintenance)],
 		"起動時の設備、装備と調整データの初期配分を表示する")
 	await _check_compute_hud()
 	await _capture("01-start")
@@ -693,7 +699,6 @@ func _battle(inspect_result: bool, boss := false) -> void:
 # REQ-003-S02
 func _confirm_first_chest() -> void:
 	var game = screen.game
-	var previous_rate := _label("CapacityRate_stored")
 	var before: int = game.inventory.size()
 	var reserves: int = game.reserve_count()
 	var keys: Array = game.data.chests["3,1"]
@@ -720,7 +725,9 @@ func _confirm_first_chest() -> void:
 	_expect(game.loot.is_empty() and _label("LootCount").is_empty() and game.inventory.size() == before+keys.size(),
 		"次へ一度で選んだ候補を取得して探索へ戻る")
 	_check_capacity_legend()
-	_expect(previous_rate != _label("CapacityRate_stored") and _label("CapacityRate_stored") == "%d / %d 枠" % [reserves+keys.size(),game.reserve_limit()],"取得した予備品の数をストレージ欄へ反映する")
+	_expect(game.reserve_count() == reserves+keys.size() and _label("CapacityRate_storage") ==
+		"%d / %d" % [Capacity.total(game.module_usage())+int(game.storage_usage().stock),game.capacity_budget().storage],
+		"取得した予備品を保存し、その保管負担をストレージの使用容量へ反映する")
 
 # REQ-017-S07, REQ-017-S08
 func _check_result_columns(count: int) -> void:
@@ -1599,7 +1606,7 @@ func _check_three_member_hud() -> void:
 	for dims in [Vector2i(800,540),Vector2i(1200,800)]:
 		await _resize_for_probe(dims)
 		_check_capacity_legend()
-		_expect(game.maintenance == game.maintenance_limit() and _label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],
+		_expect(game.maintenance == game.maintenance_limit() and _label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()-int(screen.game.data.base_maintenance)],
 			"任意帰還後は凡例で満量を表示する")
 		await _check_capacity_ring_pixels()
 		await _capture("energy-full-%dx%d" % [dims.x,dims.y])
@@ -1858,10 +1865,9 @@ func _capture_hardware_panels() -> void:
 	_expect(_label("CapacityReading") == str(expected_total) and game.used_capacity() == expected_used and inner.size() == 1
 		and inner[0].end == 1.0 and middle.map(func(sector): return sector.kind) == Capacity.CATEGORIES
 		and is_equal_approx(unused,expected_gap),"加入後も全層と使用・空きの内訳を保つ")
-	_expect(_label("CapacityRate_modules") == "%d / %d" % [Capacity.total(game.module_usage()),game.storage_usage().modules],
-		"モジュール全体の実投入と予算を表示する")
+	_check_capacity_legend()
 	_expect(game.maintenance == expected_remaining and game.maintenance_limit() == expected_limit
-		and _label("CapacityRate_maintenance") == "%d / %d" % [expected_remaining,expected_limit],
+		and _label("CapacityRate_maintenance") == "%d / %d" % [expected_remaining,expected_limit-int(game.data.base_maintenance)],
 		"3体の探索で現在と最大のエネルギーを凡例に示す")
 	await _capture("energy-field-1200x800")
 	await _click("Loadout")
@@ -2005,7 +2011,7 @@ func _check_forced_return() -> void:
 	game.maintenance = game.move_cost()
 	await _tile(3,1)
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "0 / %d" % game.maintenance_limit(),"アーカイブの確定を待っている間は枯渇した残量を示す")
+	_expect(_label("CapacityRate_maintenance") == "0 / %d" % (game.maintenance_limit()-int(game.data.base_maintenance)),"アーカイブの確定を待っている間は枯渇した残量を示す")
 	_expect(_label("LootCount").contains("取得予定") and game.maintenance == 0 and game.return_alert.is_empty() and game.cycles == cycles,
 		"エネルギー0の歩でもアーカイブを開け、帰還通知を一覧のあとにする")
 	await _click("LootChoice_0")
@@ -2018,7 +2024,7 @@ func _check_forced_return() -> void:
 	await _capture("field-forced-return")
 	await _click("DismissReturn")
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],"枯渇での帰還後は凡例が満量に戻る")
+	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()-int(screen.game.data.base_maintenance)],"枯渇での帰還後は凡例が満量に戻る")
 	_expect(_label("ForcedReturnReason").is_empty() and game.cycles == cycles+1,"通知を確認した後に周期は増えない")
 	game.maintenance = game.move_cost() - 1
 	await _click("Tile_2_1")
@@ -2027,7 +2033,7 @@ func _check_forced_return() -> void:
 	await _capture("field-forced-shortage")
 	await _click("DismissReturn")
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],"不足での帰還後は凡例が満量に戻る")
+	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()-int(screen.game.data.base_maintenance)],"不足での帰還後は凡例が満量に戻る")
 
 # REQ-022-S01
 func _check_exploration_map() -> void:
@@ -2916,7 +2922,7 @@ func _check_wipe_details() -> void:
 func _check_escape_details() -> void:
 	await _click("ContinueBattle")
 	_check_capacity_legend()
-	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()],"全滅結果を閉じた後は凡例が満量を示す")
+	_expect(_label("CapacityRate_maintenance") == "%d / %d" % [screen.game.maintenance_limit(),screen.game.maintenance_limit()-int(screen.game.data.base_maintenance)],"全滅結果を閉じた後は凡例が満量を示す")
 	screen._start()
 	await _frames()
 	await _click("Loadout")
@@ -3686,6 +3692,28 @@ func _capture_marker_sizes(tag: String) -> void:
 
 
 # REQ-031-S01
+func _check_compute_goal_scale() -> void:
+	var game = screen.game
+	var saved: int = game.compute_held
+	var goal: int = game.compute_goal()
+	for amount in [0,goal/2,goal,goal+25]:
+		game.compute_held = int(amount)
+		screen._render()
+		await _frames()
+		var circle := screen.find_child("ComputeCircle",true,false) as Control
+		var readings := screen.find_child("ComputeReadings",true,false) as Control
+		var panel_content := readings.get_parent() as Control
+		_expect(absf(readings.get_global_rect().end.y-panel_content.get_global_rect().end.y) <= 1.0,
+			"演算資源を右ペイン最下部に揃える")
+		var expected := minf(1.0,float(amount)/goal)
+		_expect(circle != null and is_equal_approx(float(circle.get("_progress")),expected)
+			and _label("ComputeAmount") == "%d / %d" % [amount,goal],
+			"演算資源の円と数値を回収目標で揃える: %d" % amount)
+	game.compute_held = saved
+	screen._render()
+	await _frames()
+
+# REQ-031-S01
 func _check_compute_hud() -> void:
 	var chart := screen.find_child("ComputeCircle",true,false) as Control
 	if not _expect(chart != null,"凡例の下に演算資源の全円ゲージを表示する"):
@@ -3715,6 +3743,7 @@ func _check_compute_hud() -> void:
 		"タイトル、保有と目標の数値、残周期を正確に表示する")
 	_check_visible_controls(["ComputeCircle"] + labels)
 	await _capture("compute-01-start")
+	await _check_compute_goal_scale()
 	if window_probe:
 		await _resize_for_probe(Vector2i(1200,800))
 	var game = screen.game
@@ -3799,9 +3828,10 @@ func _check_compute_progress_pixels() -> void:
 	var transform := root.get_stretch_transform() * chart.get_global_transform()
 	var center := chart.size * 0.5
 	var radius := center.x - 2.5
-	var angle := TAU * (37.5 / float(screen.game.data.compute.max_amount)) - PI * 0.5
+	var angle := TAU * (37.5 / float(screen.game.compute_goal())) - PI * 0.5
 	var filled := frame.get_pixelv(Vector2i(transform * (center + Vector2.from_angle(angle)*radius)))
-	var empty := frame.get_pixelv(Vector2i(transform * (center + Vector2.DOWN*radius)))
+	var empty_angle := TAU*0.875-PI*0.5
+	var empty := frame.get_pixelv(Vector2i(transform * (center + Vector2.from_angle(empty_angle)*radius)))
 	_expect(filled.r > 0.7 and filled.r > filled.g+0.25 and filled.r > filled.b+0.25
 		and filled.get_luminance() > empty.get_luminance()+0.1,"保有分を赤系で描き暗い空き部分と区別する")
 
@@ -4463,30 +4493,31 @@ func _check_capacity_legend() -> void:
 	var legend := screen.find_child("CapacityLegend",true,false) as Control
 	if not _expect(legend != null,"総容量の凡例が見える"):
 		return
+	var gauge := screen.find_child("CapacityGauge",true,false) as Control
+	_expect(gauge != null and absf(legend.get_global_rect().get_center().x-gauge.get_global_rect().get_center().x) < 1.0
+		and legend.size.x < gauge.size.x,"3行の数値を詰めてサンバーストの中心に揃える")
 	var game = screen.game
 	var budget: Dictionary = game.capacity_budget()
 	var modules: Dictionary = game.module_usage()
-	var module_share: int = int(game.storage_usage().modules)
 	var expected := {
-		"maintenance":"%d / %d" % [game.maintenance,game.maintenance_limit()],
-		"modules":"%d / %d" % [Capacity.total(modules),module_share],
+		"maintenance":"%d / %d" % [game.maintenance,game.maintenance_limit()-int(game.data.base_maintenance)],
 		"storage":"%d / %d" % [Capacity.total(modules)+int(game.storage_usage().stock),budget.storage],
-		"stored":"%d / %d 枠" % [game.reserve_count(),game.reserve_limit()],
 		"facility":"%d / %d" % [game.connection_capacity(),budget.facility],
 	}
-	for kind in Capacity.MODULE_USES:
-		expected[kind] = "%d / %d" % [modules[kind],module_share]
 	for key in expected:
 		var entry := legend.find_child("CapacityKey_" + key,true,false) as Control
 		if not _expect(entry != null,"実際の使用と親予算を示す: " + key):
 			continue
-		var layer := CapacityRing.Layer.MODULES if key in Capacity.MODULE_USES else CapacityRing.Layer.MIDDLE
-		if key in ["stored","modules"]:
-			layer = CapacityRing.Layer.OUTER
+		var layer := CapacityRing.Layer.MIDDLE
 		_expect(entry.get_node("Swatch").color == CapacityRing.PALETTES[layer][key]
 			and _label("CapacityRate_"+key) == expected[key],"弧と同じ色の凡例で実数を表示: " + key)
-	_expect(legend.find_children("*","Label",true,false).size() == expected.size()*2,
-		"探索の凡例に空きの項目と数値を表示しない")
+	var extra := legend.find_child("CapacityBase_maintenance",true,false) as Label
+	var energy := legend.find_child("CapacityRate_maintenance",true,false) as Label
+	_expect(extra != null and extra.text == "+ %d" % int(game.data.base_maintenance)
+		and extra.get_theme_color("font_color") != energy.get_theme_color("font_color"),
+		"エネルギーの基礎値を別色で示す")
+	_expect(legend.find_children("*","Label",true,false).size() == expected.size()*2+1
+		and legend.get_child_count() == 3,"探索の凡例をエネルギー、ストレージ、ネットワークの3行だけにする")
 
 func _probe_overlay_sizes(panel_name: String, controls: Array, tag: String) -> void:
 	var original := screen.find_child(controls[0],true,false)

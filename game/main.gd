@@ -2025,6 +2025,7 @@ func _compute_readings(parent: Control) -> void:
 	var spacer := Control.new()
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spacer.custom_minimum_size.y = 43
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(spacer)
 	var block := _column(parent,0)
 	block.name = "ComputeReadings"
@@ -2044,7 +2045,7 @@ func _compute_readings(parent: Control) -> void:
 	deadline.name = "ComputeDeadline"
 	_reserve_reading_width(amount,"%d / %d" % [maximum,maximum])
 	_reserve_reading_width(deadline,DemoLocale.text("残周期 %d") % int(game.data.compute.intake_cycles))
-	var chart := ComputeCircle.new(game.compute_held,maximum,goal)
+	var chart := ComputeCircle.new(game.compute_held,goal)
 	chart.name = "ComputeCircle"
 	row.add_child(chart)
 	var reflow := _align_compute_chart.bind(row,chart,numbers)
@@ -2093,48 +2094,50 @@ func _reserve_reading_width(label: Label, longest: String) -> void:
 func _capacity_legend(parent: Control, budget: Dictionary, amounts: Dictionary, energy: Array, modules: Dictionary) -> void:
 	var legend := _column(parent,4)
 	legend.name = "CapacityLegend"
-	var storage := game.storage_usage()
-	var used := Capacity.total(modules)
-	_capacity_usage_key(legend,"maintenance",int(energy[0]),int(energy[1]))
-	_capacity_usage_key(legend,"storage",used+int(storage.stock),int(budget.storage))
-	var entries := _capacity_legend_items(legend)
-	_capacity_usage_key(entries,"modules",used,int(storage.modules))
-	var module_entries := _capacity_legend_items(entries)
-	for kind in Capacity.MODULE_USES:
-		_capacity_usage_key(module_entries,kind,int(modules[kind]),int(storage.modules))
-	_capacity_usage_key(entries,"stored",int(storage.count),int(storage.limit))
-	_capacity_usage_key(legend,"facility",int(amounts.facility),int(budget.facility))
+	legend.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var stored := int(game.storage_usage().stock)
+	var maximum := maxi(0,int(energy[1]))
+	var baseline := clampi(int(game.data.base_maintenance),0,maximum)
+	var values := [
+		_capacity_usage_key(legend,"maintenance",int(energy[0]),maximum-baseline),
+		_capacity_usage_key(legend,"storage",Capacity.total(modules)+stored,int(budget.storage)),
+		_capacity_usage_key(legend,"facility",int(amounts.facility),int(budget.facility)),
+	]
+	# 数値列は必要な幅だけを揃え、凡例全体を円の中心へ寄せる。
+	var width := 0.0
+	for value: Label in values:
+		width = maxf(width,value.get_combined_minimum_size().x)
+	for value: Label in values:
+		value.custom_minimum_size.x = width
+	if baseline > 0:
+		var energy_row := values[0].get_parent() as HBoxContainer
+		var color: Color = CapacityRing.PALETTES[CapacityRing.Layer.MIDDLE].maintenance
+		var extra := _label(energy_row,"+ %d" % baseline,15,color)
+		extra.name = "CapacityBase_maintenance"
+		var bonus_width := extra.get_combined_minimum_size().x
+		# 配分側の数値が3行で揃うよう、エネルギー以外は基礎分の列を空ける。
+		for index in range(1,values.size()):
+			var empty := Control.new()
+			empty.custom_minimum_size.x = bonus_width
+			empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			values[index].get_parent().add_child(empty)
 
-func _capacity_usage_key(parent: Control, key: String, amount := 0, limit := 0) -> Label:
-	var layer := CapacityRing.Layer.MODULES if key in Capacity.MODULE_USES else CapacityRing.Layer.MIDDLE
-	if key in ["modules","stored"]:
-		layer = CapacityRing.Layer.OUTER
-	var entry := _capacity_key(parent,key,layer)
-	var value := _label(entry,"",15,MUTED)
+func _capacity_usage_key(parent: Control, key: String, amount: int, limit: int) -> Label:
+	var entry := _capacity_key(parent,key,CapacityRing.Layer.MIDDLE)
+	var title := entry.get_child(-1) as Label
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 10.0
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	entry.add_child(gap)
+	var value := _label(entry,"%d / %d" % [amount,limit],15,MUTED)
 	value.name = "CapacityRate_" + key
-	value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_update_capacity_usage(value,key,amount,limit)
+	if key == "maintenance":
+		entry.tooltip_text = DemoLocale.text("外周の色はエネルギーの残量")
+	else:
+		entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
 	return value
-
-func _update_capacity_usage(value: Label, key: String, amount: int, limit: int) -> void:
-	var entry := value.get_parent() as Control
-	var reading := "%d / %d" % [amount,limit]
-	match key:
-		"maintenance":
-			entry.tooltip_text = DemoLocale.text("外周の色はエネルギーの残量")
-		"stored":
-			reading = DemoLocale.text("%d / %d 枠") % [amount,limit]
-			entry.tooltip_text = DemoLocale.text("保管") + " " + reading
-		_:
-			entry.tooltip_text = DemoLocale.text("投入 %d / 予算 %d") % [amount,limit] if limit > 0 else DemoLocale.text("予算なし")
-	value.text = reading
-
-func _capacity_legend_items(parent: Control) -> VBoxContainer:
-	var indent := MarginContainer.new()
-	indent.add_theme_constant_override("margin_left",16)
-	parent.add_child(indent)
-	return _column(indent,1)
 
 func _capacity_key(parent: Control, key: String, layer: int, font_size := 15) -> HBoxContainer:
 	var entry := _row(parent,4)
