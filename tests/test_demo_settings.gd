@@ -108,6 +108,7 @@ func _run() -> void:
 	_expect(screen._language_mode == "en" and Saves.signature(game) == saved_signature
 		and screen.find_child("DemoSettingsPanel",true,false) != null
 		and _button("DemoLoad").text == "Load","英語にしても探索状態と設定画面を保つ")
+	_check_compact_english_battle_copy()
 	await _check_english_resource_dashboard()
 	await _click("DemoSave")
 	_expect(screen.find_child("SaveConfirmPanel",true,false) != null,"上書き前に確認する")
@@ -135,6 +136,18 @@ func _run() -> void:
 		and screen.find_child("Prologue",true,false) == null,"起動時のロードはプロローグを飛ばす")
 	await _check_restored_guides()
 	_finish()
+
+# REQ-062-S04
+func _check_compact_english_battle_copy() -> void:
+	var targets := preload("res://game/protocol_targets.gd")
+	var combat := preload("res://game/combat.gd")
+	var game := screen.game
+	var name := game.module_name(game.module_instance(1))
+	_expect(game.action_name("gear:1") == name and game.action_name("gear:99") == "Gear #99"
+		and game.action_name("gear:1",true) == "Attack: "+name,"英語ログは武器名だけ、戦術設定にはAttackを残す")
+	_expect(targets.name_for("low:40",50) == "Ally HP < 40%"
+		and combat.trigger_condition_name(game.data,combat.LOW_HP_TRIGGER+":50") == "Ally HP drops below 50%",
+		"英語の継続条件は不等号、トリガーは閾値を下回った瞬間と分かる表現にする")
 
 # REQ-033-S01 / REQ-062-S02
 func _check_restored_guides() -> void:
