@@ -14,6 +14,7 @@ var _budget: Dictionary
 var _total: int
 var _editable: bool
 var _grabbed := -1
+var _controller_boundary := -1
 var _touch := -1
 var _start_offset := 0
 var _last_turn := 0.0
@@ -45,6 +46,11 @@ func boundary_point(index: int) -> Vector2:
 			return point+direction*(index-1)*HANDLE_SPACING
 	return point
 
+## 選択中の境界を強調する。負値では通常の表示に戻す。
+func show_controller_boundary(index: int) -> void:
+	_controller_boundary = index
+	queue_redraw()
+
 func _ring_point(index: int) -> Vector2:
 	var offset := Capacity.boundary_offset(_budget,index)
 	var turn := float(offset)/_total
@@ -58,6 +64,8 @@ func _draw() -> void:
 	for index in range(Capacity.CATEGORIES.size()-1):
 		var point := boundary_point(index)
 		var boundary := _ring_point(index)
+		if index == _controller_boundary:
+			draw_arc(point,11.0,0.0,TAU,32,HANDLE_FILL,2.0,true)
 		if not point.is_equal_approx(boundary):
 			draw_line(boundary,point,HANDLE_FILL,1.0,true)
 		draw_circle(point,7,HANDLE_EDGE,true,-1.0,true)

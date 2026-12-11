@@ -16,6 +16,7 @@ const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 const CoachOverlay := preload("res://game/coach_overlay.gd")
 const DialogBackdrop := preload("res://game/dialog_backdrop.gd")
+const ControllerInput := preload("res://game/controller_input.gd")
 const ComputeCircle := preload("res://game/compute_circle.gd")
 const BudgetRing := preload("res://game/budget_ring.gd")
 const ResourceAllocationFlow := preload("res://game/resource_allocation_flow.gd")
@@ -311,6 +312,13 @@ var _protocol_picker_scroll: ScrollContainer
 var _protocol_picker_rows: VBoxContainer
 var _protocol_picker_opener: Button
 var _dialog_backdrop := DialogBackdrop.new()
+var _controller := ControllerInput.new()
+var _controller_active := false
+var _controller_menu := false
+var _controller_boundary := -1
+var _controller_last_boundary := 0
+var _controller_budget_before: Dictionary = {}
+var _controller_preview := Callable()
 var _list_touch_scroll := preload("res://game/list_touch_scroll.gd").new()
 var _draft_budget := {}
 var _drag_budget := {}
@@ -325,6 +333,8 @@ func _ready() -> void:
 func _configure_window() -> void:
 	var window := get_window()
 	window.focus_exited.connect(_cancel_pointer_input)
+	window.focus_exited.connect(_controller.reset)
+	Input.joy_connection_changed.connect(func(_device,_connected): _controller.reset())
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	if DisplayServer.get_name() == "headless" or window.is_embedded():
 		return
@@ -369,6 +379,14 @@ func _cancel_pointer_input() -> void:
 	_dialog_backdrop.cancel()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_controller_event(event)
+		return
+	if _controller_active and (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed:
+		_finish_controller_boundary(false)
+		_controller_active = false
+		_controller_menu = false
+		_show_controller_budget()
 	# 暗転や一覧に入力を渡す前に追跡し、途中で離した指を残さない。
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
@@ -451,6 +469,230 @@ func _input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+
+func _controller_event(event: InputEvent) -> void:
+	var action: Variant = _controller.decode(event)
+	get_viewport().set_input_as_handled()
+	if action == null or _node_arrival_holds_notice or is_instance_valid(_battle_entry_cover) \
+			or is_instance_valid(_story_cover) or _story_fading_out:
+		return
+	_controller_active = true
+	_show_controller_budget()
+	var scope := _controller_scope()
+	if action is Vector2i:
+		var direction: Vector2i = action
+		if _controller_boundary >= 0:
+			if direction.x != 0 and game.can_edit("allocation") and _controller_preview.is_valid():
+				var index := _controller_boundary
+				Capacity.move_boundary(_draft_budget,game.budget_minimum(),index,Capacity.boundary_offset(_draft_budget,index)+direction.x)
+				_controller_preview.call()
+		elif scope != null:
+			_controller_move(scope,direction)
+		elif game != null and not game.completed:
+			_tile(game.position+direction)
+		return
+	var command: StringName = action
+	if _controller_boundary >= 0:
+		if command in [&"cancel",&"confirm"]:
+			_finish_controller_boundary(command == &"confirm")
+	elif command == &"cancel":
+		_controller_back()
+	elif scope == null:
+		if game == null or game.completed:
+			return
+		if command == &"confirm":
+			_interact()
+		elif is_instance_valid(_map_grid) and command in [&"zoom_out",&"zoom_in"]:
+			_zoom_map_input(MAP_ZOOM_STEP if command == &"zoom_in" else 1.0/MAP_ZOOM_STEP)
+	elif command == &"confirm":
+		if game != null and game.combat != null and not game.combat.result.is_empty() and not is_instance_valid(_coach_overlay):
+			_step_battle()
+		else:
+			_controller_confirm(scope)
+
+func _controller_scope() -> Control:
+	if not is_instance_valid(_screen):
+		return null
+	var layer := _screen.get_child(-1) as Control
+	if is_instance_valid(_coach_overlay):
+		return _coach_overlay
+	if _entry_open or _prologue_open or game == null:
+		return _screen
+	if layer == _node_arrival and not _node_arrival_holds_notice:
+		layer = _screen.get_child(-2) as Control
+	return layer if layer != null and (layer.name != &"FieldPage" or _controller_menu) else null
+
+func _controller_back() -> void:
+	if not is_instance_valid(_screen):
+		return
+	var layer := _screen.get_child(-1) as Control
+	if layer == _node_arrival and not _node_arrival_holds_notice:
+		layer = _screen.get_child(-2) as Control
+	if is_instance_valid(_coach_overlay):
+		_finish_coach()
+		return
+	if layer == null:
+		return
+	if layer.has_meta(DialogBackdrop.DISMISS):
+		var dismiss: Callable = layer.get_meta(DialogBackdrop.DISMISS)
+		dismiss.call()
+	elif layer.name == &"FieldPage" and game != null:
+		_controller_menu = not _controller_menu
+		if _controller_menu:
+			var first := layer.find_child("Resources",true,false) as BaseButton
+			if first != null and not first.disabled:
+				_controller_focus(first)
+			else:
+				var next := _controller_default(layer)
+				if next != null:
+					_controller_focus(next)
+		else:
+			var active := get_viewport().gui_get_focus_owner()
+			if active != null:
+				active.release_focus()
+
+func _controller_choices(scope: Control) -> Array[BaseButton]:
+	var result: Array[BaseButton] = []
+	for node in scope.find_children("*","BaseButton",true,false):
+		var button := node as BaseButton
+		if button.is_visible_in_tree() and button.can_process() and not button.disabled and button.focus_mode != Control.FOCUS_NONE:
+			result.append(button)
+	return result
+
+func _controller_default(scope: Control) -> BaseButton:
+	var choices := _controller_choices(scope)
+	var focus := get_viewport().gui_get_focus_owner() as BaseButton
+	if focus in choices:
+		return focus
+	for id in [&"StartNewGame",&"PadBudgetBoundary0",&"Resources",&"BattleSpeed"]:
+		for choice in choices:
+			if choice.name == id:
+				return choice
+	return choices[0] if not choices.is_empty() else null
+
+func _controller_focus(button: BaseButton) -> void:
+	if button is CheckButton and not button.has_meta(&"pad_focus_style"):
+		var former := button.get_theme_stylebox("focus")
+		button.add_theme_stylebox_override("focus",_style(Color.TRANSPARENT,ACCENT,4,2))
+		button.set_meta(&"pad_focus_style",true)
+		button.focus_exited.connect(func():
+			button.add_theme_stylebox_override("focus",former)
+			button.remove_meta(&"pad_focus_style"),CONNECT_ONE_SHOT)
+	button.grab_focus()
+	if button.has_meta(SILENT_TOOL_FOCUS):
+		button.remove_meta(SILENT_TOOL_FOCUS)
+		var hint := button.get_node_or_null("FocusHint") as Control
+		if hint != null:
+			hint.show()
+	var parent := button.get_parent()
+	while parent != null:
+		if parent is ScrollContainer:
+			parent.ensure_control_visible.call_deferred(button)
+		parent = parent.get_parent()
+
+func _controller_move(scope: Control, direction: Vector2i) -> void:
+	var current := _controller_default(scope)
+	if current == null:
+		return
+	if not current.has_focus():
+		_controller_focus(current)
+		return
+	if current.has_meta(&"pad_boundary") and direction.y > 0:
+		var apply := scope.find_child("ApplyBudget",true,false) as Button
+		_controller_focus(apply if not apply.disabled else scope.find_child("CloseResources",true,false) as Button)
+		return
+	if current.name in [&"ApplyBudget",&"CloseResources"] and direction.y < 0:
+		var boundary := scope.find_child("PadBudgetBoundary%d" % _controller_last_boundary,true,false) as Button
+		if boundary != null and boundary.is_visible_in_tree():
+			_controller_focus(boundary)
+			return
+	var origin := current.get_global_rect().get_center()
+	var heading := Vector2(direction)
+	var best: BaseButton
+	var best_score := INF
+	for candidate in _controller_choices(scope):
+		if candidate == current:
+			continue
+		var offset := candidate.get_global_rect().get_center()-origin
+		var along := offset.dot(heading)
+		if along < 1.0:
+			continue
+		var score := along + absf(offset.cross(heading))*2.5
+		if score < best_score:
+			best = candidate
+			best_score = score
+	if best != null:
+		_controller_focus(best)
+
+func _controller_confirm(scope: Control) -> void:
+	var current := _controller_default(scope)
+	if current == null:
+		return
+	_controller_focus(current)
+	if current is OptionButton:
+		# 通常の候補一覧を使い、Webのポップアップに入力を奪われないようにする。
+		var option := current as OptionButton
+		var keys: Array[String] = []
+		var names: Array[String] = []
+		var unavailable: Array[String] = []
+		for index in option.item_count:
+			keys.append(str(index))
+			names.append(option.get_item_text(index))
+			if option.is_item_disabled(index):
+				unavailable.append(str(index))
+		_open_protocol_picker(_settings_text("言語","Language"),keys,names,str(option.selected),func(key):
+			option.select(int(key))
+			option.item_selected.emit(int(key)),option,unavailable)
+		return
+	if current.toggle_mode:
+		current.button_pressed = not current.button_pressed
+	current.pressed.emit()
+
+func _restore_controller_focus(remembered: StringName, frame: Control) -> void:
+	if not is_instance_valid(frame) or frame != _screen or not _controller_active:
+		return
+	var scope := _controller_scope()
+	if scope == null:
+		return
+	for choice in _controller_choices(scope):
+		if choice.name == remembered:
+			_controller_focus(choice)
+			return
+	var next := _controller_default(scope)
+	if next != null:
+		_controller_focus(next)
+
+func _show_controller_budget() -> void:
+	if not is_instance_valid(_screen):
+		return
+	var row := _screen.find_child("PadBudgetControls",true,false) as Control
+	if row != null:
+		row.visible = _controller_active
+
+func _begin_controller_boundary(index: int) -> void:
+	if not game.can_edit("allocation"):
+		return
+	_controller_boundary = index
+	_controller_last_boundary = index
+	_controller_budget_before = _draft_budget.duplicate()
+	_refresh_controller_budget_hint()
+
+func _finish_controller_boundary(keep: bool) -> void:
+	if _controller_boundary < 0:
+		return
+	if not keep:
+		_draft_budget = _controller_budget_before
+		if _controller_preview.is_valid():
+			_controller_preview.call()
+	_controller_boundary = -1
+	_controller_budget_before = {}
+	_refresh_controller_budget_hint()
+
+func _refresh_controller_budget_hint() -> void:
+	var hint := _screen.find_child("PadBudgetHint",true,false) as Label
+	if hint != null:
+		hint.text = _settings_text("← → 調整   × 決定   ○ 取消","← → Adjust   × Confirm   ○ Undo") if _controller_boundary >= 0 else _settings_text("境界を選んで ×","Select a boundary · ×")
+
 
 func _start(restored: Session = null) -> void:
 	_clear_node_arrival()
@@ -728,7 +970,12 @@ func _queue_battle_attack_effects(events: Array) -> void:
 				_battle_attack_effects["%s_%d" % [hit.team,hit.row]] = [attribute,hit.armored]
 
 func _render() -> void:
+	var former := get_viewport().gui_get_focus_owner() if _controller_active else null
+	var remembered: StringName = former.name if former != null else &""
+	_controller_preview = Callable()
 	_render_screen()
+	if _controller_active:
+		_restore_controller_focus.call_deferred(remembered,_screen)
 	if _story_handoff:
 		_reveal_story_screen()
 
@@ -785,6 +1032,7 @@ func _render_screen() -> void:
 	if game != null and _block_intro.is_empty() and _can_open_editor():
 		_block_intro = game.take_block_intro()
 	var page := _inset(_screen,PAGE_MARGIN.x,PAGE_MARGIN.y)
+	page.name = "FieldPage"
 	if game != null and (game.combat != null or not game.summary.is_empty() or not game.loot.is_empty()
 			or not game.return_alert.is_empty() or not game.recruitment_notice.is_empty() or not game.story_notice.is_empty()
 			or _node_arrival_holds_notice or _compute_intake_pending() or _editor or _organize or _facilities_open or _resources_open or _encounter_confirm_open or _archive_restore_open or _developer_open or _settings_open or not _collection_open.is_empty() or not _block_intro.is_empty()):
@@ -3418,9 +3666,12 @@ func _open_resources() -> void:
 	_draft_budget = game.capacity_budget()
 	_render()
 	if not is_instance_valid(_coach_overlay):
-		_screen.find_child("CloseResources",true,false).grab_focus()
+		var first := "PadBudgetBoundary0" if _controller_active and game.can_edit("allocation") else "CloseResources"
+		_screen.find_child(first,true,false).grab_focus()
 
 func _close_resources() -> void:
+	_controller_boundary = -1
+	_controller_budget_before.clear()
 	_resources_open = false
 	_draft_budget.clear()
 	_drag_budget.clear()
@@ -3479,10 +3730,31 @@ func _resource_panel() -> void:
 	var legend_values := {"modules":{},"storage":{}}
 	var charts := _resource_dashboard(list,flow,legend_values)
 	var preview := _review_budget.bind(ring,flow,charts,legend_values,message,apply)
+	if editable:
+		_add_controller_budget_controls(chart,ring,preview)
+		_refresh_controller_budget_hint()
 	ring.drag_started.connect(func(): _drag_budget = _draft_budget.duplicate())
 	ring.boundary_moved.connect(_drag_boundary.bind(preview))
 	ring.drag_finished.connect(func(): _drag_budget.clear())
 	preview.call()
+
+func _add_controller_budget_controls(parent: Control, ring: BudgetRing, preview: Callable) -> void:
+	_controller_preview = preview
+	var controls := _column(parent,4)
+	controls.name = "PadBudgetControls"
+	controls.visible = _controller_active
+	var row := _row(controls,6)
+	for index in range(Capacity.CATEGORIES.size()-1):
+		var left := DemoLocale.text(Capacity.LABELS[Capacity.CATEGORIES[index]])
+		var right := DemoLocale.text(Capacity.LABELS[Capacity.CATEGORIES[index+1]])
+		var button := _button(row,left + " / " + right,_begin_controller_boundary.bind(index),"PadBudgetBoundary%d" % index)
+		button.set_meta(&"pad_boundary",index)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.focus_entered.connect(ring.show_controller_boundary.bind(index))
+		button.focus_exited.connect(ring.show_controller_boundary.bind(-1))
+	var hint := _label(controls,"",13,MUTED)
+	hint.name = "PadBudgetHint"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _show_budget_guide(parent: Control) -> void:
 	var guide := _column(parent,4)
