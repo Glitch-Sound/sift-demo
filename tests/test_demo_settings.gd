@@ -146,8 +146,19 @@ func _check_compact_english_battle_copy() -> void:
 	_expect(game.action_name("gear:1") == name and game.action_name("gear:99") == "Gear #99"
 		and game.action_name("gear:1",true) == "Attack: "+name,"英語ログは武器名だけ、戦術設定にはAttackを残す")
 	_expect(targets.name_for("low:40",50) == "Ally HP < 40%"
-		and combat.trigger_condition_name(game.data,combat.LOW_HP_TRIGGER+":50") == "Ally HP drops below 50%",
-		"英語の継続条件は不等号、トリガーは閾値を下回った瞬間と分かる表現にする")
+		and combat.trigger_condition_name(game.data,combat.LOW_HP_TRIGGER+":50") == "Ally HP ↓ < 50%",
+		"英語の継続条件とトリガーは下降矢印の有無で区別する")
+	var locale := preload("res://game/localization.gd")
+	_expect((locale.text("%d%% 未満になった瞬間") % 50) == "↓ < 50%"
+		and locale.text("HPが指定割合未満") == "HP < Threshold",
+		"英語の一覧と選択画面でもHPの比較を記号で表示する")
+	_expect((locale.text("1ユニットにつき1ラウンド1回 · エネルギー +%d") % 2) == "1/round per unit · Energy +2"
+		and (locale.text("1ラウンドに%d回行動") % 2) == "2 actions/round",
+		"英語のラウンド単位はスラッシュで表し、ユニット単位は残す")
+	_expect(locale.text("前回と異なる種類の通常行動の成功率＋8ポイント")
+		== "+8 pp to success when the normal action type changes"
+		and locale.text("自分のトリガー行動の成功率＋10ポイント") == "Own trigger success +10 pp",
+		"英語の成功率補正は相対変化の%と区別してppと表記する")
 
 # REQ-033-S01 / REQ-062-S02
 func _check_restored_guides() -> void:
