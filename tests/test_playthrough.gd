@@ -264,6 +264,7 @@ func _play() -> void:
 	await _check_depleted_recruitment()
 	await _check_enemy_identity()
 	await _check_pair_battle_log()
+	await _check_battle_log_values()
 	await _check_long_battle_log()
 	for kind in ["attack","heal","guard","pass"]:
 		_expect(checked_actions.has(kind),"行動者の紋を確認した行動: " + kind)
@@ -3325,7 +3326,7 @@ func _check_pair_battle_log() -> void:
 		await _resize_for_probe(dims)
 		var target := rows.get_child(1).find_child("LogTarget",true,false) as Label
 		var action := rows.get_child(1).find_child("LogAction",true,false) as Label
-		var outcome := rows.get_child(1).find_child("LogResult",true,false) as Label
+		var outcome := rows.get_child(1).find_child("LogResult",true,false) as Control
 		_expect(target.text == pair and target.get_line_count() == 1 and target.size.x >= target.get_theme_font("font").get_string_size(pair,HORIZONTAL_ALIGNMENT_LEFT,-1,target.get_theme_font_size("font_size")).x,
 			"高出力警備AIと追跡兵を省略せず対象欄の1行に並べる: " + str(dims))
 		_expect(target.get_global_rect().end.x < action.global_position.x
@@ -3333,6 +3334,72 @@ func _check_pair_battle_log() -> void:
 			and outcome.get_global_rect().end.x <= scroll.get_global_rect().end.x,
 			"対象欄を広げても行動と結果の列が揃い、狭幅でも隠れない: " + str(dims))
 		await _capture("battle-log-pair-%dx%d" % [dims.x,dims.y])
+	await _resize_for_probe(original)
+
+# REQ-023-S05
+func _check_battle_log_values() -> void:
+	var data: Dictionary = screen.game.data.duplicate(true)
+	var session: Script = screen.game.get_script()
+	var game = session.new(data,int(data.seed))
+	screen.game = game
+	game.start_battle(["guard","runner"],false)
+	screen._paused = true
+	var history: Array = game.combat.history
+	var values := [
+		[{"kind":"attack","damage":57,"target":"高出力警備AI、追跡兵"},"ダメージ","Damage","57"],
+		[{"kind":"attack","damage":9},"ダメージ","Damage","9"],
+		[{"kind":"status","damage":1240},"ダメージ","Damage","1240"],
+		[{"kind":"heal","heal":9,"spend":3},"回復","Heal","+9"],
+		[{"kind":"revive","heal":57},"蘇生","Revive","+57"],
+		[{"kind":"support","stat":"attack","amount":-2},"ATK","ATK","-2"],
+		[{"kind":"guard"},"防御態勢","Guarding",""],
+		[{"kind":"attack","damage":57,"failed":true},"失敗","Failed",""]
+	]
+	var base := {"actor":game.combat.allies[0].name,"actor_key":"sift","team":"ally",
+		"target":"追跡兵","action":"guard","field_action":"火撒筒・05で攻撃","spend":0}
+	for test: Array in values:
+		var event := base.duplicate()
+		event.merge(test[0],true)
+		history.append(event)
+	var locale := preload("res://game/localization.gd")
+	var previous_language := locale.language()
+	var original := root.size
+	for language: String in ["ja","en"]:
+		locale.apply(language)
+		screen._logged_battle = null
+		screen._render()
+		await _frames()
+		var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
+		for dims: Vector2i in [Vector2i(1200,800),Vector2i(800,540)]:
+			await _resize_for_probe(dims)
+			var result_end := 0.0
+			var result_start := 0.0
+			var extra_start := 0.0
+			for index: int in values.size():
+				var row := rows.get_child(index)
+				var title := row.find_child("LogResultTitle",true,false) as Label
+				var number := row.find_child("LogResultValue",true,false) as Label
+				var extra := row.find_child("LogExtra",true,false) as Label
+				var expected: Array = values[index]
+				var at := language+" "+str(dims)+" "+str(index)
+				if not _expect(title != null,"結果項目と数値を別々に配置する: "+at):
+					continue
+				_expect(title.text == expected[1 if language == "ja" else 2] and title.get_line_count() == 1,"結果項目を省略しない: "+at)
+				if index == 0:
+					result_start = title.global_position.x
+					extra_start = extra.global_position.x
+				_expect(is_equal_approx(result_start,title.global_position.x)
+					and is_equal_approx(extra_start,extra.global_position.x),"結果項目と補足の左端を維持する: "+at)
+				if String(expected[3]).is_empty():
+					_expect(number == null,"数値のない行に数値を出さない: "+at)
+				elif _expect(number != null,"結果欄に数値を出す: "+at):
+					if index == 0:
+						result_end = number.get_global_rect().end.x
+					_expect(number.text == expected[3] and number.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
+						and is_equal_approx(number.get_global_rect().end.x,result_end)
+						and title.get_global_rect().end.x < number.global_position.x
+						and number.get_global_rect().end.x < extra.global_position.x,"数値と符号を保って一の位を揃える: "+at)
+	locale.apply(previous_language)
 	await _resize_for_probe(original)
 
 # REQ-023-S02
@@ -3396,7 +3463,7 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 			"対象がある行でだけ矢印を表示する")
 		var target := row.find_child("LogTarget",true,false) as Label
 		var action := row.find_child("LogAction",true,false) as Label
-		var result := row.find_child("LogResult",true,false) as Label
+		var result := row.find_child("LogResult",true,false) as Control
 		var action_gap := action.get_global_rect().position.x - target.get_global_rect().end.x
 		var action_slot := row.find_child("LogActionSlot",true,false) as Control
 		var result_gap := result.get_global_rect().position.x - action_slot.get_global_rect().end.x
@@ -3416,7 +3483,7 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 				_expect(absf(icon.get_global_rect().get_center().y - first_line_center) <= 1.0,
 					"攻撃アイコンは名前の1行目と縦位置を揃える")
 		for key: String in keys:
-			var label := row.find_child("Log"+key,true,false) as Label
+			var label := row.find_child("LogResultTitle" if key == "Result" else "Log"+key,true,false) as Label
 			if not _expect(label != null,"行動ログに列がある: "+key):
 				continue
 			var x := label.get_global_rect().position.x
@@ -3475,7 +3542,14 @@ func _latest_log(column: String) -> String:
 	var rows := screen.find_child("BattleLogRows",true,false) as VBoxContainer
 	if rows == null or rows.get_child_count() == 0:
 		return ""
-	var label := rows.get_child(-1).find_child("Log"+column,true,false) as Label
+	var row := rows.get_child(-1)
+	if column == "Result":
+		var title := row.find_child("LogResultTitle",true,false) as Label
+		var value := row.find_child("LogResultValue",true,false) as Label
+		if title == null:
+			return ""
+		return title.text if value == null else title.text+" "+value.text
+	var label := row.find_child("Log"+column,true,false) as Label
 	return label.text if label != null else ""
 
 # REQ-023-S04

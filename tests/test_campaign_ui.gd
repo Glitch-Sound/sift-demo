@@ -165,8 +165,9 @@ func _check_failed_support_log() -> void:
 	screen.add_child(container)
 	screen._battle_event(container,{"kind":"support","action":"support:1","failed":true,"actor":"GLITCH",
 		"actor_key":"sift","team":"ally","target":"GLITCH","spend":0},false,80.0)
-	var result := container.find_child("LogResult",true,false) as Label
-	_expect(result != null and result.text == "失敗","サポートの不発も効果量のない失敗として表示する")
+	var result := container.find_child("LogResultTitle",true,false) as Label
+	_expect(result != null and result.text == "失敗" and container.find_child("LogResultValue",true,false) == null,
+		"サポートの不発も効果量のない失敗として表示する")
 	container.queue_free()
 
 # REQ-012-S04 / REQ-012-S05 / REQ-012-S06 / REQ-012-S07

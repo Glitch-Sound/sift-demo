@@ -138,6 +138,7 @@ const BATTLE_ENTRY_REVEAL_AT := 0.10
 const BATTLE_ENTRY_SECONDS := 0.18
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
+const LOG_RESULT_WIDTH := 104.0
 # 棒は全ユニットで同じ能力上限を使う。
 const UNIT_STAT_AXES := [
 	["VIT","hp",Color("#7c8389")],
@@ -4597,6 +4598,7 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> HBoxC
 func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width: float, target_width := 0.0) -> void:
 	var action: String = event.get("field_action",game.action_name(event.action))
 	var outcome := ""
+	var amount := ""
 	var extra := ""
 	match event.kind:
 		"pass":
@@ -4604,7 +4606,8 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 			outcome = DemoLocale.text("行動なし")
 			extra = DemoLocale.text("順番送り")
 		"attack":
-			outcome = DemoLocale.text("ダメージ %d") % event.damage
+			outcome = DemoLocale.text("ダメージ")
+			amount = str(event.damage)
 			if int(event.get("defeated_count",0)) > 0:
 				extra = DemoLocale.text("%d体撃破") % event.defeated_count
 			elif event.get("defeated",false):
@@ -4614,11 +4617,13 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 			elif event.get("guarded",false):
 				extra = DemoLocale.text("防御で軽減")
 		"status":
-			outcome = DemoLocale.text("ダメージ %d") % event.damage
+			outcome = DemoLocale.text("ダメージ")
+			amount = str(event.damage)
 			extra = DemoLocale.text("撃破") if event.get("defeated",false) else ""
 		"support":
 			if not event.get("failed",false):
-				outcome = "%s %+d" % [{"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat],event.amount]
+				outcome = {"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat]
+				amount = "%+d" % event.amount
 		"cleanse":
 			action = DemoLocale.text("トリガー · ") + action
 			outcome = DemoLocale.text("%s解除") % event.get("cleared_status","")
@@ -4626,12 +4631,14 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 		"heal", "revive":
 			if event.get("source") == "trigger":
 				action = DemoLocale.text("トリガー · ") + action
-			outcome = (DemoLocale.text("蘇生 +%d") if event.kind == "revive" else DemoLocale.text("回復 +%d")) % event.heal
+			outcome = DemoLocale.text("蘇生" if event.kind == "revive" else "回復")
+			amount = "+%d" % event.heal
 			extra = DemoLocale.text("エネルギー −%d") % event.spend if event.spend > 0 else ""
 		"guard":
 			outcome = DemoLocale.text("防御態勢")
 	if event.get("failed",false):
 		outcome = DemoLocale.text("失敗")
+		amount = ""
 		extra = DemoLocale.text("エネルギー −%d") % event.spend if event.spend > 0 else ""
 	elif event.kind == "attack":
 		var details: Array[String] = []
@@ -4675,7 +4682,16 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 	action_slot.add_theme_constant_override("margin_left",LOG_ACTION_INSET)
 	columns.add_child(action_slot)
 	_battle_log_action(action_slot,action,event)
-	_battle_log_cell(columns,outcome,88,TEXT).name = "LogResult"
+	var result := _row(columns,4)
+	result.name = "LogResult"
+	result.custom_minimum_size.x = LOG_RESULT_WIDTH
+	result.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_battle_log_cell(result,outcome,0,TEXT).name = "LogResultTitle"
+	if not amount.is_empty():
+		var value := _label(result,amount,LOG_FONT_SIZE,TEXT)
+		value.name = "LogResultValue"
+		value.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
 
 func _battle_log_action(parent: Control, action: String, event: Dictionary) -> void:
