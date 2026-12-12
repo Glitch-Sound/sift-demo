@@ -1657,18 +1657,21 @@ func _check_module_copy(config: Dictionary) -> void:
 		var title: String = item.name
 		_expect(title.get_slice(" - ",0).length() in [3,4],"基本名は和名3字または4字: " + key)
 		if item.has("resistance"):
-			_expect(title.ends_with(" - %s -" % status_series[item.resistance]),"耐性に対応する系列名: " + key)
+			var mark: String = status_series[item.resistance] + ("・喰" if item.get("armor_model") == "hunger" else "")
+			_expect(title.ends_with(" - %s -" % mark),"耐性に対応する系列名: " + key)
 	_expect(config.items.cutter.name == "絶断刀" and config.items.mesh.name == "断刃織 - 残華 -"
-		and config.items.armor_cut_heavy.name == "断刃織 - 重 -" and config.items.actions.name == "即応拡張",
+		and config.items.armor_cut_heavy.name == "断刃織 - 喰 -" and config.items.actions.name == "即応拡張",
 		"武器、防具、トリガー拡張の名称を区別する")
+	_expect(config.items.flux_core.name == "増力芯 - 喰 -" and config.items.focus_core.name == "照準核 - 喰 -"
+		and config.items.repair_cache.name == "修復符 - 喰 -","サポートの同用途・高容量版は喰に統一する")
 	var action_names := {"burn":"延焼解除","shock":"感電解除","virus":"感染解除","delay":"遅延解除"}
 	for status: String in status_series:
 		var key := "purge_" + status
 		_expect(config.items[key].name == ("解除符 - %s -" % status_series[status])
 			and Combat.action_name("skill:" + key,config) == action_names[status],
 			"専用解除モジュールの系列とトリガー行動を対応させる: " + status)
-	_expect(config.items.sanitize_code.name == "解除符 - 汎用 -" and Combat.action_name("skill:sanitize",config) == "汎用解除"
-		and Combat.action_name("skill:restart",config) == "蘇生","汎用解除と蘇生を行動名から区別する")
+	_expect(not config.items.has("sanitize_code") and not config.skills.has("sanitize")
+		and Combat.action_name("skill:restart",config) == "蘇生","汎用解除は廃止し、蘇生は維持する")
 
 
 # REQ-058-S07
@@ -1676,12 +1679,15 @@ func _check_module_series_order(config: Dictionary) -> void:
 	var ids := {}
 	for row: Dictionary in Collections.modules(config,{},true):
 		ids.get_or_add(row.family,[]).append(row.key)
-	_expect(ids.armor_impact == ["armor_impact_light","reinforced_mesh","armor_impact_delay"],
-		"衝撃防具は無銘、紫紋、琥珀の順")
-	_expect(ids.armor_bullet == ["armor_bullet_light","armor_bullet_heavy","armor_bullet_burn"],
-		"貫通防具は無銘と重を残華より先に出す")
-	_expect(ids.cleanse == ["sanitize_code","purge_burn","purge_shock","purge_virus","purge_delay"],
-		"汎用解除、残華、紫紋、蝕痕、琥珀の順")
+	_expect(ids.armor_impact == ["armor_impact_light","armor_impact_heavy","armor_impact_burn","armor_impact_hunger_burn","reinforced_mesh","armor_impact_hunger_shock","armor_impact_virus","armor_impact_hunger_virus","armor_impact_delay","armor_impact_hunger_delay"],
+		"衝撃防具は無銘、残華、紫紋、蝕痕、琥珀の順に標準と喰を並べる")
+	_expect(ids.armor_bullet == ["armor_bullet_light","armor_bullet_heavy","armor_bullet_burn","armor_bullet_hunger_burn","armor_bullet_shock","armor_bullet_hunger_shock","armor_bullet_virus","armor_bullet_hunger_virus","armor_bullet_delay","armor_bullet_hunger_delay"],
+		"貫通防具は各系列の標準に喰が続く")
+	_expect(not ids.has("amplifier") and not ids.has("stabilizer")
+		and ids.interference == ["attack_uplink","attack_uplink_hunger","spd_uplink","spd_uplink_hunger","cyb_uplink","cyb_uplink_hunger","focus_lens","focus_core","defense_disruptor","defense_disruptor_hunger","spd_disruptor","spd_disruptor_hunger","cyb_disruptor","cyb_disruptor_hunger"],
+		"増幅、照準補正と弱体を干渉器1分類にまとめる")
+	_expect(ids.cleanse == ["purge_burn","purge_shock","purge_virus","purge_delay"],
+		"状態解除は専用品だけを残華、紫紋、蝕痕、琥珀の順で並べる")
 	_expect(ids.blade.slice(0,6) == ["cutter","blade_wild_plain","blade_6","blade_2","blade_wild_burn","blade_7"],
 		"武器の無銘と残華は、それぞれ標準、狂、喰の順")
 
@@ -1897,10 +1903,35 @@ func _check_weapon_success(config: Dictionary) -> void:
 # REQ-059-S08
 func _check_defense_and_support(config: Dictionary) -> void:
 	var families := {"cut":"armor_cut","impact":"armor_impact","bullet":"armor_bullet","cyber":"armor_cyber"}
+	var order := {}
+	for row: Dictionary in Collections.modules(config,{},true):
+		order.get_or_add(row.family,[]).append(row.key)
+	var series := ["","burn","shock","virus","delay"]
+	var names := ["","残華","紫紋","蝕痕","琥珀"]
+	var heavy := {"cut":"armor_cut_heavy","impact":"armor_impact_heavy","bullet":"armor_bullet_heavy","cyber":"armor_cyber_heavy"}
 	for attribute: String in families:
-		var armors: Array = config.items.values().filter(func(item): return item.get("catalog_family","") == families[attribute])
-		_expect(armors.size() == 3 and armors.all(func(item): return item.armor_attribute == attribute),
-			"4対属性に防具が3点ずつある: "+attribute)
+		var ids: Array = order[families[attribute]]
+		var reward_pool: Array = config.reward_pools.groups["armor:"+attribute].all
+		_expect(reward_pool.size() == ids.size() and ids.all(func(id): return id in reward_pool),
+			"全装甲が従来の属性別報酬候補に入る: "+attribute)
+		if not _expect(ids.size() == 10 and ids.all(func(id): return config.items[id].armor_attribute == attribute),
+				"各装甲系統の無銘と4耐性は各2点: "+attribute):
+			continue
+		var base_name: String = config.items[ids[0]].name
+		_expect(not base_name.contains(" - ") and ids[1] == heavy[attribute],"無銘の直後に喰、既存のIDを保持: "+attribute)
+		for index in series.size():
+			var left: Dictionary = config.items[ids[index*2]]
+			var right: Dictionary = config.items[ids[index*2+1]]
+			var status: String = series[index]
+			var name: String = names[index]
+			_expect(left.get("resistance","") == status and right.get("resistance","") == status,
+				"標準と喰は同系列で耐性が同じ: %s %s" % [attribute,status])
+			_expect(left.name == (base_name if name.is_empty() else "%s - %s -" % [base_name,name])
+				and right.name == ("%s - 喰 -" % base_name if name.is_empty() else "%s - %s・喰 -" % [base_name,name]),
+				"名称で標準と喰を区別する: %s %s" % [attribute,status])
+			_expect(right.value > left.value and right.cost > left.cost,"喰は高防御・高容量: %s %s" % [attribute,status])
+			if status == "burn":
+				_expect(left.cost == 4,"標準の残華の容量は4: "+attribute)
 	var pools := []
 	for block: Dictionary in config.campaign.blocks:
 		pools.append_array(block.normal.drops)
@@ -1909,6 +1940,16 @@ func _check_defense_and_support(config: Dictionary) -> void:
 		"armor_bullet_heavy","armor_bullet_burn","armor_cyber_heavy","armor_cyber_virus",
 		"spd_uplink","spd_disruptor","cyb_uplink","cyb_disruptor","purge_burn","purge_shock","purge_virus","purge_delay"]:
 		_expect(config.items.has(key) and key in pools,"追加モジュールが通常の報酬候補に入る: "+key)
+	for key: String in ["attack_uplink","spd_uplink","cyb_uplink","defense_disruptor","spd_disruptor","cyb_disruptor"]:
+		var id := key + "_hunger"
+		if not _expect(config.items.has(id),"干渉器の高容量版がある: " + key):
+			continue
+		var base: Dictionary = config.items[key]
+		var variant: Dictionary = config.items[id]
+		_expect(variant.name == base.name + " - 喰 -" and variant.support == base.support and variant.cost > base.cost
+			and signi(variant.amount) == signi(base.amount) and absi(variant.amount) > absi(base.amount),
+			"喰は同じ対象・効果・期間で効果量と容量が大きい: " + key)
+		_expect(id in config.reward_pools.groups.support.all,"喰は従来のサポート報酬から取得できる: " + key)
 	for key: String in ["spd_uplink","spd_disruptor","cyb_uplink","cyb_disruptor"]:
 		if not _expect(config.items.has(key),"SPD/CYBのサポートを採用できる: "+key):
 			continue
@@ -1941,8 +1982,8 @@ func _check_defense_and_support(config: Dictionary) -> void:
 			continue
 		var condition := "ally_status_"+kind
 		var other := "shock" if kind == "burn" else "burn"
-		_expect(Combat.trigger_actions_for(config,[skill,"purge_"+other,"sanitize"],condition) == ["skill:"+skill,"skill:sanitize"],
-			"対応する専用品と汎用品だけを選べる")
+		_expect(Combat.trigger_actions_for(config,[skill,"purge_"+other],condition) == ["skill:"+skill],
+			"対応する専用品だけを選べる")
 		var healer := _passive_actor("healer")
 		healer.skills = [skill]
 		healer.triggers = [{"condition":condition,"action":"skill:"+skill}]

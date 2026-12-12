@@ -38,6 +38,7 @@ func _run() -> void:
 	_check_resource_round_trip(config)
 	_check_resize_refill_round_trip(config)
 	_update_compatibility(config)
+	_retired_cleanse_round_trip(config)
 	_check_old_version_rejected(config)
 	_expect(Save.write(Session.new(config,926),path) == OK,"検証用に現行形式の保存を作る")
 	_corrupt_or_incompatible(config)
@@ -252,3 +253,26 @@ func _expect(condition: bool, message: String) -> bool:
 		failures += 1
 		push_error(message)
 	return condition
+
+# REQ-059-S08
+func _retired_cleanse_round_trip(config: Dictionary) -> void:
+	var legacy := config.duplicate(true)
+	legacy.items.sanitize_code = {"name":"汎用解除","kind":"skill","stat":"skill","value":"sanitize","cost":4}
+	legacy.skills.sanitize = {"name":"汎用解除","effect":"cleanse","power":1,"cost":2}
+	var game := Session.new(legacy,6423)
+	var id: int = game.grant("sanitize_code","sift")
+	var reserve: int = game.grant("sanitize_code")
+	game.grant("actions","sift")
+	game.triggers.sift = [{"condition":"ally_status_virus","action":"skill:sanitize"},
+		{"condition":"ally_status_burn","action":"skill:sanitize"}]
+	_expect(Save.write(game,path) == OK,"旧品を採用した状態で現行形式のセーブを作る")
+	var restored := Save.read(config,path)
+	if not _expect(restored.error == OK and restored.adjusted,"汎用解除があっても他の探索記録を失わず再開する"):
+		return
+	var loaded: Session = restored.game
+	_expect(loaded.seed == game.seed and loaded.position == game.position and loaded.inventory.size() == game.inventory.size()
+		and loaded.module_instance(id).key == "purge_virus" and loaded.module_instance(id).owner == "sift"
+		and loaded.module_instance(reserve).key == "purge_shock","個体番号と採用先を維持し、専用品へ置換する")
+	_expect(loaded.triggers.sift == [{"condition":"ally_status_virus","action":"skill:purge_virus"}]
+		and not loaded._collected_modules.has("sanitize_code") and loaded._collected_modules.has("purge_virus"),
+		"引き継げる設定だけを有効にし、図鑑に旧品を残さない")

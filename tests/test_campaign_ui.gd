@@ -269,7 +269,8 @@ func _check_ally_trigger_options() -> void:
 	var tab := screen._tab
 	game.grant("actions","sift")
 	game.grant("actions","sift")
-	game.grant("sanitize_code","sift")
+	for id: String in ["purge_burn","purge_shock","purge_virus","purge_delay"]:
+		game.grant(id,"sift")
 	game.grant("restart_code","sift")
 	game.triggers.sift.clear()
 	screen._member = "sift"
@@ -290,7 +291,7 @@ func _check_ally_trigger_options() -> void:
 			await _capture("ally-trigger-options")
 			(rows[3] as Button).pressed.emit()
 			await _frames()
-			_expect(game.triggers.sift == [{"condition":"ally_status_virus","action":"skill:sanitize"}],"感染を選ぶと対応する解除行動を設定する")
+			_expect(game.triggers.sift == [{"condition":"ally_status_virus","action":"skill:purge_virus"}],"感染を選ぶと対応する解除行動を設定する")
 	game.inventory = original_inventory
 	game._collected_modules = original_modules
 	game._collected_protocols = original_protocols
@@ -1702,12 +1703,12 @@ func _check_armor_support_catalog() -> void:
 	var profile := screen.find_child("ModuleFamilyProfile",true,false) as RichTextLabel
 	var list := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
 	var row := list.get_node("CollectionItem_armor_cut_shock")
-	_expect(list.get_child_count() == 4 and profile.get_parsed_text() == "対属性: 切断"
+	_expect(list.get_child_count() == 11 and profile.get_parsed_text() == "対属性: 切断"
 		and row.find_child("CatalogDefense",true,false).text == "+2" and row.find_child("CatalogEffect",true,false).text == "感電"
 		and row.find_child("CatalogCost",true,false).text == "4",
-		"防具3点の対属性、防御、耐性を比較できる")
+		"無銘・4系列の標準と喰の対属性、防御、耐性を比較できる")
 	await _capture("catalog-armor")
-	(screen.find_child("ModuleCategory_amplifier",true,false) as Button).pressed.emit()
+	(screen.find_child("ModuleCategory_interference",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_spd_uplink")
 	_expect(row.find_child("CatalogModuleNote",true,false).text == "味方1体のSPDを一時的に上げる · 味方のSPD上昇 · 2ラウンド"
@@ -1715,15 +1716,17 @@ func _check_armor_support_catalog() -> void:
 	(screen.find_child("ModuleCategory_cleanse",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_purge_virus")
-	_expect(list.get_child_count() == 6 and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2",
-		"状態別の専用品と汎用品を並べ、実際のトリガー消費を表示する")
+	_expect(list.get_child_count() == 5 and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2",
+		"専用解除だけを並べ、実際のトリガー消費を表示する")
 	await _capture("catalog-cleanse")
-	(screen.find_child("ModuleCategory_stabilizer",true,false) as Button).pressed.emit()
+	(screen.find_child("ModuleCategory_interference",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_focus_core")
-	_expect(list.get_child_count() == 3 and row.find_child("CatalogEffect",true,false).text == "武器成功率 +15pt"
+	_expect(list.get_child_count() == 15 and screen.find_child("ModuleCategory_stabilizer",true,false) == null
+		and screen.find_child("ModuleCategory_amplifier",true,false) == null and list.has_node("CollectionItem_defense_disruptor")
+		and row.find_child("CatalogEffect",true,false).text == "武器成功率 +15pt"
 		and row.find_child("CatalogCost",true,false).text == "9",
-		"照準補正の成功率補正と容量を比較できる")
+		"干渉器で強化、照準補正と弱体の性能をまとめて比較できる")
 	await _capture("catalog-stabilizer")
 
 

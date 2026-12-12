@@ -21,14 +21,13 @@ const MODULE_FAMILIES := {
 	"control_memory":"制御メモリ",
 	"repair_code":"修復コード",
 	"cleanse":"状態解除",
-	"amplifier":"増幅器",
-	"stabilizer":"照準補正",
 	"interference":"干渉器",
 	"unclassified":"未分類",
 }
 
 const SERIES_ORDER := ["","burn","shock","virus","delay"]
 const MODEL_ORDER := ["standard","wild","hunger"]
+const INTERFERENCE_ORDER := ["amplifier","stabilizer","interference"]
 
 const FieldEncounters := preload("res://game/field_encounters.gd")
 
@@ -44,6 +43,9 @@ static func module_family_names(data: Dictionary) -> Dictionary:
 ## item の定義が names に無い場合は未分類とする。
 static func module_family(item: Dictionary, names: Dictionary) -> String:
 	var family: String = item.get("catalog_family","")
+	# 表示上だけ統合し、報酬の候補を分ける元の分類は変えない。
+	if family in INTERFERENCE_ORDER:
+		family = "interference"
 	return family if names.has(family) else "unclassified"
 
 ## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
@@ -52,8 +54,12 @@ static func modules(data: Dictionary, collected: Dictionary, preview := false) -
 	var groups := {}
 	for family: String in names:
 		groups[family] = []
+	var definition_indexes := {}
+	var item_keys: Array = data.items.keys()
+	for index in item_keys.size():
+		definition_indexes[item_keys[index]] = index
 	var position := 0
-	for key: String in data.items:
+	for key: String in item_keys:
 		var item: Dictionary = data.items[key]
 		var family := module_family(item,names)
 		var row := _entry(key,item.name,preview or collected.has(key))
@@ -61,11 +67,17 @@ static func modules(data: Dictionary, collected: Dictionary, preview := false) -
 		row["family_label"] = names[family]
 		row["series_order"] = _module_series_order(data,item)
 		row["definition_order"] = position
+		row["variant_base_order"] = int(definition_indexes.get(item.get("catalog_base",key),position))
+		row["subfamily_order"] = maxi(0,INTERFERENCE_ORDER.find(item.get("catalog_family","")))
 		position += 1
 		groups[family].append(row)
 	var rows: Array[Dictionary] = []
 	for family: String in groups:
 		groups[family].sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			if a.subfamily_order != b.subfamily_order:
+				return a.subfamily_order < b.subfamily_order
+			if a.family == "interference" and a.variant_base_order != b.variant_base_order:
+				return a.variant_base_order < b.variant_base_order
 			return a.definition_order < b.definition_order if a.series_order == b.series_order else a.series_order < b.series_order)
 		rows.append_array(groups[family])
 	return rows
@@ -78,6 +90,8 @@ static func _module_series_order(data: Dictionary, item: Dictionary) -> int:
 			status = definition.get("status","")
 	var series := maxi(0,SERIES_ORDER.find(status))
 	var tier := MODEL_ORDER.find(item.get("weapon_model",""))
+	if item.get("armor_model","") == "hunger":
+		tier = MODEL_ORDER.find("hunger")
 	if tier < 0:
 		# 無銘を、重装・強化版などの状態によらない派生よりも先に置く。
 		tier = int(String(item.name).contains(" - "))

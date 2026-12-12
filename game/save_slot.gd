@@ -189,8 +189,43 @@ static func _normalize_optional(config: Dictionary, state: Dictionary, original:
 			else:
 				var lines: Array = value if value is Array else ([{"target":"self","action":"guard"}] if key == "protocols" else [])
 				state[key][unit] = lines.slice(0,1024).filter(func(line): return _valid_lines([line],"target" if key == "protocols" else "condition"))
+	_retire_universal_cleanse(config,state)
 	if not state._budgets is Dictionary:
 		state._budgets = {}
+
+static func _retire_universal_cleanse(config: Dictionary, state: Dictionary) -> void:
+	if config.items.has("sanitize_code") or not config.items.has("purge_shock") or not state.inventory is Array:
+		return
+	const LEGACY := "skill:sanitize"
+	const REPLACEMENTS := {"ally_status_burn":"purge_burn","ally_status_shock":"purge_shock",
+		"ally_status_virus":"purge_virus","ally_status_delay":"purge_delay"}
+	var assigned := {}
+	for instance in state.inventory:
+		if not instance is Dictionary or instance.get("key") != "sanitize_code" or not instance.get("owner") is String:
+			continue
+		var owner: String = instance.owner
+		var replacement := "purge_shock"
+		# 採用済みなら既存の発動条件を1つ引き継ぎ、予備品は放電用へ差し替える。
+		for line: Dictionary in state.triggers.get(owner,[]):
+			if line.action == LEGACY and REPLACEMENTS.has(line.condition):
+				replacement = REPLACEMENTS[line.condition]
+				break
+		instance.key = replacement
+		assigned[owner] = replacement
+		if state._collected_modules is Dictionary:
+			state._collected_modules[replacement] = true
+	if state._collected_modules is Dictionary:
+		state._collected_modules.erase("sanitize_code")
+	for owner: String in state.triggers:
+		var lines: Array = []
+		for line: Dictionary in state.triggers[owner]:
+			if line.action == LEGACY:
+				var replacement: String = assigned.get(owner,"")
+				if replacement.is_empty() or REPLACEMENTS.get(line.condition,"") != replacement:
+					continue
+				line.action = "skill:" + replacement
+			lines.append(line)
+		state.triggers[owner] = lines
 
 static func _normalize_compute_window(config: Dictionary, state: Dictionary) -> void:
 	var rules: Dictionary = config.compute
