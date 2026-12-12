@@ -15,6 +15,10 @@ static func configure(data: Dictionary, options: Variant) -> bool:
 	var weights: Variant = options.get("weights")
 	var rows: Variant = options.get("enemies")
 	var patterns: Variant = options.get("patterns")
+	var shared: Variant = options.get("shared_profiles",[])
+	var stories: Variant = options.get("survivor_intros",{})
+	if not shared is Array or not stories is Dictionary:
+		return false
 	if not weights is Array or weights.size() != TIERS.size() or not rows is Dictionary or not patterns is Dictionary:
 		return false
 	var total := 0
@@ -24,6 +28,8 @@ static func configure(data: Dictionary, options: Variant) -> bool:
 		total += int(weight)
 	if total != 100:
 		return false
+	var profiles := {}
+	var used_aliases := {}
 	var pools := {}
 	var max_sizes := {}
 	for tier: String in TIERS:
@@ -51,8 +57,15 @@ static func configure(data: Dictionary, options: Variant) -> bool:
 			var enemy: Dictionary = data.enemies[base].duplicate(true)
 			enemy.merge({"name":name,"field_base":base,"field_tier":tier,"attack_attribute":row[3],
 				"armor_attribute":row[4],"attack":maxi(1,int(enemy.attack)+int(attack_bonus)),
-				"field_tactics":_tactics(tier,effects,int(actions),int(attack_bonus)),"intro":Locale.text("廃墟をうろつく敵対個体"),
+				"field_tactics":_tactics(tier,effects,int(actions),int(attack_bonus)),"intro":Locale.text("廃墟をうろつく敵対個体") if enemy.get("machine",true) else options.get("survivor_intros",{}).get(key,enemy.intro),
 				"trait":Locale.text(TITLES[tier])},true)
+			if key in shared:
+				if not enemy.get("machine",true):
+					return false
+				enemy.catalog_parent = base
+				enemy.name = data.enemies[base].name
+				used_aliases[key] = true
+				profiles[base] = true
 			if tier == "extreme":
 				enemy.footprint = [6,5]
 				enemy.hp = int(enemy.hp)*3
@@ -63,6 +76,10 @@ static func configure(data: Dictionary, options: Variant) -> bool:
 			largest = largest.max(Formation.enemy_size(enemy))
 		pools[tier] = pool
 		max_sizes[tier] = largest
+	if not shared.all(func(id): return id is String and used_aliases.has(id)):
+		return false
+	for profile: String in profiles:
+		data.enemies[profile].catalog_has_variants = true
 	for tier: String in TIERS:
 		var choices: Variant = patterns.get(tier)
 		if not choices is Array or choices.is_empty():

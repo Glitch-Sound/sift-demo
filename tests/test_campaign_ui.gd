@@ -1800,6 +1800,13 @@ func _check_crest_families() -> void:
 	var centered := 0
 	var layered := 0
 	for key: String in screen.game.data.enemies:
+		var definition: Dictionary = screen.game.data.enemies[key]
+		if definition.has("catalog_parent"):
+			var holder := Control.new()
+			var mark := screen._crest(holder,key,Crest.Kind.ENEMY,"SharedCrest",34)
+			_expect(mark.polygons == Crest.shape_for(definition.catalog_parent,Crest.Kind.ENEMY),"同じ機体の性能違いは共通の紋: "+key)
+			holder.free()
+			continue
 		var shape := Crest.shape_for(key,Crest.Kind.ENEMY)
 		_expect(shape.size() >= 2 and not allies.has(_crest_silhouette(shape)) and not foes.has(_crest_silhouette(shape)) and _crest_is_rotational(shape)
 			and _crest_has_gaps(shape),
@@ -1913,9 +1920,17 @@ func _check_unit_catalog() -> void:
 		return game.collection_entries("units").reduce(func(found: Dictionary,row: Dictionary) -> Dictionary: return row if row.key == key else found,{})
 	if not _expect(not rows.is_empty(),"探索でユニット図鑑を閲覧できる"):
 		return
-	_expect(get_row.call("unit_sift").get("collected",false) and get_row.call("enemy_scout").get("title","") != "回収兵",
+	_expect(get_row.call("unit_sift").get("collected",false) and get_row.call("enemy_scout").get("title","") != "回収屋",
 		"開始ユニットは初期収集し、敵の名称は撃破まで伏せる")
 	var preview_units := game.collection_entries("units",true)
+	var survivors := preview_units.filter(func(row: Dictionary) -> bool: return row.family == "faction")
+	_expect(survivors.size() == 20 and Main.Collections.UNIT_FAMILIES.faction == "生存者"
+		and survivors.all(func(row: Dictionary): return row.intro.contains("AI") and not row.title.ends_with("兵")),
+		"敵対する人間は生存者として表示し、AIとの過去を紹介する")
+	var survivor_stories := {}
+	for row: Dictionary in survivors:
+		survivor_stories[row.intro] = true
+	_expect(survivor_stories.size() == 20,"20人すべて異なる紹介を持つ")
 	for unit: Dictionary in preview_units.filter(func(row: Dictionary) -> bool: return row.family == "unit"):
 		var base: Dictionary = game.data.characters[unit.crest]
 		_expect(unit.level == 1 and Main.UNIT_STAT_AXES.all(func(axis: Array) -> bool: return unit.stats[axis[1]] == base[axis[1]]),"育成前のLv1の定義値を全員分表示する: " + unit.crest)

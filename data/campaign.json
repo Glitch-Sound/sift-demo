@@ -629,6 +629,27 @@
   ],
   "released_revisit": {"encounter_factor":0.5,"enemy_compute":25,"archive_compute":20},
   "field_encounters": {
+    "survivor_intros": {
+      "field_weak_01": "予報AIに仕事を奪われた元観測員、今はAIが旧式と判定した観測端末を回収している",
+      "field_weak_02": "AIは最短経路以外を地図から消した、元配達員は消えた道で物資を運んでいる",
+      "field_weak_03": "AIに規格外とされた工具を捨てていた元検査員、今の刃は捨て損ねた一本",
+      "field_weak_04": "AIの認証に弾かれて職場を失った元保守員、覚えていた認証の抜けで廃墟の扉を開ける",
+      "field_weak_05": "AIに教わった避難路は避難の日に閉鎖された、今使う近道は案内に載らなかった道",
+      "field_weak_06": "AIが補修不要とした通路で仲間を失った元道路工、今もそこの崩れ方だけはよく覚えている",
+      "field_weak_07": "AIが無人と記録した区画に住む生存者、見落とされた路地が今も隠れ家になっている",
+      "field_weak_08": "AIは応答のない端末を切り捨てた、元通信員は今も返事のない信号に誰かがいると思っている",
+      "field_weak_09": "AIの与信審査で店を失った元窓口係、今は端末の点数より誰が約束を守ったかを覚えている",
+      "field_weak_10": "AIが救命率の低い地区への配車を切った、元配車員はその地区の道をいちばんよく知っている",
+      "field_weak_11": "AIが区画の平均値を安全と判定した日、元監査員は汚れた蛇口から水を飲んだ",
+      "field_weak_12": "AIが勧めた義体は認証サーバーと一緒に止まった、今も動くのは保証対象外の型ばかり",
+      "field_weak_13": "AIが夜間の往来をゼロと予測し照明を止めた、その暗い時間にだけ人が物資を運ぶ",
+      "field_weak_14": "AIの映像圧縮が消したのは動きの少ない場面、そこに映っていた人を捜す依頼だけが増えた",
+      "field_weak_15": "AIは検索されない記録を消した、崩壊後に誰もが探したのはその名簿に載っていた人たち",
+      "field_weak_16": "AIが受け取りの遅い人を後回しにした配給所で、今は歩けない人から先に物資を渡す",
+      "field_weak_17": "AIが空き家と判定した部屋から電気を切った、元検針員の仕事は暗くなった部屋を探すことになった",
+      "field_weak_18": "AIの公開地図が安全と言った経路では何度も迷った、今案内するのは地図に載らない道だけ"
+    },
+    "shared_profiles":["field_middle_14","field_middle_15","field_middle_16","field_strong_17","field_strong_18","field_strong_19","field_strong_20","field_strong_21","field_strong_22","field_strong_23","field_strong_24","field_strong_25","field_strong_26","field_strong_27","field_strong_28","field_strong_29"],
     "weights":[15,50,30,5],
     "patterns":{
       "weak":[["weak"],["weak"],["weak"],["weak","weak"]],
@@ -638,14 +659,24 @@
     },
     "enemies": {
       "weak": [
-        ["field_weak_01","風待ち回収兵","scout","bullet","cut",[],0,1],
-        ["field_weak_02","壁伝い回収兵","scout","impact","bullet",[],1,1],
-        ["field_weak_03","刃持ち回収兵","scout","cut","cyber",[],-1,1],
-        ["field_weak_04","符盗り回収兵","scout","cyber","impact",[],0,1],
-        ["field_weak_05","先回り追跡兵","runner","cut","cut",[],0,1],
-        ["field_weak_06","砕道追跡兵","runner","impact","impact",[],-2,1],
-        ["field_weak_07","抜け道追跡兵","runner","bullet","bullet",[],0,1],
-        ["field_weak_08","識別追跡兵","runner","cyber","cyber",[],-1,1]
+        ["field_weak_01","端末回収屋","scout","bullet","cut",[],0,1],
+        ["field_weak_02","裏道配送屋","scout","impact","bullet",[],1,1],
+        ["field_weak_03","工具回収屋","scout","cut","cyber",[],-1,1],
+        ["field_weak_04","認証抜き","scout","cyber","impact",[],0,1],
+        ["field_weak_05","抜け道の追跡屋","runner","cut","cut",[],0,1],
+        ["field_weak_06","経路封鎖屋","runner","impact","impact",[],-2,1],
+        ["field_weak_07","死角の追跡屋","runner","bullet","bullet",[],0,1],
+        ["field_weak_08","信号追跡屋","runner","cyber","cyber",[],-1,1],
+        ["field_weak_09","与信番","scout","cyber","bullet",[],0,1],
+        ["field_weak_10","救急配車屋","runner","impact","cut",[],-1,1],
+        ["field_weak_11","水質監査員","scout","bullet","cyber",[],0,1],
+        ["field_weak_12","中古義体屋","runner","cut","impact",[],-1,1],
+        ["field_weak_13","夜間管制屋","runner","cyber","cut",[],-1,1],
+        ["field_weak_14","記憶保全屋","scout","cyber","impact",[],0,1],
+        ["field_weak_15","索引屋","scout","bullet","impact",[],0,1],
+        ["field_weak_16","順番管理屋","runner","impact","bullet",[],-1,1],
+        ["field_weak_17","電力仲介屋","scout","impact","cyber",[],0,1],
+        ["field_weak_18","閉域案内屋","runner","cut","bullet",[],-1,1]
       ],
       "middle": [
         ["field_middle_01","火の粉監視機","drone","bullet","impact",["burn"],1,1],
@@ -660,7 +691,10 @@
         ["field_middle_10","雷鳴識別機","drone","bullet","bullet",["shock"],1,1],
         ["field_middle_11","渡り灯監視機","drone","impact","bullet",["burn"],0,2],
         ["field_middle_12","白符追尾機","drone","cut","cyber",["virus"],-1,2],
-        ["field_middle_13","刻送り機","drone","bullet","impact",["delay"],1,1]
+        ["field_middle_13","刻送り機","drone","bullet","impact",["delay"],1,1],
+        ["field_middle_14","監視ドローン","drone","cut","impact",["shock"],0,1],
+        ["field_middle_15","監視ドローン","drone","impact","bullet",["virus"],0,1],
+        ["field_middle_16","監視ドローン","drone","cyber","cut",["delay"],0,1]
       ],
       "strong": [
         ["field_strong_01","焼印監視機","sentinel","bullet","bullet",["burn","delay"],0,1],
@@ -678,7 +712,20 @@
         ["field_strong_13","菌糸封鎖機","warden","cyber","bullet",["virus","shock"],-2,3],
         ["field_strong_14","網焼き巡回機","patrol","cut","bullet",["burn","virus"],-1,1],
         ["field_strong_15","重錘警備機","warden","impact","impact",["shock","burn"],0,2],
-        ["field_strong_16","余震監視機","sentinel","bullet","impact",["delay","burn"],0,3]
+        ["field_strong_16","余震監視機","sentinel","bullet","impact",["delay","burn"],0,3],
+        ["field_strong_17","重装監視機","sentinel","cut","impact",["burn","delay"],0,2],
+        ["field_strong_18","中枢警備機","warden","cut","cyber",["shock","virus"],-1,2],
+        ["field_strong_19","中枢警備機","warden","cut","bullet",["shock","delay"],0,1],
+        ["field_strong_20","重装監視機","sentinel","cut","cut",["virus","delay"],0,1],
+        ["field_strong_21","中枢警備機","warden","impact","bullet",["burn","delay"],-1,2],
+        ["field_strong_22","重装監視機","sentinel","impact","cyber",["shock","virus"],0,1],
+        ["field_strong_23","重装監視機","sentinel","bullet","cut",["burn","shock"],0,2],
+        ["field_strong_24","中枢警備機","warden","bullet","impact",["shock","virus"],-1,1],
+        ["field_strong_25","重装監視機","sentinel","bullet","bullet",["shock","delay"],0,1],
+        ["field_strong_26","中枢警備機","warden","bullet","cyber",["virus","delay"],-1,2],
+        ["field_strong_27","重装監視機","sentinel","cyber","bullet",["burn","shock"],0,2],
+        ["field_strong_28","中枢警備機","warden","cyber","cut",["burn","virus"],-1,1],
+        ["field_strong_29","重装監視機","sentinel","cyber","impact",["burn","delay"],0,1]
       ],
       "extreme": [
         ["field_extreme_01","極大機・灰炉","patrol","cut","cyber",["burn","virus"],0,2],

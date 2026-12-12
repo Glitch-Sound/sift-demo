@@ -2907,7 +2907,7 @@ func _check_wipe_details() -> void:
 			_check_initial_report_metrics()
 			await _capture("no-reward-%dx%d" % [dims.x,dims.y])
 	var cause := _label("OutcomeDetails")
-	_expect(cause.contains("味方が全滅したため帰還") and _label("LastHit").contains("回収兵 → GLITCH"), "敗因、最後の被弾と帰還を詳細に表示する")
+	_expect(cause.contains("味方が全滅したため帰還") and _label("LastHit").contains("回収屋 → GLITCH"), "敗因、最後の被弾と帰還を詳細に表示する")
 	var enemy: Dictionary = game.data.enemies.scout
 	var damage := int(enemy.attack + enemy.attack_power - game.data.characters.sift.armor - game.data.items.mesh.value)
 	var initial_hp := int(game.data.characters.sift.hp)
@@ -3122,7 +3122,7 @@ func _check_battle_formation() -> void:
 
 func _check_enemy_identity() -> void:
 	var data: Dictionary = screen.game.data.duplicate(true)
-	data.enemies.scout.name = "別名の回収兵"
+	data.enemies.scout.name = "別名の回収屋"
 	data.enemies.runner.hp = 9
 	var session: Script = screen.game.get_script()
 	screen.game = session.new(data,int(data.seed) + 1)
@@ -3146,7 +3146,7 @@ func _check_enemy_identity() -> void:
 	_check_fighter_icons()
 	await _check_formation_status_effects(icon_actor)
 	await _check_attack_visuals()
-	_expect(_label("FighterName_ally_0") == "GLITCH" and _label("FighterName_enemy_0") == "追跡兵",
+	_expect(_label("FighterName_ally_0") == "GLITCH" and _label("FighterName_enemy_0") == "追跡屋",
 		"味方と敵が防御中でも情報欄はユニット名だけを表示する")
 	if display_probe:
 		for dims in [Vector2i(1200,800),Vector2i(800,540)]:
@@ -3350,9 +3350,9 @@ func _check_pair_battle_log() -> void:
 	game.start_battle(["guard","runner"],false)
 	screen._paused = true
 	var history: Array = game.combat.history
-	var pair := "高出力警備AI、追跡兵"
+	var pair := "高出力警備AI、追跡屋"
 	var event := {"kind":"attack","actor":game.combat.allies[0].name,"actor_key":"sift","team":"ally",
-		"target":"追跡兵","action":"guard","field_action":"穿散銃 - 残華 -・05で攻撃","damage":29,"spend":0,
+		"target":"追跡屋","action":"guard","field_action":"穿散銃 - 残華 -・05で攻撃","damage":29,"spend":0,
 		"attack_attribute":"bullet","attack_effects":["burn"]}
 	history.append(event)
 	screen._render()
@@ -3376,7 +3376,7 @@ func _check_pair_battle_log() -> void:
 		var action := rows.get_child(1).find_child("LogAction",true,false) as Label
 		var outcome := rows.get_child(1).find_child("LogResult",true,false) as Control
 		_expect(target.text == pair and target.get_line_count() == 1 and target.size.x >= target.get_theme_font("font").get_string_size(pair,HORIZONTAL_ALIGNMENT_LEFT,-1,target.get_theme_font_size("font_size")).x,
-			"高出力警備AIと追跡兵を省略せず対象欄の1行に並べる: " + str(dims))
+			"高出力警備AIと追跡屋を省略せず対象欄の1行に並べる: " + str(dims))
 		_expect(target.get_global_rect().end.x < action.global_position.x
 			and is_equal_approx(old_action.global_position.x,action.global_position.x)
 			and outcome.get_global_rect().end.x <= scroll.get_global_rect().end.x,
@@ -3394,7 +3394,7 @@ func _check_battle_log_values() -> void:
 	screen._paused = true
 	var history: Array = game.combat.history
 	var values := [
-		[{"kind":"attack","damage":57,"target":"高出力警備AI、追跡兵"},"ダメージ","Damage","57"],
+		[{"kind":"attack","damage":57,"target":"高出力警備AI、追跡屋"},"ダメージ","Damage","57"],
 		[{"kind":"attack","damage":9},"ダメージ","Damage","9"],
 		[{"kind":"status","damage":1240},"ダメージ","Damage","1240"],
 		[{"kind":"heal","heal":9,"spend":3},"回復","Heal","+9"],
@@ -3404,7 +3404,7 @@ func _check_battle_log_values() -> void:
 		[{"kind":"attack","damage":57,"failed":true},"失敗","Failed",""]
 	]
 	var base := {"actor":game.combat.allies[0].name,"actor_key":"sift","team":"ally",
-		"target":"追跡兵","action":"guard","field_action":"穿散銃 - 残華 -・05で攻撃","spend":0}
+		"target":"追跡屋","action":"guard","field_action":"穿散銃 - 残華 -・05で攻撃","spend":0}
 	for test: Array in values:
 		var event := base.duplicate()
 		event.merge(test[0],true)
@@ -3456,7 +3456,7 @@ func _check_long_battle_log() -> void:
 	data.characters.sift.hp = 500
 	data.enemies.scout.hp = 500
 	data.enemies.drone.hp = 500
-	data.enemies.scout.name = "長い表示名を持つ回収兵・前線の回収と資材輸送を担当する試験用のユニット・狭い画面で戦闘ログの折り返しを確認するための長い名前"
+	data.enemies.scout.name = "長い表示名を持つ回収屋・前線の回収と資材輸送を担当する試験用のユニット・狭い画面で戦闘ログの折り返しを確認するための長い名前"
 	var session: Script = screen.game.get_script()
 	var game = session.new(data,int(data.seed))
 	screen.game = game

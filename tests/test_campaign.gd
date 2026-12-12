@@ -980,11 +980,42 @@ func _check_field_patterns(config: Dictionary) -> void:
 			for key in row.group:
 				sizes.append(Formation.enemy_size(config.enemies[key]))
 			layouts_ok = layouts_ok and not Formation.enemy_layout(sizes).is_empty()
-	_expect(layouts_ok and seen.size() == 44,"44個体すべてを抽選でき、サンプル編成が盤面に収まる")
+	_expect(layouts_ok and seen.size() == 70,"70個体すべてを抽選でき、サンプル編成が盤面に収まる")
+	var coverage := {}
+	for tier: String in ["weak","middle","strong"]:
+		for id: String in config.field_encounters.pools[tier]:
+			var enemy: Dictionary = config.enemies[id]
+			var effects: Array = enemy.field_tactics.effects.duplicate()
+			effects.sort()
+			coverage["%s:%s:%s" % [enemy.attack_attribute,tier,"+".join(effects)]] = true
+	var statuses := ["burn","delay","shock","virus"]
+	for attribute: String in ["cut","impact","bullet","cyber"]:
+		_expect(coverage.has("%s:weak:" % attribute),"各攻撃属性に状態なしの弱敵がいる: " + attribute)
+		for i in statuses.size():
+			_expect(coverage.has("%s:middle:%s" % [attribute,statuses[i]]),"中に各単独効果がある: " + attribute)
+			for j in range(i+1,statuses.size()):
+				_expect(coverage.has("%s:strong:%s+%s" % [attribute,statuses[i],statuses[j]]),
+					"強に異なる2効果の全組がある: " + attribute)
 	for index in FieldEncounters.TIERS.size():
 		var tier: String = FieldEncounters.TIERS[index]
 		_expect(absi(int(counts[tier])-100*int(config.field_encounters.weights[index])) <= 180,
 			"出現割合を遭遇単位で守る: "+tier)
+	var variant_check := Session.new(config,7419)
+	var variant := "field_strong_17"
+	_expect(config.enemies[variant].catalog_parent == "sentinel" and config.enemies[variant].name == config.enemies.sentinel.name,
+		"状態違いの通常機は元の機体と名前を共有する")
+	if _expect(variant_check.start_battle([variant],false),"複合効果の追加個体と交戦できる"):
+		var battle := variant_check.combat
+		var glyphs := battle.offensive_glyphs(battle.enemies[0])
+		_expect(glyphs.has("cut") and glyphs.has("burn") and glyphs.has("delay"),
+			"戦闘では追加個体の攻撃属性と両方の効果を示す")
+		battle.enemies[0].hp = 0
+		battle.result = "win"
+		variant_check._settle_battle()
+		var entries: Array = variant_check.collection_entries("units")
+		_expect(entries.any(func(row): return row.key == "enemy_sentinel" and row.collected and row.variant_profile)
+			and not entries.any(func(row): return row.key == "enemy_" + variant),
+			"個体を撃破しても機体の共通紹介だけを解放する")
 	var first_game := Session.new(config,7419)
 	first_game.position = Vector2i(2,1)
 	first_game._start_field_battle(["scout"],first_game.region_at(first_game.position),false)

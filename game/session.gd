@@ -130,7 +130,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	maintenance = maintenance_limit()
 	_init_character("sift")
 	_reveal()
-	_log(Locale.text("中継ノードから探索開始。外周の回収兵とは資材を争う。"))
+	_log(Locale.text("中継ノードから探索開始。外周では他の生存者も物資を探している。"))
 
 ## 座標に対応する地図記号を返す。範囲外は壁。
 func tile_at(point: Vector2i) -> String:
@@ -1733,7 +1733,8 @@ func _settle_battle() -> void:
 	if not developer.skip_battle:
 		for enemy in battle.enemies:
 			if int(enemy.hp) <= 0:
-				var key := "enemy_" + str(enemy.key)
+				var definition: Dictionary = data.enemies.get(enemy.key,{})
+				var key := "enemy_" + str(definition.get("catalog_parent",enemy.key))
 				if int(enemy.row) == 0 and not site.is_empty():
 					key = Collections.site_unit_key(_key(position),str(site.kind))
 				_collected_enemies[key] = true

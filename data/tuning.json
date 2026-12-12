@@ -131,8 +131,8 @@
     {"name":"中枢区","min_x":23,"chance":0.27,"groups":[["drone"],["runner","drone"],["runner"],["drone"],["runner","runner"],["warden","scout"]],"drops":["reinforced_mesh","flux_core","cells","repair_cache","clock","scatter"]}
   ],
   "enemies": {
-    "scout": {"name":"回収兵","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"cyb":0,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"旧文明の資源を漁る別系統の回収者","trait":"少数または複数で外周を探索"},
-    "runner": {"footprint":[3,2],"name":"追跡兵","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"cyb":1,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"侵入者を見つけると素早く距離を詰める追跡役","trait":"素早い行動で先手を取る"},
+    "scout": {"name":"回収屋","hp":11,"attack":4,"attack_power":1,"armor":0,"speed":5,"cyb":0,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"AIが価値なしとした廃材を拾う生存者、あの判定のおかげで今夜も仲間が食える","trait":"物資が見つかる場所を巡る"},
+    "runner": {"footprint":[3,2],"name":"追跡屋","hp":15,"attack":6,"attack_power":2,"armor":1,"speed":8,"cyb":1,"attack_attribute":"bullet","armor_attribute":"cut","machine":false,"intro":"AIは避難所の定員を守った、締め出された元案内員は今、自分たちの寝床を守っている","trait":"廃墟の地形を使い、素早く先回りする"},
     "drone": {"footprint":[3,3],"name":"監視ドローン","hp":18,"attack":8,"attack_power":2,"armor":2,"speed":4,"cyb":0,"attack_attribute":"bullet","armor_attribute":"impact","intro":"旧市街の監視を止めずに飛び続ける機体","trait":"遠隔監視用の射撃機構"},
     "guard": {"footprint":[4,3],"name":"高出力警備AI","hp":21,"attack":11,"attack_power":2,"armor":6,"speed":10,"cyb":0,"attack_attribute":"cut","armor_attribute":"cut","intro":"侵入者を排除するため出力を上げた警備AI","trait":"高出力の攻撃と頑丈な装甲","catalog_family":"ai"},
     "patrol": {"footprint":[4,4],"name":"殲滅巡回機","hp":58,"attack":14,"attack_power":4,"armor":6,"speed":7,"cyb":2,"attack_attribute":"cut","armor_attribute":"cut","intro":"閉鎖区画の巡回を続ける大型の無人機","trait":"巡回中に遭遇する大型機"},

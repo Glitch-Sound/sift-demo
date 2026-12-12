@@ -1972,6 +1972,8 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			skill_name.name = "CatalogSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
 			_unit_collection_text(detail,passive.detail,false).name = "CatalogSkillDetail_" + String(passive.id)
+	elif row.get("variant_profile",false):
+		_unit_collection_text(detail,DemoLocale.text("属性と効果は個体ごとに異なり、戦闘で確認できる"),false)
 	else:
 		_unit_collection_text(detail,DemoLocale.text("属性"),true)
 		_unit_collection_attributes(detail,row)
@@ -5436,6 +5438,9 @@ func _tint_unit_button(button: Button, key: String, kind: Crest.Kind = Crest.Kin
 		button.add_theme_color_override(state,color)
 
 func _crest(parent: Control, key: String, kind: Crest.Kind, identifier: String, edge: int) -> Crest:
+	if kind == Crest.Kind.ENEMY and game != null:
+		var profile: Dictionary = game.data.enemies.get(key,{})
+		key = profile.get("catalog_parent",key)
 	var mark := Crest.new(key,kind,_identity_ink(key,kind),edge)
 	mark.name = identifier
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER

@@ -148,7 +148,7 @@ static func logs(data: Dictionary, collected: Dictionary, preview := false) -> A
 static func _entry(key: String, title: String, collected: bool) -> Dictionary:
 	return {"key":key,"title":title,"collected":collected}
 
-const UNIT_FAMILIES := {"unit":"ユニット","faction":"敵対勢力","machine":"機械","ai":"AI"}
+const UNIT_FAMILIES := {"unit":"ユニット","faction":"生存者","machine":"機械","ai":"AI"}
 const NAMED_TRAITS := {
 	"relay":"ブロック間の通路を封鎖",
 	"optional":"区画内を守る独立戦力",
@@ -191,6 +191,8 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 		if not campaign.is_empty() and key in ["ai","inheritance"]:
 			continue
 		var definition: Dictionary = data.enemies[key]
+		if definition.has("catalog_parent"):
+			continue
 		var family: String = definition.get("catalog_family","machine" if definition.get("machine",true) else "faction")
 		var row := _enemy_unit(data,"enemy_" + key,key,family,definition.name,{},defeated,missing,preview)
 		rows.append(row)
@@ -224,6 +226,7 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key
 		row.intro = site.get("intro",definition.get("intro",Locale.text("廃墟に残る自律戦力")))
+		row.variant_profile = site.is_empty() and definition.get("catalog_has_variants",false)
 		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),Locale.text("なし"))
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),Locale.text("なし"))
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait",Locale.text("標準個体"))))

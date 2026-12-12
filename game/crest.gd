@@ -20,6 +20,7 @@ const ENEMY_RECIPES := {
 	"field_strong_09":Vector2i(5,EnemyForm.POINTED),
 	"field_strong_13":Vector2i(5,EnemyForm.INWARD),
 	"field_extreme_02":Vector2i(6,EnemyForm.INWARD),
+	"field_weak_17":Vector2i(6,EnemyForm.POINTED),
 }
 const UNIT_COLORS := {
 	"sift":Color("#b35f73"),
