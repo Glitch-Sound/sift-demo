@@ -129,6 +129,7 @@ func _run() -> void:
 	await _check_inheritance_marker()
 	await _check_inheritance_choices()
 	await _check_field_armor_screen()
+	await _check_signal_pulse()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
 
@@ -2157,3 +2158,30 @@ func _check_collection_preview() -> void:
 	_expect(missing_unit != null and missing_unit.disabled and missing_unit.text.begins_with("未撃破"),"オフに戻すと未取得の表示に戻る")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
 	await _frames()
+
+# REQ-075-S02
+func _check_signal_pulse() -> void:
+	screen._coach_enabled = false
+	var config := screen.game.data.duplicate(true)
+	for region: Dictionary in config.regions:
+		region.chance = 0
+	var session := Session.new(config,7457)
+	session._read_block_intros[1] = true
+	screen._start(session)
+	await _frames()
+	var route := screen.game.signal_route()
+	if _expect(route.size() > 1,"信号の経路がある"):
+		var position: Vector2i = route[1]
+		screen.game._signal_steps = Session.SIGNAL_WALK_INTERVAL-1
+		screen._tile(position)
+		await _frames()
+		var overlay := screen._signal_overlay
+		_expect(overlay != null and screen._signal_route.size() > 1 and screen._signal_route[0] == position
+			and overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE and screen._map_area.clip_contents,
+			"探索地図だけに、移動を妨げない信号の線を重ねる")
+		if overlay != null and not overlay.route.is_empty():
+			var received := overlay.arrival_points()
+			_expect(received.front() == overlay.route.back() and received.back() == position,
+				"光は発信源の方向から現在地で受信する")
+		screen._update_map_signal(2.0)
+		_expect(screen._signal_route.is_empty(),"一定時間後に信号が消える")

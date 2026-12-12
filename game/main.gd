@@ -217,6 +217,11 @@ const MAP_LEGEND_MAX_GAP := 10
 var _bold_font_cache: FontVariation
 var game: Session
 var _screen: Control
+const MapSignal := preload("res://game/map_signal.gd")
+var _signal_overlay: MapSignal
+var _signal_route: Array[Vector2i] = []
+var _signal_age := 0.0
+var _signal_cycle := -1
 var _map_area: Control
 var _node_arrival: NodeArrivalSonar
 var _node_arrival_holds_notice := false
@@ -352,6 +357,7 @@ func _process(delta: float) -> void:
 		_advance_battle_entry(delta)
 		return
 	_update_developer_hold(delta)
+	_update_map_signal(delta)
 	if is_instance_valid(_coach_overlay):
 		return
 	if game == null or game.combat == null or _paused:
@@ -365,6 +371,34 @@ func _process(delta: float) -> void:
 		interval = maxf(interval,game.combat.opening_seconds)
 	if _clock >= interval:
 		_step_battle()
+
+func _update_map_signal(delta: float) -> void:
+	if game == null or not is_instance_valid(_signal_overlay):
+		return
+	var field := _screen.get_node_or_null("FieldPage")
+	if not is_instance_valid(field):
+		return
+	if field.process_mode == Node.PROCESS_MODE_DISABLED or is_instance_valid(_coach_overlay) \
+			or is_instance_valid(_node_arrival) or is_instance_valid(_story_cover) or game.completed:
+		if not _signal_route.is_empty():
+			_signal_route.clear()
+			_signal_overlay.queue_redraw()
+		return
+	if not _signal_route.is_empty() and _signal_cycle != game.cycles:
+		_signal_route.clear()
+		_signal_overlay.queue_redraw()
+	var next := game.take_signal_route()
+	if not next.is_empty():
+		_signal_route.assign(next)
+		_signal_age = 0.0
+		_signal_cycle = game.cycles
+	if _signal_route.is_empty():
+		return
+	_signal_age += delta
+	if _signal_age >= MapSignal.DURATION:
+		_signal_route.clear()
+	_signal_overlay.age = _signal_age
+	_signal_overlay.queue_redraw()
 
 func _cancel_pointer_input() -> void:
 	_cancel_developer_hold()
@@ -694,6 +728,7 @@ func _refresh_controller_budget_hint() -> void:
 
 
 func _start(restored: Session = null) -> void:
+	_signal_route.clear()
 	_clear_node_arrival()
 	_clear_battle_entry()
 	_entry_open = false
@@ -999,6 +1034,7 @@ func _render_screen() -> void:
 	if is_instance_valid(_node_arrival) and _node_arrival.get_parent() != null:
 		_node_arrival.get_parent().remove_child(_node_arrival)
 	_map_area = null
+	_signal_overlay = null
 	_map_grid = null
 	_map_compact = null
 	_map_cursor = null
@@ -2224,6 +2260,16 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 		marker.draw.connect(func():
 			MapMarkers.draw_inheritance(marker,marker.size*0.5,marker.size.x))
 		_inheritance_marker = marker
+	var signal_overlay := MapSignal.new()
+	signal_overlay.name = "MapSignalPulse"
+	signal_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	signal_overlay.route = _signal_route
+	signal_overlay.age = _signal_age
+	signal_overlay.project_point = func(point: Vector2i) -> Vector2:
+		return _map_local(Vector2(point),float(_map_edge+TILE_GAP)*_map_grid.scale.x)
+	area.add_child(signal_overlay)
+	signal_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_signal_overlay = signal_overlay
 	var recenter := _button(area,DemoLocale.text("現在地"),_recenter_map,"MapRecenter")
 	recenter.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	recenter.offset_left = -87.0
@@ -2424,6 +2470,7 @@ func _place_map() -> void:
 		_inheritance_marker.size = Vector2.ONE*pitch*2.0
 		_inheritance_marker.position = _map_local(Vector2(_inheritance_point),pitch)-_inheritance_marker.size*0.5
 		_inheritance_marker.queue_redraw()
+	_signal_overlay.queue_redraw()
 	_map_recenter.visible = _map_camera.distance_to(Vector2(game.position)) > 0.01
 	_map_area.queue_redraw()
 

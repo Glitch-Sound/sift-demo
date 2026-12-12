@@ -35,6 +35,11 @@ var unlocked_capstones := {}
 var _walked_tiles := {}
 var _expedition_progress: ExpeditionProgress
 var _released_walked_tiles := {}
+const SIGNAL_WALK_INTERVAL := 10
+const SIGNAL_HINT_STEPS := 9
+const SIGNAL_DIRECTIONS := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
+var _signal_steps := 0
+var _signal_pending := false
 var _fork_steps := 0
 var _fork_reward_cycle := -1
 var story_notice := {}
@@ -1110,12 +1115,65 @@ func move(direction: Vector2i) -> bool:
 	if data.has("campaign") and feature_unlocked("admin_key"):
 		revisit = _released_walked_tiles.has(next)
 		_released_walked_tiles[next] = true
+	_count_signal_walk()
 	_count_walk(next,cost)
 	var linked: Variant = admin_link(next)
 	if linked != null:
 		discovered[next] = true
 		return _cross_admin_link(linked)
 	return _arrive(next,tile,true,revisit)
+
+func _count_signal_walk() -> void:
+	if not data.has("campaign"):
+		return
+	_signal_steps = (_signal_steps+1) % SIGNAL_WALK_INTERVAL
+	if _signal_steps == 0:
+		_signal_pending = true
+
+## 受信が予約されていれば、探索に戻ったときに案内を一度だけ返す。
+func take_signal_route() -> Array[Vector2i]:
+	if not _signal_pending or not _can_explore():
+		return []
+	_signal_pending = false
+	return signal_route()
+
+## 次の必須地点への最短歩行経路のうち、現在地と手前の数マスを返す。
+func signal_route() -> Array[Vector2i]:
+	if not data.has("campaign") or completed:
+		return []
+	for site: Dictionary in data.campaign.sites:
+		if int(site.get("stage",0)) != campaign_stage+1:
+			continue
+		var target := Vector2i(int(site.at[0]),int(site.at[1]))
+		return _signal_shortest_prefix(target)
+	return []
+
+func _signal_shortest_prefix(target: Vector2i) -> Array[Vector2i]:
+	if position == target:
+		return []
+	var visit: Array[Vector2i] = [target]
+	var closer := {target:target}
+	var index := 0
+	while index < visit.size() and not closer.has(position):
+		var point := visit[index]
+		index += 1
+		for direction: Vector2i in SIGNAL_DIRECTIONS:
+			var next := point+direction
+			if closer.has(next):
+				continue
+			var tile := tile_at(next)
+			if tile in ["#","L"] or (tile in ["X","D"] and not opened.has(next)):
+				continue
+			if next != position and admin_link(next) != null:
+				continue
+			closer[next] = point
+			visit.append(next)
+	if not closer.has(position):
+		return []
+	var result: Array[Vector2i] = [position]
+	while result.size() <= SIGNAL_HINT_STEPS and result.back() != target:
+		result.append(closer[result.back()])
+	return result
 
 func _count_walk(next: Vector2i, cost: int) -> void:
 	_walked_tiles[position] = true

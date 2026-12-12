@@ -25,6 +25,8 @@ func _run() -> void:
 		return
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
+	_check_signal_walk(config)
+	_check_signal_shortest(config)
 	_check_weapon_families(config)
 	_check_module_copy(config)
 	_check_module_series_order(config)
@@ -2092,3 +2094,44 @@ func _check_revisit_compute(config: Dictionary) -> void:
 		if trial.move(neighbor-start) and trial.combat != null:
 			patrols += 1
 	_expect(patrols >= 20 and patrols <= 60,"再訪では巡回の抽選率も下がる")
+
+# REQ-075-S01
+func _check_signal_walk(config: Dictionary) -> void:
+	var game := Session.new(_deterministic_config(config),214)
+	game.developer.free_energy = true
+	game.developer.skip_battle = true
+	var direction := Vector2i.ZERO
+	for candidate in DIRECTIONS:
+		if game.tile_at(game.position+candidate) == ".":
+			direction = candidate
+			break
+	if not _expect(direction != Vector2i.ZERO,"信号の歩数を測れる通路がある"):
+		return
+	for index in 9:
+		_expect(game.move(direction if index % 2 == 0 else -direction),"往復の移動を数える")
+	_expect(game.take_signal_route().is_empty(),"9歩では信号が出ない")
+	_expect(not game.move(Vector2i.ZERO) and game.take_signal_route().is_empty(),"移動失敗を数えない")
+	_expect(game.move(-direction) and game.take_signal_route().size() > 1,"10歩目で信号が出る")
+	_expect(game.take_signal_route().is_empty(),"信号は1回だけ出る")
+
+# REQ-075-S02
+func _check_signal_shortest(config: Dictionary) -> void:
+	var game := Session.new(config,215)
+	var target: Dictionary = _staged(config.campaign.sites)[0]
+	var goal := Vector2i(target.at[0],target.at[1])
+	var before := game.discovered.duplicate()
+	var route := game.signal_route()
+	_expect(not route.is_empty() and route.front() == game.position and route.back() != goal,"現在地から経路の手前だけを表示する")
+	_expect(game.discovered == before,"経路を計算しても未探索マスを開示しない")
+	var distance := _path(game,goal).size()
+	var adjacent := not route.is_empty()
+	for index in range(1,route.size()):
+		var step := route[index] - route[index-1]
+		adjacent = adjacent and step in DIRECTIONS and game.tile_at(route[index]) not in ["#","L"]
+	if adjacent:
+		var hint_end: Vector2i = route.back()
+		game.position = hint_end
+		_expect(_path(game,goal).size() + route.size()-1 == distance,"歩ける最短経路に沿う")
+	_expect(adjacent,"信号は壁や閉じたゲートを通過しない")
+	game.completed = true
+	_expect(game.signal_route().is_empty(),"走破後は信号を描かない")

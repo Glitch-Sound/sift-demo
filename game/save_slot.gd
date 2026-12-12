@@ -12,7 +12,7 @@ const _VERSION := 4
 const _MAX_BYTES := 1024 * 1024 * 4
 const _COACH_KEYS := ["map","compute","capacity","resources","nodes","loadout","tactical","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
-	"_fork_reward_cycle","_protocol_wins","_furthest_block","_id"]
+	"_fork_reward_cycle","_protocol_wins","_furthest_block","_id","_signal_steps"]
 const _TILES := ["_walked_tiles","_released_walked_tiles","_read_field_logs","_cleared_sites","_cleared_rematches","owned_facilities",
 	"connected_facilities","discovered","opened","emptied_chests","_archive_compute_rolls","_defeated_guard_posts"]
 const _COLLECTIONS := ["unlocked_capstones","_collected_modules","_collected_enemies",
@@ -21,7 +21,7 @@ const _FIELDS := _COUNTERS + _TILES + _COLLECTIONS + ["seed","position","registe
 	"compute_intake","_compute_window","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted","_maintenance_refill_locked"]
 const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake","_compute_window",
 	"_walked_tiles","_released_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
-	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked"]
+	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_signal_steps"]
 
 const _RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng","_protocol_event_rng"]
@@ -142,6 +142,8 @@ static func _normalize_optional(config: Dictionary, state: Dictionary, original:
 	if not state.recruited is Array or not state.recruited.all(func(unit): return unit is String and config.characters.has(unit)) \
 			or not state.cycles is int:
 		return
+	if not _range(state._signal_steps,0,Session.SIGNAL_WALK_INTERVAL-1):
+		state._signal_steps = 0
 	var start: Vector2i = original.registered_base
 	var node := func(p): return _map_point(config,p) and (p == start or config.facilities.has("%d,%d" % [p.x,p.y]))
 	state.owned_facilities = _filter_flags(state.owned_facilities,node)

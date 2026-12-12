@@ -36,6 +36,7 @@ func _run() -> void:
 	_archive_round_trip(game,config)
 	_compute_round_trip(config)
 	_check_resource_round_trip(config)
+	_check_signal_round_trip(config)
 	_check_resize_refill_round_trip(config)
 	_update_compatibility(config)
 	_retired_cleanse_round_trip(config)
@@ -276,3 +277,12 @@ func _retired_cleanse_round_trip(config: Dictionary) -> void:
 	_expect(loaded.triggers.sift == [{"condition":"ally_status_virus","action":"skill:purge_virus"}]
 		and not loaded._collected_modules.has("sanitize_code") and loaded._collected_modules.has("purge_virus"),
 		"引き継げる設定だけを有効にし、図鑑に旧品を残さない")
+
+# REQ-075-S01
+func _check_signal_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,987)
+	game._signal_steps = Session.SIGNAL_WALK_INTERVAL-1
+	if not _expect(Save.write(game,path) == OK,"信号の歩数を保存できる"):
+		return
+	var restored: Session = Save.read(config,path).game
+	_expect(restored != null and restored._signal_steps == game._signal_steps,"保存前の信号の歩数を引き継ぐ")
