@@ -45,10 +45,10 @@ test('全80組に標準、成功率を犠牲にする狂、容量を払う喰を
 });
 
 // REQ-061-S01: 名前の解釈と日英の説明を検証する。
-test('基本名3文字と状態・モデルの名前を揃え、具体的な武器の役割を日英で説明する', () => {
+test('基本名3〜4文字と状態・モデルの名前を揃え、具体的な武器の役割を日英で説明する', () => {
   const names=new Set(), translations=new Set(), descriptions=new Set();
   for (const f of Object.values(campaign.weapon_families)) {
-    assert.match(f.label,/^[一-龯]{3}$/u);
+    assert.match(f.label,/^[一-龯]{3,4}$/u);
     for (const v of f.variants) {
       const tail=[series[v.effect]?.[0],models[v.model][0]].filter(Boolean).join('・');
       assert.equal(v.name,tail ? `${f.label} - ${tail} -` : f.label);

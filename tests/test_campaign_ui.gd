@@ -2,6 +2,8 @@ extends SceneTree
 ## 4ブロック版の画面が起動し、表示範囲の地図と進行通知を操作できることを確認する。
 
 const Sonar := preload("res://game/node_arrival_sonar.gd")
+const ModuleWords := preload("res://game/combat_modules.gd")
+const TestLocale := preload("res://game/localization.gd")
 const Crest := preload("res://game/crest.gd")
 const Session := preload("res://game/session.gd")
 const Main := preload("res://game/main.gd")
@@ -28,6 +30,7 @@ func _run() -> void:
 		return
 	var game := screen.game
 	_check_failed_support_log()
+	_check_module_prefix_alignment()
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
@@ -1576,6 +1579,24 @@ func _check_collection_history() -> void:
 		await _frames()
 
 
+# REQ-058-S08
+func _check_module_prefix_alignment() -> void:
+	var language := TestLocale.language()
+	TestLocale.apply("ja")
+	var start: Dictionary = screen.game.module_instance(1)
+	_expect(screen._aligned_module_instance(start) == "絶断刀　 · 01"
+		and screen._aligned_battle_module_action({"action":"gear:1"}) == "絶断刀　 · 01で攻撃",
+		"編成と戦闘で基本名3字と個体番号の間に1字分を入れる")
+	var three := ModuleWords.align_module_name("吸震層 - 紫紋 -","吸震層 - 紫紋 -")
+	var four := ModuleWords.align_module_name("対貫装甲 - 残華 -","対貫装甲 - 残華 -")
+	_expect(three.find("-") == four.find("-") and four == "対貫装甲 - 残華 -",
+		"3字名と4字名の系列を同じ位置から始める")
+	TestLocale.apply("en")
+	_expect(ModuleWords.align_module_name("Shimon Shockplate","吸震層 - 紫紋 -") == "Shimon Shockplate",
+		"英語には和文用の余白を加えない")
+	TestLocale.apply(language)
+
+
 # REQ-058-S03
 func _check_module_catalog() -> void:
 	var game := screen.game
@@ -1689,7 +1710,7 @@ func _check_armor_support_catalog() -> void:
 	(screen.find_child("ModuleCategory_amplifier",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_spd_uplink")
-	_expect(row.find_child("CatalogModuleNote",true,false).text == "工場の拍子器を転用した同期札 · 味方のSPD上昇 · 2ラウンド"
+	_expect(row.find_child("CatalogModuleNote",true,false).text == "味方1体のSPDを一時的に上げる · 味方のSPD上昇 · 2ラウンド"
 		and row.find_child("CatalogEffect",true,false).text == "効果量 +7","SPD補助の対象、量と期間を確認できる")
 	(screen.find_child("ModuleCategory_cleanse",true,false) as Button).pressed.emit()
 	await _frames()

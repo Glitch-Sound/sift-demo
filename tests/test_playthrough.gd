@@ -224,7 +224,7 @@ func _play() -> void:
 		+ tuning.facilities["6,1"].connection_cost + tuning.characters.pulse.cost + tuning.characters.pulse.skill_cost)
 	var starting_reserves: int = tuning.starting_items.filter(func(item): return item.owner.is_empty()).size()
 	expected_recruit += Capacity.storage_needed(tuning,game.reserve_count())-Capacity.storage_needed(tuning,starting_reserves)
-	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"筋継ぎ芯を残し、2ノードとBURSTに容量を配分する")
+	_expect(game.active.has("pulse") and game.used_capacity() == expected_recruit,"増力芯を残し、2ノードとBURSTに容量を配分する")
 	_record_roster_marks()
 	if display_probe or window_probe:
 		await _capture_partial_capacity()
@@ -792,7 +792,7 @@ func _check_large_chest() -> void:
 		await _click("LootChoice_15")
 		await _click("RewardStorage")
 		await _click("Discard_3")
-		_expect(_label("DiscardTarget").contains("早拍子芯 #03"),"破棄する個体を番号と名前で確認する")
+		_expect(_label("DiscardTarget").contains("加速芯 #03"),"破棄する個体を番号と名前で確認する")
 		await _capture("storage-confirmation")
 		await _click("CloseStorage")
 		_expect(game.reserve_count() == 2,"破棄確認を取消しても所持品を変更しない")
@@ -3777,7 +3777,7 @@ func _check_compute_hud() -> void:
 		_check_compute_alignment()
 		await _check_compute_progress_pixels()
 		await _capture("compute-03-progress-small")
-	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["火伏せ織"]}
+	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["断刃織 - 残華 -"]}
 	screen.call("_render")
 	await _frames()
 	_check_visible_controls(["ComputeCircle","ComputeIntakeResult"] + labels)
@@ -3921,7 +3921,7 @@ func _check_joining_tactical(key: String) -> void:
 	var saved_lines: Array = screen.game.protocols[key].duplicate(true)
 	var saved_events: Array[String] = screen.game.events.duplicate()
 	await _click("Active_" + key)
-	_expect(not _has_text("即応札を接続済みのノードで採用"),
+	_expect(not _has_text("即応拡張を接続済みのノードで採用"),
 		"トリガー枠がなくても採用方法の定型説明を表示しない")
 	var skill: String = screen.game.data.characters[key].skill
 	var label := "攻撃行が未設定なら「最も近い敵 → %s」を設定する" % screen.game.data.skills[skill].name
@@ -4884,7 +4884,7 @@ func _check_fusion_panel() -> void:
 		await _click("Fuse_1")
 		await _click("ConfirmFusion")
 		var effect := screen.find_child("PartPower_1",true,false) as RichTextLabel
-		_expect(screen.find_child("FusionPanel",true,false) == null and _has_text("絶断刀 #01 +1")
+		_expect(screen.find_child("FusionPanel",true,false) == null and _label("PartName_1") == "絶断刀　 #01 +1"
 			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("攻撃 ")
 			and effect.get_line_count() == 1
 			and not effect.text.begins_with("[color=") and not effect.text.contains("]攻撃") and not effect.text.contains("]効果")

@@ -36,3 +36,13 @@ static func effect_name(effect: String, machine := true) -> String:
 	if effect == "virus" and not machine:
 		return Locale.text("猛毒")
 	return Locale.text(EFFECTS.get(effect,"なし"))
+
+## 和名の派生名や番号の前に、基本名を4字幅に揃える表示用の余白を入れる。
+static func align_module_name(display: String, defined_name: String) -> String:
+	if Locale.language() != Locale.JAPANESE:
+		return display
+	var base := defined_name.get_slice(" - ",0)
+	if base.length() == 3 and display.begins_with(base) and display.length() > base.length():
+		# 和文フォントの全角空白は基本名の漢字1字と同幅。
+		return base + "　" + display.substr(base.length())
+	return display

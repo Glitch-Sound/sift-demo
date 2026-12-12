@@ -1830,7 +1830,7 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armo
 	divider.add_theme_stylebox_override("separator",rule)
 	entry.add_child(divider)
 	var line := _row(entry,10)
-	_module_name_cell(line,row.title,TEXT if row.collected else Color("#727981"))
+	_module_name_cell(line,Modules.align_module_name(row.title,row.title),TEXT if row.collected else Color("#727981"))
 	if not row.collected:
 		return line
 	var item: Dictionary = game.data.items[row.key]
@@ -3085,7 +3085,13 @@ func _reward_count_text() -> String:
 	return DemoLocale.text("獲得候補 %d 個中 %d 個を取得予定") % [game.loot.size(),_loot_selection.count(true)]
 
 func _reward_rows(list: Control, count: Label) -> void:
-	for index in game.loot.size():
+	var order := Collections.module_positions(game.data)
+	var indices := range(game.loot.size())
+	indices.sort_custom(func(a: int,b: int) -> bool:
+		var left: int = order[game.loot[a]]
+		var right: int = order[game.loot[b]]
+		return a < b if left == right else left < right)
+	for index: int in indices:
 		var item: Dictionary = game.data.items[game.loot[index]]
 		var card := _card(list,PANEL,EDGE,7)
 		var row := _row(card,10)
@@ -3193,14 +3199,14 @@ func _storage() -> void:
 	var confirm := _button(footer,DemoLocale.text("この個体を破棄"),_discard_confirm,"ConfirmDiscard",ButtonRole.DANGER)
 	var close := _button(footer,DemoLocale.text("閉じる"),_close_storage_step,"CloseStorage")
 	var choices := {}
-	for item in game.inventory:
+	for item in _ordered_module_instances(game.inventory):
 		if not item.owner.is_empty():
 			continue
-		var title := game.module_name(item)
+		var title := _aligned_module_instance(item)
 		var row := _row(items,8)
 		_label(row,title,16,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var choice := _item_switch(row,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),item.id == _discard_id)
-		choices[item.id] = {"button":choice,"title":title}
+		choices[item.id] = {"button":choice,"title":game.module_name(item)}
 		choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
 	_review_discard(choices,target,confirm,close)
 
@@ -4094,10 +4100,22 @@ func _confirm_fusion() -> void:
 		_fusion_open = false
 	_render()
 
+func _ordered_module_instances(instances: Array) -> Array:
+	var positions := Collections.module_positions(game.data)
+	var sorted := instances.duplicate()
+	sorted.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		var left: int = positions[a.key]
+		var right: int = positions[b.key]
+		return int(a.id) < int(b.id) if left == right else left < right)
+	return sorted
+
+func _aligned_module_instance(instance: Dictionary) -> String:
+	return Modules.align_module_name(game.module_name(instance),game.data.items[instance.key].name)
+
 func _parts(parent: VBoxContainer) -> void:
 	var names := Collections.module_family_names(game.data)
 	var grouped := {}
-	for instance: Dictionary in game.inventory:
+	for instance: Dictionary in _ordered_module_instances(game.inventory):
 		var family := Collections.module_family(game.data.items[instance.key],names)
 		var entries: Array = grouped.get_or_add(family,[])
 		entries.append(instance)
@@ -4206,7 +4224,7 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 	var identity := _column(row,2)
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_part_cell(identity,"Name",instance.id,game.module_name(instance),name_width,TEXT,15)
+	_part_cell(identity,"Name",instance.id,_aligned_module_instance(instance),name_width,TEXT,15)
 	if show_profile and item.has("weapon"):
 		_label(identity,_module_fixed_note(item),12,MUTED).name = "PartProfile_%d" % instance.id
 	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
@@ -4950,7 +4968,7 @@ func _fighter_icons(parent: Control, actor: Dictionary, suffix: String) -> HBoxC
 	return icons
 
 func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width: float, target_width := 0.0) -> void:
-	var action: String = event.get("field_action",game.action_name(event.action))
+	var action: String = _aligned_battle_module_action(event)
 	var outcome := ""
 	var amount := ""
 	var extra := ""
@@ -5047,6 +5065,17 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 		value.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_battle_log_cell(columns,extra,0,MUTED).name = "LogExtra"
+
+func _aligned_battle_module_action(event: Dictionary) -> String:
+	var key: String = event.action
+	var display: String = event.get("field_action",game.action_name(key))
+	for prefix in [Combat.GEAR_PREFIX,Combat.SUPPORT_PREFIX]:
+		if not key.begins_with(prefix):
+			continue
+		var instance := game.module_instance(int(key.trim_prefix(prefix)))
+		if not instance.is_empty():
+			return Modules.align_module_name(display,game.data.items[instance.key].name)
+	return display
 
 func _battle_log_action(parent: Control, action: String, event: Dictionary) -> void:
 	var line := _row(parent,4)

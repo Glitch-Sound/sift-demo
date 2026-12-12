@@ -6,6 +6,7 @@ const Campaign := preload("res://game/campaign.gd")
 const FieldEncounters := preload("res://game/field_encounters.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
+const Collections := preload("res://game/collection_catalog.gd")
 const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 const STORY_KINDS := ["relay","relay","relay","probe","final"]
 
@@ -26,6 +27,7 @@ func _run() -> void:
 	var campaign: Dictionary = config.campaign
 	_check_weapon_families(config)
 	_check_module_copy(config)
+	_check_module_series_order(config)
 	_check_repeatable_archives(config)
 	_check_revisit_compute(config)
 	_check_reward_sampling(config)
@@ -1647,8 +1649,41 @@ func _check_module_copy(config: Dictionary) -> void:
 			and not description.contains("\n"),"固有の短文を改行と句点なしで定義: " + key)
 		names[title] = true
 		descriptions[description] = true
-	_expect(config.items.cutter.name == "絶断刀" and config.items.purge_virus.name == "腐符封じ札",
-		"初期武器と専用解除で和風の固有名を使う")
+	var status_series := {"burn":"残華","shock":"紫紋","virus":"蝕痕","delay":"琥珀"}
+	for key: String in config.items:
+		var item: Dictionary = config.items[key]
+		if item.has("weapon"):
+			continue
+		var title: String = item.name
+		_expect(title.get_slice(" - ",0).length() in [3,4],"基本名は和名3字または4字: " + key)
+		if item.has("resistance"):
+			_expect(title.ends_with(" - %s -" % status_series[item.resistance]),"耐性に対応する系列名: " + key)
+	_expect(config.items.cutter.name == "絶断刀" and config.items.mesh.name == "断刃織 - 残華 -"
+		and config.items.armor_cut_heavy.name == "断刃織 - 重 -" and config.items.actions.name == "即応拡張",
+		"武器、防具、トリガー拡張の名称を区別する")
+	var action_names := {"burn":"延焼解除","shock":"感電解除","virus":"感染解除","delay":"遅延解除"}
+	for status: String in status_series:
+		var key := "purge_" + status
+		_expect(config.items[key].name == ("解除符 - %s -" % status_series[status])
+			and Combat.action_name("skill:" + key,config) == action_names[status],
+			"専用解除モジュールの系列とトリガー行動を対応させる: " + status)
+	_expect(config.items.sanitize_code.name == "解除符 - 汎用 -" and Combat.action_name("skill:sanitize",config) == "汎用解除"
+		and Combat.action_name("skill:restart",config) == "蘇生","汎用解除と蘇生を行動名から区別する")
+
+
+# REQ-058-S07
+func _check_module_series_order(config: Dictionary) -> void:
+	var ids := {}
+	for row: Dictionary in Collections.modules(config,{},true):
+		ids.get_or_add(row.family,[]).append(row.key)
+	_expect(ids.armor_impact == ["armor_impact_light","reinforced_mesh","armor_impact_delay"],
+		"衝撃防具は無銘、紫紋、琥珀の順")
+	_expect(ids.armor_bullet == ["armor_bullet_light","armor_bullet_heavy","armor_bullet_burn"],
+		"貫通防具は無銘と重を残華より先に出す")
+	_expect(ids.cleanse == ["sanitize_code","purge_burn","purge_shock","purge_virus","purge_delay"],
+		"汎用解除、残華、紫紋、蝕痕、琥珀の順")
+	_expect(ids.blade.slice(0,6) == ["cutter","blade_wild_plain","blade_6","blade_2","blade_wild_burn","blade_7"],
+		"武器の無銘と残華は、それぞれ標準、狂、喰の順")
 
 
 # REQ-012-S08

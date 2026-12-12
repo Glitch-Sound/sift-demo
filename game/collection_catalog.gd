@@ -27,6 +27,9 @@ const MODULE_FAMILIES := {
 	"unclassified":"未分類",
 }
 
+const SERIES_ORDER := ["","burn","shock","virus","delay"]
+const MODEL_ORDER := ["standard","wild","hunger"]
+
 const FieldEncounters := preload("res://game/field_encounters.gd")
 
 ## 図鑑と編成で使う分類IDと表示名を定義順で返す。
@@ -46,24 +49,47 @@ static func module_family(item: Dictionary, names: Dictionary) -> String:
 ## モジュールは合成数に関係なく、図鑑用に定義された系統ごとに並べる。
 static func modules(data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
 	var names := module_family_names(data)
-	var weapons: Dictionary = data.get("weapon_families",{})
 	var groups := {}
 	for family: String in names:
 		groups[family] = []
+	var position := 0
 	for key: String in data.items:
 		var item: Dictionary = data.items[key]
 		var family := module_family(item,names)
 		var row := _entry(key,item.name,preview or collected.has(key))
 		row["family"] = family
 		row["family_label"] = names[family]
-		row["variant_index"] = int(item.get("variant_index",0))
+		row["series_order"] = _module_series_order(data,item)
+		row["definition_order"] = position
+		position += 1
 		groups[family].append(row)
 	var rows: Array[Dictionary] = []
 	for family: String in groups:
-		if weapons.has(family):
-			groups[family].sort_custom(func(a: Dictionary,b: Dictionary): return a.variant_index < b.variant_index)
+		groups[family].sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			return a.definition_order < b.definition_order if a.series_order == b.series_order else a.series_order < b.series_order)
 		rows.append_array(groups[family])
 	return rows
+
+static func _module_series_order(data: Dictionary, item: Dictionary) -> int:
+	var status: String = item.get("effect",item.get("resistance",""))
+	if item.kind == "skill" and not item.has("support"):
+		var definition: Dictionary = data.skills.get(item.get("value",""),{})
+		if definition.get("effect") == "cleanse":
+			status = definition.get("status","")
+	var series := maxi(0,SERIES_ORDER.find(status))
+	var tier := MODEL_ORDER.find(item.get("weapon_model",""))
+	if tier < 0:
+		# 無銘を、重装・強化版などの状態によらない派生よりも先に置く。
+		tier = int(String(item.name).contains(" - "))
+	return series * MODEL_ORDER.size() + tier
+
+## 表示用の分類・系列順を返す。画面側の個体IDや報酬インデックスは変更しない。
+static func module_positions(data: Dictionary) -> Dictionary:
+	var positions := {}
+	var rows := modules(data,{})
+	for index in rows.size():
+		positions[rows[index].key] = index
+	return positions
 
 ## プロトコルの対象を、何を基準に選ぶかで分類する。
 static func protocols(_data: Dictionary, collected: Dictionary, preview := false) -> Array[Dictionary]:
