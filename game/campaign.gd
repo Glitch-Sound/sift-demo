@@ -8,6 +8,7 @@ const Combat := preload("res://game/combat.gd")
 const Modules := preload("res://game/combat_modules.gd")
 const Rewards := preload("res://game/reward_pools.gd")
 
+const WEAPON_MODEL_ORDER := ["standard","wild","hunger"]
 const ENEMY_STAT_INPUT_MAX := 10000
 const SIDE := 100
 const BLOCK_SIZE := 50
@@ -726,7 +727,7 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 		if not entry is Dictionary or not entry.get("label") is String or String(entry.label).is_empty() or labels.has(entry.label) \
 				or not Modules.ATTRIBUTES.has(entry.get("attribute")) or entry.get("pattern") not in ["","row","column"] \
 				or not _int_between(entry.get("hits"),1,3) or not _int_between(entry.get("rate"),60,90) \
-				or not entry.get("variants") is Array or entry.variants.size() != 10 \
+				or not entry.get("variants") is Array or entry.variants.size() != 15 \
 				or not entry.get("fusion_effects") is Array or entry.fusion_effects.is_empty() \
 				or not entry.fusion_effects.all(func(effect): return Modules.EFFECTS.has(effect)):
 			return Locale.text("武器の分類、属性、対象、回数と効果候補を確認する: ") + key
@@ -736,20 +737,24 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			"hits":int(entry.hits),"fusion_effects":entry.fusion_effects.duplicate()}
 		rates[key] = int(entry.rate)
 		var by_effect := {}
+		var effects := [""]+Modules.EFFECTS.keys()
 		for index in entry.variants.size():
 			var variant: Variant = entry.variants[index]
 			if not variant is Dictionary or not variant.get("key") is String or String(variant.key).is_empty() \
-					or registered.has(variant.key) or not _int_between(variant.get("attack"),1,99) \
+					or registered.has(variant.key) or not WEAPON_MODEL_ORDER.has(variant.get("model")) or not _int_between(variant.get("attack"),1,99) \
 					or (variant.has("rate") and not _int_between(variant.rate,60,90)) \
 					or (variant.get("effect") != "" and not Modules.EFFECTS.has(variant.get("effect"))):
-				return Locale.text("分類ごとに10点の武器の名称、攻撃と効果を指定する: ") + key
+				return Locale.text("分類ごとに15点の武器の名称、攻撃、効果とモデルを指定する: ") + key
 			if data.items.has(variant.key) and not data.items[variant.key].has("weapon"):
 				return Locale.text("既存の武器以外と名前が重複: ") + String(variant.key)
 			registered[variant.key] = true
-			by_effect[variant.effect] = int(by_effect.get(variant.effect,0))+1
+			var grades: Dictionary = by_effect.get_or_add(variant.effect,{})
+			if grades.has(variant.model):
+				return Locale.text("同じ分類と効果のモデルは重複できない: ")+key
 			var item := {"name":variant.get("name"),"description":variant.get("description"),
 				"catalog_family":key,"kind":"gear","stat":"power",
-				"variant_index":index+1,"value":int(variant.attack),"effect":variant.effect,
+				"variant_index":effects.find(variant.effect)*WEAPON_MODEL_ORDER.size()+WEAPON_MODEL_ORDER.find(variant.model)+1,
+				"weapon_model":variant.model,"value":int(variant.attack),"effect":variant.effect,
 				"weapon":{"attribute":entry.attribute,"pattern":entry.pattern,"hits":int(entry.hits)}}
 			if variant.has("rate"):
 				item.weapon.rate = int(variant.rate)
@@ -760,9 +765,11 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			var cost := int(capacity.base)+ceili(damage/float(capacity.damage_per_capacity))
 			item.cost = cost + (int(capacity.effect) if not String(variant.effect).is_empty() else 0)
 			data.items[variant.key] = item
-		for effect in [""]+Modules.EFFECTS.keys():
-			if by_effect.get(effect,0) != 2:
-				return Locale.text("各武器分類は効果なしと4効果を2点ずつにする: ") + key
+			grades[variant.model] = item
+		for effect: String in effects:
+			var grades: Dictionary = by_effect.get(effect,{})
+			if not _valid_weapon_models(data,grades):
+				return Locale.text("標準、狂、喰の攻撃、成功率と容量の関係を確認する: ")+key
 	for key in Modules.ATTRIBUTES:
 		if attributes.get(key,0) != 4:
 			return Locale.text("各属性に武器を4分類ずつ指定する")
@@ -771,3 +778,14 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			return Locale.text("既存の武器に対応する試作武器を指定する: ") + String(key)
 	data["weapon_families"] = profiles
 	return ""
+
+
+static func _valid_weapon_models(data: Dictionary, grades: Dictionary) -> bool:
+	if not grades.has_all(WEAPON_MODEL_ORDER):
+		return false
+	var standard: Dictionary = grades.standard
+	var wild: Dictionary = grades.wild
+	var hunger: Dictionary = grades.hunger
+	var rate := Modules.weapon_rate(data,standard)
+	return wild.value > standard.value and wild.cost == standard.cost and Modules.weapon_rate(data,wild) < rate \
+		and hunger.value > standard.value and hunger.cost > standard.cost and Modules.weapon_rate(data,hunger) == rate

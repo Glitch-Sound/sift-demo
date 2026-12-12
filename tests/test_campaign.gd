@@ -1512,29 +1512,35 @@ func _check_unit_passives(config: Dictionary) -> void:
 func _check_weapon_families(config: Dictionary) -> void:
 	var families: Dictionary = config.get("weapon_families",{})
 	var weapons: Array = config.items.values().filter(func(item): return item.has("weapon"))
-	_expect(families.size() == 16 and weapons.size() == 160,"4属性16分類の武器を10点ずつ定義する")
+	_expect(families.size() == 16 and weapons.size() == 240,"4属性16分類の武器を15点ずつ定義する")
 	var by_cost := {}
 	var accuracy: Array = []
-	var same_cost_choices := {}
 	for key: String in families:
 		var definition: Dictionary = families[key]
 		var variants := weapons.filter(func(item): return item.catalog_family == key)
-		_expect(variants.size() == 10 and variants.all(func(item):
+		_expect(variants.size() == 15 and variants.all(func(item):
 			return not item.weapon.has("reach") and item.weapon.attribute == definition.attribute and item.weapon.pattern == definition.pattern and item.weapon.hits == definition.hits),
 			"分類の属性、範囲と回数が共通し射程を使わない: "+key)
 		var rates: Dictionary = config.campaign.get("weapon_capacity_basis",{})
 		if not _expect(rates.has("damage_per_capacity"),"武器の期待ダメージの換算係数を定義する"):
 			continue
 		for effect: String in ["","burn","shock","virus","delay"]:
-			var pair := variants.filter(func(item): return item.effect == effect)
-			if _expect(pair.size() == 2,"各分類で同じ効果の武器を2点にする: "+key+" "+effect):
-				_expect(absi(int(pair[0].value)-int(pair[1].value)) >= 2
-					and (int(pair[0].value)-int(pair[1].value))*(int(pair[0].cost)-int(pair[1].cost)) >= 0,
-					"同じ効果でも威力に差があり、強い一撃の武器が安くはならない: "+key+" "+effect)
-				var rate_a := int(pair[0].weapon.get("rate",config.combat_modules.weapon_rates[key]))
-				var rate_b := int(pair[1].weapon.get("rate",config.combat_modules.weapon_rates[key]))
-				if pair[0].cost == pair[1].cost and absi(rate_a-rate_b) >= 12 and (rate_a-rate_b)*(int(pair[0].value)-int(pair[1].value)) < 0:
-					same_cost_choices[definition.attribute] = true
+			var group := variants.filter(func(item): return item.effect == effect)
+			if not _expect(group.size() == 3,"各分類で同じ効果の武器を3点にする: "+key+" "+effect):
+				continue
+			group.sort_custom(func(a,b): return a.variant_index < b.variant_index)
+			var standard: Dictionary = group[0]
+			var wild: Dictionary = group[1]
+			var hunger: Dictionary = group[2]
+			var base_rate := int(standard.weapon.get("rate",config.combat_modules.weapon_rates[key]))
+			var wild_rate := int(wild.weapon.get("rate",config.combat_modules.weapon_rates[key]))
+			var hunger_rate := int(hunger.weapon.get("rate",config.combat_modules.weapon_rates[key]))
+			_expect(group.map(func(variant): return variant.weapon_model) == ["standard","wild","hunger"],
+				"同じ効果の標準、狂、喰はこの順で並ぶ: "+key+" "+effect)
+			_expect(wild.value > standard.value and wild.cost == standard.cost and wild_rate < base_rate,
+				"狂は同容量で攻撃を上げ、成功率を下げる: "+key+" "+effect)
+			_expect(hunger.value > standard.value and hunger.cost > standard.cost and hunger_rate == base_rate,
+				"喰は成功率を保ったまま攻撃と容量を上げる: "+key+" "+effect)
 		for item: Dictionary in variants:
 			var on_hit := maxf(0.0,float(item.value)+float(rates.attack_margin))*float(definition.hits)
 			var rate := int(item.weapon.get("rate",config.combat_modules.weapon_rates[key]))
@@ -1546,7 +1552,6 @@ func _check_weapon_families(config: Dictionary) -> void:
 			var capacity := int(rates.base)+ceili(expected/float(rates.damage_per_capacity))+effect_cost
 			_expect(int(item.cost) == capacity,"個別の成功率と見込み対象数を含めた基礎容量: "+String(item.name))
 			by_cost.get_or_add(capacity,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
-	_expect(same_cost_choices.size() == 4,"4属性それぞれに同コスト同効果で成功率と威力を選べる組がある")
 	if not accuracy.is_empty():
 		_expect(int(accuracy.max()) == 90 and int(accuracy.min()) == 60,"本編の武器基礎成功率は60〜90%")
 	if not by_cost.is_empty():
@@ -1642,7 +1647,7 @@ func _check_module_copy(config: Dictionary) -> void:
 			and not description.contains("\n"),"固有の短文を改行と句点なしで定義: " + key)
 		names[title] = true
 		descriptions[description] = true
-	_expect(config.items.cutter.name == "継鞘刀" and config.items.purge_virus.name == "腐符封じ札",
+	_expect(config.items.cutter.name == "絶断刀" and config.items.purge_virus.name == "腐符封じ札",
 		"初期武器と専用解除で和風の固有名を使う")
 
 
@@ -1817,11 +1822,11 @@ func _check_paid_weapon_accuracy(config: Dictionary) -> void:
 # REQ-061-S05
 func _check_weapon_success(config: Dictionary) -> void:
 	var game := Session.new(config,7419)
-	for key: String in ["cutter","precision_edge","scatter","coil","phase_lance"]:
+	for key: String in ["cutter","precision_edge","scatter"]:
 		var item: Dictionary = config.items[key]
 		_expect(not item.weapon.has("rate") and game.weapon_rate(item) == int(config.combat_modules.weapon_rates[item.catalog_family]),
 			"個別成功率がない既存武器には分類値を使う: "+key)
-	var ids := [game.grant("blade_3"),game.grant("blade_8")]
+	var ids := [game.grant("blade_3"),game.grant("blade_wild_shock")]
 	var profiles := []
 	for id: int in ids:
 		var instance := game.module_instance(id)

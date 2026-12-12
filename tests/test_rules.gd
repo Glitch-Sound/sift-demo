@@ -875,7 +875,7 @@ func _test_recruit_starting_weapon() -> void:
 	_expect(not game.connected_facilities.has(node) and game.recruited.has("patch") and not game.active.has("patch"),
 		"未接続で加入し、稼働の手動設定は維持する")
 	_expect(weapons.size() == 1 and weapons[0].key == "cutter" and game.inventory[0] == initial_blade,
-		"加入時に別個体の継鞘刀をTRIAGEに採用する")
+		"加入時に別個体の絶断刀をTRIAGEに採用する")
 	if weapons.size() == 1:
 		var id: int = weapons[0].id
 		var action := "gear:%d" % id
@@ -895,7 +895,7 @@ func _test_recruit_starting_weapon() -> void:
 					break
 				if game.combat == null:
 					break
-			_expect(attack,"初期プロトコルの継鞘刀で攻撃する")
+			_expect(attack,"初期プロトコルの絶断刀で攻撃する")
 
 # REQ-002-S04
 func _test_waiting_weapon_protocols() -> void:
@@ -1883,7 +1883,7 @@ func _test_ranked_actions() -> void:
 		{"target":"self","action":"heal"},
 	]
 	var idle := _fighter("次任",20,3,1,0)
-	var combat = combat_script.new(data,[first,idle],[_fighter("敵",20,1,1,0,0,true)],40,{"gear:1":"継鞘刀 #01で攻撃"})
+	var combat = combat_script.new(data,[first,idle],[_fighter("敵",20,1,1,0,0,true)],40,{"gear:1":"絶断刀 #01で攻撃"})
 	if not combat.has_method("action_rankings"):
 		_expect(false,"戦闘からユニット別の上位行動を集計する")
 		return
@@ -1915,7 +1915,7 @@ func _test_ranked_actions() -> void:
 		"別条件 → 回復",
 		"味方 HP が 50% 未満になった瞬間 → 防御",
 		"HP 50% 未満の味方 / 回復",
-		"最も近い敵 / 継鞘刀 #01で攻撃",
+		"最も近い敵 / 絶断刀 #01で攻撃",
 		"味方 HP が 50% 未満になった瞬間 → 回復",
 	],"条件と行動、通常の設定行、ギア名を区別する。同内容の別行は合算しない")
 	_expect(top[2].line == 2 and top[3].line == 1,"表示に行番号を添えず、実行した設定行の識別は保つ")
@@ -2227,7 +2227,7 @@ func _guard_fixture(build: String, level := 1, three := true):
 			"修復ノードで加入したユニットを稼働させる")
 	if build == "trigger":
 		game.position = Vector2i(4,5)
-		_expect(game.move(Vector2i.RIGHT) and game.confirm_all_loot(),"近くのアーカイブで火撒筒を取得できる")
+		_expect(game.move(Vector2i.RIGHT) and game.confirm_all_loot(),"近くのアーカイブで穿散銃 - 残華 -を取得できる")
 	if not game.return_to_base():
 		_expect(false,"警備機に向かう前に登録先で準備できる")
 		return game
@@ -2338,7 +2338,7 @@ func _test_module_fusion() -> void:
 		and before.weapon_profiles[action] == after.weapon_profiles[action],"合成は攻撃を強化し、固有情報や命中は変えない")
 	_expect(game.maintenance == energy-int(cost[0]) and Capacity.total(game.module_usage()) == capacity
 		and not game.inventory.any(func(i): return i.id == material) and game.protocols["sift"] == protocol
-		and game.action_name(action,true) == "攻撃：継鞘刀 #01 +1","費用と素材を消費し、容量と武器参照を維持する")
+		and game.action_name(action,true) == "攻撃：絶断刀 #01 +1","費用と素材を消費し、容量と武器参照を維持する")
 	for count in [2,3]:
 		_expect(game.fuse_module(parent,game.grant("cutter"))
 			and game.action_name(action,true).ends_with("+" + str(count)),"合成の回数を個体名の末尾に出す")

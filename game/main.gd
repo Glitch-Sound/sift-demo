@@ -3252,7 +3252,7 @@ func _module_kind(item: Dictionary) -> String:
 	return DemoLocale.text("サポート") if item.has("support") else KIND[item.kind]
 
 func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
-	var name := _effect_value(Modules.effect_name(str(item.get("effect",""))),"effect",highlighted)
+	var name := _effect_value(DemoLocale.text(Modules.STATUS_NAMES.get(str(item.get("effect","")),"なし")),"effect",highlighted)
 	if int(item.get("effect_bonus",0)) > 0:
 		name += _effect_value(" +%d" % item.effect_bonus,"effect_bonus",highlighted)
 	return name

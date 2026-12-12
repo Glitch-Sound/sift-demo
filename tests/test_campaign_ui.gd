@@ -1593,7 +1593,7 @@ func _check_module_catalog() -> void:
 		var cutter := list.get_node_or_null("CollectionItem_cutter") as VBoxContainer
 		var locked := list.get_node_or_null("CollectionItem_blade_2") as VBoxContainer
 		var base: Dictionary = game.data.items.cutter
-		_expect(blade.text == "刀" and blade.button_pressed and list.get_child_count() == 11
+		_expect(blade.text == "絶断刀" and blade.button_pressed and list.get_child_count() == 16
 			and intro != null and not intro.text.is_empty() and fixed != null
 			and fixed.get_parsed_text() == "属性: 切断・範囲: 単体・回数: %d" % base.weapon.hits,
 			"分類の説明と共通値の下に同系統だけを並べる")
@@ -1605,7 +1605,7 @@ func _check_module_catalog() -> void:
 			var note := cutter.find_child("CatalogModuleNote",true,false) as Label
 			_expect(attack != null and attack.text == "%+d" % base.value and rate != null
 				and rate.text == "%d%%" % game.data.combat_modules.weapon_rates.blade and effect.text == "なし" and cost.text == str(base.cost)
-				and note != null and note.text == "護送隊が廃線沿いで使った低容量の刀" and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
+				and note != null and note.text == "敵1体を斬る" and note.get_theme_font_size("font_size") < attack.get_theme_font_size("font_size"),
 				"個体の合成値は使わず、固有の補足は小さく分けて表示する")
 			_expect(note != null and note.get_parent() == cutter
 				and is_equal_approx(note.size.x,cutter.size.x) and note.global_position.y >= attack.get_global_rect().end.y
@@ -1636,7 +1636,7 @@ func _check_module_catalog() -> void:
 		category.pressed.emit()
 		await _frames()
 	var shown := screen.find_child("ModuleComparisonRows",true,false) as VBoxContainer
-	if _expect(shown != null and shown.get_child_count() == 11,"全件表示で10点の武器を並べる"):
+	if _expect(shown != null and shown.get_child_count() == 16,"全件表示で15点の武器を並べる"):
 		var profile := screen.find_child("ModuleFamilyProfile",true,false) as RichTextLabel
 		_expect(profile.get_parsed_text() == "属性: 電脳・範囲: 横一列・回数: 1",
 			"属性と範囲、回数だけを共通情報に出し、射程は表示しない")
