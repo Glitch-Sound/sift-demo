@@ -1972,28 +1972,6 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			skill_name.name = "CatalogSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
 			_unit_collection_text(detail,passive.detail,false).name = "CatalogSkillDetail_" + String(passive.id)
-	elif row.get("variant_profile",false):
-		_unit_collection_text(detail,DemoLocale.text("属性と効果は個体ごとに異なり、戦闘で確認できる"),false)
-	else:
-		_unit_collection_text(detail,DemoLocale.text("属性"),true)
-		_unit_collection_attributes(detail,row)
-		_unit_collection_text(detail,DemoLocale.text("特性"),true)
-		_unit_collection_text(detail,row.trait,false)
-		if int(row.get("actions_per_round",1)) > 1:
-			_unit_collection_text(detail,DemoLocale.text("1ラウンドに%d回行動") % int(row.actions_per_round),false)
-
-func _unit_collection_attributes(parent: Control, row: Dictionary) -> void:
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation",12)
-	grid.add_theme_constant_override("v_separation",2)
-	parent.add_child(grid)
-	for entry: Array in [[DemoLocale.text("攻撃属性"),row.attack,"CatalogAttackAttribute"],[DemoLocale.text("耐属性"),row.defense,"CatalogDefenseAttribute"]]:
-		var caption := _label(grid,entry[0],16,TEXT)
-		var value := _label(grid,entry[1],16,TEXT)
-		value.name = entry[2]
-		_fit_orientation_control(caption,23,34,16,24)
-		_fit_orientation_control(value,23,34,16,24)
 
 func _unit_collection_text(parent: Control, content: String, heading: bool) -> Label:
 	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)

@@ -1927,6 +1927,8 @@ func _check_unit_catalog() -> void:
 	_expect(survivors.size() == 20 and Main.Collections.UNIT_FAMILIES.faction == "生存者"
 		and survivors.all(func(row: Dictionary): return row.intro.contains("AI") and not row.title.ends_with("兵")),
 		"敵対する人間は生存者として表示し、AIとの過去を紹介する")
+	_expect(survivors.all(func(row: Dictionary): return row.intro.split("\n",false).size() == 2),
+		"生存者の紹介は背景と皮肉を二文、改行して表示する")
 	var survivor_stories := {}
 	for row: Dictionary in survivors:
 		survivor_stories[row.intro] = true
@@ -2049,23 +2051,41 @@ func _check_unit_catalog() -> void:
 	named.button_pressed = true
 	named.pressed.emit()
 	await _frames()
-	_expect(_text_present("生活電力監視AI") and _text_present("攻撃属性") and _text_present("耐属性")
-		and _text_present("区画内を守る独立戦力") and screen.find_child("UnitCatalogCrest",true,false) != null,
-		"AIの図柄、紹介、属性と特性を表示する")
-	var attack := screen.find_child("CatalogAttackAttribute",true,false) as Label
-	var defense := screen.find_child("CatalogDefenseAttribute",true,false) as Label
-	_expect(attack != null and defense != null and attack.text == "貫通" and defense.text == "貫通"
-		and is_equal_approx(attack.global_position.x,defense.global_position.x),"攻撃属性と耐属性の値を同じ列に表示する")
-	var detail := attack.get_parent().get_parent() if attack != null else null
-	_expect(detail != null and detail.find_child("UnitStats",true,false) == null
-		and not detail.find_children("*","Label",true,false).any(func(label): return label.text == "ステータス"),
-		"図鑑で敵の5能力のグラフと見出しは表示しない")
+	_check_enemy_catalog_intro("生活電力監視AI",site.intro)
 	await _capture("unit-catalog-ai")
+	# 人間の敵と性能違いを共有する機械の紹介でも余分な欄を出さない。
+	fixture._collected_enemies["enemy_scout"] = true
+	fixture._collected_enemies["enemy_drone"] = true
+	screen._render()
+	await _frames()
+	for group: Array in [["faction","scout"],["machine","drone"]]:
+		var tab := screen.find_child("UnitCategory_"+group[0],true,false) as Button
+		tab.button_pressed = true
+		tab.pressed.emit()
+		await _frames()
+		var entry := screen.find_child("CollectionItem_enemy_"+group[1],true,false) as Button
+		entry.button_pressed = true
+		entry.pressed.emit()
+		await _frames()
+		var definition: Dictionary = fixture.data.enemies[group[1]]
+		_check_enemy_catalog_intro(definition.name,definition.intro)
+
 	screen.game = game
 	screen._collection_open = ""
 	screen._render()
 	await _frames()
 
+
+# REQ-058-S06
+func _check_enemy_catalog_intro(unit_name: String, copy: String) -> void:
+	var intro := screen.find_child("UnitCatalogIntro",true,false) as Label
+	if not _expect(intro != null,"紹介を表示する: " + unit_name):
+		return
+	var detail := intro.get_parent()
+	_expect(intro.text == copy and _text_present(unit_name)
+		and screen.find_child("UnitCatalogCrest",true,false) != null
+		and detail.get_child_count() == 2,
+		"図柄、名前、紹介だけを表示し、属性と特性は出さない: " + unit_name)
 
 # REQ-054-S06 / REQ-054-S07
 func _check_collection_preview() -> void:
