@@ -440,7 +440,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event is InputEventKey or not event.pressed or event.echo or game == null:
 		return
-	if is_instance_valid(_coach_overlay):
+	if is_instance_valid(_coach_overlay) or is_instance_valid(_protocol_picker):
 		return
 	if _settings_open:
 		if event.keycode == KEY_ESCAPE:
@@ -1515,7 +1515,18 @@ func _field_header(parent: Control) -> void:
 	var header := _row(parent,21)
 	header.name = "FieldHeader"
 	_sift_logo(header,"FieldTitle",FIELD_LOGO_HEIGHT)
-	var roster := _row(header,8)
+	var cluster_roster := _row(header,9)
+	cluster_roster.name = "ClusterRosterHeader"
+	var cluster := _button(cluster_roster,"Cluster %d" % (game.cluster_index()+1),Callable(),"ChooseCluster")
+	cluster.icon = cluster.get_theme_icon("arrow","OptionButton")
+	cluster.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cluster.add_theme_constant_override("icon_max_width",11)
+	cluster.custom_minimum_size.y = 36
+	cluster.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cluster.disabled = not game.can_switch_cluster()
+	_style_cluster_header_button(cluster)
+	cluster.pressed.connect(_open_cluster_picker.bind(cluster))
+	var roster := _row(cluster_roster,8)
 	roster.name = "FieldRoster"
 	var frame := _style(INK,ACCENT,6,0,8)
 	frame.draw_center = false
@@ -1588,6 +1599,62 @@ func _field_tools(parent: Control) -> void:
 	sidebar.add_child(space)
 	_field_tool(sidebar,"DemoManual",_settings_text("マニュアル","Manual"),"",_open_manual,"")
 	_field_tool(sidebar,"DemoSettings",_settings_text("設定","Settings"),"settings-2",_open_settings,"")
+
+func _style_cluster_header_button(button: Button) -> void:
+	for state in ["normal","hover","pressed","disabled"]:
+		var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+		style.set_border_width_all(0)
+		style.content_margin_top = 4
+		style.content_margin_bottom = 4
+		style.draw_center = state in ["hover","pressed"]
+		button.add_theme_stylebox_override(state,style)
+	button.add_theme_stylebox_override("hover_pressed",button.get_theme_stylebox("pressed"))
+	button.add_theme_stylebox_override("focus",_style(Color(ACCENT,0.15),Color.TRANSPARENT,5,0))
+
+func _open_cluster_picker(opener: Button) -> void:
+	if not game.can_switch_cluster():
+		return
+	_close_protocol_picker(false)
+	var popup := Control.new()
+	popup.name = "ClusterPicker"
+	popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	_screen.add_child(popup)
+	popup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_protocol_picker = popup
+	_protocol_picker_opener = opener
+	var options := _card(popup,LIFT,DIALOG_EDGE,7)
+	var box := options.get_parent() as PanelContainer
+	box.custom_minimum_size.x = 192.0
+	popup.set_meta(DialogBackdrop.PANEL,box)
+	popup.set_meta(DialogBackdrop.DISMISS,_close_protocol_picker)
+	var place := func():
+		if is_instance_valid(box):
+			var origin := opener.get_global_rect().position - popup.global_position
+			box.position = Vector2(origin.x,origin.y+opener.size.y+5.0)
+	opener.item_rect_changed.connect(place)
+	popup.tree_exiting.connect(func():
+		if is_instance_valid(opener) and opener.item_rect_changed.is_connected(place):
+			opener.item_rect_changed.disconnect(place))
+	place.call()
+	for index in Session.CLUSTER_LIMIT:
+		var label := "Cluster %d" % (index+1)
+		if not game.cluster_saved(index):
+			label += DemoLocale.text("（未登録）")
+		var selected: bool = index == game.cluster_index()
+		var option := _button(options,label,_select_cluster.bind(index),"PickerChoice_%d" % index,
+			ButtonRole.SELECTED if selected else ButtonRole.STANDARD)
+		option.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		option.custom_minimum_size.y = 53 if _screen.size.x < _screen.size.y else 38
+		if selected:
+			option.grab_focus()
+
+func _select_cluster(index: int) -> void:
+	_close_protocol_picker(false)
+	var changed: bool = game.switch_cluster(index)
+	_render()
+	if not changed:
+		var button := _screen.find_child("ChooseCluster",true,false) as Button
+		button.tooltip_text = game.notice
 
 func _field_tool(parent: Control, key: String, title: String, icon: String, action: Callable, disabled_reason: String) -> Button:
 	var button := _button(parent,"",Callable(),key)
@@ -3237,6 +3304,12 @@ func _storage() -> void:
 		var row := _row(items,8)
 		_label(row,title,16,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var choice := _item_switch(row,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),item.id == _discard_id)
+		if game.cluster_uses_module(item.id):
+			choice.disabled = true
+			choice.text = DemoLocale.text("別のClusterで使用中")
+			choice.tooltip_text = choice.text
+			choice.accessibility_name = title + "　" + choice.text
+			continue
 		choices[item.id] = {"button":choice,"title":game.module_name(item)}
 		choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
 	_review_discard(choices,target,confirm,close)

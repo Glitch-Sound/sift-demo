@@ -4146,9 +4146,12 @@ func _check_party_hud() -> void:
 	if not _expect(header != null and title != null,
 		"SIFTとユニットを一行のヘッダーに置く"):
 		return
-	_expect(header.get_child_count() == 2 and _is_sift_logo(title) and header.find_child("PartyNameField",true,false) == null
-		and header.find_child("PartyCrestField",true,false) == null,
-		"タイトルとユニットだけを置き、クラスタの表示は置かない")
+	var cluster_group := header.get_node_or_null("ClusterRosterHeader") as HBoxContainer
+	var cluster := header.find_child("ChooseCluster",true,false) as Button
+	_expect(header.get_child_count() == 2 and header.get_child(0) == title and _is_sift_logo(title)
+		and cluster_group != null and cluster_group.get_child_count() == 2
+		and cluster != null and cluster_group.get_child(0) == cluster and cluster_group.get_child(1) == roster,
+		"タイトル、クラスタ、ユニットをこの順に置く")
 	var header_bounds := header.get_global_rect()
 	_expect(header_bounds.size.y <= 36.0,"ヘッダーは1行の高さに保つ")
 	_check_visible_controls(["FieldHeader","FieldTitle","FieldRoster"])

@@ -4,7 +4,7 @@ set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/sift-check.XXXXXX")
-trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log" "$test_dir/boss_balance.log" "$test_dir/save_slot.log" "$test_dir/demo_settings.log" "$test_dir/demo_metrics.log" "$test_dir/controller.log" "$test_dir/expedition_progress.log" "$test_dir/protocol_analysis.log"; rmdir "$test_dir"' EXIT
+trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log" "$test_dir/boss_balance.log" "$test_dir/save_slot.log" "$test_dir/demo_settings.log" "$test_dir/demo_metrics.log" "$test_dir/controller.log" "$test_dir/expedition_progress.log" "$test_dir/protocol_analysis.log" "$test_dir/clusters.log"; rmdir "$test_dir"' EXIT
 
 run_case() {
     test_name=$1
@@ -28,6 +28,7 @@ fi
 run_case rules 'ルール検証: .*失敗 0 件' 1800
 run_case campaign '4ブロック検証: 成功' 1800
 run_case campaign_ui '4ブロック画面: 成功' 1800
+run_case clusters 'クラスタ: 0 件失敗' 1200
 run_case save_slot 'セーブ検証: .*失敗 0 件' 1000
 run_case demo_settings 'デモ設定: 成功' 1600
 run_case demo_metrics 'プレイ集計: 成功' 1600

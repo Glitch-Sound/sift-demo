@@ -1,4 +1,7 @@
 {
+  "（未登録）": " (empty)",
+  "別のClusterで使用中": "Used by another Cluster",
+  "ここではクラスタを切り替えられない": "Clusters cannot be switched here",
   "踏破マス": "Tiles visited",
   "確保ノード": "Nodes secured",
   "撃破した敵": "Enemies defeated",

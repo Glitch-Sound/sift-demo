@@ -65,6 +65,9 @@ var _archive_compute_rolls := {}
 var _defeated_guard_posts := {}
 var _guard_battle := false
 var inventory: Array = []
+const CLUSTER_LIMIT := 3
+var _cluster_index := 0
+var _cluster_slots := {}
 var _budgets: Dictionary
 var recruited: Array = ["sift"]
 var active: Array = ["sift"]
@@ -447,6 +450,83 @@ func total_capacity() -> int:
 func used_capacity() -> int:
 	return Capacity.total(capacity_breakdown())
 
+## 現在選択中のクラスタ枠を0始まりで返す。
+func cluster_index() -> int:
+	return _cluster_index
+
+## index の枠が初期化済みか返す。選択中の構成は現行状態にある。
+func cluster_saved(index: int) -> bool:
+	return index == _cluster_index or _cluster_slots.has(index)
+
+## 精算中などを除き、探索中は現在地に関係なく切り替えられる。
+func can_switch_cluster() -> bool:
+	return _can_explore() and compute_pending == 0
+
+## 現行の在庫では予備品でも、別の保存構成がその個体を採用しているか返す。
+func cluster_uses_module(id: int) -> bool:
+	for slot: Dictionary in _cluster_slots.values():
+		if slot.owners.has(id):
+			return true
+	return false
+
+func _cluster_snapshot() -> Dictionary:
+	var owners := {}
+	for instance in inventory:
+		if not instance.owner.is_empty():
+			owners[instance.id] = instance.owner
+	return {
+		"budget":capacity_budget(), "active":active.duplicate(), "layout":ally_formation(),
+		"owners":owners, "protocols":protocols.duplicate(true), "triggers":triggers.duplicate(true)
+	}
+
+## index の構成を適用する。空欄は現行構成で開始し、適用不可なら構成を変えない。
+func switch_cluster(index: int) -> bool:
+	if not can_switch_cluster() or index < 0 or index >= CLUSTER_LIMIT:
+		return _reject(Locale.text("ここではクラスタを切り替えられない"))
+	if index == _cluster_index:
+		return true
+	var before := _cluster_snapshot()
+	if not _cluster_slots.has(index):
+		_cluster_slots[_cluster_index] = before
+		_cluster_index = index
+		notice = ""
+		return true
+	var next: Dictionary = _cluster_slots[index]
+	var budget := Capacity.fill_budget(next.budget,total_capacity())
+	var next_inventory := inventory.duplicate(true)
+	var reserves := 0
+	for instance in next_inventory:
+		instance.owner = next.owners.get(instance.id,"")
+		if instance.owner.is_empty():
+			reserves += 1
+	var commitments := Capacity.distribute(data,next.active,next_inventory,connection_capacity())
+	commitments.storage = Capacity.storage_needed(data,reserves)
+	var issue := Capacity.budget_issue(total_capacity(),budget,commitments)
+	if not issue.is_empty():
+		return _reject(issue)
+	var former_limit := maintenance_limit()
+	var former_remaining := maintenance
+	_budgets = budget
+	active = next.active.duplicate()
+	_ally_layout = next.layout.duplicate()
+	inventory = next_inventory
+	protocols = next.protocols.duplicate(true)
+	triggers = next.triggers.duplicate(true)
+	for unit: String in recruited:
+		if not protocols.has(unit):
+			protocols[unit] = [{"target":"self","action":"guard"}]
+		if not triggers.has(unit):
+			triggers[unit] = []
+		hp[unit] = mini(int(hp[unit]),int(stats(unit).hp))
+	maintenance = mini(maintenance,maintenance_limit())
+	# 小さい枠を経由して再配分しても、切り替え前の消費を取り戻せないようにする。
+	_maintenance_refill_locked = _maintenance_refill_locked or former_remaining < former_limit or maintenance < former_remaining
+	_cluster_slots[_cluster_index] = before
+	_cluster_slots.erase(index)
+	_cluster_index = index
+	notice = ""
+	return true
+
 ## 編集用に現在の予算を返す。変更は適用までセッションに反映しない。
 func capacity_budget() -> Dictionary:
 	return _budgets.duplicate()
@@ -531,6 +611,8 @@ func _storage_release_issue(added: int, released: int) -> String:
 
 ## id で指定した予備品1個を破棄する。採用品は対象外。
 func discard_reserve(id: int) -> bool:
+	if cluster_uses_module(id):
+		return _reject(Locale.text("別のClusterで使用中"))
 	if combat != null or completed or not return_alert.is_empty() or not recruitment_notice.is_empty():
 		return _reject(Locale.text("現在は予備品を整理できない"))
 	for index in inventory.size():
@@ -749,7 +831,7 @@ func module_instance(id: int) -> Dictionary:
 
 ## 親と別個体の同種予備品を取得順で返す。
 func fusion_materials(parent: Dictionary) -> Array:
-	return inventory.filter(func(item): return item.id != parent.id and item.key == parent.key and item.owner.is_empty())
+	return inventory.filter(func(item): return item.id != parent.id and item.key == parent.key and item.owner.is_empty() and not cluster_uses_module(item.id))
 
 ## 最も強化回数が少ない同種の予備品を返す。同数なら最小IDを使う。
 func preferred_fusion_material(parent: Dictionary) -> Dictionary:
@@ -781,6 +863,8 @@ func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
 		return Locale.text("合成できる親を選ぶ")
 	if material.is_empty() or material.id == parent.id or material.key != parent.key or not material.owner.is_empty():
 		return Locale.text("同種の予備品を素材に選ぶ")
+	if cluster_uses_module(material.id):
+		return Locale.text("別のClusterで使用中")
 	if maintenance < energy_cost(fusion_cost(parent)):
 		return Locale.text("エネルギーが%d不足") % (fusion_cost(parent)-maintenance)
 	return ""
@@ -1679,7 +1763,7 @@ func _settle_compute_intake() -> void:
 	var reserve_loss := int(data.compute.max_reserve_loss)
 	var lost: Array[String] = []
 	if shortfall > 0 and not developer.protect_reserves:
-		var candidates: Array = inventory.filter(func(item): return item.owner.is_empty())
+		var candidates: Array = inventory.filter(func(item): return item.owner.is_empty() and not cluster_uses_module(item.id))
 		var count := mini(ceili(float(shortfall)*reserve_loss/goal),candidates.size())
 		for index in count:
 			var picked := _compute_loss_rng.randi_range(0,candidates.size()-1)

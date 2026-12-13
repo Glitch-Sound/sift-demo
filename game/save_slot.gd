@@ -18,10 +18,10 @@ const _TILES := ["_walked_tiles","_released_walked_tiles","_read_field_logs","_c
 const _COLLECTIONS := ["unlocked_capstones","_collected_modules","_collected_enemies",
 	"_collected_protocols","_collected_triggers","_read_block_intros"]
 const _FIELDS := _COUNTERS + _TILES + _COLLECTIONS + ["seed","position","registered_base","underway",
-	"compute_intake","_compute_window","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted","_maintenance_refill_locked"]
+	"compute_intake","_compute_window","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_cluster_index","_cluster_slots"]
 const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake","_compute_window",
 	"_walked_tiles","_released_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
-	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_signal_steps"]
+	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_signal_steps","_cluster_index","_cluster_slots"]
 
 const _RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng","_protocol_event_rng"]
@@ -106,6 +106,7 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	_normalize_optional(config,state,original)
 	if not _valid_state(config,state):
 		return _result(ERR_FILE_CORRUPT)
+	_normalize_clusters(config,state)
 	for key in _FIELDS:
 		game.set(key,state[key])
 	for unit in game.recruited:
@@ -368,6 +369,43 @@ static func _valid_state(config: Dictionary, state: Dictionary) -> bool:
 		return false
 	if not _valid_inventory(config,state) or not _valid_intake(state.compute_intake,state.cycles):
 		return false
+	return true
+
+static func _normalize_clusters(config: Dictionary, state: Dictionary) -> void:
+	if not _range(state._cluster_index,0,Session.CLUSTER_LIMIT-1):
+		state._cluster_index = 0
+	var slots := {}
+	if state._cluster_slots is Dictionary:
+		var inventory_ids := {}
+		for instance in state.inventory:
+			inventory_ids[instance.id] = true
+		for index in state._cluster_slots:
+			var slot: Variant = state._cluster_slots[index]
+			if _range(index,0,Session.CLUSTER_LIMIT-1) and index != state._cluster_index \
+					and _valid_cluster(config,state.recruited,inventory_ids,slot):
+				slots[index] = slot
+	state._cluster_slots = slots
+
+static func _valid_cluster(config: Dictionary, roster: Array, ids: Dictionary, slot: Variant) -> bool:
+	if not slot is Dictionary or not _exact_keys(slot,["budget","active","layout","owners","protocols","triggers"]):
+		return false
+	if not slot.budget is Dictionary or not _exact_keys(slot.budget,Capacity.CATEGORIES) \
+			or not slot.budget.values().all(func(value): return _range(value,0,2147483647)):
+		return false
+	if not slot.active is Array or slot.active.is_empty() or slot.active.size() > int(config.max_party) \
+			or not slot.active.all(func(unit): return unit is String and unit in roster):
+		return false
+	if not slot.layout is Dictionary or not Formation.valid_ally_layout(slot.active,slot.layout) or not slot.owners is Dictionary:
+		return false
+	for id in slot.owners:
+		if not _range(id,1,2147483647) or not ids.has(id) or slot.owners[id] not in slot.active:
+			return false
+	for field in ["protocols","triggers"]:
+		if not slot[field] is Dictionary:
+			return false
+		for unit in slot[field]:
+			if unit not in roster or not _valid_lines(slot[field][unit],"target" if field == "protocols" else "condition"):
+				return false
 	return true
 
 static func _valid_roster(config: Dictionary, state: Dictionary, max_level: int) -> bool:

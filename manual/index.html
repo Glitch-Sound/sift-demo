@@ -52,6 +52,7 @@
       <div><dt><b>4</b> 演算資源</dt><dd>保有／目標と取込までの残周期</dd></div>
     </dl>
     <div class="controls"><div><b>移動</b><span>スマホ：タップ　PC：クリック／矢印キー</span></div><div><b>地図を見る</b><span>ドラッグで表示移動、ピンチ／ホイールで倍率変更</span></div></div>
+    <p class="hint"><strong>Cluster 1〜3</strong><span>探索上部で、配分・編成・装備・戦闘設定をまとめて切り替える。空の枠は選択中の構成をコピーし、離れるときにその枠の設定を残す。HP・エネルギーや所持品は共通。別のClusterで使うモジュールは破棄や合成素材にできない。</span></p>
     <p>コントローラー：十字キー／左スティックで移動・選択、×で決定、○で戻る（探索中はメニュー）、L1で縮小、R1で拡大。配分は境界を選んで×、左右で調整し、もう一度×で確定してから「適用」を選ぶ。</p>
   <dl class="legend" aria-label="地図の目印">
     <div><dt><img src="media/circle-dot.svg" alt="">現在地</dt><dd>明るい枠が進めるマス</dd></div>
@@ -87,7 +88,7 @@
         <div class="meter" role="img" aria-label="例：演算資源は目標100に対して80、残り3周期"><div><i></i></div><span><b>80 / 100</b><small>残周期 3 · 表示例</small></span></div>
         <table><caption class="sr">演算資源の扱い</caption><tbody>
           <tr><th scope="row">集める</th><td>敵の撃破やアーカイブの初回開封で取得</td></tr>
-          <tr><th scope="row">取込</th><td>期限の帰還で全量投入<br>不足すると未採用の予備品を失う</td></tr>
+          <tr><th scope="row">取込</th><td>期限の帰還で全量投入<br>不足すると、どのClusterでも使っていない予備品を失う</td></tr>
           <tr><th scope="row">全滅</th><td>保有していた演算資源は0に</td></tr>
         </tbody></table>
         <p class="small">帰還するとアーカイブが復活し、モジュールは再抽選<br>今期の目標は固定。各周期で最も多くつないだノード数の平均で次回の目標が決まる</p>
