@@ -11,9 +11,9 @@ const SECTOR_GAP := 3.0
 const CENTER_TEXT_WIDTH := 106.0
 const PALETTES := [
 	{"total":Color("#4c5055")},
-	{"maintenance":Color("#a4b87c"),"storage":Color("#74ad98"),"facility":Color("#b9a56a")},
-	{"remaining":Color("#d9ef9e"),"modules":Color("#a795ca"),"stored":Color("#78deb4"),"connected":Color("#e9cd79")},
-	{"slots":Color("#ffc782"),"triggers":Color("#c0b6f4"),"unassigned":Color("#e8aedd")},
+	{"maintenance":Color("#d8a748"),"storage":Color("#589dce"),"facility":Color("#ae81da")},
+	{"remaining":Color("#ffe09a"),"modules":Color("#6688cc"),"stored":Color("#8dd6f2"),"connected":Color("#d6b2fa")},
+	{"slots":Color("#66c08a"),"triggers":Color("#f17964"),"unassigned":Color("#c4c8ce")},
 ]
 
 var _layers: Array = []
