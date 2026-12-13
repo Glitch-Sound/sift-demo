@@ -621,7 +621,7 @@ func discard_reserve(id: int) -> bool:
 		var item: Dictionary = inventory[index]
 		if item.id == id and item.owner.is_empty():
 			inventory.remove_at(index)
-			_log(Locale.text("%s #%d を破棄。") % [data.items[item.key].name,id])
+			_log(Locale.text("%s を破棄。") % module_name(item))
 			return true
 	return _reject(Locale.text("指定した予備品が見つからない"))
 
@@ -787,26 +787,25 @@ func gear_count(character: String) -> int:
 func weapon_rate(item: Dictionary) -> int:
 	return Modules.weapon_rate(data,item)
 
-## 行動の表記を返す。攻撃とサポートは個体名と番号を表示する。
+## 行動の表記を返す。攻撃とサポートは通し番号を除いたモジュール名を表示する。
 func action_name(action: String, tactical := false) -> String:
 	if action.begins_with(Combat.SUPPORT_PREFIX):
 		var id := int(action.trim_prefix(Combat.SUPPORT_PREFIX))
 		var item := module_instance(id)
-		return Locale.text("サポート #%02d") % id if item.is_empty() else module_name(item)
+		return Locale.text("サポート") if item.is_empty() else module_name(item)
 	if action.begins_with(Combat.GEAR_PREFIX) and action != Combat.GEAR_PREFIX:
 		var id := int(action.trim_prefix(Combat.GEAR_PREFIX))
 		for instance in inventory:
 			if instance.id == id:
 				var name := module_name(instance)
 				return Locale.text("攻撃：%s") % name if tactical else Locale.text("%sで攻撃") % name
-		return Locale.text("攻撃：ギア #%02d") % id if tactical else Locale.text("ギア #%02dで攻撃") % id
+		return Locale.text("攻撃：ギア") if tactical else Locale.text("ギアで攻撃")
 	return Combat.action_name(action,data)
 
-## モジュール個体の番号と合成回数を含む表示名を返す。
+## モジュール名に合成段階だけを添えて返す。
 func module_name(instance: Dictionary) -> String:
 	var definition: Dictionary = data.items[instance.key]
-	var format := "%s · %02d" if definition.has("variant_index") else "%s #%02d"
-	var name := format % [Locale.text(definition.name),instance.id]
+	var name := Locale.text(definition.name)
 	var count := int(instance.get("fusion_count",0))
 	return name if count == 0 else "%s +%d" % [name,count]
 
@@ -944,7 +943,7 @@ func equip(id: int, owner: String) -> bool:
 		if not issue.is_empty():
 			return _reject(issue)
 		instance.owner = owner
-		_log(Locale.text("%s を採用。") % module_name(instance) if instance.has("fusion_count") else Locale.text("%s #%d を採用。") % [item.name,id])
+		_log(Locale.text("%s を採用。") % module_name(instance))
 		return true
 	return _reject(Locale.text("個体が見つからない"))
 
@@ -962,7 +961,7 @@ func unequip(id: int) -> bool:
 		var owner: String = instance.owner
 		instance.owner = ""
 		_normalize(owner)
-		_log(Locale.text("%s を予備へ戻した。") % module_name(instance) if instance.has("fusion_count") else Locale.text("%s #%d を予備へ戻した。") % [item.name,id])
+		_log(Locale.text("%s を予備へ戻した。") % module_name(instance))
 		return true
 	return _reject(Locale.text("採用品が見つからない"))
 
@@ -1468,10 +1467,10 @@ func confirm_loot(decisions: Array) -> bool:
 		return _reject(issue)
 	for index in loot.size():
 		var key: String = loot[index]
-		var name: String = data.items[key].name
+		var name := Locale.text(data.items[key].name)
 		if decisions[index]:
-			var id := grant(key)
-			_log(Locale.text("%s #%d を予備に保管。") % [name,id])
+			grant(key)
+			_log(Locale.text("%s を予備に保管。") % name)
 		else:
 			_log(Locale.text("%s を見送った。") % name)
 	var received := compute_claimable()

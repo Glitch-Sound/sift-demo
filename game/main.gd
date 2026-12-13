@@ -139,6 +139,8 @@ const BATTLE_ENTRY_REVEAL_AT := 0.10
 const BATTLE_ENTRY_SECONDS := 0.18
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
+const MODULE_ATTACK_SUFFIX := "で攻撃"
+const MODULE_ATTACK_SUFFIX_INK := Color("#899198")
 const LOG_RESULT_WIDTH := 104.0
 # 棒は全ユニットで同じ能力上限を使う。
 const UNIT_STAT_AXES := [
@@ -5213,7 +5215,7 @@ func _battle_log_action(parent: Control, action: String, event: Dictionary) -> v
 	var line := _row(parent,4)
 	line.custom_minimum_size.x = LOG_ACTION_WIDTH
 	line.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var name_cell := _battle_log_cell(line,action,0.0,TEXT)
+	var name_cell := _module_attack_label(line,action,LOG_FONT_SIZE)
 	name_cell.name = "LogAction"
 	name_cell.size_flags_horizontal = Control.SIZE_FILL
 	var icons := _row(line,3)
@@ -5228,12 +5230,32 @@ func _battle_log_action(parent: Control, action: String, event: Dictionary) -> v
 				BattleGlyph.add(icons,key,DemoLocale.text(Modules.STATUS_NAMES[key]))
 	icons.visible = icons.get_child_count() > 0
 	var glyph_space := icons.get_combined_minimum_size().x + 4.0 if icons.visible else 0.0
-	var font := name_cell.get_theme_font("font")
-	var text_width := ceilf(font.get_string_size(name_cell.text,HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
+	var font := name_cell.get_theme_font("normal_font")
+	var text_width := ceilf(font.get_string_size(name_cell.get_parsed_text(),HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
 	name_cell.custom_minimum_size.x = minf(text_width,LOG_ACTION_WIDTH - glyph_space)
 	# 折り返しても記号は名前の先頭行に沿わせる。
 	if icons.visible:
-		icons.custom_minimum_size.y = name_cell.get_line_height(0)
+		icons.custom_minimum_size.y = font.get_height(LOG_FONT_SIZE)
+
+func _module_attack_label(parent: Control, value: String, font_size: int) -> RichTextLabel:
+	var label := RichTextLabel.new()
+	label.bbcode_enabled = true
+	label.fit_content = true
+	label.scroll_active = false
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_override("normal_font",get_theme_default_font())
+	label.add_theme_font_size_override("normal_font_size",font_size)
+	label.add_theme_color_override("default_color",TEXT)
+	var display := DemoLocale.display(value)
+	if display.ends_with(MODULE_ATTACK_SUFFIX):
+		var module := display.trim_suffix(MODULE_ATTACK_SUFFIX).replace("[","[lb]")
+		label.text = "%s[color=#%s]%s[/color]" % [module,MODULE_ATTACK_SUFFIX_INK.to_html(false),MODULE_ATTACK_SUFFIX]
+	else:
+		label.text = display.replace("[","[lb]")
+	parent.add_child(label)
+	return label
 
 func _battle_target_name_ink(event: Dictionary) -> Color:
 
@@ -5525,7 +5547,7 @@ func _report_actions(parent: Control, report: Dictionary) -> void:
 			var kind := _label(table,DemoLocale.text("トリガー") if trigger else DemoLocale.text("プロトコル"),14,ACCENT if trigger else MUTED)
 			kind.custom_minimum_size.x = kind.get_minimum_size().x + 8.0
 			kind.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-			var content := _wrap(table,entry.content,14,TEXT)
+			var content := _module_attack_label(table,entry.content,14)
 			content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			var count := _label(table,DemoLocale.text("%d 回") % entry.count,14,TEXT)
 			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

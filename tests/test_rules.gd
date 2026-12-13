@@ -1883,7 +1883,7 @@ func _test_ranked_actions() -> void:
 		{"target":"self","action":"heal"},
 	]
 	var idle := _fighter("次任",20,3,1,0)
-	var combat = combat_script.new(data,[first,idle],[_fighter("敵",20,1,1,0,0,true)],40,{"gear:1":"絶断刀 #01で攻撃"})
+	var combat = combat_script.new(data,[first,idle],[_fighter("敵",20,1,1,0,0,true)],40,{"gear:1":"絶断刀で攻撃"})
 	if not combat.has_method("action_rankings"):
 		_expect(false,"戦闘からユニット別の上位行動を集計する")
 		return
@@ -1915,7 +1915,7 @@ func _test_ranked_actions() -> void:
 		"別条件 → 回復",
 		"味方 HP が 50% 未満になった瞬間 → 防御",
 		"HP 50% 未満の味方 / 回復",
-		"最も近い敵 / 絶断刀 #01で攻撃",
+		"最も近い敵 / 絶断刀で攻撃",
 		"味方 HP が 50% 未満になった瞬間 → 回復",
 	],"条件と行動、通常の設定行、ギア名を区別する。同内容の別行は合算しない")
 	_expect(top[2].line == 2 and top[3].line == 1,"表示に行番号を添えず、実行した設定行の識別は保つ")
@@ -2338,7 +2338,7 @@ func _test_module_fusion() -> void:
 		and before.weapon_profiles[action] == after.weapon_profiles[action],"合成は攻撃を強化し、固有情報や命中は変えない")
 	_expect(game.maintenance == energy-int(cost[0]) and Capacity.total(game.module_usage()) == capacity
 		and not game.inventory.any(func(i): return i.id == material) and game.protocols["sift"] == protocol
-		and game.action_name(action,true) == "攻撃：絶断刀 #01 +1","費用と素材を消費し、容量と武器参照を維持する")
+		and game.action_name(action,true) == "攻撃：絶断刀 +1","費用と素材を消費し、容量と武器参照を維持する")
 	for count in [2,3]:
 		_expect(game.fuse_module(parent,game.grant("cutter"))
 			and game.action_name(action,true).ends_with("+" + str(count)),"合成の回数を個体名の末尾に出す")

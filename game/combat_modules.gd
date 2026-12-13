@@ -37,7 +37,7 @@ static func effect_name(effect: String, machine := true) -> String:
 		return Locale.text("猛毒")
 	return Locale.text(EFFECTS.get(effect,"なし"))
 
-## 和名の派生名や番号の前に、基本名を4字幅に揃える表示用の余白を入れる。
+## 和名の派生名、合成段階や行動の前に、基本名を4字幅に揃える表示用の余白を入れる。
 static func align_module_name(display: String, defined_name: String) -> String:
 	if Locale.language() != Locale.JAPANESE:
 		return display

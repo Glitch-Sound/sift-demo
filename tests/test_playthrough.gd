@@ -601,7 +601,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 	if boss:
 		var ranked: Array = report.get("ranked_actions",{}).get("sift",[])
 		var label := Combat.trigger_condition_name(game.data) + " → 回復"
-		var attacks := ranked.filter(func(row): return row.source == "protocol" and row.content.contains("絶断刀 #01で攻撃"))
+		var attacks := ranked.filter(func(row): return row.source == "protocol" and row.content.contains("絶断刀で攻撃"))
 		var interrupts := ranked.filter(func(row): return row.source == "trigger" and row.content == label)
 		_expect(captured_trigger and report.triggered.sift > 0 and attacks.size() == 1
 			and interrupts.size() == 1 and interrupts[0].count == report.triggered.sift,
@@ -649,7 +649,7 @@ func _battle(inspect_result: bool, boss := false) -> void:
 		for heading in ["与ダメージ","被ダメージ","回復","行動の集計","種別","内容","回数"]:
 			_expect(_has_text(heading),"結果詳細に「%s」を表示" % heading)
 		if boss:
-			_expect(_has_text("絶断刀 #01で攻撃") and not _has_text("gear:1"),
+			_expect(_has_text("絶断刀で攻撃") and not _has_text("gear:1"),
 				"結果のプロトコル集計で攻撃ギアの個体名を読める")
 			_check_roster_marks("ReportCrest_")
 			if window_probe:
@@ -792,7 +792,7 @@ func _check_large_chest() -> void:
 		await _click("LootChoice_15")
 		await _click("RewardStorage")
 		await _click("Discard_3")
-		_expect(_label("DiscardTarget").contains("加速芯 #03"),"破棄する個体を番号と名前で確認する")
+		_expect(_label("DiscardTarget") == "加速芯 を破棄する","破棄する個体を名前で確認する")
 		await _capture("storage-confirmation")
 		await _click("CloseStorage")
 		_expect(game.reserve_count() == 2,"破棄確認を取消しても所持品を変更しない")
@@ -1363,7 +1363,7 @@ func _check_storage_switches() -> void:
 	_check_item_switch_focus(cell,"ConfirmDiscard")
 	await _capture_focused_switch("storage-discard-mixed")
 	await _click("Discard_4")
-	_expect(not cell.button_pressed and memory.button_pressed and _label("DiscardTarget").contains("#04"),
+	_expect(not cell.button_pressed and memory.button_pressed and _label("DiscardTarget") == "手順拡張 を破棄する",
 		"別の個体をONにすると単品の確認対象を切り替える")
 	await _send_key(KEY_ESCAPE)
 	memory = screen.find_child("Discard_4",true,false) as CheckButton
@@ -1647,7 +1647,7 @@ func _check_new_weapon_tactical() -> void:
 	await _choose_part_family("blade")
 	await _click("Remove_1")
 	await _click("LinesTab")
-	var label := "攻撃：穿散銃 - 残華 - #%02d" % id
+	var label := "攻撃：穿散銃 - 残華 -"
 	var menu := screen.find_child("Action_0",true,false) as Button
 	if not _expect(menu != null,"タクティカルに行動の選択欄がある"):
 		return
@@ -1688,7 +1688,7 @@ func _check_unconnected_recruit_weapon() -> void:
 	var option := screen.find_child("Action_0",true,false) as Button
 	var choice: int = game.available_actions("patch").find("gear:%d" % int(blade[0].id))
 	if not _expect(option != null and choice >= 0 and option.get_meta("option_labels").find(option.text) == choice and not (option.get_meta("option_disabled") == choice)
-			and _option_label(option,choice) == "攻撃：絶断刀 #%02d" % blade[0].id,
+			and _option_label(option,choice) == "攻撃：絶断刀",
 			"初期プロトコルの武器が接続と稼働の前から選択されている"):
 		return
 	# 将来の装備構成と同じように、ここでは加入済みのユニットに2本目を持たせる。
@@ -1696,7 +1696,7 @@ func _check_unconnected_recruit_weapon() -> void:
 	game.grant("coil")
 	screen._render()
 	await _frames()
-	var weapon_names := ["攻撃：絶断刀 #%02d" % blade[0].id,"攻撃：穿散銃 - 残華 - #%02d" % second]
+	var weapon_names := ["攻撃：絶断刀","攻撃：穿散銃 - 残華 -"]
 	var actions := ["gear:%d" % blade[0].id,"gear:%d" % second]
 	for index in actions.size():
 		option = screen.find_child("Action_0",true,false) as Button
@@ -1727,13 +1727,14 @@ func _check_recruit_weapons_across_connection() -> void:
 		await _tile(point.x,point.y)
 	await _click("OpenJoinedLoadout")
 	var before: Dictionary = game.protocols.duplicate(true)
-	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：絶断刀 #06"]
-		and game.inventory[0].owner == "sift","加入直後のTRIAGEは#06を使用し、#01はGLITCHの武器のまま")
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：絶断刀"]
+		and game.protocols.patch[0].action == "gear:6" and game.inventory[0].owner == "sift","加入直後のTRIAGEは#06を使用し、#01はGLITCHの武器のまま")
 	# REQ-018-S02 / REQ-041-S02: 添付と同じ加入直後の装備と表示対象。
 	await _click("PartsTab")
 	var selected_blade := screen.find_child("PartName_6",true,false) as Label
 	var other_blade := screen.find_child("PartName_1",true,false) as Label
 	_expect(selected_blade != null and other_blade != null
+		and selected_blade.text == "絶断刀" and other_blade.text == "絶断刀"
 		and _label("PartOwner_6") == "TRIAGE" and _label("PartOwner_1") == "GLITCH"
 		and selected_blade.global_position.y < other_blade.global_position.y
 		and screen.find_child("SelectedPartsTitle",true,false) == null
@@ -1757,7 +1758,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("CloseFacilities")
 	await _click("Loadout")
 	await _click("LinesTab")
-	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：絶断刀 #06"]
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：絶断刀"]
 		and game.protocols == before,"接続の前後で同じユニット、武器候補と設定を維持する")
 	await _click("Member_sift")
 	await _click("PartsTab")
@@ -1788,7 +1789,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("Active_patch")
 	await _click("Equip_1")
 	await _click("LinesTab")
-	_expect(_weapon_labels_in_protocol() == ["攻撃：絶断刀 #01","攻撃：絶断刀 #06"]
+	_expect(_weapon_labels_in_protocol() == ["攻撃：絶断刀","攻撃：絶断刀"]
 		and game.protocols.patch[0].action == "gear:6","TRIAGEに2本を採用すると同名の武器を個体別に選べる")
 	await _select("Action_0",game.available_actions("patch").find("gear:1"))
 	await _click("CloseLoadout")
@@ -1797,7 +1798,7 @@ func _check_recruit_weapons_across_connection() -> void:
 	await _click("CloseFacilities")
 	await _click("Loadout")
 	await _click("LinesTab")
-	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：絶断刀 #01","攻撃：絶断刀 #06"]
+	_expect(screen._member == "patch" and _weapon_labels_in_protocol() == ["攻撃：絶断刀","攻撃：絶断刀"]
 		and game.protocols.patch[0].action == "gear:1","解除後も同じ2本と選択済みの#01を保持する")
 	await _capture("patch-two-cutters-after-disconnect")
 	await _click("CloseLoadout")
@@ -1819,7 +1820,7 @@ func _check_gear_reference_ui() -> void:
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_0",true,false) as Button
 	if _expect(attack != null and attack.get_meta("option_labels").find(attack.text) >= 0,"外したギアも行に残す"):
-		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：絶断刀 #01（使用不可）"
+		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：絶断刀（使用不可）"
 			and (attack.get_meta("option_disabled") == attack.get_meta("option_labels").find(attack.text)),"別のギアに置き換えず使用不可を示す")
 	_check_visible_controls(["Action_0","CloseLoadout"])
 	await _capture("gear-unavailable-800x540")
@@ -1828,7 +1829,7 @@ func _check_gear_reference_ui() -> void:
 	await _click("LinesTab")
 	attack = screen.find_child("Action_0",true,false) as Button
 	if _expect(attack != null and attack.get_meta("option_labels").find(attack.text) >= 0,"同じ個体を再採用すると行を使える"):
-		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：絶断刀 #01"
+		_expect(_option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：絶断刀"
 			and not (attack.get_meta("option_disabled") == attack.get_meta("option_labels").find(attack.text)),"選んだ個体での攻撃が復帰する")
 	await _click("PartsTab")
 	await _click("CloseLoadout")
@@ -1886,7 +1887,7 @@ func _capture_hardware_panels() -> void:
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
 	var attack := screen.find_child("Action_0",true,false) as Button
-	_expect(attack != null and _option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：絶断刀 #01"
+	_expect(attack != null and _option_label(attack,attack.get_meta("option_labels").find(attack.text)) == "攻撃：絶断刀"
 		and game.stats("sift").slots == 4 and game.stats("sift").triggers == 1,
 		"攻撃の個体名と2種類の上限を同時に表示する")
 	_check_visible_controls(["UnitStats","Action_0","CloseLoadout"])
@@ -2560,8 +2561,9 @@ func _check_report_actions(scroll: ScrollContainer, report: Dictionary) -> void:
 			expected.append_array(["トリガー" if entry.source == "trigger" else "プロトコル",entry.content,"%d 回" % entry.count])
 		var viewport := scroll.get_global_rect()
 		for index in expected.size():
-			var cell := table.get_child(index) as Label
-			_expect(cell != null and cell.text == expected[index],"上位行動の種別、設定内容、回数を表示する")
+			var cell := table.get_child(index) as Control
+			var visible_text: String = cell.get_parsed_text() if cell is RichTextLabel else cell.text
+			_expect(visible_text == expected[index],"上位行動の種別、設定内容、回数を表示する")
 			if cell != null:
 				var rect := cell.get_global_rect()
 				_expect(rect.position.x >= viewport.position.x and rect.end.x <= viewport.end.x+0.1,
@@ -3221,6 +3223,14 @@ func _check_attack_visuals() -> void:
 	screen._render()
 	await _frames()
 	_expect(screen.find_child("BattleAttackFx_enemy_0",true,false) == null,"外れた攻撃に命中演出を出さない")
+	for attribute in ["cut","bullet","cyber","impact"]:
+		screen.call("_queue_battle_attack_effects",[{"kind":"attack","attack_attribute":attribute,
+			"attack_impacts":[{"team":"enemy","row":0,"armored":false}]}])
+		screen._render()
+		var colored := screen.find_child("BattleAttackFx_enemy_0",true,false) as Control
+		_expect(colored != null and colored.get("attribute") == attribute and not colored.get("armored")
+			and colored.clip_contents and colored.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"属性別の命中演出を対象の紋の内側だけで描く: " + attribute)
 
 # REQ-037-S01
 func _check_fighter_icons() -> void:
@@ -3352,14 +3362,20 @@ func _check_pair_battle_log() -> void:
 	var history: Array = game.combat.history
 	var pair := "高出力警備AI、追跡屋"
 	var event := {"kind":"attack","actor":game.combat.allies[0].name,"actor_key":"sift","team":"ally",
-		"target":"追跡屋","action":"guard","field_action":"穿散銃 - 残華 -・05で攻撃","damage":29,"spend":0,
+		"target":"追跡屋","action":"guard","field_action":"穿散銃 - 残華 -で攻撃","damage":29,"spend":0,
 		"attack_attribute":"bullet","attack_effects":["burn"]}
 	history.append(event)
 	screen._render()
 	await _frames()
 	var scroll := screen.find_child("BattleLogScroll",true,false) as ScrollContainer
 	var rows := scroll.get_node("BattleLogRows") as VBoxContainer
-	var old_action := rows.get_child(0).find_child("LogAction",true,false) as Label
+	var old_action := rows.get_child(0).find_child("LogAction",true,false) as RichTextLabel
+	_expect(old_action != null and old_action.get_parsed_text() == "穿散銃 - 残華 -で攻撃"
+		and old_action.get_theme_color("default_color") == Main.TEXT
+		and old_action.text == "穿散銃 - 残華 -[color=#899198]で攻撃[/color]",
+		"モジュール名は通常色のまま、攻撃の後置語と一緒に読む")
+	if old_action == null:
+		return
 	var old_x := old_action.global_position.x
 	var combined := event.duplicate()
 	combined.target = pair
@@ -3373,7 +3389,7 @@ func _check_pair_battle_log() -> void:
 	for dims: Vector2i in [Vector2i(1200,800),Vector2i(800,540)]:
 		await _resize_for_probe(dims)
 		var target := rows.get_child(1).find_child("LogTarget",true,false) as Label
-		var action := rows.get_child(1).find_child("LogAction",true,false) as Label
+		var action := rows.get_child(1).find_child("LogAction",true,false) as RichTextLabel
 		var outcome := rows.get_child(1).find_child("LogResult",true,false) as Control
 		_expect(target.text == pair and target.get_line_count() == 1 and target.size.x >= target.get_theme_font("font").get_string_size(pair,HORIZONTAL_ALIGNMENT_LEFT,-1,target.get_theme_font_size("font_size")).x,
 			"高出力警備AIと追跡屋を省略せず対象欄の1行に並べる: " + str(dims))
@@ -3404,7 +3420,7 @@ func _check_battle_log_values() -> void:
 		[{"kind":"attack","damage":57,"failed":true},"失敗","Failed",""]
 	]
 	var base := {"actor":game.combat.allies[0].name,"actor_key":"sift","team":"ally",
-		"target":"追跡屋","action":"guard","field_action":"穿散銃 - 残華 -・05で攻撃","spend":0}
+		"target":"追跡屋","action":"guard","field_action":"穿散銃 - 残華 -で攻撃","spend":0}
 	for test: Array in values:
 		var event := base.duplicate()
 		event.merge(test[0],true)
@@ -3510,7 +3526,7 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 		_expect(arrow != null and arrow.text == ("→" if not event.target.is_empty() else ""),
 			"対象がある行でだけ矢印を表示する")
 		var target := row.find_child("LogTarget",true,false) as Label
-		var action := row.find_child("LogAction",true,false) as Label
+		var action := row.find_child("LogAction",true,false) as RichTextLabel
 		var result := row.find_child("LogResult",true,false) as Control
 		var action_gap := action.get_global_rect().position.x - target.get_global_rect().end.x
 		var action_slot := row.find_child("LogActionSlot",true,false) as Control
@@ -3526,12 +3542,12 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 			and (expected_glyphs.is_empty() or (glyphs.visible and glyphs.global_position.x >= action.get_global_rect().end.x)),
 			"攻撃名の隣に属性と効果だけを置く")
 		if not expected_glyphs.is_empty():
-			var first_line_center := action.get_global_rect().position.y + action.get_line_height(0) / 2.0
+			var first_line_center := action.get_global_rect().position.y + action.get_theme_font("normal_font").get_height(Main.LOG_FONT_SIZE) / 2.0
 			for icon: Control in glyphs.get_children():
 				_expect(absf(icon.get_global_rect().get_center().y - first_line_center) <= 1.0,
 					"攻撃アイコンは名前の1行目と縦位置を揃える")
 		for key: String in keys:
-			var label := row.find_child("LogResultTitle" if key == "Result" else "Log"+key,true,false) as Label
+			var label := row.find_child("LogResultTitle" if key == "Result" else "Log"+key,true,false) as Control
 			if not _expect(label != null,"行動ログに列がある: "+key):
 				continue
 			var x := label.get_global_rect().position.x
@@ -3547,7 +3563,7 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 			elif key == "Target":
 				_expect(label.text == event.target,"実際の対象を別の列に表示する")
 			elif key == "Action":
-				_expect(not label.text.contains("1行") and not label.text.contains("2行"),"実行した行の番号は表示しない")
+				_expect(not label.get_parsed_text().contains("1行") and not label.get_parsed_text().contains("2行"),"実行した行の番号は表示しない")
 			elif key == "Result" and event.get("failed",false):
 				_expect(label.text == "失敗","抽選で失敗した行動を戦闘ログに示す")
 			elif key == "Extra":
@@ -3597,8 +3613,8 @@ func _latest_log(column: String) -> String:
 		if title == null:
 			return ""
 		return title.text if value == null else title.text+" "+value.text
-	var label := row.find_child("Log"+column,true,false) as Label
-	return label.text if label != null else ""
+	var label := row.find_child("Log"+column,true,false)
+	return label.get_parsed_text() if label is RichTextLabel else (label.text if label is Label else "")
 
 # REQ-023-S04
 func _readable_crest_color(color: Color, key: String) -> bool:
@@ -4756,6 +4772,9 @@ func _has_text(needle: String) -> bool:
 	for node in screen.find_children("*","Label",true,false):
 		if node.text.contains(needle):
 			return true
+	for node in screen.find_children("*","RichTextLabel",true,false):
+		if node.get_parsed_text().contains(needle):
+			return true
 	return false
 
 func _expect(condition: bool, message: String) -> bool:
@@ -4870,7 +4889,7 @@ func _check_fusion_panel() -> void:
 		await _click("Fuse_1")
 		_expect(_label("FusionEnergyReading") == "%d → %d" % [energy_before,expected_energy]
 			and _label("FusionComputeReading") == "63 / %d (残周期3)" % fixture.compute_goal()
-			and _has_text("絶断刀 #07"),"確認にエネルギーと演算資源を2行で表示する")
+			and _has_text("絶断刀 とエネルギー "),"確認にエネルギーと演算資源を2行で表示する")
 		var warning := screen.find_child("FusionComputeWarning",true,false) as Label
 		var energy := screen.find_child("FusionEnergyReading",true,false) as Label
 		var compute := screen.find_child("FusionComputeReading",true,false) as Label
@@ -4889,7 +4908,7 @@ func _check_fusion_panel() -> void:
 		await _click("Fuse_1")
 		await _click("ConfirmFusion")
 		var effect := screen.find_child("PartPower_1",true,false) as RichTextLabel
-		_expect(screen.find_child("FusionPanel",true,false) == null and _label("PartName_1") == "絶断刀　 #01 +1"
+		_expect(screen.find_child("FusionPanel",true,false) == null and _label("PartName_1") == "絶断刀　 +1"
 			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("攻撃 ")
 			and effect.get_line_count() == 1
 			and not effect.text.begins_with("[color=") and not effect.text.contains("]攻撃") and not effect.text.contains("]効果")

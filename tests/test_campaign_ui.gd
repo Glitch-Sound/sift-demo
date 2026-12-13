@@ -1587,9 +1587,9 @@ func _check_module_prefix_alignment() -> void:
 	var language := TestLocale.language()
 	TestLocale.apply("ja")
 	var start: Dictionary = screen.game.module_instance(1)
-	_expect(screen._aligned_module_instance(start) == "絶断刀　 · 01"
-		and screen._aligned_battle_module_action({"action":"gear:1"}) == "絶断刀　 · 01で攻撃",
-		"編成と戦闘で基本名3字と個体番号の間に1字分を入れる")
+	_expect(screen._aligned_module_instance(start) == "絶断刀"
+		and screen._aligned_battle_module_action({"action":"gear:1"}) == "絶断刀　で攻撃",
+		"編成と戦闘から個体番号を除き、行動の開始位置を保つ")
 	var three := ModuleWords.align_module_name("吸震層 - 紫紋 -","吸震層 - 紫紋 -")
 	var four := ModuleWords.align_module_name("対貫装甲 - 残華 -","対貫装甲 - 残華 -")
 	_expect(three.find("-") == four.find("-") and four == "対貫装甲 - 残華 -",

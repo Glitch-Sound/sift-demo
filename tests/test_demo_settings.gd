@@ -137,13 +137,15 @@ func _run() -> void:
 	await _check_restored_guides()
 	_finish()
 
-# REQ-062-S04
+# REQ-062-S04, REQ-058-S08
 func _check_compact_english_battle_copy() -> void:
 	var targets := preload("res://game/protocol_targets.gd")
 	var combat := preload("res://game/combat.gd")
 	var game := screen.game
 	var name := game.module_name(game.module_instance(1))
-	_expect(game.action_name("gear:1") == name and game.action_name("gear:99") == "Gear #99"
+	_expect(name == "Sever Blade" and game.action_name("gear:1") == "Sever Blade"
+		and game.action_name("gear:99") == "Gear" and game.action_name("gear:99",true) == "Attack: Gear"
+		and game.action_name("support:99") == "Support"
 		and game.action_name("gear:1",true) == "Attack: "+name,"英語ログは武器名だけ、戦術設定にはAttackを残す")
 	_expect(targets.name_for("low:40",50) == "Ally HP < 40%"
 		and combat.trigger_condition_name(game.data,combat.LOW_HP_TRIGGER+":50") == "Ally HP ↓ < 50%",
