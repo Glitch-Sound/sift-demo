@@ -130,6 +130,7 @@ func _run() -> void:
 	await _check_inheritance_choices()
 	await _check_field_armor_screen()
 	await _check_signal_pulse()
+	await _check_tactical_warning()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
 
@@ -2189,3 +2190,41 @@ func _check_signal_pulse() -> void:
 				"受信の光は表示範囲を出た最初のマスから入る")
 		screen._update_map_signal(2.0)
 		_expect(screen._signal_route.is_empty(),"一定時間後に信号が消える")
+
+# REQ-012-S12
+func _check_tactical_warning() -> void:
+	screen._coach_enabled = false
+	var game := Session.new(screen.game.data,7419)
+	game._read_block_intros[1] = true
+	screen._start(game)
+	game.recruited.append("patch")
+	game._init_character("patch")
+	screen._open_editor()
+	await _frames()
+	var gear: int = int(str(game.protocols.sift[0].action).trim_prefix(preload("res://game/combat.gd").GEAR_PREFIX))
+	var original: Array = game.protocols.sift.duplicate(true)
+	if not _expect(gear > 0 and game.unequip(gear),"設定済みの武器を外せる"):
+		return
+	screen._render()
+	await _frames()
+	var red := Color("#e86d69")
+	var tab := screen.find_child("LinesTab",true,false) as Button
+	_expect((tab.get_theme_stylebox("normal") as StyleBoxFlat).border_color == red
+		and (tab.get_theme_stylebox("focus") as StyleBoxFlat).border_color == red,
+		"ギアを外して使用不可になるとタクティカルだけに赤枠が出る")
+	_expect((screen.find_child("PartsTab",true,false).get_theme_stylebox("normal") as StyleBoxFlat).border_color != red,
+		"モジュールには警告枠を出さない")
+	screen._select_member("patch")
+	screen._switch_tab("lines")
+	await _frames()
+	tab = screen.find_child("LinesTab",true,false) as Button
+	_expect((tab.get_theme_stylebox("pressed") as StyleBoxFlat).border_color == red
+		and tab.tooltip_text.contains("GLITCH") and not tab.tooltip_text.contains("TRIAGE"),
+		"別ユニットを選んでも該当するユニットだけを知らせる")
+	_expect(game.protocols.sift == original,"警告の表示だけでは行を変更しない")
+	_expect(game.equip(gear,"sift"),"同じ武器を戻せる")
+	screen._render()
+	await _frames()
+	tab = screen.find_child("LinesTab",true,false) as Button
+	_expect((tab.get_theme_stylebox("normal") as StyleBoxFlat).border_color != red and tab.tooltip_text.is_empty(),
+		"使えない行動がなくなったら枠と補助情報を戻す")

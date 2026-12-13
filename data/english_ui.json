@@ -343,6 +343,7 @@
   "分類を選ぶ": "Choose a category",
   "条件を選ぶ": "Choose a condition",
   "（使用不可）": " (unavailable)",
+  "使用不可のプロトコル：%s": "Unavailable protocols: %s",
   "選ぶ": "Select",
   "HPの割合を選ぶ": "Select an HP threshold",
   "交戦   /   ROUND %02d": "COMBAT   /   ROUND %02d",

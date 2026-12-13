@@ -114,6 +114,7 @@ const ACCENT := Color("#a5a5a5")
 const LIME := Color("#d9ef9e")
 const AMBER := Color("#ffc782")
 const RED := Color("#ff9b91")
+const TACTICAL_WARNING_BORDER := Color("#e86d69")
 const ENEMY_WHITE := Color("#d9dfe4")
 const BUTTON_ROLES := {
 	ButtonRole.PRIMARY: &"PrimaryAction",
@@ -3366,12 +3367,40 @@ func _loadout() -> void:
 
 func _loadout_tab(parent: Control, title: String, tab: String, identifier: String) -> void:
 	var button := _button(parent,DemoLocale.text(title),_switch_tab.bind(tab),identifier)
-	if _tab != tab:
+	var selected := _tab == tab
+	var affected := _unavailable_protocol_units() if tab == "lines" else PackedStringArray()
+	if not selected and affected.is_empty():
 		return
 	for state in ["normal","hover","pressed"]:
 		var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
-		style.bg_color = style.bg_color.lightened(0.105)
+		if selected:
+			style.bg_color = style.bg_color.lightened(0.105)
+		if not affected.is_empty():
+			_set_tactical_warning_border(style)
 		button.add_theme_stylebox_override(state,style)
+	if not affected.is_empty():
+		var focus := button.get_theme_stylebox("focus").duplicate() as StyleBoxFlat
+		_set_tactical_warning_border(focus)
+		button.add_theme_stylebox_override("focus",focus)
+		button.add_theme_stylebox_override("hover_pressed",button.get_theme_stylebox("pressed"))
+		var reason := DemoLocale.text("使用不可のプロトコル：%s") % DemoLocale.text("、").join(affected)
+		button.tooltip_text = reason
+		button.accessibility_name = button.text + "　" + reason
+
+func _unavailable_protocol_units() -> PackedStringArray:
+	var affected := PackedStringArray()
+	for unit: String in game.recruited:
+		var lines: Array = game.protocols.get(unit,[])
+		if lines.is_empty():
+			continue
+		var actions := game.available_actions(unit)
+		if lines.any(func(line): return not actions.has(line.action)):
+			affected.append(game.data.characters[unit].name)
+	return affected
+
+func _set_tactical_warning_border(style: StyleBoxFlat) -> void:
+	style.border_color = TACTICAL_WARNING_BORDER
+	style.set_border_width_all(2)
 
 func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
 	var spacer := Control.new()
