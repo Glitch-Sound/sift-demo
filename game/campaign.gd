@@ -715,7 +715,8 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 	if not capacity is Dictionary or not _int_between(capacity.get("base"),1,10) \
 			or not _int_between(capacity.get("attack_margin"),-10,10) \
 			or not _decimal_between(capacity.get("damage_per_capacity"),1,20) or not _decimal_between(capacity.get("strip_targets"),1,3) \
-			or not _int_between(capacity.get("effect"),1,10):
+			or not _int_between(capacity.get("effect"),1,10) \
+			or not _int_between(capacity.get("strip_surcharge"),0,10):
 		return Locale.text("武器の基礎容量の係数を確認する")
 	var profiles := {}
 	var registered := {}
@@ -760,10 +761,12 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 				item.weapon.rate = int(variant.rate)
 			# 等倍、基準のATKとDEFの差で、使用者の行動1回あたりを比較する。
 			var per_hit := maxf(0.0,float(variant.attack)+float(capacity.attack_margin))
-			var target_count := 1.0 if String(entry.pattern).is_empty() else float(capacity.strip_targets)
+			var strip := not String(entry.pattern).is_empty()
+			var target_count := float(capacity.strip_targets) if strip else 1.0
 			var damage := per_hit*int(entry.hits)*(float(Modules.weapon_rate(data,item))/100.0)*target_count
 			var cost := int(capacity.base)+ceili(damage/float(capacity.damage_per_capacity))
-			item.cost = cost + (int(capacity.effect) if not String(variant.effect).is_empty() else 0)
+			item.cost = cost + (int(capacity.effect) if not String(variant.effect).is_empty() else 0) \
+				+ (int(capacity.strip_surcharge) if strip else 0)
 			data.items[variant.key] = item
 			grades[variant.model] = item
 		for effect: String in effects:

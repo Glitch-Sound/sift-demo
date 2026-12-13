@@ -358,7 +358,9 @@ func _test_shared_storage_pool() -> void:
 		"採用時は予備の占有を解放して共有容量だけを検証する")
 	_expect(game.unequip(reserve) and game.discard_reserve(reserve),"解除した個体を保管に戻せる")
 	var outfitted = _session()
-	for i in 8:
+	var projected := Capacity.total(outfitted.module_usage())
+	var extra := floori((float(budget.storage)/2.0 - projected) / int(outfitted.data.items.force.cost))+1
+	for i in extra:
 		var id: int = outfitted.grant("force")
 		_expect(outfitted.equip(id,"sift"),"モジュールは保管側の空きを借りられる")
 	var deployed := Capacity.total(outfitted.module_usage())

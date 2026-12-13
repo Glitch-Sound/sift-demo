@@ -18,7 +18,7 @@ const tuning = campaign.weapon_capacity_basis;
 const hpCost = (family,v) => {
   const perHit = Math.max(0,v.attack+tuning.attack_margin), rate=(v.rate??family.rate)/100;
   const targets=family.pattern?tuning.strip_targets:1;
-  return tuning.base+Math.ceil(perHit*family.hits*rate*targets/tuning.damage_per_capacity)+(v.effect?tuning.effect:0);
+  return tuning.base+Math.ceil(perHit*family.hits*rate*targets/tuning.damage_per_capacity)+(v.effect?tuning.effect:0)+(family.pattern?tuning.strip_surcharge:0);
 };
 
 // REQ-061-S04: 比較対象の効果と分類を固定し、明示されたトレードオフを検証する。
@@ -77,4 +77,11 @@ test('確定した残華表記と単独区画の武器名を維持する', () =>
     assert.equal(v.name,items.find(item=>item.key===key).name);
     assert.ok(en[v.description],v.description);
   }
+});
+
+// REQ-061-S04: 単体武器の換算式に加え、列攻撃とATK強化に追加容量を課す。
+test('横列・縦列の武器と恒常・一時のATK強化は容量を上乗せする', () => {
+  assert.equal(tuning.strip_surcharge,2);
+  assert.deepEqual([single.items.force.cost,single.items.flux_core.cost,
+    campaign.new_items.attack_uplink.cost,campaign.new_items.attack_uplink_hunger.cost],[5,7,5,7]);
 });

@@ -104,7 +104,7 @@
   "items": {
     "cutter": {"name":"絶断刀","catalog_family":"blade","kind":"gear","cost":4,"stat":"power","value":5,"weapon":{"attribute":"cut","reach":3,"hits":1},"effect":"","description":"敵1体を斬る"},
     "scatter": {"name":"穿散銃 - 残華 -","catalog_family":"scattergun","kind":"gear","cost":6,"stat":"power","value":5,"weapon":{"attribute":"bullet","reach":2,"hits":2},"effect":"burn","description":"散弾で敵1体に2連撃し、確率で延焼を付与する"},
-    "force": {"name":"増力芯","catalog_family":"drive","kind":"stat","cost":3,"stat":"attack","value":2,"description":"装着者のATKを上げる"},
+    "force": {"name":"増力芯","catalog_family":"drive","kind":"stat","cost":5,"stat":"attack","value":2,"description":"装着者のATKを上げる"},
     "cells": {"name":"生命槽","catalog_family":"reinforcement","kind":"stat","cost":2,"stat":"hp","value":5,"description":"装着者の最大HPを増やす"},
     "clock": {"name":"加速芯","catalog_family":"drive","kind":"stat","cost":2,"stat":"speed","value":3,"description":"装着者のSPDを上げる"},
     "mesh": {"name":"断刃織 - 残華 -","catalog_family":"armor_cut","kind":"gear","cost":4,"stat":"armor","value":2,"armor_attribute":"cut","resistance":"burn","description":"電脳攻撃に強く、延焼のダメージを抑える"},
@@ -114,7 +114,7 @@
     "coil": {"name":"震撃槌 - 紫紋・喰 -","catalog_family":"electromagnetic","kind":"gear","cost":7,"stat":"power","value":9,"weapon":{"attribute":"impact","reach":4,"hits":1},"effect":"shock","description":"容量を増やし、槌の衝撃を敵1体に打ち込み、確率で感電を付与する"},
     "phase_lance": {"name":"侵食機 - 蝕痕・喰 -","catalog_family":"phase_lance","kind":"gear","cost":10,"stat":"power","value":13,"weapon":{"attribute":"cyber","reach":5,"hits":1},"effect":"virus","description":"容量を増やし、敵1体の制御系を侵食し、確率で感染を付与する"},
     "reinforced_mesh": {"name":"吸震層 - 紫紋 -","catalog_family":"armor_impact","kind":"gear","cost":7,"stat":"armor","value":4,"armor_attribute":"impact","resistance":"shock","description":"切断攻撃に強く、感電の効果を抑える"},
-    "flux_core": {"name":"増力芯 - 喰 -","catalog_family":"drive","kind":"stat","cost":5,"stat":"attack","value":4,"description":"装着者のATKを大きく上げる"},
+    "flux_core": {"name":"増力芯 - 喰 -","catalog_family":"drive","kind":"stat","cost":7,"stat":"attack","value":4,"description":"装着者のATKを大きく上げる"},
     "repair_cache": {"name":"修復符 - 喰 -","catalog_family":"repair_code","kind":"skill","cost":5,"stat":"skill","value":"restore","description":"味方1体のHPを大きく回復する"},
     "restart_code": {"name":"再起符","catalog_family":"repair_code","kind":"skill","cost":6,"stat":"skill","value":"restart","description":"戦闘不能の味方1体を蘇生する"}
   },

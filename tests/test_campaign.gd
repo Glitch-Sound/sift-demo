@@ -1584,9 +1584,10 @@ func _check_weapon_families(config: Dictionary) -> void:
 			var targets := 1.0 if definition.pattern.is_empty() else float(rates.strip_targets)
 			var expected := on_hit*likelihood*targets
 			var effect_cost := 0 if String(item.effect).is_empty() else int(rates.effect)
-			var capacity := int(rates.base)+ceili(expected/float(rates.damage_per_capacity))+effect_cost
+			var quality_cost := int(rates.base)+ceili(expected/float(rates.damage_per_capacity))+effect_cost
+			var capacity := quality_cost + (0 if definition.pattern.is_empty() else int(rates.strip_surcharge))
 			_expect(int(item.cost) == capacity,"個別の成功率と見込み対象数を含めた基礎容量: "+String(item.name))
-			by_cost.get_or_add(capacity,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
+			by_cost.get_or_add(quality_cost,[]).append(expected+effect_cost*float(rates.damage_per_capacity))
 	if not accuracy.is_empty():
 		_expect(int(accuracy.max()) == 90 and int(accuracy.min()) == 60,"本編の武器基礎成功率は60〜90%")
 	if not by_cost.is_empty():

@@ -22,7 +22,7 @@ func _run() -> void:
 	var scan := OS.get_cmdline_user_args().has("--scan")
 	for index in sites.size():
 		var site: Dictionary = sites[index]
-		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,31,32,33,34,35,36,37,38],[35,36,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[6,7,10],[16,17,20],[26,27,30],[30,32,35,36],[38,40,45,50]])[index]
+		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,31,32,33,34,35,36,37,38],[35,36,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[8,9,10],[18,19,20],[28,29,30],[30,32,35,36],[38,40,45,50]])[index]
 		var matches := {}
 		var mismatches := {}
 		for level in levels:
@@ -30,8 +30,11 @@ func _run() -> void:
 			mismatches[level] = _wins(config,site,level,false)
 		if index < 3:
 			var cap := (index+1)*10
-			if int(matches[cap-4]) >= TRIALS / 2 or int(matches[cap-3]) < TRIALS / 2 or int(mismatches[cap]) > TRIALS / 5:
-				push_error("第%dブロックの相性による難易度差で想定を外れた" % (index+1))
+			var stacked := _wins(config,site,cap,false,true)
+			print(JSON.stringify({"boss":site.name,"firepower_only":stacked}))
+			if int(matches[cap-2]) > TRIALS / 10 or int(matches[cap-1]) > TRIALS / 10 \
+					or int(matches[cap]) < TRIALS / 2 or int(mismatches[cap]) > TRIALS / 10 or stacked > TRIALS / 10:
+				push_error("第%dブロックは上限かつ対策編成に攻略の勝機を置く" % (index+1))
 				failures += 1
 		elif index == 3:
 			if int(matches[30]) >= TRIALS / 2 or int(matches[32]) < TRIALS / 2 or int(mismatches[36]) < TRIALS / 2:
@@ -51,12 +54,11 @@ func _run() -> void:
 	quit(int(failures > 0))
 
 # REQ-051-S02
-func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool) -> int:
+func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false) -> int:
 	var wins := 0
 	for trial in TRIALS:
 		var game := Session.new(config,7419+trial)
 		game.campaign_stage = int(site.stage)-1
-		game.position = Vector2i(int(site.at[0]),int(site.at[1]))
 		game.inventory.clear()
 		for member in ["patch","pulse"]:
 			game.recruited.append(member)
@@ -73,6 +75,9 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool) -> i
 			game.grant(second,member)
 			if matched and int(site.stage) == 5 and member == "sift":
 				game.grant("force",member)
+			if stacked and index != 1:
+				for _chip in range(3):
+					game.grant("force" if int(site.stage) == 1 else "flux_core",member)
 			if matched and index != 1:
 				game.grant("force" if int(site.stage) == 1 else "flux_core",member)
 			if member == "patch":
@@ -84,7 +89,14 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool) -> i
 			if member == "patch":
 				game.protocols[member].push_front({"target":"low","action":"skill:restore"})
 			game.hp[member] = int(game.stats(member).hp)
-		game.maintenance = START_ENERGY
+		# 所持容量を越えた架空の編成やエネルギーを使わない。
+		var budget := game.budget_minimum()
+		budget.maintenance += game.total_capacity() - int(budget.maintenance) - int(budget.storage) - int(budget.facility)
+		if not game.apply_capacity_plan(budget):
+			push_error("ボス検証編成の予算が成立しない")
+			return -1
+		game.maintenance = mini(START_ENERGY,game.maintenance_limit())
+		game.position = Vector2i(int(site.at[0]),int(site.at[1]))
 		if not game.start_battle(site.group,int(site.stage) == 5,site):
 			continue
 		wins += int(_victory(game.combat))
