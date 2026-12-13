@@ -157,9 +157,9 @@ func _settle_battle() -> void:
 	await _frames()
 	await _press(JOY_BUTTON_A)
 	_expect(_control("ProtocolAnalysisNotice") != null and _focus() == "CloseProtocolAnalysis"
-		and _control("ReportPanel") == null,"初回解析の決定操作にフォーカスする")
+		and _control("ReportPanel") != null,"結果の上に出る初回解析の決定操作にフォーカスする")
 	await _press(JOY_BUTTON_A)
-	if not _expect(_control("ReportPanel") != null and _control("ContinueBattle") != null,"決定で戦闘ログの解析通知から結果に進む"):
+	if not _expect(_control("ReportPanel") != null and _control("ContinueBattle") != null,"決定で解析通知だけを閉じて結果の操作に戻る"):
 		return
 	await _press(JOY_BUTTON_B)
 	_expect(_control("ReportPanel") != null and not game.summary.is_empty(),"取消だけでは戦闘結果を確定しない")

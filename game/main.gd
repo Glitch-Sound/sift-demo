@@ -90,6 +90,7 @@ const DEVELOPER_OPTIONS := {
 const STORY_SHADE := Color(0.008,0.009,0.012,0.94)
 const STORY_EDGE_ALPHA := 0.68
 const STORY_FADE_IN_SECONDS := 0.95
+const PROTOCOL_REPORT_LEAD := 0.38
 const STORY_FADE_OUT_SECONDS := 0.85
 const STORY_BLACK_HOLD_SECONDS := 0.20
 const PROLOGUE_BACKDROP := Color("#2d343b")
@@ -1094,10 +1095,9 @@ func _render_screen() -> void:
 	elif not game.summary.is_empty():
 		var observations: Array = game.summary.get("protocol_analysis",[])
 		var knockouts: Array = game.summary.get("protocol_special",[])
-		if observations.is_empty() and knockouts.is_empty():
-			_summary()
-		else:
-			_show_protocol_analysis(observations,knockouts)
+		var report_layer := _summary()
+		if not observations.is_empty() or not knockouts.is_empty():
+			_show_protocol_analysis(report_layer,observations,knockouts)
 	elif not game.loot.is_empty():
 		_pickup()
 	elif not game.recruitment_notice.is_empty():
@@ -1157,14 +1157,15 @@ func _show_compute_intake() -> void:
 			_seen_compute_intake_cycle = int(result.cycle)
 			_render(),"CloseComputeIntake").grab_focus())
 
-func _story_layer(identifier: String, width: float) -> VBoxContainer:
+func _story_layer(identifier: String, width: float, over_report := false) -> VBoxContainer:
 	var shade := TextureRect.new()
 	shade.name = identifier
 	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	shade.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	var edge := Color(STORY_SHADE,STORY_EDGE_ALPHA)
+	var core := Color(STORY_SHADE,0.90) if over_report else STORY_SHADE
+	var edge := Color(STORY_SHADE,0.20 if over_report else STORY_EDGE_ALPHA)
 	var band := Gradient.new()
-	band.colors = PackedColorArray([edge,STORY_SHADE,STORY_SHADE,edge])
+	band.colors = PackedColorArray([edge,core,core,edge])
 	band.offsets = PackedFloat32Array([0.0,0.25,0.75,1.0])
 	var curtain := GradientTexture2D.new()
 	curtain.width = 1
@@ -1203,11 +1204,15 @@ func _story_layer(identifier: String, width: float) -> VBoxContainer:
 	shade.resized.connect(fit_band)
 	fit_band.call()
 	_story_shade = shade
-	if not _story_handoff:
+	if not _story_handoff or over_report:
 		shade.modulate.a = 0.0
-		_story_transition = shade.create_tween()
-		_story_transition.tween_property(shade,"modulate:a",1.0,STORY_FADE_IN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		if not over_report:
+			_story_transition = shade.create_tween()
+			_fade_in_story_layer(shade)
 	return body
+
+func _fade_in_story_layer(shade: Control) -> void:
+	_story_transition.tween_property(shade,"modulate:a",1.0,STORY_FADE_IN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func _story_copy(parent: Control, value: String, desktop_size: int, portrait_size: int, color: Color, single_line := false) -> Label:
 	var label := _label(parent,value,desktop_size,color) if single_line else _wrap(parent,value,desktop_size,color)
@@ -5168,7 +5173,7 @@ func _battle_log_row(parent: Control, color: Color, event := {}) -> VBoxContaine
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return body
 
-func _summary() -> void:
+func _summary() -> Control:
 	var report := game.summary
 	var panel := _overlay(930,540)
 	panel.get_parent().name = "ReportPanel"
@@ -5214,9 +5219,11 @@ func _summary() -> void:
 	list.get_parent().name = "ReportRewardScroll"
 	_reward_rows(list,count)
 	_reward_actions(rewards,"ContinueBattle",true)
+	return _screen.get_child(-1) as Control
 
-func _show_protocol_analysis(families: Array, knockouts: Array) -> void:
-	var body := _story_layer("ProtocolAnalysisNotice",704.0)
+func _show_protocol_analysis(report: Control, families: Array, knockouts: Array) -> void:
+	report.process_mode = Node.PROCESS_MODE_DISABLED
+	var body := _story_layer("ProtocolAnalysisNotice",704.0,true)
 	_story_copy(body,DemoLocale.text("戦闘ログを解析"),30,48,TEXT).name = "ProtocolAnalysisTitle"
 	for family: String in families:
 		var name := DemoLocale.text(Modules.ATTRIBUTES.get(family,Modules.STATUS_NAMES.get(family,family)))
@@ -5225,25 +5232,58 @@ func _show_protocol_analysis(families: Array, knockouts: Array) -> void:
 	for key: String in knockouts:
 		var detail := DemoLocale.text("プロトコル解放：")+Combat.target_name(key,game.data)
 		_story_copy(body,detail,22,40,LIME).name = "ProtocolAnalysisSpecial_"+key
-	var finish := func():
-		game.summary.erase("protocol_analysis")
-		game.summary.erase("protocol_special")
-		_render()
-	var done := _story_continue(body,finish,"CloseProtocolAnalysis")
 	var shade := _story_shade
+	var finish := _dismiss_protocol_analysis.bind(report,shade)
+	var done := _story_continue(body,finish,"CloseProtocolAnalysis")
+	done.disabled = true
+	_story_transition = shade.create_tween()
+	_story_transition.tween_interval(PROTOCOL_REPORT_LEAD)
+	_story_transition.tween_callback(func():
+		done.disabled = false
+		done.grab_focus())
+	_fade_in_story_layer(shade)
 	var actions := done.get_parent() as HBoxContainer
-	var align_button := func():
-		var narrow := OS.has_feature("web") and int(JavaScriptBridge.eval("window.innerWidth",true)) < MIN_WINDOW_SIZE.x
-		actions.alignment = BoxContainer.ALIGNMENT_BEGIN if narrow else BoxContainer.ALIGNMENT_END
-	shade.resized.connect(align_button)
-	align_button.call()
+	if OS.has_feature("web"):
+		var fit_actions := _fit_protocol_actions.bind(body,actions)
+		body.item_rect_changed.connect(fit_actions)
+		var window := get_window()
+		window.size_changed.connect(fit_actions)
+		shade.tree_exiting.connect(func(): window.size_changed.disconnect(fit_actions))
+		fit_actions.call_deferred()
 	shade.gui_input.connect(func(event: InputEvent):
 		var tap: bool = event is InputEventScreenTouch and not event.pressed and not event.canceled
 		var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed
 		if tap or click:
 			shade.accept_event()
-			_close_story_after_fade(finish))
-	done.grab_focus()
+			if not done.disabled:
+				_close_story_after_fade(finish))
+
+func _fit_protocol_actions(body: Control, actions: HBoxContainer) -> void:
+	if not is_instance_valid(actions) or body.size.x <= 0.0:
+		return
+	# Webでは、最小描画幅のためにキャンバスの右側がブラウザからはみ出すことがある。
+	var pixels: Variant = JavaScriptBridge.eval("(() => {const c=document.getElementById('canvas');if(!c)return -1;const b=c.getBoundingClientRect();return b.width>0?Math.max(0,Math.min(b.right,window.innerWidth)-b.left)*c.width/b.width:-1;})()",true)
+	if not (pixels is float or pixels is int) or float(pixels) < 0.0:
+		return
+	var right := (get_viewport().get_stretch_transform().affine_inverse()*Vector2(float(pixels),0.0)).x
+	var available := clampf(right-body.global_position.x-40.0,0.0,body.size.x)
+	actions.custom_minimum_size.x = available
+	actions.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+
+func _dismiss_protocol_analysis(report: Control, shade: Control) -> void:
+	game.summary.erase("protocol_analysis")
+	game.summary.erase("protocol_special")
+	_screen.remove_child(shade)
+	shade.queue_free()
+	_story_shade = null
+	_story_fading_out = false
+	report.process_mode = Node.PROCESS_MODE_INHERIT
+	var next := report.find_child("ContinueBattle",true,false) as Button
+	if next != null and not next.disabled:
+		if _controller_active:
+			_controller_focus(next)
+		else:
+			next.grab_focus()
 
 func _report_protocol_rewards(parent: Control, report: Dictionary) -> void:
 	var unlocked := PackedStringArray()

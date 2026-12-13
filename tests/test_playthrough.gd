@@ -4641,10 +4641,12 @@ func _finish_arrival() -> void:
 func _close_protocol_analysis() -> void:
 	if screen.find_child("CloseProtocolAnalysis",true,false) == null:
 		return
+	if (screen.find_child("CloseProtocolAnalysis",true,false) as Button).disabled:
+		await create_timer(Main.PROTOCOL_REPORT_LEAD+0.09).timeout
 	await _click("CloseProtocolAnalysis")
 	await create_timer(Main.STORY_FADE_OUT_SECONDS+0.12).timeout
 	_expect(screen.find_child("CloseProtocolAnalysis",true,false) == null
-		and screen.find_child("ReportPanel",true,false) != null,"初回解析の後に戦闘結果に進む")
+		and screen.find_child("ReportPanel",true,false) != null,"初回解析を閉じて戦闘結果の操作に戻る")
 
 func _click(identifier: String) -> void:
 	var control = screen.find_child(identifier,true,false)

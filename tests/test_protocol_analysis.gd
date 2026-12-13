@@ -121,20 +121,29 @@ func _check_notice() -> void:
 	game.combat._apply_status(game.combat.enemies[0],game.combat.allies[0],"virus",0,{})
 	_finish(game,"win")
 	screen._render()
+	var report := screen._screen.get_child(-2) as Control
 	var notice := screen.find_child("ProtocolAnalysisNotice",true,false) as TextureRect
 	var label := screen.find_child("ProtocolAnalysisTitle",true,false) as Label
 	var button := screen.find_child("CloseProtocolAnalysis",true,false) as Button
 	_expect(notice != null and notice == screen._story_shade and label != null and label.text == "戦闘ログを解析"
-		and button != null and button.flat and screen.find_child("ReportPanel",true,false) == null,
-		"戦闘結果より先に冒頭と同じ帯・文字・確認の枠なし通知を表示する")
+		and button != null and button.flat and button.disabled and notice.modulate.a == 0.0
+		and (button.get_parent() as HBoxContainer).alignment == BoxContainer.ALIGNMENT_END
+		and report.find_child("ReportPanel",true,false) != null and report.get_index() < notice.get_index()
+		and not report.can_process(),
+		"戦闘結果が先に見え、背面への入力を止めたまま通知を重ねる")
 	if notice != null:
+		screen._story_transition.custom_step(0.16)
+		_expect(notice.modulate.a == 0.0 and button.disabled,"結果だけが先に見える間を置く")
+		screen._story_transition.custom_step(2.0)
+		_expect(notice.modulate.a > 0.9 and not button.disabled,"既存の帯が結果の上でフェードインする")
 		var tap := InputEventScreenTouch.new()
 		tap.pressed = false
 		notice.gui_input.emit(tap)
 		await create_timer(1.0).timeout
 		_expect(screen.find_child("ProtocolAnalysisNotice",true,false) == null
-			and screen.find_child("ReportPanel",true,false) != null
-			and screen.find_child("ContinueBattle",true,false) != null,"背景のタップでも通知を閉じて通常の戦闘結果に進む")
+			and is_instance_valid(report) and report.get_parent() == screen._screen and report.can_process()
+			and report.find_child("ContinueBattle",true,false) != null and not game.summary.is_empty(),
+			"背景のタップで通知だけを閉じ、同じ結果画面の操作に戻る")
 		screen._render()
 		_expect(screen.find_child("ProtocolAnalysisNotice",true,false) == null,"戦闘結果の再描画で初回通知を再表示しない")
 	screen.queue_free()
