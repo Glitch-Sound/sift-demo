@@ -146,6 +146,8 @@ func _edit_and_settle() -> void:
 func _settle_battle() -> void:
 	var game = screen.game
 	game.data.module_drops = {"one_percent":100,"two_percent":0}
+	game._protocol_battles = 5
+	game.data.protocol_analysis_drop_percent = 100
 	if not _expect(game.start_battle(["scout"],false),"通常戦闘の検証状態を用意する"):
 		return
 	for index in 100:

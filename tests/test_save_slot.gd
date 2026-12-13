@@ -37,6 +37,7 @@ func _run() -> void:
 	_compute_round_trip(config)
 	_check_resource_round_trip(config)
 	_check_signal_round_trip(config)
+	_check_legacy_protocol_counter(config)
 	_check_resize_refill_round_trip(config)
 	_update_compatibility(config)
 	_retired_cleanse_round_trip(config)
@@ -286,3 +287,20 @@ func _check_signal_round_trip(config: Dictionary) -> void:
 		return
 	var restored: Session = Save.read(config,path).game
 	_expect(restored != null and restored._signal_steps == game._signal_steps,"保存前の信号の歩数を引き継ぐ")
+
+# REQ-012-S13
+func _check_legacy_protocol_counter(config: Dictionary) -> void:
+	var game := Session.new(config,7419)
+	game._protocol_wins = 5
+	game._protocol_battles = 8
+	game._collected_protocols["enemy_any"] = true
+	_expect(Save.write(game,path) == OK,"従来形式に変換できる保存を作る")
+	var input := FileAccess.open(path,FileAccess.READ)
+	var envelope: Dictionary = input.get_var()
+	input.close()
+	envelope.payload.optional.erase("_protocol_battles")
+	envelope.checksum = Save._digest(envelope.payload)
+	_write_envelope(envelope)
+	var loaded := Save.read(config,path)
+	_expect(loaded.error == OK and loaded.game._protocol_battles == 5 and loaded.game.protocol_target_visible("enemy_any"),
+		"過去の戦闘数がなければ確認できる勝利数を使い、取得した条件は保つ" + str([loaded.error, loaded.game.get("_protocol_battles") if loaded.game != null else -1, loaded.game.protocol_target_visible("enemy_any") if loaded.game != null else false, envelope.payload.core.get("_protocol_wins")]))

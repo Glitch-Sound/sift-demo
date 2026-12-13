@@ -46,6 +46,8 @@ var _read_field_logs := {}
 var _collected_modules := {}
 var _collected_enemies := {}
 var _collected_protocols := {}
+const PROTOCOL_OPENING_BATTLES := 5
+var _protocol_battles := 0
 var _protocol_wins := 0
 var _collected_triggers := {}
 var _read_block_intros := {}
@@ -1078,7 +1080,6 @@ func _target_action_valid(target: String, action: String, values: Dictionary) ->
 	return true
 
 func _unlock_protocol_on_victory() -> String:
-	_protocol_wins += 1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([seed,"protocol_basic",_protocol_wins])
 	if rng.randi_range(1,100) > int(data.protocol_basic_drop_percent):
@@ -1118,7 +1119,12 @@ func _analyze_protocol_observations(observed: Dictionary) -> Array[String]:
 	var analyzed: Array[String] = []
 	for family: String in observed:
 		var key := Targets.analysis_first(family)
-		if not key.is_empty() and not _collected_protocols.has(key):
+		if key.is_empty() or _collected_protocols.has(key):
+			continue
+		# 初回解析を他の報酬や他系統の乱数消費から分離する。
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash([seed,"protocol_observation",_protocol_battles,family])
+		if rng.randi_range(1,100) <= int(data.protocol_analysis_drop_percent):
 			_collected_protocols[key] = true
 			analyzed.append(family)
 	analyzed.sort()
@@ -1869,6 +1875,12 @@ func _roll_module_drops(defeated_count: int) -> void:
 func _settle_battle() -> void:
 	var battle := combat
 	var site := _battle_site
+	var real_battle: bool = not developer.skip_battle
+	if real_battle:
+		_protocol_battles += 1
+		if battle.result == "win":
+			_protocol_wins += 1
+	var protocol_rewards := real_battle and _protocol_battles > PROTOCOL_OPENING_BATTLES
 	_battle_site = {}
 	var defeated: Array = []
 	if not developer.skip_battle:
@@ -1893,10 +1905,10 @@ func _settle_battle() -> void:
 		if _guard_battle:
 			_defeated_guard_posts[position] = true
 		growth = _award_victory(battle,site)
-		if not developer.skip_battle:
+		if protocol_rewards:
 			unlocked = _unlock_protocol_on_victory()
 			analysis_drop = _roll_protocol_analysis()
-	if not developer.skip_battle:
+	if protocol_rewards:
 		analyzed = _analyze_protocol_observations(battle.protocol_observations)
 		special = _roll_knockout_protocols(battle.protocol_knockouts)
 	_guard_battle = false

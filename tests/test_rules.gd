@@ -2552,6 +2552,7 @@ func _test_protocol_expansion() -> void:
 	var starter = _session()
 	_expect(not starter.set_line("sift",0,"enemy_any","gear:1"),"未取得条件は設定できない")
 	starter.data.protocol_basic_drop_percent = 100
+	starter._protocol_battles = 5
 	starter.start_battle(["scout"],false)
 	starter.combat.enemies[0].hp = 0
 	starter.step_battle()

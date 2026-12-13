@@ -15,6 +15,7 @@ func _expect(good: bool, reason: String) -> void:
 		push_error(reason)
 
 func _run() -> void:
+	_check_opening_gate()
 	_check_observation()
 	_check_later_wins()
 	_check_basic_and_special()
@@ -37,6 +38,12 @@ func _continue(game: Session) -> bool:
 	decisions.fill(false)
 	return game.confirm_loot(decisions)
 
+func _finish_opening(game: Session) -> void:
+	for i in 5:
+		game.start_battle(["scout"],false)
+		_finish(game,"retreat")
+		_expect(_continue(game),"最初の5戦を精算する")
+
 # REQ-012-S04, REQ-012-S09
 func _check_observation() -> void:
 	var game := _battle_game()
@@ -44,8 +51,14 @@ func _check_observation() -> void:
 	game.data.items.virus_fixture.weapon.status = "virus"
 	game.grant("virus_fixture")
 	_expect(not game.protocol_target_visible("enemy_virus_on"),"感染モジュールの入手で系統を開かない")
-	game._protocol_wins = 500
-	game._unlock_protocol_on_victory()
+	_finish_opening(game)
+	game.data.protocol_analysis_drop_percent = 0
+	game.start_battle(["scout"],false)
+	game.combat.protocol_observations.virus = true
+	_finish(game,"retreat")
+	_expect(game.summary.protocol_analysis.is_empty() and not game.protocol_target_visible("enemy_virus_on"),"6戦目でも外れれば初回解析で解放しない")
+	_expect(_continue(game),"初回抽選に外れても戦闘を精算できる")
+	game.data.protocol_analysis_drop_percent = 100
 	game.start_battle(["scout"],false)
 	var battle := game.combat
 	var enemy: Dictionary = battle.enemies[0]
@@ -58,7 +71,7 @@ func _check_observation() -> void:
 	_expect(game.summary.get("protocol_analysis",[]) == ["bullet","virus"],"敵から実際に受けた貫通と感染だけを最初に解析する")
 	_expect(game.protocol_target_visible("enemy_virus_on") and game.protocol_target_visible("enemy_bullet_weak")
 		and not game.protocol_target_visible("enemy_shock_on") and not game.protocol_target_visible("enemy_impact_weak"),
-		"初回の確定条件だけを取得し、味方の攻撃と不発の属性を解放しない")
+		"当選した系統の最初の条件だけを取得し、味方の攻撃と不発の属性を解放しない")
 	_expect(_continue(game),"解析の報告から通常どおり探索へ戻れる")
 	game.start_battle(["scout"],false)
 	battle = game.combat
@@ -69,12 +82,13 @@ func _check_observation() -> void:
 # REQ-012-S10
 func _check_later_wins() -> void:
 	var game := _battle_game()
+	_finish_opening(game)
 	game.data.protocol_analysis_drop_percent = 100
 	game.start_battle(["scout"],false)
 	game.combat._apply_status(game.combat.enemies[0],game.combat.allies[0],"virus",0,{})
 	_finish(game,"win")
 	_expect(game.summary.get("protocol_analysis",[]) == ["virus"] and game.summary.get("protocol_analysis_drop","").is_empty(),
-		"初回の戦闘では確定報酬のみ")
+		"系統が初めて当選した戦闘では追加抽選を行わない")
 	_expect(_continue(game),"初回の勝利を精算する")
 	game.data.protocol_analysis_drop_percent = 0
 	game.start_battle(["scout"],false)
@@ -113,6 +127,8 @@ func _check_notice() -> void:
 	screen._coach_enabled = false
 	root.add_child(screen)
 	var game := _battle_game()
+	_finish_opening(game)
+	game.data.protocol_analysis_drop_percent = 100
 	game._read_block_intros[1] = true
 	screen._start(game)
 	screen._prologue_open = false
@@ -152,6 +168,7 @@ func _check_notice() -> void:
 # REQ-012-S04, REQ-012-S11
 func _check_basic_and_special() -> void:
 	var game := _battle_game()
+	_finish_opening(game)
 	game.data.protocol_basic_drop_percent = 0
 	game.data.protocol_special_drop_percent = 100
 	for i in 2:
@@ -181,3 +198,38 @@ func _check_basic_and_special() -> void:
 	_expect(game.summary.get("protocol_special",[]) == ["enemy_row","ally_down"] and game.protocol_target_visible("enemy_row")
 		and game.protocol_target_visible("ally_down") and not game.protocol_target_visible("enemy_column"),
 		"横の撃破と味方戦闘不能のみ解析し、倒せなかった縦は解放しない")
+
+# REQ-012-S13
+func _check_opening_gate() -> void:
+	var game := _battle_game()
+	game.data.protocol_basic_drop_percent = 100
+	game.data.protocol_analysis_drop_percent = 100
+	game.data.protocol_special_drop_percent = 100
+	game.start_battle(["scout"],false)
+	game.developer.skip_battle = true
+	_finish(game,"retreat")
+	game.developer.skip_battle = false
+	_expect(_continue(game),"戦闘スキップを精算する")
+	for result: String in ["win","retreat","win","win","win"]:
+		game.start_battle(["scout"],false)
+		game.combat.protocol_observations.virus = true
+		game.combat.protocol_knockouts.enemy_row = true
+		_finish(game,result)
+		_expect(game.summary.protocol_unlocked.is_empty() and game.summary.protocol_analysis.is_empty()
+			and game.summary.protocol_special.is_empty() and game.summary.protocol_analysis_drop.is_empty(),
+			"5戦目までは全系統の当選率100%でも取得しない")
+		_expect(_continue(game),"序盤の戦闘を精算する")
+	var path := "user://protocol-opening-test.dat"
+	_expect(SaveSlot.write(game,path) == OK,"最初の5戦を保存できる")
+	var saved := SaveSlot.read(game.data,path)
+	DirAccess.remove_absolute(path)
+	if saved.error != OK:
+		_expect(false,"最初の5戦を復元できる")
+		return
+	game = saved.game
+	game.start_battle(["scout"],false)
+	_finish(game,"win")
+	_expect(not game.summary.protocol_unlocked.is_empty() and game.summary.protocol_analysis.is_empty()
+		and game.summary.protocol_special.is_empty()
+		and not game.protocol_target_visible("enemy_virus_on") and not game.protocol_target_visible("enemy_row"),
+		"撤退を含む5戦を読込後、6戦目の基本抽選だけが当たり、過去の観測は持ち越さない")
