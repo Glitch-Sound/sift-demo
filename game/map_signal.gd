@@ -2,11 +2,23 @@ extends Control
 ## 歩行経路に沿って進み、消えていく信号を地図に重ねる。
 
 const DURATION := 1.75
+const FALLBACK_HINT_POINTS := 10
 const COLOR := Color("#65b9ec")
 const CORE := Color("#baf5fe")
 var route: Array[Vector2i] = []
 var age := 0.0
 var project_point: Callable
+
+## 表示枠の外に初めて出るマスを含め、受信演出に使う経路を返す。
+## 経路全体が枠内なら、近くの短い手がかりだけにする。
+func path_for_view(path: Array[Vector2i], view_size: Vector2) -> Array[Vector2i]:
+	var frame := Rect2(Vector2.ZERO,view_size)
+	if not project_point.is_valid() or path.is_empty() or not frame.has_point(project_point.call(path.front())):
+		return path.slice(0,FALLBACK_HINT_POINTS)
+	for i in range(1,path.size()):
+		if not frame.has_point(project_point.call(path[i])):
+			return path.slice(0,i+1)
+	return path.slice(0,FALLBACK_HINT_POINTS)
 
 func _draw() -> void:
 	if route.size() < 2 or not project_point.is_valid():
@@ -16,7 +28,7 @@ func _draw() -> void:
 	var t := clampf(age/DURATION,0.0,1.0)
 	var head := _travelled_segments(t,steps)
 	var fade := smoothstep(0.0,0.055,t)*(1.0-smoothstep(0.59,1.0,t))
-	for i in steps:
+	for i in mini(steps,ceili(head)):
 		var a: Vector2 = project_point.call(incoming[i])
 		var b: Vector2 = project_point.call(incoming[i+1])
 		for part in 8:

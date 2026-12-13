@@ -36,7 +36,6 @@ var _walked_tiles := {}
 var _expedition_progress: ExpeditionProgress
 var _released_walked_tiles := {}
 const SIGNAL_WALK_INTERVAL := 10
-const SIGNAL_HINT_STEPS := 9
 const SIGNAL_DIRECTIONS := [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 var _signal_steps := 0
 var _signal_pending := false
@@ -1137,7 +1136,7 @@ func take_signal_route() -> Array[Vector2i]:
 	_signal_pending = false
 	return signal_route()
 
-## 次の必須地点への最短歩行経路のうち、現在地と手前の数マスを返す。
+## 現在地から次の必須地点までの最短歩行経路を返す。
 func signal_route() -> Array[Vector2i]:
 	if not data.has("campaign") or completed:
 		return []
@@ -1145,10 +1144,10 @@ func signal_route() -> Array[Vector2i]:
 		if int(site.get("stage",0)) != campaign_stage+1:
 			continue
 		var target := Vector2i(int(site.at[0]),int(site.at[1]))
-		return _signal_shortest_prefix(target)
+		return _signal_shortest_path(target)
 	return []
 
-func _signal_shortest_prefix(target: Vector2i) -> Array[Vector2i]:
+func _signal_shortest_path(target: Vector2i) -> Array[Vector2i]:
 	if position == target:
 		return []
 	var visit: Array[Vector2i] = [target]
@@ -1171,7 +1170,7 @@ func _signal_shortest_prefix(target: Vector2i) -> Array[Vector2i]:
 	if not closer.has(position):
 		return []
 	var result: Array[Vector2i] = [position]
-	while result.size() <= SIGNAL_HINT_STEPS and result.back() != target:
+	while result.back() != target:
 		result.append(closer[result.back()])
 	return result
 

@@ -2183,5 +2183,9 @@ func _check_signal_pulse() -> void:
 			var received := overlay.arrival_points()
 			_expect(received.front() == overlay.route.back() and received.back() == position,
 				"光は発信源の方向から現在地で受信する")
+			var frame := Rect2(Vector2.ZERO,screen._map_area.size)
+			_expect(not frame.has_point(overlay.project_point.call(received.front()))
+				and frame.has_point(overlay.project_point.call(received[1])),
+				"受信の光は表示範囲を出た最初のマスから入る")
 		screen._update_map_signal(2.0)
 		_expect(screen._signal_route.is_empty(),"一定時間後に信号が消える")

@@ -2121,17 +2121,14 @@ func _check_signal_shortest(config: Dictionary) -> void:
 	var goal := Vector2i(target.at[0],target.at[1])
 	var before := game.discovered.duplicate()
 	var route := game.signal_route()
-	_expect(not route.is_empty() and route.front() == game.position and route.back() != goal,"現在地から経路の手前だけを表示する")
+	_expect(not route.is_empty() and route.front() == game.position and route.back() == goal,"現在地から必須地点までの経路を得る")
 	_expect(game.discovered == before,"経路を計算しても未探索マスを開示しない")
 	var distance := _path(game,goal).size()
 	var adjacent := not route.is_empty()
 	for index in range(1,route.size()):
 		var step := route[index] - route[index-1]
 		adjacent = adjacent and step in DIRECTIONS and game.tile_at(route[index]) not in ["#","L"]
-	if adjacent:
-		var hint_end: Vector2i = route.back()
-		game.position = hint_end
-		_expect(_path(game,goal).size() + route.size()-1 == distance,"歩ける最短経路に沿う")
+	_expect(route.size()-1 == distance,"歩ける最短経路に沿う")
 	_expect(adjacent,"信号は壁や閉じたゲートを通過しない")
 	game.completed = true
 	_expect(game.signal_route().is_empty(),"走破後は信号を描かない")

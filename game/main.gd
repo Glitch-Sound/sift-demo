@@ -389,7 +389,7 @@ func _update_map_signal(delta: float) -> void:
 		_signal_overlay.queue_redraw()
 	var next := game.take_signal_route()
 	if not next.is_empty():
-		_signal_route.assign(next)
+		_signal_route.assign(_signal_overlay.path_for_view(next,_map_area.size))
 		_signal_age = 0.0
 		_signal_cycle = game.cycles
 	if _signal_route.is_empty():
