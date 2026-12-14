@@ -3371,9 +3371,13 @@ func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
 		name += _effect_value(" +%d" % item.effect_bonus,"effect_bonus",highlighted)
 	return name
 
+func _module_attack_penalty_note(item: Dictionary) -> String:
+	var penalty := int(item.get("attack_hit_penalty",0))
+	return " · " + (DemoLocale.text("命中 −%dpt") % penalty) if penalty > 0 else ""
+
 func _effect_note(item: Dictionary, highlighted := "", compact := false) -> String:
 	if item.has("support"):
-		return DemoLocale.text("効果量 %s") % _effect_value("%+d" % int(item.amount),"amount",highlighted)
+		return (DemoLocale.text("効果量 %s") % _effect_value("%+d" % int(item.amount),"amount",highlighted)) + _module_attack_penalty_note(item)
 	if item.kind == "skill":
 		var skill: Dictionary = game.data.skills[item.value]
 		var power := int(skill.power)+int(item.get("skill_power_bonus",0))
@@ -3382,6 +3386,8 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 		if skill.effect == "cleanse":
 			var status := DemoLocale.text(Modules.STATUS_NAMES.get(skill.get("status",""),"状態"))
 			effect = DemoLocale.text("%s解除 · エネルギー %d") % [status,Combat.trigger_cost(game.data,"skill:"+str(item.value))]
+			if skill.get("restore_hp",false):
+				effect += " · " + (DemoLocale.text("回復 %d") % power)
 		elif skill.effect in ["heal","revive"]:
 			effect = DemoLocale.text("%s %s · エネルギー %d") % [DemoLocale.text("蘇生") if skill.effect == "revive" else DemoLocale.text("回復"),power_label,skill.cost]
 		if not compact:
@@ -3397,7 +3403,7 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 			var resistance := str(item.get("resistance",""))
 			return DemoLocale.text("防御 %s · 耐性 %s") % [value,Modules.effect_name(resistance)]
 		return DemoLocale.text("補助 %s %s") % [DemoLocale.text(STAT[item.stat]),value]
-	return "%s %s" % [DemoLocale.text(STAT[item.stat]),value]
+	return ("%s %s" % [DemoLocale.text(STAT[item.stat]),value]) + _module_attack_penalty_note(item)
 
 func _loadout() -> void:
 	var panel := _overlay(1060,645,false,_close_editor)
@@ -4380,8 +4386,8 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 		if item.stat == "power":
 			var base_rate := game.weapon_rate(item)
 			tooltip += DemoLocale.text("\n成功率: %d%%") % base_rate
-			if int(stats.accuracy) > 0:
-				tooltip += DemoLocale.text("\n照準補正込み: %d%%") % mini(100,base_rate+int(stats.accuracy))
+			if int(stats.accuracy) > 0 or int(stats.attack_hit_penalty) > 0:
+				tooltip += DemoLocale.text("\n装備補正込み: %d%%") % clampi(base_rate+int(stats.accuracy)-int(stats.attack_hit_penalty),0,100)
 			if not str(item.get("effect","")).is_empty():
 				tooltip += DemoLocale.text("\n%sの追加効果発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):
@@ -5137,6 +5143,7 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 		"cleanse":
 			action = DemoLocale.text("トリガー · ") + action
 			outcome = DemoLocale.text("%s解除") % event.get("cleared_status","")
+			amount = "%+d" % int(event.heal) if int(event.get("heal",0)) > 0 else ""
 			extra = DemoLocale.text("エネルギー −%d") % event.spend if event.spend > 0 else ""
 		"heal", "revive":
 			if event.get("source") == "trigger":

@@ -98,6 +98,8 @@ func _run() -> void:
 	_test_protocol_expansion()
 	_test_protocol_preview_mode()
 	_test_modern_module_combat()
+	_test_support_accuracy_tradeoff()
+	_test_hunger_cleanse()
 	_test_status_stacks()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
@@ -2447,6 +2449,53 @@ func _test_modern_module_combat() -> void:
 	var normal: Dictionary = battle.step()
 	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 10,"サポートは所定ラウンドで切れ、元の攻撃に戻る")
 
+
+# REQ-059-S03
+func _test_support_accuracy_tradeoff() -> void:
+	var setup: Dictionary = tuning_script.read_campaign()
+	var game = session_script.new(setup.data,7419)
+	game.grant("force","sift")
+	game.grant("flux_core","sift")
+	game.grant("focus_lens","sift")
+	var standard: int = game.grant("attack_uplink","sift")
+	var hunger: int = game.grant("attack_uplink_hunger","sift")
+	_expect(game.start_battle(["scout"],false),"増力モジュールを採用して交戦する")
+	var battle = game.combat
+	var actor: Dictionary = battle.allies[0]
+	var target: Dictionary = battle.enemies[0]
+	var attack := {"effect":"attack","rate_key":"weapon","rate":90}
+	var heal := {"effect":"heal","rate":90}
+	_expect(battle._action_chance(actor,target,attack) == 78 and battle._action_chance(actor,actor,heal) == 90,
+		"装備の命中補正は90+8-8-12で、回復には適用しない")
+	var before: int = battle._stat(actor,"attack")
+	for id in [standard,hunger]:
+		battle._apply(actor,actor,battle._effect(actor,"support:%d" % id),{},true)
+	_expect(battle._stat(actor,"attack") == before+8 and battle._action_chance(actor,target,attack) == 58,
+		"増力符の別個体は攻撃量と命中ペナルティを重ねる")
+	battle.round_number += 2
+	_expect(battle._stat(actor,"attack") == before and battle._action_chance(actor,target,attack) == 78,
+		"強化が切れると同時に対応する命中ペナルティも消える")
+
+# REQ-059-S08
+func _test_hunger_cleanse() -> void:
+	var setup: Dictionary = tuning_script.read_campaign()
+	var game = session_script.new(setup.data,7419)
+	game.grant("purge_burn_hunger","sift")
+	_expect(game.start_battle(["scout"],false),"喰の専用解除を採用して交戦する")
+	var battle = game.combat
+	var actor: Dictionary = battle.allies[0]
+	actor.hp = int(actor.max_hp)-2
+	actor.statuses = {"burn":[{"turns":3}],"shock":[{"turns":2}]}
+	var effect: Dictionary = battle._effect(actor,"skill:purge_burn_hunger")
+	var spot: String = battle.TRIGGER_STATUSES.find_key("burn")
+	var other: String = battle.TRIGGER_STATUSES.find_key("shock")
+	_expect("skill:purge_burn_hunger" in combat_script.trigger_actions_for(setup.data,actor.skills,spot)
+		and "skill:purge_burn_hunger" not in combat_script.trigger_actions_for(setup.data,actor.skills,other),
+		"喰でも対応する専用トリガーのまま")
+	var event := {}
+	battle._apply(actor,actor,effect,event,true)
+	_expect(not actor.statuses.has("burn") and actor.statuses.has("shock")
+		and int(actor.hp) == int(actor.max_hp) and int(event.heal) == 2,"対応状態だけ解除し、上限を超えずHPを回復する")
 
 # REQ-059-S04 / REQ-059-S05
 func _test_status_stacks() -> void:

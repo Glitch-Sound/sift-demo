@@ -712,7 +712,7 @@ func stats(character: String) -> Dictionary:
 	var level := int(_levels.get(character,1))
 	var values := {"name":definition.name,"level":level,"xp":int(_experience.get(character,0)),
 		"xp_next":_xp_needed(level),"gear_attacks":{},"weapon_profiles":{},"support_actions":{},"skill_power_bonus":{},"armor_attribute":"","resistances":[],
-		"accuracy":0,"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
+		"accuracy":0,"attack_hit_penalty":0,"slots":int(data.base_slots),"triggers":int(data.base_trigger_slots),"skills":[]}
 	for stat in Combat.UNIT_STAT_KEYS:
 		values[stat] = Combat.grown_unit_stat(definition,stat,level)
 	if not definition.skill.is_empty():
@@ -723,6 +723,8 @@ func stats(character: String) -> Dictionary:
 		if instance.owner != character:
 			continue
 		var item := module_values(instance)
+		if item.kind != "skill":
+			values.attack_hit_penalty += int(item.get("attack_hit_penalty",0))
 		match item.kind:
 			"gear":
 				if item.stat == "power":
@@ -749,6 +751,8 @@ func stats(character: String) -> Dictionary:
 					var action := Combat.SUPPORT_PREFIX + str(instance.id)
 					var profile: Dictionary = item.support.duplicate()
 					profile.amount = item.amount
+					if item.has("attack_hit_penalty"):
+						profile.attack_hit_penalty = item.attack_hit_penalty
 					values.support_actions[action] = profile
 					continue
 				if not values.skills.has(item.value):
@@ -1535,7 +1539,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"passives":_unit_passive_ids(character),"lines":_combat_protocols(character),"triggers":triggers[character],
-			"cyb":values.cyb,"accuracy":values.accuracy,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
+			"cyb":values.cyb,"accuracy":values.accuracy,"attack_hit_penalty":values.attack_hit_penalty,"weapon_profiles":values.weapon_profiles,"support_actions":values.support_actions,
 			"skill_power_bonus":values.skill_power_bonus,"armor_attribute":values.armor_attribute,"resistances":values.resistances,
 		})
 	var opponents: Array = []

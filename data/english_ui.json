@@ -900,5 +900,10 @@
   "保管 %d / %d 枠": "Stored %d / %d slots",
   "内周 総容量  ·  中周 配分  ·  外周 内訳": "Inner: total  ·  Middle: allocation  ·  Outer: breakdown",
   "内周: 総容量　中周: 用途別の配分\n外周: 使用状況とモジュールの内訳": "Inner: total · Middle: allocation\nOuter: usage and module breakdown",
-  "総容量を3用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はストレージに入る": "Allocate total capacity to three resources\nMove middle-ring dividers at a connected node\nCapacity gains go to Storage"
+  "総容量を3用途に配分する\n接続済みノードで中周の境界を動かす\n増えた容量はストレージに入る": "Allocate total capacity to three resources\nMove middle-ring dividers at a connected node\nCapacity gains go to Storage",
+  "命中 −%dpt": "Hit −%d pts",
+  "回復 %d": "Heal %d",
+  "\n装備補正込み: %d%%": "\nWith gear: %d%%",
+  "攻撃の命中補正を確認する": "Check attack accuracy penalties",
+  "解除後のHP回復を確認する": "Check HP recovery after cleansing"
 }

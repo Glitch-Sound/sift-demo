@@ -1718,8 +1718,11 @@ func _check_armor_support_catalog() -> void:
 	(screen.find_child("ModuleCategory_cleanse",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_purge_virus")
-	_expect(list.get_child_count() == 5 and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2",
-		"専用解除だけを並べ、実際のトリガー消費を表示する")
+	var hunger := list.get_node("CollectionItem_purge_virus_hunger")
+	_expect(list.get_child_count() == 9 and hunger.get_index() == row.get_index()+1
+		and row.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2"
+		and hunger.find_child("CatalogEffect",true,false).text == "感染解除 · エネルギー 2 · 回復 4",
+		"専用解除は標準と喰を続け、実際のトリガー消費と喰の回復量を表示する")
 	await _capture("catalog-cleanse")
 	(screen.find_child("ModuleCategory_interference",true,false) as Button).pressed.emit()
 	await _frames()

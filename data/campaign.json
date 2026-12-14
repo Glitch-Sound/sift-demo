@@ -58,10 +58,10 @@
   },
   "new_items": {
     "focus_lens": {"name":"照準核","catalog_family":"stabilizer","kind":"gear","cost":5,"stat":"accuracy","value":8,"description":"武器の成功率を上げる"},
-    "focus_core": {"name":"照準核 - 喰 -","catalog_family":"stabilizer","kind":"gear","cost":9,"stat":"accuracy","value":15,"description":"武器の成功率を大きく上げる"},
+    "focus_core": {"name":"照準核 - 喰 -","catalog_family":"stabilizer","kind":"gear","cost":9,"stat":"accuracy","value":15,"description":"武器の成功率を大きく上げる","catalog_base":"focus_lens"},
     "light_lattice": {"name":"電脳装甲 - 琥珀 -","catalog_family":"armor_cyber","kind":"gear","cost":2,"stat":"armor","value":2,"armor_attribute":"cyber","resistance":"delay","description":"貫通攻撃に強く、遅延の効果を抑える"},
-    "attack_uplink": {"name":"増力符","catalog_family":"amplifier","kind":"skill","cost":5,"stat":"skill","support":{"stat":"attack","duration":2,"label":"味方のATK上昇"},"amount":3,"description":"味方1体のATKを一時的に上げる"},
-    "attack_uplink_hunger": {"name":"増力符 - 喰 -","catalog_family":"amplifier","kind":"skill","cost":7,"stat":"skill","support":{"stat":"attack","duration":2,"label":"味方のATK上昇"},"amount":5,"description":"味方1体のATKを一時的に大きく上げる","catalog_base":"attack_uplink"},
+    "attack_uplink": {"name":"増力符","catalog_family":"amplifier","kind":"skill","cost":5,"stat":"skill","support":{"stat":"attack","duration":2,"label":"味方のATK上昇"},"amount":3,"description":"味方1体のATKを一時的に上げ、攻撃の命中率を8pt下げる","attack_hit_penalty":8},
+    "attack_uplink_hunger": {"name":"増力符 - 喰 -","catalog_family":"amplifier","kind":"skill","cost":7,"stat":"skill","support":{"stat":"attack","duration":2,"label":"味方のATK上昇"},"amount":5,"description":"味方1体のATKを一時的に大きく上げ、攻撃の命中率を12pt下げる","catalog_base":"attack_uplink","attack_hit_penalty":12},
     "defense_disruptor": {"name":"侵甲符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"armor","duration":2,"label":"敵のDEF低下"},"amount":-3,"description":"敵1体のDEFを一時的に下げる"},
     "defense_disruptor_hunger": {"name":"侵甲符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"armor","duration":2,"label":"敵のDEF低下"},"amount":-5,"description":"敵1体のDEFを一時的に大きく下げる","catalog_base":"defense_disruptor"},
     "armor_cut_heavy": {"name":"断刃織 - 喰 -","catalog_family":"armor_cut","kind":"gear","cost":6,"stat":"armor","value":5,"armor_attribute":"cut","description":"高い防御で電脳攻撃を軽減する","armor_model":"hunger"},
@@ -110,15 +110,23 @@
     "cyb_disruptor": {"name":"演算妨害","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"cyb","duration":2,"label":"敵のCYB低下"},"amount":-8,"description":"敵1体のCYBを一時的に下げる"},
     "cyb_disruptor_hunger": {"name":"演算妨害 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"cyb","duration":2,"label":"敵のCYB低下"},"amount":-11,"description":"敵1体のCYBを一時的に大きく下げる","catalog_base":"cyb_disruptor"},
     "purge_burn": {"name":"解除符 - 残華 -","catalog_family":"cleanse","kind":"skill","cost":2,"stat":"skill","value":"purge_burn","description":"味方1体の延焼を解除する"},
+    "purge_burn_hunger": {"name":"解除符 - 残華・喰 -","catalog_family":"cleanse","kind":"skill","cost":4,"stat":"skill","value":"purge_burn_hunger","description":"味方1体の延焼を解除し、HPを少し回復する","catalog_base":"purge_burn"},
     "purge_shock": {"name":"解除符 - 紫紋 -","catalog_family":"cleanse","kind":"skill","cost":2,"stat":"skill","value":"purge_shock","description":"味方1体の感電を解除する"},
+    "purge_shock_hunger": {"name":"解除符 - 紫紋・喰 -","catalog_family":"cleanse","kind":"skill","cost":4,"stat":"skill","value":"purge_shock_hunger","description":"味方1体の感電を解除し、HPを少し回復する","catalog_base":"purge_shock"},
     "purge_virus": {"name":"解除符 - 蝕痕 -","catalog_family":"cleanse","kind":"skill","cost":2,"stat":"skill","value":"purge_virus","description":"味方1体の感染を解除する"},
-    "purge_delay": {"name":"解除符 - 琥珀 -","catalog_family":"cleanse","kind":"skill","cost":2,"stat":"skill","value":"purge_delay","description":"味方1体の遅延を解除する"}
+    "purge_virus_hunger": {"name":"解除符 - 蝕痕・喰 -","catalog_family":"cleanse","kind":"skill","cost":4,"stat":"skill","value":"purge_virus_hunger","description":"味方1体の感染を解除し、HPを少し回復する","catalog_base":"purge_virus"},
+    "purge_delay": {"name":"解除符 - 琥珀 -","catalog_family":"cleanse","kind":"skill","cost":2,"stat":"skill","value":"purge_delay","description":"味方1体の遅延を解除する"},
+    "purge_delay_hunger": {"name":"解除符 - 琥珀・喰 -","catalog_family":"cleanse","kind":"skill","cost":4,"stat":"skill","value":"purge_delay_hunger","description":"味方1体の遅延を解除し、HPを少し回復する","catalog_base":"purge_delay"}
   },
   "new_skills": {
     "purge_burn": {"name":"延焼解除","effect":"cleanse","power":1,"cost":1,"status":"burn"},
     "purge_shock": {"name":"感電解除","effect":"cleanse","power":1,"cost":1,"status":"shock"},
     "purge_virus": {"name":"感染解除","effect":"cleanse","power":1,"cost":1,"status":"virus"},
-    "purge_delay": {"name":"遅延解除","effect":"cleanse","power":1,"cost":1,"status":"delay"}
+    "purge_delay": {"name":"遅延解除","effect":"cleanse","power":1,"cost":1,"status":"delay"},
+    "purge_burn_hunger": {"name":"延焼解除＋回復","effect":"cleanse","power":4,"cost":1,"status":"burn","restore_hp":true},
+    "purge_shock_hunger": {"name":"感電解除＋回復","effect":"cleanse","power":4,"cost":1,"status":"shock","restore_hp":true},
+    "purge_virus_hunger": {"name":"感染解除＋回復","effect":"cleanse","power":4,"cost":1,"status":"virus","restore_hp":true},
+    "purge_delay_hunger": {"name":"遅延解除＋回復","effect":"cleanse","power":4,"cost":1,"status":"delay","restore_hp":true}
   },
   "reward_sampling": {"block_1_low_capacity":6,"block_1_low_percent":80,"battle_any_group_percent":25,"block_1_placed_power_margin":2},
   "weapon_capacity_basis": {"base":2,"attack_margin":2,"damage_per_capacity":3.5,"strip_targets":1.6,"strip_surcharge":2,"effect":1},

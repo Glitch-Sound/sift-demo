@@ -67,7 +67,9 @@ static func modules(data: Dictionary, collected: Dictionary, preview := false) -
 		row["family_label"] = names[family]
 		row["series_order"] = _module_series_order(data,item)
 		row["definition_order"] = position
-		row["variant_base_order"] = int(definition_indexes.get(item.get("catalog_base",key),position))
+		var base: String = item.get("catalog_base",key)
+		row["variant_base_order"] = int(definition_indexes.get(base,position))
+		row["variant_base_series"] = int(_module_series_order(data,data.items.get(base,item)) / MODEL_ORDER.size())
 		row["subfamily_order"] = maxi(0,INTERFERENCE_ORDER.find(item.get("catalog_family","")))
 		position += 1
 		groups[family].append(row)
@@ -76,8 +78,12 @@ static func modules(data: Dictionary, collected: Dictionary, preview := false) -
 		groups[family].sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 			if a.subfamily_order != b.subfamily_order:
 				return a.subfamily_order < b.subfamily_order
-			if a.family == "interference" and a.variant_base_order != b.variant_base_order:
-				return a.variant_base_order < b.variant_base_order
+			if family in ["interference","drive","reinforcement","repair_code","cleanse"]:
+				if a.variant_base_series != b.variant_base_series:
+					return a.variant_base_series < b.variant_base_series
+				if a.variant_base_order != b.variant_base_order:
+					return a.variant_base_order < b.variant_base_order
+				return a.definition_order < b.definition_order
 			return a.definition_order < b.definition_order if a.series_order == b.series_order else a.series_order < b.series_order)
 		rows.append_array(groups[family])
 	return rows

@@ -430,6 +430,8 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 	if action.begins_with(SUPPORT_PREFIX) and actor.get("support_actions",{}).has(action):
 		var support: Dictionary = actor.support_actions[action].duplicate()
 		support.effect = "support"
+		if int(support.get("attack_hit_penalty",0)) > 0:
+			support.modifier_source = str(actor.key) + ":" + action
 		return support
 	if action.begins_with("skill:"):
 		var key := action.trim_prefix("skill:")
@@ -832,6 +834,8 @@ func _action_chance(actor: Dictionary, target: Dictionary, effect: Dictionary) -
 		base = int(effect.rate) if effect.has("rate") else int(data.reliability[key])
 		if key == "weapon":
 			base += mini(_stat(actor,"accuracy"),WEAPON_ACCURACY_BONUS_MAX)
+	if effect.effect == "attack":
+		base -= _attack_hit_penalty(actor)
 	var exposed := _status_total(target,"delay",true) if actor.team != target.team else 0.0
 	var bonus := 8 if _switch_bonus(actor,effect) else 0
 	if effect.get("trigger_action",false) and _has_passive(actor,"sync_chance"):
@@ -875,7 +879,8 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			if target.hp > 0 and effect.has("field_effects"):
 				_apply_field_statuses(actor,target,effect,event)
 		"support":
-			target.modifiers[_modifier_key(effect)] = {"stat":effect.stat,"amount":effect.amount,"expires":round_number+int(effect.duration)}
+			target.modifiers[_modifier_key(effect)] = {"stat":effect.stat,"amount":effect.amount,
+				"expires":round_number+int(effect.duration),"attack_hit_penalty":int(effect.get("attack_hit_penalty",0))}
 			event.amount = effect.amount
 			event.stat = effect.stat
 			if effect.stat == "speed":
@@ -889,6 +894,13 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			if effect.status == "delay":
 				_refresh_pending_order()
 			event.cleared_status = TRIGGER_STATUS_NAMES[effect.status]
+			if effect.get("restore_hp",false):
+				var factor := (1.0 - _status_total(target,"virus")/100.0) * float(effect.get("heal_fraction",1.0))
+				var healed := mini(maxi(1,roundi(int(effect.power)*factor)),int(target.max_hp-target.hp))
+				target.hp += healed
+				event.heal = healed
+				if actor.team == "ally":
+					metrics[actor.key].healing += healed
 			_round_changed = true
 		"heal", "revive":
 			var factor := 1.0 - _status_total(target,"virus")/100.0 if effect.effect == "heal" else 1.0
@@ -1019,7 +1031,14 @@ func _vault_guard(actor: Dictionary, event: Dictionary) -> void:
 		_mark_passive(event,"vault_cover")
 
 func _modifier_key(effect: Dictionary) -> String:
-	return str(effect.stat) + ("+" if int(effect.amount) > 0 else "-")
+	return str(effect.get("modifier_source",str(effect.stat) + ("+" if int(effect.amount) > 0 else "-")))
+
+func _attack_hit_penalty(actor: Dictionary) -> int:
+	var total := int(actor.get("attack_hit_penalty",0))
+	for modifier: Dictionary in actor.modifiers.values():
+		if int(modifier.expires) > round_number:
+			total += int(modifier.get("attack_hit_penalty",0))
+	return total
 
 func _stat(actor: Dictionary, stat: String) -> int:
 	var value := int(actor.get(stat,0))

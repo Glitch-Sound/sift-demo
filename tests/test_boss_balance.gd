@@ -68,17 +68,23 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 			var member: String = MEMBERS[index]
 			game._levels[member] = level
 			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 else ["phase_lance","coil","phase_lance"]
+			# 生産配分AIには衝撃を合わせ、味方の対電脳防具も見直す。
+			if int(site.stage) == 2 and index == 0:
+				weapons[0] = "coil"
 			var weapon := game.grant(weapons[index] if matched else "cutter",member)
 			var second := "reinforced_mesh" if matched else ("clock" if int(site.stage) == 5 and member == "sift" else "mesh")
-			if matched and index == 2 and int(site.stage) in [2,3,4]:
-				second = "focus_core"
+			if matched and index == 2:
+				# 命中が重要な後衛だけ照準を補い、前衛は防具を維持する。
+				second = "focus_lens" if int(site.stage) == 1 else "focus_core"
+			if matched and ((index == 1 and int(site.stage) == 2) or (index == 0 and int(site.stage) == 5)):
+				second = "armor_cut_hunger_shock"
 			game.grant(second,member)
 			if matched and int(site.stage) == 5 and member == "sift":
 				game.grant("force",member)
 			if stacked and index != 1:
 				for _chip in range(3):
 					game.grant("force" if int(site.stage) == 1 else "flux_core",member)
-			if matched and index != 1:
+			if matched and index != 1 and (index != 0 or int(site.stage) not in [1,5]):
 				game.grant("force" if int(site.stage) == 1 else "flux_core",member)
 			if member == "patch":
 				game.grant("repair_cache","patch")

@@ -216,6 +216,8 @@ static func _validate(data: Dictionary) -> String:
 	for skill in data.skills.values():
 		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal","revive","cleanse"] or not _numeric_fields(skill, {"power":1,"cost":0}):
 			return Locale.text("スキルの定義を確認する")
+		if skill.has("restore_hp") and (not skill.restore_hp is bool or skill.effect != "cleanse"):
+			return Locale.text("解除後のHP回復を確認する")
 		if skill.has("status") and (skill.effect != "cleanse" or not Modules.STATUS_NAMES.has(skill.status)):
 			return Locale.text("専用の状態解除は対応する状態を指定する")
 		if (skill.effect in ["heal","revive","cleanse"] and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
@@ -309,6 +311,10 @@ static func _validate(data: Dictionary) -> String:
 				return Locale.text("サポートの対象能力、期間と効果量を確認する")
 		elif kind == "skill" and not data.skills.has(item.get("value")):
 			return Locale.text("モジュールスキルの参照先がない")
+		if item.has("attack_hit_penalty"):
+			var increases_atk: bool = (kind == "stat" and item.stat == "attack") or (item.has("support") and item.support.stat == "attack" and int(item.amount) > 0)
+			if not increases_atk or not _integer(item.attack_hit_penalty,1) or int(item.attack_hit_penalty) > 100:
+				return Locale.text("攻撃の命中補正を確認する")
 		if item.stat == "accuracy" and (not _integer(item.get("value"),1) or int(item.value) > 15):
 			return Locale.text("武器成功率補正は1から15までにする")
 		if kind != "skill" and not _integer(item.get("value"), 1):

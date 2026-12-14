@@ -30,6 +30,7 @@ func _run() -> void:
 	_check_weapon_families(config)
 	_check_module_copy(config)
 	_check_module_series_order(config)
+	_check_support_pairs(config)
 	_check_repeatable_archives(config)
 	_check_revisit_compute(config)
 	_check_reward_sampling(config)
@@ -1720,11 +1721,27 @@ func _check_module_series_order(config: Dictionary) -> void:
 	_expect(not ids.has("amplifier") and not ids.has("stabilizer")
 		and ids.interference == ["attack_uplink","attack_uplink_hunger","spd_uplink","spd_uplink_hunger","cyb_uplink","cyb_uplink_hunger","focus_lens","focus_core","defense_disruptor","defense_disruptor_hunger","spd_disruptor","spd_disruptor_hunger","cyb_disruptor","cyb_disruptor_hunger"],
 		"増幅、照準補正と弱体を干渉器1分類にまとめる")
-	_expect(ids.cleanse == ["purge_burn","purge_shock","purge_virus","purge_delay"],
+	_expect(ids.cleanse == ["purge_burn","purge_burn_hunger","purge_shock","purge_shock_hunger","purge_virus","purge_virus_hunger","purge_delay","purge_delay_hunger"],
 		"状態解除は専用品だけを残華、紫紋、蝕痕、琥珀の順で並べる")
 	_expect(ids.blade.slice(0,6) == ["cutter","blade_wild_plain","blade_6","blade_2","blade_wild_burn","blade_7"],
 		"武器の無銘と残華は、それぞれ標準、狂、喰の順")
 
+
+# REQ-058-S07
+func _check_support_pairs(config: Dictionary) -> void:
+	var positions := Collections.module_positions(config)
+	var pairs := {"force":"flux_core","clock":"clock_hunger","cells":"cells_hunger","focus_lens":"focus_core",
+		"patch_kit":"repair_cache","restart_code":"restart_code_hunger","attack_uplink":"attack_uplink_hunger",
+		"defense_disruptor":"defense_disruptor_hunger","spd_uplink":"spd_uplink_hunger","spd_disruptor":"spd_disruptor_hunger",
+		"cyb_uplink":"cyb_uplink_hunger","cyb_disruptor":"cyb_disruptor_hunger",
+		"purge_burn":"purge_burn_hunger","purge_shock":"purge_shock_hunger","purge_virus":"purge_virus_hunger","purge_delay":"purge_delay_hunger"}
+	for base: String in pairs:
+		var variant: String = pairs[base]
+		if _expect(config.items.has(variant),"喰を収集できる: " + base):
+			_expect(positions[variant] == positions[base]+1 and config.items[variant].cost > config.items[base].cost
+				and config.reward_pools.by_item[variant] == config.reward_pools.by_item[base],
+				"標準の直後は同用途の高容量派生: " + base)
+	_expect(positions.clock == positions.force+2,"駆動系は増力芯、増力芯 - 喰 -、加速芯の順")
 
 # REQ-012-S08
 func _check_board_distance(config: Dictionary) -> void:
