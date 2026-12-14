@@ -2223,26 +2223,38 @@ func _check_nearby_ai_signal(config: Dictionary) -> void:
 		return
 	var block := game.sector_number(game.position)
 	var before := game.discovered.duplicate()
-	var expected: Array[int] = []
-	var seed_candidates: Array[Vector2i] = []
+	var expected := {}
 	for site: Dictionary in config.campaign.sites:
 		var point := Vector2i(site.at[0],site.at[1])
-		if point != main.back() and game.sector_number(point) == block:
-			seed_candidates.append(point)
+		if site.kind == "optional" and game.sector_number(point) == block:
 			var fixture_route := _path(game,point)
 			if not fixture_route.is_empty():
-				expected.append(fixture_route.size())
-	var echo := game.nearby_ai_signal_route(main.back())
-	if not _expect(echo.size() > 1 and not expected.is_empty(),"同じブロックに応答する未撃破AIがいる"):
+				expected[point] = fixture_route.size()
+	var echoes := game.nearby_ai_signal_routes(main.back())
+	var found := {}
+	for path: Array[Vector2i] in echoes:
+		found[path.back()] = path.size()-1
+		_expect(path.front() == game.position
+			and path.all(func(point: Vector2i): return game.sector_number(point) == block),"各応答は同じブロックを通って受信地点につながる")
+	if not _expect(expected.size() > 1 and found == expected and game.discovered == before and game.signal_route() == main,
+			"歩いて行ける任意のAI全員を最短経路で選ぶ。開示と本信号は変えない"):
 		return
-	_expect(echo.front() == game.position and echo.back() in seed_candidates and echo.size()-1 == expected.min()
-		and echo.all(func(point: Vector2i): return game.sector_number(point) == block)
-		and game.discovered == before and game.signal_route() == main,
-		"未撃破AIは同じブロックで徒歩最短の1箇所だけ、開示と本信号は変えない")
-	var first_source: Vector2i = echo.back()
+	var first_source: Vector2i = echoes.front().back()
 	game._cleared_sites[first_source] = true
-	echo = game.nearby_ai_signal_route(main.back())
-	_expect(echo.size() > 1 and echo.back() != first_source,"撃破済みのAIは次の候補から除外する")
-	for point in seed_candidates:
+	echoes = game.nearby_ai_signal_routes(main.back())
+	_expect(echoes.size() == expected.size()-1 and not echoes.any(func(path: Array): return path.back() == first_source),
+		"撃破済みのAIだけを候補から除外する")
+	for point in expected:
 		game._cleared_sites[point] = true
-	_expect(game.nearby_ai_signal_route(main.back()).is_empty(),"同じブロックに別の候補がなければ弱い信号は出ない")
+	_expect(game.nearby_ai_signal_routes(main.back()).is_empty(),"同じブロックに候補がなければ弱い信号は出ない")
+
+	var former_boss: Vector2i = main.back()
+	game._cleared_sites[former_boss] = true
+	_expect(game.nearby_ai_signal_routes(Vector2i(-1,-1)).is_empty(),"進行中の必須AIや未解放の再戦は赤い信号を返さない")
+	game.campaign_stage = 4
+	echoes = game.nearby_ai_signal_routes(Vector2i(-1,-1))
+	_expect(echoes.any(func(path: Array): return path.back() == former_boss),"解放後は任意の再戦AIを候補に戻す")
+	game._cleared_rematches[former_boss] = true
+	var after := game.nearby_ai_signal_routes(Vector2i(-1,-1))
+	_expect(after.size() == echoes.size()-1 and not after.any(func(path: Array): return path.back() == former_boss),
+		"攻略済みの再戦AIだけを候補から除外する")

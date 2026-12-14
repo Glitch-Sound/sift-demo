@@ -2726,7 +2726,7 @@ func _check_weapon_equipment_deltas() -> void:
 	var atk: int = game.stats("sift").attack
 	var equipped := screen.find_child("PartSuccess_1",true,false) as RichTextLabel
 	_expect(equipped != null and equipped.text.contains("[color=")
-		and equipped.get_parsed_text() == "成功率 %d%% −8pt" % base_rate
+		and equipped.get_parsed_text() == "成功率 %d%% −4pt" % base_rate
 		and _part_reading("PartPower_1") == "攻撃 5 +%d" % atk
 		and _part_reading("PartPower_%d" % weapon) == "攻撃 5"
 		and _part_reading("PartSuccess_%d" % weapon) == "成功率 %d%%" % base_rate,
@@ -2737,7 +2737,15 @@ func _check_weapon_equipment_deltas() -> void:
 		and units.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and tens.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
 		and is_equal_approx(units.get_global_rect().end.x,tens.get_global_rect().end.x),"採用品と予備品で基礎攻撃力の一の位を揃える")
 	_expect(screen.find_child("LoadoutStatsSummary",true,false) == null,"タブとストレージの間には概要を置かない")
+	var hunger: int = game.grant("flux_core","sift")
+	screen._render()
+	await _frames()
+	_expect(_part_reading("PartSuccess_1") == "成功率 %d%% −10pt" % base_rate,"標準と喰の命中補正を加算する")
 	game.module_instance(boost).owner = ""
+	screen._render()
+	await _frames()
+	_expect(_part_reading("PartSuccess_1") == "成功率 %d%% −6pt" % base_rate,"喰の命中補正は6ポイント")
+	game.module_instance(hunger).owner = ""
 	game.data.items.cutter.weapon.rate = 90
 	game.data.items.test_aim = {"name":"テスト照準","catalog_family":"stabilizer","kind":"gear","cost":5,"stat":"accuracy","value":15}
 	game.grant("test_aim","sift")

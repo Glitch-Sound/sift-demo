@@ -2213,24 +2213,54 @@ func _check_signal_pulse() -> void:
 			_expect(not frame.has_point(overlay.project_point.call(received.front()))
 				and frame.has_point(overlay.project_point.call(received[1])),
 				"受信の光は表示範囲を出た最初のマスから入る")
-		var echo := session.nearby_ai_signal_route(route.back())
-		_expect(echo.size() > 1 and overlay != null and not overlay.weak,"本信号の最中には弱い信号が重ならない")
+		var echoes := session.nearby_ai_signal_routes(route.back())
+		_expect(echoes.size() > 1 and overlay != null and overlay.echo_routes.is_empty(),"本信号の最中には赤い信号が重ならない")
 		screen._update_map_signal(2.0)
-		if _expect(overlay != null and overlay.weak and screen._signal_route.size() > 1
-				and screen._signal_route.size() <= preload("res://game/map_signal.gd").WEAK_HINT_POINTS,
-				"本信号が消えてから短い弱信号を1本表示する"):
-			var weak_arrival := overlay.arrival_points()
-			_expect(weak_arrival.back() == position and weak_arrival.front() == echo[weak_arrival.size()-1],
-				"弱い光もAI側から現在地まで走る")
+		if _expect(overlay != null and screen._signal_route.is_empty() and overlay.echo_routes.size() == echoes.size(),
+				"本信号が消えてから到達可能なAI全員の赤い信号を重ねる"):
+			for index in echoes.size():
+				var visible: Array = overlay.echo_routes[index]
+				_expect(visible.size() > 1 and visible.front() == position and visible == echoes[index].slice(0,visible.size()),
+					"各信号はAI側から現在地へ続く経路の一部を照らす")
 		screen._update_map_signal(1.0)
-		_expect(screen._signal_route.is_empty(),"弱い信号が消え、次の歩数まで再表示されない")
+		_expect(screen._signal_route.is_empty() and overlay.echo_routes.is_empty(),"弱い信号が消え、次の歩数まで再表示されない")
 		session._signal_steps = Session.SIGNAL_WALK_INTERVAL-1
 		screen._tile(route.front())
 		await _frames()
 		screen._tile(position)
 		await _frames()
 		screen._update_map_signal(2.0)
-		_expect(screen._signal_route.is_empty(),"受信後に移動したときは古い弱信号を描かない")
+		_expect(screen._signal_route.is_empty() and screen._signal_echo_routes.is_empty(),"受信後に移動したときは古い弱信号を描かない")
+	_check_red_signal_branch_geometry()
+
+# REQ-075-S03
+func _check_red_signal_branch_geometry() -> void:
+	var overlay := preload("res://game/map_signal.gd").new()
+	overlay.project_point = func(point: Vector2i) -> Vector2: return Vector2(point)*10.0
+	var common: Array[Vector2i] = []
+	for x in range(1,9):
+		common.append(Vector2i(x,4))
+	var upper := common.duplicate()
+	upper.append_array([Vector2i(8,3),Vector2i(8,2),Vector2i(9,2)])
+	var lower := common.duplicate()
+	lower.append_array([Vector2i(8,5),Vector2i(8,6)])
+	var original: Array[Array] = [upper,lower]
+	var hints := overlay.echo_paths_for_view(original,Vector2(120,100))
+	_expect(hints.size() == 2 and hints[0].back() == Vector2i(8,3) and hints[1].back() == Vector2i(8,5),
+		"手前の7マスが共通でも画面内の分岐を両方残し、本来の先までは見せない")
+	overlay.echo_routes = hints
+	var samples := overlay.echo_samples(0.63)
+	_expect(samples.size() == 9*6 and samples.has(Vector3i(8,3,0)) and samples.has(Vector3i(8,5,0)),
+		"2本の枝を描いて、合流部分の7区間は1回ずつ描く")
+	var clipped := overlay.echo_paths_for_view(original,Vector2(55,100))
+	_expect(clipped[0].back() == Vector2i(6,4) and clipped[0] == clipped[1],
+		"画面外に分岐がある場合は外に出た最初のマスまで")
+	var near_upper: Array[Vector2i] = [Vector2i(1,4),Vector2i(1,3),Vector2i(2,3),Vector2i(3,3),Vector2i(4,3),Vector2i(5,3),Vector2i(6,3)]
+	var near_lower: Array[Vector2i] = [Vector2i(1,4),Vector2i(1,5),Vector2i(2,5),Vector2i(3,5),Vector2i(4,5),Vector2i(5,5),Vector2i(6,5)]
+	var near: Array[Array] = [near_upper,near_lower]
+	var short_hints := overlay.echo_paths_for_view(near,Vector2(120,100))
+	_expect(short_hints[0].size() == 6 and short_hints[1].size() == 6,"近くで分岐するなら従来どおり手前6マスだけ")
+	overlay.free()
 
 # REQ-012-S12
 func _check_tactical_warning() -> void:

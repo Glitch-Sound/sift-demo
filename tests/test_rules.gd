@@ -2469,8 +2469,13 @@ func _test_modern_module_combat() -> void:
 func _test_support_accuracy_tradeoff() -> void:
 	var setup: Dictionary = tuning_script.read_campaign()
 	var game = session_script.new(setup.data,7419)
+	var base_atk: int = game.stats("sift").attack
 	game.grant("force","sift")
+	_expect(game.stats("sift").attack_hit_penalty == 4 and game.stats("sift").attack == base_atk+2
+		and game.data.items.force.cost == 5,"増力芯の命中低下だけを4ptに半減する")
 	game.grant("flux_core","sift")
+	_expect(game.stats("sift").attack_hit_penalty == 10 and game.stats("sift").attack == base_atk+6
+		and game.data.items.flux_core.cost == 7,"増力芯・喰の6ptを重ね、強化量と容量は変えない")
 	game.grant("focus_lens","sift")
 	var standard: int = game.grant("attack_uplink","sift")
 	var hunger: int = game.grant("attack_uplink_hunger","sift")
@@ -2480,15 +2485,15 @@ func _test_support_accuracy_tradeoff() -> void:
 	var target: Dictionary = battle.enemies[0]
 	var attack := {"effect":"attack","rate_key":"weapon","rate":90}
 	var heal := {"effect":"heal","rate":90}
-	_expect(battle._action_chance(actor,target,attack) == 78 and battle._action_chance(actor,actor,heal) == 90,
-		"装備の命中補正は90+8-8-12で、回復には適用しない")
+	_expect(battle._action_chance(actor,target,attack) == 88 and battle._action_chance(actor,actor,heal) == 90,
+		"装備の命中補正は90+8-4-6で、回復には適用しない")
 	var before: int = battle._stat(actor,"attack")
 	for id in [standard,hunger]:
 		battle._apply(actor,actor,battle._effect(actor,"support:%d" % id),{},true)
-	_expect(battle._stat(actor,"attack") == before+8 and battle._action_chance(actor,target,attack) == 58,
+	_expect(battle._stat(actor,"attack") == before+8 and battle._action_chance(actor,target,attack) == 68,
 		"増力符の別個体は攻撃量と命中ペナルティを重ねる")
 	battle.round_number += 2
-	_expect(battle._stat(actor,"attack") == before and battle._action_chance(actor,target,attack) == 78,
+	_expect(battle._stat(actor,"attack") == before and battle._action_chance(actor,target,attack) == 88,
 		"強化が切れると同時に対応する命中ペナルティも消える")
 
 # REQ-059-S08

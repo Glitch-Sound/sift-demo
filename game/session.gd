@@ -1248,8 +1248,8 @@ func signal_route() -> Array[Vector2i]:
 		return _signal_shortest_path(target)
 	return []
 
-## 同じブロック内だけを歩き、最寄りの未撃破AIからの経路を返す。
-func nearby_ai_signal_route(primary_source: Vector2i) -> Array[Vector2i]:
+## 同じブロック内で歩いて行ける未撃破の任意AIすべてへの最短経路を返す。
+func nearby_ai_signal_routes(primary_source: Vector2i) -> Array[Array]:
 	if not data.has("campaign") or not _can_explore():
 		return []
 	var block := sector_number(position)
@@ -1261,22 +1261,23 @@ func nearby_ai_signal_route(primary_source: Vector2i) -> Array[Vector2i]:
 			if point == position or point == primary_source or sector_number(point) != block:
 				continue
 			var site := encounter_site(point)
-			if not site.is_empty() and site.get("kind") != "final":
+			if site.get("kind") in ["optional","rematch","capstone"]:
 				candidates[point] = true
+	var routes: Array[Array] = []
 	if candidates.is_empty():
-		return []
+		return routes
 	var visit: Array[Vector2i] = [position]
 	var previous := {position:position}
 	var index := 0
-	while index < visit.size():
+	while index < visit.size() and not candidates.is_empty():
 		var point := visit[index]
 		index += 1
-		if candidates.has(point):
+		if candidates.erase(point):
 			var result: Array[Vector2i] = [point]
 			while result.back() != position:
 				result.append(previous[result.back()])
 			result.reverse()
-			return result
+			routes.append(result)
 		for direction: Vector2i in SIGNAL_DIRECTIONS:
 			var next := point+direction
 			if previous.has(next) or sector_number(next) != block:
@@ -1286,7 +1287,7 @@ func nearby_ai_signal_route(primary_source: Vector2i) -> Array[Vector2i]:
 				continue
 			previous[next] = point
 			visit.append(next)
-	return []
+	return routes
 
 func _signal_shortest_path(target: Vector2i) -> Array[Vector2i]:
 	if position == target:
