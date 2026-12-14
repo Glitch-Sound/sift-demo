@@ -2,11 +2,15 @@ extends Control
 ## 歩行経路に沿って進み、消えていく信号を地図に重ねる。
 
 const DURATION := 1.75
+const WEAK_DURATION := 0.92
+const WEAK_HINT_POINTS := 6
+const WEAK_COLOR := Color("#82a6b8")
 const FALLBACK_HINT_POINTS := 10
 const COLOR := Color("#65b9ec")
 const CORE := Color("#baf5fe")
 var route: Array[Vector2i] = []
 var age := 0.0
+var weak := false
 var project_point: Callable
 
 ## 表示枠の外に初めて出るマスを含め、受信演出に使う経路を返す。
@@ -24,6 +28,9 @@ func _draw() -> void:
 	if route.size() < 2 or not project_point.is_valid():
 		return
 	var incoming := arrival_points()
+	if weak:
+		_draw_weak(incoming)
+		return
 	var steps := incoming.size()-1
 	var t := clampf(age/DURATION,0.0,1.0)
 	var head := _travelled_segments(t,steps)
@@ -56,6 +63,26 @@ func _draw() -> void:
 		var strength := sin(received*PI)*(1.0-received)
 		draw_arc(center,lerpf(5.0,12.0,received),0.0,TAU,32,Color(COLOR,0.7*strength),2.5,true)
 		draw_arc(center,lerpf(5.0,12.0,received),0.0,TAU,32,Color(CORE,strength),1.0,true)
+
+## 短い断続光だけにして、主信号と見分ける。光輪は出さない。
+func _draw_weak(incoming: Array[Vector2i]) -> void:
+	var steps := incoming.size()-1
+	var t := clampf(age/WEAK_DURATION,0.0,1.0)
+	var head := _travelled_segments(t,steps)
+	var fade := smoothstep(0.0,0.09,t)*(1.0-smoothstep(0.58,1.0,t))
+	for i in mini(steps,ceili(head)):
+		var a: Vector2 = project_point.call(incoming[i])
+		var b: Vector2 = project_point.call(incoming[i+1])
+		for part in 6:
+			var from := float(part)/6.0
+			var to := minf(float(part+1)/6.0,head-float(i))
+			if to <= from:
+				break
+			var lag := head-float(i)-(from+to)*0.5
+			var interference := 0.44 if (i*3+part+floori(t*15.0)) % 7 == 0 else 1.0
+			var level := (0.09+0.30*exp(-lag*1.6))*fade*interference
+			draw_line(a.lerp(b,from),a.lerp(b,to),Color(WEAK_COLOR,0.45*level),2.7,true)
+			draw_line(a.lerp(b,from),a.lerp(b,to),Color(WEAK_COLOR,level),0.95,true)
 
 func _travelled_segments(progress: float, steps: int) -> float:
 	return ease(clampf(progress/0.63,0.0,1.0),0.9)*float(steps)

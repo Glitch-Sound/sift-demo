@@ -56,6 +56,19 @@ func _play() -> void:
 		quit(1)
 		return
 	var game = screen.game
+	if OS.get_cmdline_user_args().has("--probe-node-coach"):
+		screen._coach_enabled = true
+		window_probe = true
+		await _click("Facilities")
+		await _verify_coach("nodes","coach-nodes")
+		print("ノードの案内: " + ("失敗" if failed else "成功"))
+		quit(int(failed))
+		return
+	if OS.get_cmdline_user_args().has("--probe-node-disconnect"):
+		await _check_remote_node_disconnect()
+		print("ノード遠隔解除: " + ("失敗" if failed else "成功"))
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-battle-log-single-line"):
 		await _check_pair_battle_log()
 		await _check_battle_log_values()
@@ -281,6 +294,7 @@ func _play() -> void:
 	await _check_forced_return()
 	await _check_storage_switches()
 	await _check_field_recruitment()
+	await _check_remote_node_disconnect()
 	await _reach_repair_facility()
 	if window_probe:
 		await _check_facility_map_states()
@@ -539,7 +553,7 @@ func _verify_coach_layout(key: String, capture_name: String) -> void:
 		elif key == "tactical":
 			_expect(copy.text == "分類と条件で対象を選び、行は上から順に判定\nトリガーは稼働中のみ設定でき、条件成立時に即発動\n設定は探索中いつでも変更できる\n行数や設定枠の変更は接続済みノードだけ","設定内容の編集と枠の変更を区別する")
 		elif key == "nodes":
-			_expect(copy.text == "確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる","未接続で行う現地接続と接続済みで行う操作を区別する")
+			_expect(copy.text == "確保済みノードの現地でネットワーク容量を使い接続\nノード上で他のノードの接続を解除\n帰還先は現在地の接続済みノードに変更できる","未接続で行う現地接続と接続済みで行う操作を区別する")
 		_expect(not copy.text.contains("。"),"コーチマークに句点を付けない: " + key)
 		_expect(copy.get_line_count() == lines.size(),"案内の文が途中で折り返さない: " + key)
 	var buttons := overlay.find_children("*","Button",true,false)
@@ -1495,6 +1509,53 @@ func _reach_repair_facility() -> void:
 	await _facility_join("patch",Vector2i(2,5),"TRIAGE","修復ノード","修復パルス")
 	await _click("CloseLoadout")
 
+# REQ-025-S01
+func _check_remote_node_disconnect() -> void:
+	var original = screen.game
+	var fixture := preload("res://game/session.gd").new(preload("res://game/tuning.gd").read().data,original.seed)
+	var base := fixture.registered_base
+	var target := Vector2i(2,5)
+	var local := Vector2i(21,8)
+	fixture.owned_facilities[target] = true
+	fixture.owned_facilities[local] = true
+	fixture.position = target
+	_expect(fixture.connect_facility(target),"試験用の別ノードを現地で接続する")
+	screen.game = fixture
+	var target_id := "FacilityDisconnect_2_5"
+	var home_id := "FacilityDisconnect_%d_%d" % [base.x,base.y]
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	var blocked := screen.find_child(target_id,true,false) as Button
+	_expect(blocked != null and blocked.disabled and blocked.tooltip_text.contains("現在地"),"現在地の解除は無効にする")
+	await _click("CloseFacilities")
+	fixture.position = Vector2i(1,2)
+	screen._render()
+	await _frames()
+	var menu := screen.find_child("Facilities",true,false) as Button
+	_expect(menu != null and menu.disabled,"ノード外でノード管理を開けない")
+	fixture.position = local
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	var ready := screen.find_child(target_id,true,false) as Button
+	var home := screen.find_child(home_id,true,false) as Button
+	_expect(ready != null and not ready.disabled and home != null and home.disabled
+		and home.tooltip_text.contains("帰還先に登録中"),"未接続ノード上で他ノードの解除だけを有効にする")
+	await _capture("node-remote-disconnect")
+	var used := fixture.connection_capacity()
+	await _click(target_id)
+	_expect(fixture.connection_capacity() == used - fixture.facility_cost(target) and fixture.registered_base == base
+		and fixture.position == local and fixture.owned_facilities.has(target)
+		and _label("FacilityStatus_2_5") == "未接続","ノード管理を閉じずに解除し、帰還先や確保状態を保つ")
+	await _click("FacilityConnect_21_8")
+	_expect(fixture.position == local and fixture.connected_facilities.has(local) and fixture.connection_capacity() == used,
+		"空いた容量で現在地を接続できる")
+	await _click("CloseFacilities")
+	screen.game = original
+	screen._render()
+	await _frames()
+
 # REQ-025-S01, REQ-022-S05
 func _check_facility_map_states() -> void:
 	screen._start()
@@ -1804,6 +1865,7 @@ func _check_recruit_weapons_across_connection() -> void:
 		and game.protocols.patch[0].action == "gear:6","TRIAGEに2本を採用すると同名の武器を個体別に選べる")
 	await _select("Action_0",game.available_actions("patch").find("gear:1"))
 	await _click("CloseLoadout")
+	await _click("Return")
 	await _click("Facilities")
 	await _click("FacilityDisconnect_2_5")
 	await _click("CloseFacilities")
@@ -3815,6 +3877,12 @@ func _check_compute_goal_scale() -> void:
 		_expect(circle != null and is_equal_approx(float(circle.get("_progress")),example[2])
 			and _label("ComputeAmount") == "%d / %d" % [amount,example[0]],
 			"演算資源は目標で半周、2倍で一周とし、数値の分母は目標のまま: %d" % amount)
+		var radius := (minf(circle.size.x,circle.size.y)-4.5)*0.5-0.5
+		var tick: PackedVector2Array = circle.call("goal_tick",radius)
+		var bottom := circle.size.y*0.5+radius
+		_expect(tick.size() == 2 and is_equal_approx(tick[0].x,circle.size.x*0.5)
+			and is_equal_approx(tick[1].x,tick[0].x) and tick[0].y < bottom and tick[1].y > bottom
+			and tick[1].y < circle.size.y,"現在量に関係なく半周位置をまたぐ目標の目盛りを表示する")
 		var center := circle.get_node_or_null("ComputeGoalCenter") as Label
 		_expect(center != null and center.text == str(example[0])
 			and center.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER

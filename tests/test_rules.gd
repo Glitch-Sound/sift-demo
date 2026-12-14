@@ -1333,23 +1333,34 @@ func _test_disconnections() -> void:
 		"最後の接続の解除を拒否する")
 	_walk_to_observatory(game)
 	game.dismiss_recruitment()
-	_expect(not game.disconnect_facility(base) and game.notice.contains("接続済みのノードで解除"),"未接続の現地から別のノードを解除できない")
+	_expect(not game.disconnect_facility(base) and game.notice.contains("最後の接続"),"未接続のノード上からも最後の接続は解除できない")
 	game.connect_facility(observer)
 	game.set_active("pulse",true)
 	_expect(not game.disconnect_facility(base) and game.notice.contains("帰還先に登録中")
 		and game.registered_base == base and game.connected_facilities.size() == 2,"登録済みの帰還先の解除を拒否する")
-	game.return_to_base()
+	_expect(not game.disconnect_facility(observer) and game.notice.contains("現在地"),"帰還先でなくても現在地のノードは解除できない")
+	var secured := Vector2i(2,5)
+	game.owned_facilities[secured] = true
+	game.position = Vector2i(1,2)
+	_expect(not game.disconnect_facility(observer) and game.notice.contains("確保済みのノード上"),"ノード外から解除できない")
+	game.position = secured
+	_expect(not game.connected_facilities.has(secured)
+		and not game.disconnect_facility(base) and game.notice.contains("帰還先に登録中"),"未接続のノード上からも帰還先は解除できない")
 	var old_capacity: int = game.used_capacity()
+	var old_maintenance: int = game.maintenance
+	var old_cycles: int = game.cycles
 	var discovered: Dictionary = game.discovered.duplicate()
 	var opened: Dictionary = game.opened.duplicate()
 	var inventory: Array = game.inventory.duplicate(true)
-	_expect(game.disconnect_facility(observer) and game.used_capacity() == old_capacity - game.facility_cost(observer) and game.registered_base == base,
-		"接続済みのノードからの解除で空きが増え、登録先を変えない")
+	_expect(game.disconnect_facility(observer) and game.used_capacity() == old_capacity - game.facility_cost(observer)
+		and game.registered_base == base and game.position == secured and game.maintenance == old_maintenance and game.cycles == old_cycles,
+		"未接続のノードから他の接続を解除し、容量だけを戻す")
 	_expect(game.owned_facilities.has(observer) and game.discovered == discovered and game.opened == opened and game.inventory == inventory
 		and game.recruited.has("pulse") and game.active.has("pulse") and game.available_actions("pulse").has("skill:surge"),
 		"解除後も確保、地図、通路、装備、出撃と固有スキルを保持する")
 	_expect(not game.connect_facility(observer) and game.notice.contains("現地") and not game.connected_facilities.has(observer),
 		"離れたノードは遠隔接続できない")
+	game.return_to_base()
 	_walk_to_observatory(game)
 	_expect(game.position == observer and game.recruitment_notice.is_empty() and game.connect_facility(observer)
 		and game.used_capacity() == old_capacity,"現地の再接続で元の負担に戻り加入を繰り返さない")

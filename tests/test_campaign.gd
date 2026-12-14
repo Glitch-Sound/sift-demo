@@ -30,6 +30,11 @@ func _run() -> void:
 	var campaign: Dictionary = config.campaign
 	_check_signal_walk(config)
 	_check_signal_shortest(config)
+	_check_nearby_ai_signal(config)
+	if OS.get_cmdline_user_args().has("--probe-ai-signal"):
+		print("AI信号の経路: %d 件、失敗 %d 件" % [checks,failures])
+		quit(int(failures > 0))
+		return
 	_check_weapon_families(config)
 	_check_module_copy(config)
 	_check_module_series_order(config)
@@ -2209,3 +2214,35 @@ func _check_signal_shortest(config: Dictionary) -> void:
 	_expect(adjacent,"信号は壁や閉じたゲートを通過しない")
 	game.completed = true
 	_expect(game.signal_route().is_empty(),"走破後は信号を描かない")
+
+# REQ-075-S03
+func _check_nearby_ai_signal(config: Dictionary) -> void:
+	var game := Session.new(config,217)
+	var main := game.signal_route()
+	if not _expect(main.size() > 1,"比較用に必須地点の経路を取る"):
+		return
+	var block := game.sector_number(game.position)
+	var before := game.discovered.duplicate()
+	var expected: Array[int] = []
+	var seed_candidates: Array[Vector2i] = []
+	for site: Dictionary in config.campaign.sites:
+		var point := Vector2i(site.at[0],site.at[1])
+		if point != main.back() and game.sector_number(point) == block:
+			seed_candidates.append(point)
+			var fixture_route := _path(game,point)
+			if not fixture_route.is_empty():
+				expected.append(fixture_route.size())
+	var echo := game.nearby_ai_signal_route(main.back())
+	if not _expect(echo.size() > 1 and not expected.is_empty(),"同じブロックに応答する未撃破AIがいる"):
+		return
+	_expect(echo.front() == game.position and echo.back() in seed_candidates and echo.size()-1 == expected.min()
+		and echo.all(func(point: Vector2i): return game.sector_number(point) == block)
+		and game.discovered == before and game.signal_route() == main,
+		"未撃破AIは同じブロックで徒歩最短の1箇所だけ、開示と本信号は変えない")
+	var first_source: Vector2i = echo.back()
+	game._cleared_sites[first_source] = true
+	echo = game.nearby_ai_signal_route(main.back())
+	_expect(echo.size() > 1 and echo.back() != first_source,"撃破済みのAIは次の候補から除外する")
+	for point in seed_candidates:
+		game._cleared_sites[point] = true
+	_expect(game.nearby_ai_signal_route(main.back()).is_empty(),"同じブロックに別の候補がなければ弱い信号は出ない")

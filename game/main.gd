@@ -228,6 +228,10 @@ var _signal_overlay: MapSignal
 var _signal_route: Array[Vector2i] = []
 var _signal_age := 0.0
 var _signal_cycle := -1
+var _signal_echo_pending := false
+var _signal_weak := false
+var _signal_source := Vector2i.ZERO
+var _signal_receiver := Vector2i.ZERO
 var _map_area: Control
 var _node_arrival: NodeArrivalSonar
 var _node_arrival_holds_notice := false
@@ -380,12 +384,18 @@ func _process(delta: float) -> void:
 
 func _update_map_signal(delta: float) -> void:
 	if game == null or not is_instance_valid(_signal_overlay):
+		_signal_echo_pending = false
+		if _signal_weak:
+			_signal_route.clear()
+			_signal_weak = false
 		return
 	var field := _screen.get_node_or_null("FieldPage")
 	if not is_instance_valid(field):
 		return
 	if field.process_mode == Node.PROCESS_MODE_DISABLED or is_instance_valid(_coach_overlay) \
 			or is_instance_valid(_node_arrival) or is_instance_valid(_story_cover) or game.completed:
+		_signal_echo_pending = false
+		_signal_weak = false
 		if not _signal_route.is_empty():
 			_signal_route.clear()
 			_signal_overlay.queue_redraw()
@@ -393,16 +403,35 @@ func _update_map_signal(delta: float) -> void:
 	if not _signal_route.is_empty() and _signal_cycle != game.cycles:
 		_signal_route.clear()
 		_signal_overlay.queue_redraw()
+	if game.position != _signal_receiver or game.cycles != _signal_cycle:
+		_signal_echo_pending = false
+		if _signal_weak:
+			_signal_route.clear()
+			_signal_weak = false
+			_signal_overlay.queue_redraw()
 	var next := game.take_signal_route()
 	if not next.is_empty():
 		_signal_route.assign(_signal_overlay.path_for_view(next,_map_area.size))
 		_signal_age = 0.0
 		_signal_cycle = game.cycles
+		_signal_source = next.back()
+		_signal_receiver = game.position
+		_signal_echo_pending = true
+		_signal_weak = false
 	if _signal_route.is_empty():
 		return
 	_signal_age += delta
-	if _signal_age >= MapSignal.DURATION:
+	var duration := MapSignal.WEAK_DURATION if _signal_weak else MapSignal.DURATION
+	if _signal_age >= duration:
 		_signal_route.clear()
+		if _signal_echo_pending:
+			_signal_echo_pending = false
+			var echo := game.nearby_ai_signal_route(_signal_source)
+			if echo.size() > 1:
+				_signal_route.assign(_signal_overlay.path_for_view(echo,_map_area.size).slice(0,MapSignal.WEAK_HINT_POINTS))
+				_signal_weak = true
+				_signal_age = 0.0
+	_signal_overlay.weak = _signal_weak
 	_signal_overlay.age = _signal_age
 	_signal_overlay.queue_redraw()
 
@@ -735,6 +764,8 @@ func _refresh_controller_budget_hint() -> void:
 
 func _start(restored: Session = null) -> void:
 	_signal_route.clear()
+	_signal_echo_pending = false
+	_signal_weak = false
 	_clear_node_arrival()
 	_clear_battle_entry()
 	_entry_open = false
@@ -1331,7 +1362,7 @@ func _show_coach() -> void:
 		restore = "CloseResources"
 	elif _facilities_open:
 		key = "nodes"
-		message = DemoLocale.text("確保済みノードの現地でネットワーク容量を使い接続\n接続解除は接続済みノードにいるときだけ\n帰還先は現在地の接続済みノードに変更できる")
+		message = DemoLocale.text("確保済みノードの現地でネットワーク容量を使い接続\nノード上で他のノードの接続を解除\n帰還先は現在地の接続済みノードに変更できる")
 		target_names = ["FacilityStatus_%d_%d" % [game.position.x,game.position.y]]
 		restore = "CloseFacilities"
 	elif _editor and not (_organize or _formation_open or _fusion_open):
@@ -2336,6 +2367,7 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 	signal_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	signal_overlay.route = _signal_route
 	signal_overlay.age = _signal_age
+	signal_overlay.weak = _signal_weak
 	signal_overlay.project_point = func(point: Vector2i) -> Vector2:
 		return _map_local(Vector2(point),float(_map_edge+TILE_GAP)*_map_grid.scale.x)
 	area.add_child(signal_overlay)

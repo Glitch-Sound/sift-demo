@@ -28,6 +28,11 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-ai-signal"):
+		await _check_signal_pulse()
+		print("AIの弱い信号: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	var game := screen.game
 	_check_failed_support_log()
 	_check_module_prefix_alignment()
@@ -2208,8 +2213,24 @@ func _check_signal_pulse() -> void:
 			_expect(not frame.has_point(overlay.project_point.call(received.front()))
 				and frame.has_point(overlay.project_point.call(received[1])),
 				"受信の光は表示範囲を出た最初のマスから入る")
+		var echo := session.nearby_ai_signal_route(route.back())
+		_expect(echo.size() > 1 and overlay != null and not overlay.weak,"本信号の最中には弱い信号が重ならない")
 		screen._update_map_signal(2.0)
-		_expect(screen._signal_route.is_empty(),"一定時間後に信号が消える")
+		if _expect(overlay != null and overlay.weak and screen._signal_route.size() > 1
+				and screen._signal_route.size() <= preload("res://game/map_signal.gd").WEAK_HINT_POINTS,
+				"本信号が消えてから短い弱信号を1本表示する"):
+			var weak_arrival := overlay.arrival_points()
+			_expect(weak_arrival.back() == position and weak_arrival.front() == echo[weak_arrival.size()-1],
+				"弱い光もAI側から現在地まで走る")
+		screen._update_map_signal(1.0)
+		_expect(screen._signal_route.is_empty(),"弱い信号が消え、次の歩数まで再表示されない")
+		session._signal_steps = Session.SIGNAL_WALK_INTERVAL-1
+		screen._tile(route.front())
+		await _frames()
+		screen._tile(position)
+		await _frames()
+		screen._update_map_signal(2.0)
+		_expect(screen._signal_route.is_empty(),"受信後に移動したときは古い弱信号を描かない")
 
 # REQ-012-S12
 func _check_tactical_warning() -> void:

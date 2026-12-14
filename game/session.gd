@@ -662,14 +662,16 @@ func connection_issue(point: Vector2i) -> String:
 
 ## 接続済みのノードを解除できない理由を返す。操作可能なら空文字。
 func disconnection_issue(point: Vector2i) -> String:
-	if not _can_explore() or not connected_facilities.has(position):
-		return Locale.text("接続済みのノードで解除する")
+	if not _can_explore() or not owned_facilities.has(position):
+		return Locale.text("確保済みのノード上で解除する")
 	if not connected_facilities.has(point):
 		return Locale.text("接続済みのノードを選ぶ")
 	if connected_facilities.size() <= 1:
 		return Locale.text("最後の接続は解除できない")
 	if point == registered_base:
 		return Locale.text("帰還先に登録中のため、接続解除の前に帰還先を変更する")
+	if point == position:
+		return Locale.text("現在地のノードは解除できない")
 	return ""
 
 ## 現地の確保済みノードに容量を割いて接続する。
@@ -682,7 +684,7 @@ func connect_facility(point: Vector2i) -> bool:
 	_log(Locale.text("%s に接続。容量 +%d。") % [base_name(point),facility_cost(point)])
 	return true
 
-## 接続済みのノードでノードの接続を解除し、共有容量を返す。
+## 確保済みのノードで他のノードの接続を解除し、共有容量を返す。
 func disconnect_facility(point: Vector2i) -> bool:
 	var issue := disconnection_issue(point)
 	if not issue.is_empty():
@@ -1244,6 +1246,46 @@ func signal_route() -> Array[Vector2i]:
 			continue
 		var target := Vector2i(int(site.at[0]),int(site.at[1]))
 		return _signal_shortest_path(target)
+	return []
+
+## 同じブロック内だけを歩き、最寄りの未撃破AIからの経路を返す。
+func nearby_ai_signal_route(primary_source: Vector2i) -> Array[Vector2i]:
+	if not data.has("campaign") or not _can_explore():
+		return []
+	var block := sector_number(position)
+	var candidates := {}
+	for sites: Dictionary in [data.campaign.site_index,data.campaign.rematch_index,data.campaign.exterior_bosses]:
+		for key: String in sites:
+			var coordinates := key.split(",")
+			var point := Vector2i(int(coordinates[0]),int(coordinates[1]))
+			if point == position or point == primary_source or sector_number(point) != block:
+				continue
+			var site := encounter_site(point)
+			if not site.is_empty() and site.get("kind") != "final":
+				candidates[point] = true
+	if candidates.is_empty():
+		return []
+	var visit: Array[Vector2i] = [position]
+	var previous := {position:position}
+	var index := 0
+	while index < visit.size():
+		var point := visit[index]
+		index += 1
+		if candidates.has(point):
+			var result: Array[Vector2i] = [point]
+			while result.back() != position:
+				result.append(previous[result.back()])
+			result.reverse()
+			return result
+		for direction: Vector2i in SIGNAL_DIRECTIONS:
+			var next := point+direction
+			if previous.has(next) or sector_number(next) != block:
+				continue
+			var tile := tile_at(next)
+			if tile in ["#","L"] or (tile in ["X","D"] and not opened.has(next)) or admin_link(next) != null:
+				continue
+			previous[next] = point
+			visit.append(next)
 	return []
 
 func _signal_shortest_path(target: Vector2i) -> Array[Vector2i]:
