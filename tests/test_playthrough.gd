@@ -56,6 +56,11 @@ func _play() -> void:
 		quit(1)
 		return
 	var game = screen.game
+	if OS.get_cmdline_user_args().has("--probe-battle-log-single-line"):
+		await _check_pair_battle_log()
+		await _check_battle_log_values()
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-field-readings"):
 		_check_capacity_legend()
 		await _check_compute_goal_scale()
@@ -3381,6 +3386,19 @@ func _check_pair_battle_log() -> void:
 	combined.target = pair
 	combined.damage = 50
 	history.append(combined)
+	var crowded := combined.duplicate()
+	crowded.target = "高出力警備AI、追跡屋、生活電力監視AI、住民排除AI"
+	crowded.field_action = "電脳干渉砲 - 蝕痕・喰 - ＋強化で攻撃"
+	crowded.attack_effects = ["burn","shock","virus","delay"]
+	crowded.affinity = "有利"
+	crowded.resisted_status = "感電"
+	crowded.field_statuses = [{"resisted_status":"遅延"},{"status_name":"延焼","status_count":5}]
+	crowded.field_protected = true
+	crowded.defeated_count = 3
+	crowded.hits = 9
+	crowded.follow_up = 3
+	crowded.passive_names = ["長い補足を発生させる固有スキル","高出力妨害信号"]
+	history.append(crowded)
 	screen._render()
 	await _frames()
 	_expect(scroll == screen.find_child("BattleLogScroll",true,false)
@@ -3397,6 +3415,24 @@ func _check_pair_battle_log() -> void:
 			and is_equal_approx(old_action.global_position.x,action.global_position.x)
 			and outcome.get_global_rect().end.x <= scroll.get_global_rect().end.x,
 			"対象欄を広げても行動と結果の列が揃い、狭幅でも隠れない: " + str(dims))
+		var full := rows.get_child(2) as Control
+		var crowded_target := full.find_child("LogTarget",true,false) as Label
+		var crowded_action := full.find_child("LogAction",true,false) as RichTextLabel
+		var crowded_extra := full.find_child("LogExtra",true,false) as Label
+		var crowded_value := full.find_child("LogResultValue",true,false) as Label
+		var crowded_icons := full.find_child("LogAttackGlyphs",true,false) as Control
+		_expect(crowded_target.get_line_count() == 1 and crowded_action.get_line_count() == 1 and crowded_extra.get_line_count() == 1,
+			"多対象、長い行動名と補足は同時に出ても1行: " + str(dims))
+		_expect(crowded_value.text == "50" and crowded_icons.get_child_count() == 5
+			and crowded_icons.get_global_rect().end.x <= crowded_value.global_position.x
+			and crowded_extra.get_global_rect().end.x <= scroll.get_global_rect().end.x,
+			"狭幅でも全記号と数値を残し、補足まで画面内に置く: " + str(dims))
+		_expect(crowded_target.tooltip_text == crowded.target
+			and crowded_target.accessibility_name == crowded.target
+			and crowded_action.accessibility_name == crowded.field_action
+			and crowded_action.get_content_width() <= crowded_action.size.x
+			and crowded_extra.accessibility_name.contains("高出力妨害信号"),
+			"省略前の対象、行動と補足を保持し、行動名は割当幅からはみ出さない: " + str(dims))
 		await _capture("battle-log-pair-%dx%d" % [dims.x,dims.y])
 	await _resize_for_probe(original)
 

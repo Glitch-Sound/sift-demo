@@ -139,6 +139,7 @@ const BATTLE_ENTRY_REVEAL_AT := 0.10
 const BATTLE_ENTRY_SECONDS := 0.18
 const LOG_CREST_EDGE := 22
 const LOG_FONT_SIZE := 15
+const LOG_MIN_FONT_SIZE := 12
 const MODULE_ATTACK_SUFFIX := "で攻撃"
 const MODULE_ATTACK_SUFFIX_INK := Color("#899198")
 const LOG_RESULT_WIDTH := 104.0
@@ -156,9 +157,10 @@ const PART_ACTION_WIDTH := 68.0
 const PART_FUSION_WIDTH := 52.0
 const LOG_COLUMN_GAP := 16
 const LOG_ACTION_INSET := 8
-const LOG_ACTION_WIDTH := 226.0
+const LOG_ACTION_WIDTH := 258.0
 # 極端に長い名前のために、最小幅で他の列が押し出されるのを防ぐ。
 const LOG_NAME_MAX_WIDTH := 150.0
+const LOG_TARGET_MAX_WIDTH := 200.0
 const Modules := preload("res://game/combat_modules.gd")
 const KIND := Capacity.LABELS
 const BUDGET_GUIDE := {
@@ -4837,19 +4839,21 @@ func _append_battle_log(parent: VBoxContainer, battle: Combat) -> void:
 
 func _battle_log_name_widths(battle: Combat, font: Font) -> Vector2:
 	var actor_width := 32.0
-	var pair_width := 0.0
+	var group_width := 0.0
 	var separator := ceilf(font.get_string_size("、",HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
-	# 対象の履歴で幅を変えず、同じ陣営の二体分を先に確保する。
+	# 履歴で幅を変えず、同じ陣営の最大三体分を先に確保する。
 	for team: Array in [battle.allies,battle.enemies]:
 		var widths: Array[float] = []
 		for actor: Dictionary in team:
 			var width := ceilf(font.get_string_size(DemoLocale.display(actor.name),HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
 			widths.append(width)
 			actor_width = maxf(actor_width,width)
-		if widths.size() >= 2:
-			widths.sort()
-			pair_width = maxf(pair_width,widths[-1]+widths[-2]+separator)
-	return Vector2(minf(actor_width,LOG_NAME_MAX_WIDTH),minf(maxf(actor_width,pair_width),LOG_NAME_MAX_WIDTH))
+		widths.sort()
+		var reserved := 0.0
+		for i in mini(widths.size(),3):
+			reserved += widths[-1-i] + (separator if i > 0 else 0.0)
+		group_width = maxf(group_width,reserved)
+	return Vector2(minf(actor_width,LOG_NAME_MAX_WIDTH),minf(maxf(actor_width,group_width),LOG_TARGET_MAX_WIDTH))
 
 func _restore_battle_scroll(parent: Control, scroll: ScrollContainer, offset: int) -> void:
 	await get_tree().process_frame
@@ -5192,7 +5196,10 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 	result.name = "LogResult"
 	result.custom_minimum_size.x = LOG_RESULT_WIDTH
 	result.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_battle_log_cell(result,outcome,0,TEXT).name = "LogResultTitle"
+	var result_title := _label(result,outcome,LOG_FONT_SIZE,TEXT)
+	result_title.name = "LogResultTitle"
+	result_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result_title.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	if not amount.is_empty():
 		var value := _label(result,amount,LOG_FONT_SIZE,TEXT)
 		value.name = "LogResultValue"
@@ -5231,9 +5238,27 @@ func _battle_log_action(parent: Control, action: String, event: Dictionary) -> v
 	icons.visible = icons.get_child_count() > 0
 	var glyph_space := icons.get_combined_minimum_size().x + 4.0 if icons.visible else 0.0
 	var font := name_cell.get_theme_font("normal_font")
-	var text_width := ceilf(font.get_string_size(name_cell.get_parsed_text(),HORIZONTAL_ALIGNMENT_LEFT,-1,LOG_FONT_SIZE).x)
-	name_cell.custom_minimum_size.x = minf(text_width,LOG_ACTION_WIDTH - glyph_space)
-	# 折り返しても記号は名前の先頭行に沿わせる。
+	var width := LOG_ACTION_WIDTH - glyph_space - 1.0
+	var display := name_cell.get_parsed_text().replace("\n"," ")
+	var size := _battle_log_font_size(font,display,width)
+	var shown := display
+	if _battle_text_width(font,shown,size) > width:
+		var suffix := MODULE_ATTACK_SUFFIX if display.ends_with(MODULE_ATTACK_SUFFIX) else ""
+		var prefix := display.trim_suffix(suffix) if not suffix.is_empty() else display
+		while not prefix.is_empty() and _battle_text_width(font,prefix+"…"+suffix,size) > width:
+			prefix = prefix.left(-1)
+		shown = prefix + "…" + suffix
+	name_cell.text = _module_attack_bbcode(shown)
+	name_cell.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name_cell.fit_content = false
+	name_cell.clip_contents = true
+	name_cell.add_theme_font_size_override("normal_font_size",size)
+	name_cell.custom_minimum_size = Vector2(ceilf(_battle_text_width(font,shown,size))+1.0,font.get_height(LOG_FONT_SIZE))
+	name_cell.accessibility_name = display
+	if shown != display:
+		name_cell.tooltip_text = display
+		name_cell.mouse_filter = Control.MOUSE_FILTER_PASS
+	# 文字が縮んでも記号は共通の行高で揃える。
 	if icons.visible:
 		icons.custom_minimum_size.y = font.get_height(LOG_FONT_SIZE)
 
@@ -5248,14 +5273,15 @@ func _module_attack_label(parent: Control, value: String, font_size: int) -> Ric
 	label.add_theme_font_override("normal_font",get_theme_default_font())
 	label.add_theme_font_size_override("normal_font_size",font_size)
 	label.add_theme_color_override("default_color",TEXT)
-	var display := DemoLocale.display(value)
-	if display.ends_with(MODULE_ATTACK_SUFFIX):
-		var module := display.trim_suffix(MODULE_ATTACK_SUFFIX).replace("[","[lb]")
-		label.text = "%s[color=#%s]%s[/color]" % [module,MODULE_ATTACK_SUFFIX_INK.to_html(false),MODULE_ATTACK_SUFFIX]
-	else:
-		label.text = display.replace("[","[lb]")
+	label.text = _module_attack_bbcode(DemoLocale.display(value))
 	parent.add_child(label)
 	return label
+
+func _module_attack_bbcode(display: String) -> String:
+	if display.ends_with(MODULE_ATTACK_SUFFIX):
+		var module := display.trim_suffix(MODULE_ATTACK_SUFFIX).replace("[","[lb]")
+		return "%s[color=#%s]%s[/color]" % [module,MODULE_ATTACK_SUFFIX_INK.to_html(false),MODULE_ATTACK_SUFFIX]
+	return display.replace("[","[lb]")
 
 func _battle_target_name_ink(event: Dictionary) -> Color:
 
@@ -5270,12 +5296,33 @@ func _battle_target_name_ink(event: Dictionary) -> Color:
 	return ENEMY_WHITE if event.team == "enemy" and event.kind != "attack" else TEXT
 
 func _battle_log_cell(parent: Control, value: String, width: float, color: Color) -> Label:
-	var cell := _wrap(parent,value,LOG_FONT_SIZE,color)
-	cell.custom_minimum_size.x = width
+	var cell := _label(parent,value.replace("\n"," "),LOG_FONT_SIZE,color)
+	var font := cell.get_theme_font("font")
+	cell.custom_minimum_size = Vector2(width,font.get_height(LOG_FONT_SIZE))
+	cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	cell.accessibility_name = cell.text
 	cell.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	if width == 0.0:
 		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var fit := func():
+		var available := cell.size.x if cell.size.x > 0.0 else width
+		var size := _battle_log_font_size(font,cell.text,available)
+		if cell.get_theme_font_size("font_size") != size:
+			cell.add_theme_font_size_override("font_size",size)
+		cell.tooltip_text = cell.text if _battle_text_width(font,cell.text,size) > available else ""
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS if not cell.tooltip_text.is_empty() else Control.MOUSE_FILTER_IGNORE
+	cell.resized.connect(fit)
+	fit.call()
 	return cell
+
+func _battle_text_width(font: Font, value: String, size: int) -> float:
+	return font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+
+func _battle_log_font_size(font: Font, value: String, width: float) -> int:
+	var size := LOG_FONT_SIZE
+	while size > LOG_MIN_FONT_SIZE and _battle_text_width(font,value,size) > width:
+		size -= 1
+	return size
 
 func _battle_log_row(parent: Control, color: Color, event := {}) -> VBoxContainer:
 	var row := _row(parent,8)
