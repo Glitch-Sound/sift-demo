@@ -70,7 +70,7 @@ func _play() -> void:
 	if OS.get_cmdline_user_args().has("--probe-loadout-bar"):
 		await _click("Loadout")
 		_check_loadout_capacity_bar("storage")
-		await _check_loadout_stats_summary()
+		await _check_weapon_equipment_deltas()
 		game.grant("actions","sift")
 		for index in 8:
 			game.grant("force")
@@ -1892,7 +1892,7 @@ func _capture_hardware_panels() -> void:
 	_expect(_label("PartPower_2").begins_with("防御 +2"),"採用中の防具の効果を表示する")
 	_check_visible_controls(["UnitStats","Remove_2","CloseLoadout"])
 	await _choose_part_family("blade")
-	_expect(_label("PartPower_1").begins_with("攻撃 +5"),"採用中の武器の効果を表示する")
+	_expect(_part_reading("PartPower_1").begins_with("攻撃 5 +"),"採用中の武器の基礎攻撃と装着者のATKを表示する")
 	_check_visible_controls(["UnitStats","Remove_1","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
@@ -2628,12 +2628,12 @@ func _check_part_columns() -> void:
 	var tuning: Dictionary = screen.game.data
 	var blade: Dictionary = tuning.items.cutter
 	var armor: Dictionary = tuning.items.mesh
-	var attack := screen.find_child("PartPower_1",true,false) as Label
+	var attack := screen.find_child("PartPower_1",true,false) as HBoxContainer
 	var success := screen.find_child("PartSuccess_1",true,false) as Label
 	var effect := screen.find_child("PartEffect_1",true,false) as Label
 	var capacity := screen.find_child("PartCapacity_1",true,false) as Label
 	_expect(screen.find_child("PartKind_1",true,false) == null and attack != null and success != null
-		and effect != null and capacity != null and attack.text == "攻撃 +%d" % blade.value
+		and effect != null and capacity != null and _part_reading("PartPower_1") == "攻撃 %d +%d" % [int(blade.value),int(screen.game.stats("sift").attack)]
 		and success.text == "成功率 %d%%" % int(blade.weapon.get("rate",tuning.reliability.weapon))
 		and effect.text == "効果 なし" and _label("PartOwner_1") == "GLITCH",
 		"武器種別を繰り返さず、攻撃、個体の基礎成功率、効果、装着先を表示する")
@@ -2648,29 +2648,44 @@ func _check_part_columns() -> void:
 	_expect(screen.find_child("PartKind_3",true,false) == null and _label("PartOwner_3").is_empty(),"予備品の装着先は空欄にする")
 
 
-# REQ-041-S01
-func _check_loadout_stats_summary() -> void:
+# REQ-018-S03
+func _check_weapon_equipment_deltas() -> void:
 	var game = screen.game
-	var start: Dictionary = game.stats("sift")
-	var start_weapon: Dictionary = start.weapon_profiles["gear:1"]
-	var rate := int(start_weapon.rate)
-	_expect(_label("LoadoutAttack") == "ATK %d" % int(start.attack)
-		and _label("LoadoutDefense") == "DEF %d" % int(start.armor)
-		and _label("LoadoutAccuracy") == "命中 %d%%" % rate,"選択中のユニットのATK、DEFと装備補正込みの命中を表示する")
-	var alt: int = game.grant("scatter","sift")
+	var stored: Array = game.inventory.duplicate(true)
+	var weapon: int = game.grant("cutter")
+	game.data.items.test_blade = game.data.items.cutter.duplicate(true)
+	game.data.items.test_blade.value = 14
+	var double_digit: int = game.grant("test_blade")
 	var boost: int = game.grant("force","sift")
+	await _choose_part_family("blade")
 	screen._render()
 	await _frames()
-	var alt_rate: int = game.stats("sift").weapon_profiles["gear:%d" % alt].rate
-	var range_text := "命中 %d%%–%d%%" % [mini(rate,alt_rate)-8,maxi(rate,alt_rate)-8]
-	var header := screen.find_child("LoadoutStatsSummary",true,false) as Control
-	var storage := screen.find_child("LoadoutUsage",true,false) as Control
-	var tabs := screen.find_child("LinesTab",true,false) as Control
-	_expect(header != null and header.get_global_rect().position.x > tabs.get_global_rect().end.x
-		and header.get_global_rect().end.x < storage.get_global_rect().position.x
-		and _label("LoadoutAttack") == "ATK %d" % (int(start.attack)+int(game.data.items.force.value))
-		and _label("LoadoutAccuracy") == range_text,"火力と武器ごとの命中の範囲をタブとストレージの間で更新する")
-	game.inventory = game.inventory.filter(func(row): return row.id not in [alt,boost])
+	var base_rate: int = game.weapon_rate(game.data.items.cutter)
+	var atk: int = game.stats("sift").attack
+	var equipped := screen.find_child("PartSuccess_1",true,false) as RichTextLabel
+	_expect(equipped != null and equipped.text.contains("[color=")
+		and equipped.get_parsed_text() == "成功率 %d%% −8pt" % base_rate
+		and _part_reading("PartPower_1") == "攻撃 5 +%d" % atk
+		and _part_reading("PartPower_%d" % weapon) == "攻撃 5"
+		and _part_reading("PartSuccess_%d" % weapon) == "成功率 %d%%" % base_rate,
+		"採用中のATKと命中の減少だけを色付きで併記し、予備品は基礎値だけ")
+	var units := screen.find_child("PartPowerBase_1",true,false) as Label
+	var tens := screen.find_child("PartPowerBase_%d" % double_digit,true,false) as Label
+	_expect(units != null and tens != null and units.text == "5" and tens.text == "14"
+		and units.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT and tens.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
+		and is_equal_approx(units.get_global_rect().end.x,tens.get_global_rect().end.x),"採用品と予備品で基礎攻撃力の一の位を揃える")
+	_expect(screen.find_child("LoadoutStatsSummary",true,false) == null,"タブとストレージの間には概要を置かない")
+	game.module_instance(boost).owner = ""
+	game.data.items.cutter.weapon.rate = 90
+	game.data.items.test_aim = {"name":"テスト照準","catalog_family":"stabilizer","kind":"gear","cost":5,"stat":"accuracy","value":15}
+	game.grant("test_aim","sift")
+	screen._render()
+	await _frames()
+	_expect(_part_reading("PartSuccess_1") == "成功率 90% +10pt","100%で止まる実際の補正量を示す")
+	game.data.items.cutter.weapon.erase("rate")
+	game.inventory = stored
+	game.data.items.erase("test_aim")
+	game.data.items.erase("test_blade")
 	screen._render()
 	await _frames()
 
@@ -4840,6 +4855,15 @@ func _frames() -> void:
 		screen.call("_advance_battle_entry",preload("res://game/main.gd").BATTLE_ENTRY_SECONDS)
 	await process_frame
 
+func _part_reading(identifier: String) -> String:
+	var reading := screen.find_child(identifier,true,false)
+	if reading is HBoxContainer and identifier.begins_with("PartPower_"):
+		var id := identifier.trim_prefix("PartPower_")
+		return _part_reading("PartPowerHeading_"+id)+" "+_part_reading("PartPowerBase_"+id)+_part_reading("PartPowerDelta_"+id)
+	if reading is RichTextLabel:
+		return reading.get_parsed_text()
+	return reading.text if reading is Label else ""
+
 func _label(identifier: String) -> String:
 	var label := screen.find_child(identifier,true,false) as Label
 	return "" if label == null else label.text
@@ -4983,11 +5007,13 @@ func _check_fusion_panel() -> void:
 		_expect(fixture.maintenance == energy_before and not fixture.module_instance(material).is_empty(),"戻るだけでは消費しない")
 		await _click("Fuse_1")
 		await _click("ConfirmFusion")
-		var effect := screen.find_child("PartPower_1",true,false) as RichTextLabel
+		var effect := screen.find_child("PartPowerBase_1",true,false) as RichTextLabel
+		var delta := screen.find_child("PartPowerDelta_1",true,false) as RichTextLabel
 		_expect(screen.find_child("FusionPanel",true,false) == null and _label("PartName_1") == "絶断刀　 +1"
-			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().begins_with("攻撃 ")
-			and effect.get_line_count() == 1
-			and not effect.text.begins_with("[color=") and not effect.text.contains("]攻撃") and not effect.text.contains("]効果")
+			and effect != null and effect.text.count("[color=") == 1 and effect.get_parsed_text().is_valid_int()
+			and delta != null and delta.text.count("[color=") == 1 and delta.get_parsed_text().strip_edges().begins_with("+")
+			and effect.get_line_count() == 1 and effect.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT
+			and _part_reading("PartPowerHeading_1") == "攻撃"
 			and fixture.module_instance(material).is_empty() and not fixture.module_instance(upgraded).is_empty()
 			and not fixture.module_instance(same_rank).is_empty(),"一覧に戻り、変更された数値だけを強調し、最も強化の少ない最小IDの予備品を消費する")
 		await _capture("fusion-loadout")

@@ -3490,34 +3490,11 @@ func _set_tactical_warning_border(style: StyleBoxFlat) -> void:
 	style.border_color = TACTICAL_WARNING_BORDER
 	style.set_border_width_all(2)
 
-func _loadout_stats_reading(parent: Control) -> void:
-	var values := game.stats(_member)
-	var row := _row(parent,10)
-	row.name = "LoadoutStatsSummary"
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label(row,"ATK %d" % int(values.attack),13,TEXT).name = "LoadoutAttack"
-	_label(row,"DEF %d" % int(values.armor),13,TEXT).name = "LoadoutDefense"
-	var rates: Array[int] = []
-	for weapon: Dictionary in values.weapon_profiles.values():
-		rates.append(Session.weapon_loadout_rate(int(weapon.rate),values))
-	rates.sort()
-	var shown := "–"
-	if not rates.is_empty():
-		shown = "%d%%" % rates[0] if rates[0] == rates[-1] else "%d%%–%d%%" % [rates[0],rates[-1]]
-	var accuracy := _label(row,DemoLocale.text("命中 %s") % shown,13,TEXT)
-	accuracy.name = "LoadoutAccuracy"
-	accuracy.mouse_filter = Control.MOUSE_FILTER_PASS
-	accuracy.tooltip_text = DemoLocale.text("武器の命中率（装備補正込み、戦闘中の効果を除く）")
-	accuracy.accessibility_name = accuracy.text + " " + accuracy.tooltip_text
-
 func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
-	var spacer := CenterContainer.new()
+	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(spacer)
-	var has_stats: bool = _tab == "parts" and game.data.characters.has(_member)
-	if has_stats:
-		_loadout_stats_reading(spacer)
 
 	var reading := _row(toolbar,9)
 	reading.name = "LoadoutUsage"
@@ -3537,7 +3514,7 @@ func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meter.add_child(bar)
 	var resize := func():
-		bar.custom_minimum_size = Vector2(248 if has_stats else 332,14) if _screen.size.y > _screen.size.x else Vector2(248,8)
+		bar.custom_minimum_size = Vector2(248 if _tab == "parts" else 332,14) if _screen.size.y > _screen.size.x else Vector2(248,8)
 	_screen.resized.connect(resize)
 	resize.call()
 
@@ -4400,10 +4377,13 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 	var highlighted := String(_fusion_highlight.get("field","")) if int(_fusion_highlight.get("id",-1)) == int(instance.id) else ""
 	var adopted: bool = not instance.owner.is_empty()
 	var issue := "" if adopted else game.part_budget_issue(instance.key)
-	var values := _part_parameters(item,highlighted)
+	var equipped_stats: Dictionary = game.stats(instance.owner) if adopted and item.stat == "power" else {}
+	var values := _part_parameters(item,highlighted,equipped_stats,true)
 	var cells := {}
 	for column in PART_PARAMETER_COLUMNS:
-		if widths.has(column):
+		if column == "Power" and values.has("PowerBase"):
+			cells[column] = _part_weapon_power_cell(row,instance.id,values,widths,MUTED)
+		elif widths.has(column):
 			var color := RED if column == "Capacity" and not issue.is_empty() else MUTED
 			cells[column] = _part_parameter_cell(row,column,instance.id,values.get(column,""),widths[column],color)
 	var tooltip := DemoLocale.display(_module_fixed_note(item))
@@ -4424,6 +4404,8 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 		cells.Effect.tooltip_text = tooltip
 	if cells.has("Success"):
 		cells.Success.tooltip_text = tooltip
+	if cells.has("Power") and not equipped_stats.is_empty():
+		cells.Power.tooltip_text = DemoLocale.text("武器の攻撃値 + 装着者のATK")
 	var owner_name := ""
 	if adopted:
 		owner_name = String(game.data.characters[instance.owner].name)
@@ -4456,11 +4438,25 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 		elif not issue.is_empty():
 			adopt.tooltip_text = DemoLocale.display(issue)
 
-func _part_parameters(item: Dictionary, highlight := "") -> Dictionary:
+func _equipment_delta(amount: int, unit: String, colored: bool) -> String:
+	if amount == 0:
+		return ""
+	var delta := ("+" if amount > 0 else "−") + str(absi(amount)) + unit
+	if colored:
+		delta = "[color=#%s]%s[/color]" % [(LIME if amount > 0 else RED).to_html(false),delta]
+	return " " + delta
+
+func _part_parameters(item: Dictionary, highlight := "", equipped_stats := {}, color_modifiers := false) -> Dictionary:
 	var values := {"Capacity":DemoLocale.text("容量 %d") % int(item.cost)}
 	if item.kind == "gear" and item.stat == "power":
-		values.Power = DemoLocale.text("攻撃 %s") % _effect_value("%+d" % int(item.value),"value",highlight)
-		values.Success = DemoLocale.text("成功率 %d%%") % game.weapon_rate(item)
+		var base_rate := game.weapon_rate(item)
+		values.PowerHeading = (DemoLocale.text("攻撃 %s") % "").strip_edges()
+		values.PowerBase = _effect_value(str(int(item.value)),"value",highlight)
+		values.PowerDelta = ""
+		values.Success = DemoLocale.text("成功率 %d%%") % base_rate
+		if not equipped_stats.is_empty():
+			values.PowerDelta = _equipment_delta(int(equipped_stats.attack),"",color_modifiers)
+			values.Success += _equipment_delta(Session.weapon_loadout_rate(base_rate,equipped_stats)-base_rate,"pt",color_modifiers)
 		values.Effect = "%s %s" % [DemoLocale.text("効果"),_weapon_effect_value(item,highlight)]
 	elif item.kind == "gear" and item.stat == "armor":
 		values.Power = DemoLocale.text("防御 %s") % _effect_value("%+d" % int(item.value),"value",highlight)
@@ -4473,12 +4469,25 @@ func _part_parameter_widths(entries: Array) -> Dictionary:
 	var widths := {}
 	var font := get_theme_default_font()
 	for instance in entries:
-		var values := _part_parameters(game.module_values(instance))
+		var item := game.module_values(instance)
+		var equipped_stats: Dictionary = game.stats(instance.owner) if not instance.owner.is_empty() and item.stat == "power" else {}
+		var values := _part_parameters(item,"",equipped_stats)
 		for column in values:
 			var value: String = DemoLocale.display(values[column])
 			var width := ceilf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+4.0
 			widths[column] = maxf(widths.get(column,0.0),width)
 	return widths
+
+func _part_weapon_power_cell(row: Control, id: int, values: Dictionary, widths: Dictionary, color: Color) -> Control:
+	var power := _row(row,0)
+	power.name = "PartPower_%d" % id
+	power.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	power.mouse_filter = Control.MOUSE_FILTER_PASS
+	for key in ["PowerHeading","PowerBase","PowerDelta"]:
+		var value := _part_parameter_cell(power,key,id,values[key],widths[key],color)
+		if key == "PowerBase":
+			value.set("horizontal_alignment",HORIZONTAL_ALIGNMENT_RIGHT)
+	return power
 
 func _part_parameter_cell(row: Control, column: String, id: int, value: String, width: float, color: Color) -> Control:
 	if not value.contains("[color="):

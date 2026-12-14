@@ -902,6 +902,5 @@
   "\n装備補正込み: %d%%": "\nWith gear: %d%%",
   "攻撃の命中補正を確認する": "Check attack accuracy penalties",
   "解除後のHP回復を確認する": "Check HP recovery after cleansing",
-  "命中 %s": "Hit %s",
-  "武器の命中率（装備補正込み、戦闘中の効果を除く）": "Weapon hit chance with gear, before combat effects"
+  "武器の攻撃値 + 装着者のATK": "Weapon power + equipped unit’s ATK",
 }
