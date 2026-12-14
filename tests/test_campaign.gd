@@ -1,11 +1,14 @@
 extends SceneTree
 
+const Save := preload("res://game/save_slot.gd")
+const Locale := preload("res://game/localization.gd")
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
 const Campaign := preload("res://game/campaign.gd")
 const FieldEncounters := preload("res://game/field_encounters.gd")
 const Formation := preload("res://game/battle_formation.gd")
 const Combat := preload("res://game/combat.gd")
+const Capacity := preload("res://game/capacity.gd")
 const Collections := preload("res://game/collection_catalog.gd")
 const DIRECTIONS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 const STORY_KINDS := ["relay","relay","relay","probe","final"]
@@ -54,6 +57,7 @@ func _run() -> void:
 	_check_developer_energy(config)
 	_check_freight_passage(config)
 	_check_level_and_rematches(_deterministic_config(config))
+	_check_ai_defeat_notices(config)
 	_check_first_encounters(config)
 	_check_regional_pressure(config)
 	_check_reference_xp(config)
@@ -266,6 +270,59 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 					"第2ブロックに入るとLv10の上限が解放され、戻っても維持する")
 	_expect(game.completed and game.campaign_stage == 5 and game.get("ending") == "destroyed","継承システムの破壊を精算して走破を確定する")
 
+# REQ-053-S04
+func _check_ai_defeat_notices(config: Dictionary) -> void:
+	var quotes: Dictionary = config.campaign.ai_defeat_epilogues
+	var names: Array = config.campaign.sites.filter(func(site): return site.kind == "optional").map(func(site): return site.name)
+	names.append_array(config.campaign.rematches.map(func(site): return site.name))
+	names.append_array(config.campaign.exterior_bosses.values().map(func(site): return site.name))
+	names.append(config.enemies.guard.name)
+	_expect(quotes.size() == names.size() and names.all(func(ai): return quotes.has(ai)), "個別に出会う未収録の専用AIすべてに固有の撃破後文がある")
+	Locale.apply(Locale.ENGLISH)
+	_expect(quotes.values().all(func(copy): return Locale.text(copy) != copy), "AI撃破後文はすべて英語で表示できる")
+	Locale.apply(Locale.JAPANESE)
+	var game := Session.new(config,int(config.seed))
+	var optional: Dictionary = config.campaign.site_index["4,21"]
+	game.position = Vector2i(4,21)
+	if not _expect(game.interact(), "任意AI戦を開始できる"):
+		return
+	game.combat.result = "retreat"
+	game.step_battle()
+	_expect(_confirm(game) and game.story_notice.is_empty() and not game.encounter_site(game.position).is_empty(), "逃走を精算しても撃破後文を出さない")
+	if not _expect(game.interact(), "逃走後に再挑戦できる"):
+		return
+	game.combat.skip_as_victory()
+	game.combat.allies[0].hp = 1
+	game.combat.maintenance = 0
+	game.step_battle()
+	_expect(game.summary.result == "win" and game.summary.recovery_shortfall and game.story_notice.is_empty()
+		and not Save.can_save(game), "勝利直後は戦闘結果を先に表示する")
+	var reserves := game.reserve_count()
+	_expect(_confirm(game,true) and game.reserve_count() > reserves and not game.return_alert.is_empty()
+		and game.position == game.registered_base and not Save.can_save(game), "報酬精算は自動帰還より先で、帰還が済むまで保存できない")
+	_expect(game.dismiss_return_alert() and game.story_notice.title == "生活電力監視AI 停止"
+		and game.story_notice.detail == "最後に消えたのは、節電を呼びかける表示灯だった\n節電目標は達成された"
+		and not Save.can_save(game) and not game._can_explore(), "帰還後に倒したAIの通知を保持し、通知中は探索や保存ができない")
+	_expect(game.dismiss_story() and not game.dismiss_story() and Save.can_save(game),
+		"通知を閉じると一度だけ探索へ戻せる")
+	var path := "user://sift-ai-defeat-%d.dat" % OS.get_process_id()
+	var written := Save.write(game,path)
+	var loaded := Save.read(config,path)
+	DirAccess.remove_absolute(path)
+	_expect(written == OK and int(loaded.get("error",-1)) == OK and loaded.game.story_notice.is_empty()
+		and loaded.game.encounter_site(Vector2i(4,21)).is_empty(), "保存と再読込で同じ撃破通知を繰り返さない")
+	var guard := Session.new(config,int(config.seed))
+	guard.position = Vector2i(4,3)
+	if not _expect(guard.interact(),"初回の高出力警備AIと交戦できる"):
+		return
+	Locale.apply(Locale.ENGLISH)
+	guard.combat.skip_as_victory()
+	guard.step_battle()
+	_expect(_confirm(guard) and guard.story_notice.title == "High-Output Guard AI shut down"
+		and guard.story_notice.detail == "The first recorded intruder was a resident looking for shelter\nThe building was the only thing under protection"
+		and guard.dismiss_story() and guard.guard_post(Vector2i(4,3)).is_empty(), "最初の警備AIも英語で通知し、再戦の発生は変えない")
+	Locale.apply(Locale.JAPANESE)
+
 func _check_wipe(game: Session, site: Vector2i, gate: Vector2i) -> bool:
 	if not _expect(game.interact(),"再挑戦で専用戦闘を開ける"):
 		return false
@@ -312,7 +369,8 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 		_expect(game.ending == "destroyed" and game.story_notice.title == "走破完了：新しい文明" and String(game.story_notice.detail).contains("自分たちの手で新しい文明"),"破壊の結末を表示する")
 	if not guaranteed_rewards.is_empty():
 		_expect(game.reserve_count() == reserve_before + 1,"任意の強敵の報酬を確定すると予備に入る")
-	_expect(game.story_notice.is_empty() == (before == next_stage),"進行が変わる勝利でだけ物語を通知する")
+	_expect(not game.story_notice.is_empty() and (before != next_stage or game.story_notice.get("ai_defeat",false)),
+		"必須の進行または任意AIの初回撃破を精算後に通知する")
 	if next_stage > before and next_stage < 5:
 		_expect(game.story_notice.get("question") == game.data.campaign.blocks[next_stage-1].question,"必須ボスの勝利精算で対応する問いを出す: %d" % next_stage)
 	else:
@@ -578,7 +636,9 @@ func _check_progression_features(config: Dictionary) -> void:
 		game.step_battle()
 	_expect(game.summary.get("result") == "win" and game.capstone("sift").is_empty(),"勝利しても精算前は最終パッシブを有効にしない")
 	_expect(_confirm(game) and not game.completed and game.campaign_stage == 4 and game.capstone("sift").get("id") == "glitch_retry"
-		and game.encounter_site(game.position).is_empty(),"勝利の精算で対応する固有パッシブを解放し、本編進行を変えない")
+		and game.encounter_site(game.position).is_empty() and game.story_notice.get("ai_defeat",false)
+		and game.story_notice.get("receipt",{}).get("title") == "最終パッシブ解放",
+		"精算で対応する固有パッシブを解放し、既存の通知内容を撃破後文と一緒に表示する")
 	_expect(game.dismiss_story(),"解放通知を閉じる")
 	for region in config.campaign.exterior:
 		var boss: Dictionary = region.boss
@@ -746,7 +806,7 @@ func _check_level_and_rematches(config: Dictionary) -> void:
 			if game.combat == null:
 				break
 			game.step_battle()
-		_expect(game.summary.get("result") == "win" and _confirm(game) and game.campaign_stage == 4 and game.story_notice.is_empty()
+		_expect(game.summary.get("result") == "win" and _confirm(game) and game.campaign_stage == 4 and game.story_notice.get("ai_defeat",false) and game.dismiss_story()
 			and game.encounter_site(point).is_empty() and not game.gate_locked(Vector2i(50,2)),
 			"再戦の精算は一度だけで、物語とゲートの進行を変更しない")
 	var final: Dictionary = game.data.campaign.site_index["8,90"]
@@ -934,7 +994,7 @@ func _check_field_protection(config: Dictionary) -> void:
 					return
 				var counter: int = game.inventory.back().id
 				var starting: Array = game.inventory.filter(func(item): return item.owner == "sift" and item.key == "cutter")
-				if not _expect(not starting.is_empty() and game.unequip(starting[0].id),"初期武器を外しギア枠を空ける"):
+				if not _expect(not starting.is_empty() and game.unequip(starting[0].id),"比較条件を揃えるため初期武器を外す"):
 					return
 				if not _expect(game.equip(counter,"sift") and game.set_line("sift",0,"enemy","gear:%d" % counter),
 						"通常取得した武器を採用しプロトコルに設定する"):
@@ -1884,11 +1944,10 @@ func _check_paid_weapon_accuracy(config: Dictionary) -> void:
 	var starter := game.inventory.filter(func(item): return item.owner == "sift" and item.key == "cutter")[0] as Dictionary
 	var armor := game.inventory.filter(func(item): return item.owner == "sift" and item.key == "mesh")[0] as Dictionary
 	var lens := game.grant("focus_core")
-	var cost := game.used_capacity()
-	_expect(not game.equip(lens,"sift"),"武器と防具を使うと照準補正を足すギア枠はない")
-	_expect(game.unequip(armor.id) and game.equip(lens,"sift") and game.gear_count("sift") == 2,
-		"防具の代わりに容量を払って照準補正を採用できる")
-	_expect(game.used_capacity() == cost - int(config.items.mesh.cost) + int(config.items.focus_core.cost),
+	var cost := Capacity.total(game.module_usage())
+	_expect(game.equip(lens,"sift") and game.module_instance(armor.id).owner == "sift",
+		"容量を払って武器・防具・照準補正を同時に採用できる")
+	_expect(Capacity.total(game.module_usage()) == cost + int(config.items.focus_core.cost),
 		"照準補正の容量を採用時に消費する")
 	var action := "gear:%d" % starter.id
 	var base := game.weapon_rate(config.items.cutter)

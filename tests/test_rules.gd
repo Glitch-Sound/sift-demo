@@ -27,7 +27,7 @@ func _run() -> void:
 	_test_shared_storage_pool()
 	_test_unified_module_budget()
 	_test_capacity()
-	_test_shared_gear()
+	_test_storage_limited_gear()
 	_test_gear_action()
 	_test_module_fusion()
 	_test_fusion_intake()
@@ -424,23 +424,27 @@ func _test_capacity() -> void:
 	_expect(game.unequip(first) and game.stats("sift").attack == initial_attack + int(game.data.items.force.value), "個体単位で着脱する")
 
 # REQ-001-S03
-func _test_shared_gear() -> void:
+func _test_storage_limited_gear() -> void:
 	var game = _session()
-	var blade := _id(game,"cutter","sift")
-	var mesh := _id(game,"mesh","sift")
 	var scatter: int = game.grant("scatter")
-	var amounts: Dictionary = game.capacity_breakdown()
+	var defense: int = game.grant("mesh")
 	var blade_cost := int(game.data.items.cutter.cost)
 	var mesh_cost := int(game.data.items.mesh.cost)
 	var scatter_cost := int(game.data.items.scatter.cost)
-	_expect(amounts.get("gear",0) == blade_cost + mesh_cost and amounts.size() == 8,"初期の2つのギアを1区分に計上する")
+	_expect(game.equip(scatter,"sift") and game.equip(defense,"sift")
+		and game.capacity_breakdown().get("gear",0) == blade_cost + 2*mesh_cost + scatter_cost
+		and game.stats("sift").gear_attacks.has("gear:%d" % scatter)
+		and game.stats("sift").armor == int(game.data.characters.sift.armor + 2*game.data.items.mesh.value),
+		"武器と防具の3個目以降も採用でき、効果と個体別の容量が加算される")
+	var next: int = game.grant("scatter")
+	var plan: Dictionary = game.capacity_budget()
+	var former: int = plan.storage
+	plan.storage = game.budget_minimum().storage
+	plan.maintenance += former-plan.storage
+	_expect(game.apply_capacity_plan(plan),"予備品を含めた最小容量にする")
 	var snapshot: Array = game.inventory.duplicate(true)
-	_expect(not game.equip(scatter,"sift") and game.inventory == snapshot,"3つ目のギアを拒否して採用を保持する")
-	_expect(game.unequip(mesh) and game.equip(scatter,"sift") and game.capacity_breakdown().get("gear",0) == blade_cost + scatter_cost,
-		"同じ枠に攻撃ギアを2つ採用し両方の容量を加算する")
-	var defense: int = game.grant("mesh")
-	_expect(game.unequip(scatter) and game.unequip(blade) and game.equip(mesh,"sift") and game.equip(defense,"sift")
-		and game.stats("sift").armor == int(game.data.characters.sift.armor + game.data.items.mesh.value * 2),"防御ギア2点を採用し防御を加算する")
+	_expect(not game.equip(next,"sift") and game.inventory == snapshot and game.notice.contains("ストレージ予算"),
+		"採用数ではなくストレージ不足を理由に拒否し、採用状態を保持する")
 
 # REQ-013-S03
 func _test_gear_action() -> void:
@@ -1585,7 +1589,7 @@ func _test_tuning() -> void:
 	file = FileAccess.open(path,FileAccess.WRITE)
 	file.store_string(JSON.stringify(config))
 	file.close()
-	_expect(tuning_script.read(path).error == "初期ギアが共通枠の上限を超える","読み込み時にも3つ目の初期ギアを拒否する")
+	_expect(tuning_script.read(path).error.is_empty(),"予算内なら3つ目の初期ギアを読み込める")
 	DirAccess.remove_absolute(path)
 
 func _fighter(key: String, hp: int, speed: int, attack: int, armor: int, row := 0, hostile := false) -> Dictionary:

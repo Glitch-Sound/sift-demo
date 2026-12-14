@@ -325,7 +325,6 @@
   "採用": "Equip",
   "このモジュールは接続済みのノードで採用する": "Equip this module at a connected node",
   "稼働中のユニットを選ぶ": "Choose an active unit",
-  "ギアの共通枠は%d個まで": "Up to %d shared gear slots",
   "行を追加": "Add Row",
   "対象は「%s」、行動は「%s」を選ぶ": "Choose “%s” as target and “%s” as action",
   "攻撃行が未設定なら「%s → %s」を設定する": "No attack configured? Set “%s → %s”",
@@ -450,7 +449,6 @@
   "使用中の個体は取り外してから採用する": "Remove this equipped module before equipping it elsewhere",
   "エネルギーセルは共通枠に採用する": "Energy Cells are equipped in the shared slot",
   "編成中のキャラを選ぶ": "Choose an active unit",
-  "ギア枠の上限は%d個のため、先に使用中のギアを外す": "Only %d gear slots are available; remove equipped gear first",
   "%s を採用。": "Equipped %s",
   "個体が見つからない": "Module not found",
   "このモジュールは現在取り外せない": "Cannot unequip this module now",
@@ -538,7 +536,6 @@
   "有利": "Advantage",
   "武器成功率 %spt": "Weapon success %s pts",
   "照準補正": "Stabilizer",
-  "容量とギア枠を使い、武器の成功率を上げる": "Spend component capacity and a gear slot to improve weapon reliability",
   "\n照準補正込み: %d%%": "\nWith stabilizer: %d%%",
   "武器成功率補正は1から15までにする": "Weapon success bonus must be between 1 and 15",
   "装甲": "Plated",
@@ -800,7 +797,6 @@
   "加入時の初期武器を確認する": "Check starting weapons for recruits",
   "加入時の初期武器をコンポーネントの増加予算に収める": "Starting weapons must fit the added Components budget",
   "初期モジュールの参照先と採用先を確認する": "Check starting module references and owners",
-  "初期ギアが共通枠の上限を超える": "Starting gear exceeds the shared slot limit",
   "初期予算をオブジェクトで指定する": "Specify starting budgets as an object",
   "最終戦の敵と ai の指定を確認する": "Check the Final AI group and ai ID",
   "最終戦の敵は配置マス数以下にする": "The final boss group cannot exceed the board's capacity",
@@ -905,5 +901,7 @@
   "回復 %d": "Heal %d",
   "\n装備補正込み: %d%%": "\nWith gear: %d%%",
   "攻撃の命中補正を確認する": "Check attack accuracy penalties",
-  "解除後のHP回復を確認する": "Check HP recovery after cleansing"
+  "解除後のHP回復を確認する": "Check HP recovery after cleansing",
+  "命中 %s": "Hit %s",
+  "武器の命中率（装備補正込み、戦闘中の効果を除く）": "Weapon hit chance with gear, before combat effects"
 }

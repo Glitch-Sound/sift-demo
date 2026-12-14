@@ -2175,6 +2175,14 @@ func _compute_readings(parent: Control) -> void:
 	var chart := ComputeCircle.new(game.compute_held,goal)
 	chart.name = "ComputeCircle"
 	row.add_child(chart)
+	var goal_center := _label(chart,str(goal),18,TEXT)
+	goal_center.name = "ComputeGoalCenter"
+	goal_center.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	goal_center.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	goal_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	chart.resized.connect(func():
+		goal_center.add_theme_font_size_override("font_size",clampi(floori(chart.size.x*0.33),12,18)))
 	var reflow := _align_compute_chart.bind(row,chart,numbers)
 	row.resized.connect(reflow)
 	numbers.minimum_size_changed.connect(reflow)
@@ -3097,6 +3105,17 @@ func _show_block_intro() -> void:
 	done.grab_focus()
 
 func _campaign_notice() -> void:
+	if bool(game.story_notice.get("ai_defeat",false)):
+		var aftermath := _story_layer("CampaignNotice",680.0)
+		_story_copy(aftermath,String(game.story_notice.title),28,46,TEXT).name = "AiDefeatTitle"
+		_story_copy(aftermath,String(game.story_notice.detail),20,38,MUTED).name = "AiDefeatDetail"
+		var receipt: Dictionary = game.story_notice.receipt
+		if not receipt.is_empty():
+			var reward := _column(aftermath,7)
+			_story_copy(reward,DemoLocale.text(String(receipt.title)),16,33,ACCENT)
+			_story_copy(reward,DemoLocale.display(String(receipt.detail)),16,31,MUTED)
+		_story_continue(aftermath,func(): _act(game.dismiss_story),"CloseCampaignNotice").grab_focus()
+		return
 	if game.story_notice.has("capacity_bonus"):
 		var log_body := _story_layer("CampaignNotice",640.0)
 		_story_copy(log_body,String(game.story_notice.title),28,46,TEXT)
@@ -3471,11 +3490,34 @@ func _set_tactical_warning_border(style: StyleBoxFlat) -> void:
 	style.border_color = TACTICAL_WARNING_BORDER
 	style.set_border_width_all(2)
 
+func _loadout_stats_reading(parent: Control) -> void:
+	var values := game.stats(_member)
+	var row := _row(parent,10)
+	row.name = "LoadoutStatsSummary"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_label(row,"ATK %d" % int(values.attack),13,TEXT).name = "LoadoutAttack"
+	_label(row,"DEF %d" % int(values.armor),13,TEXT).name = "LoadoutDefense"
+	var rates: Array[int] = []
+	for weapon: Dictionary in values.weapon_profiles.values():
+		rates.append(Session.weapon_loadout_rate(int(weapon.rate),values))
+	rates.sort()
+	var shown := "–"
+	if not rates.is_empty():
+		shown = "%d%%" % rates[0] if rates[0] == rates[-1] else "%d%%–%d%%" % [rates[0],rates[-1]]
+	var accuracy := _label(row,DemoLocale.text("命中 %s") % shown,13,TEXT)
+	accuracy.name = "LoadoutAccuracy"
+	accuracy.mouse_filter = Control.MOUSE_FILTER_PASS
+	accuracy.tooltip_text = DemoLocale.text("武器の命中率（装備補正込み、戦闘中の効果を除く）")
+	accuracy.accessibility_name = accuracy.text + " " + accuracy.tooltip_text
+
 func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
-	var spacer := Control.new()
+	var spacer := CenterContainer.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(spacer)
+	var has_stats: bool = _tab == "parts" and game.data.characters.has(_member)
+	if has_stats:
+		_loadout_stats_reading(spacer)
 
 	var reading := _row(toolbar,9)
 	reading.name = "LoadoutUsage"
@@ -3495,7 +3537,7 @@ func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meter.add_child(bar)
 	var resize := func():
-		bar.custom_minimum_size = Vector2(332,14) if _screen.size.y > _screen.size.x else Vector2(248,8)
+		bar.custom_minimum_size = Vector2(248 if has_stats else 332,14) if _screen.size.y > _screen.size.x else Vector2(248,8)
 	_screen.resized.connect(resize)
 	resize.call()
 
@@ -4373,7 +4415,7 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 			var base_rate := game.weapon_rate(item)
 			tooltip += DemoLocale.text("\n成功率: %d%%") % base_rate
 			if int(stats.accuracy) > 0 or int(stats.attack_hit_penalty) > 0:
-				tooltip += DemoLocale.text("\n装備補正込み: %d%%") % clampi(base_rate+int(stats.accuracy)-int(stats.attack_hit_penalty),0,100)
+				tooltip += DemoLocale.text("\n装備補正込み: %d%%") % Session.weapon_loadout_rate(base_rate,stats)
 			if not str(item.get("effect","")).is_empty():
 				tooltip += DemoLocale.text("\n%sの追加効果発動率: %d%%") % [stats.name,Combat.cyb_effect_chance(control,int(stats.cyb),"status_base")]
 		elif item.has("support"):
@@ -4413,8 +4455,6 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 			adopt.tooltip_text = DemoLocale.text("稼働中のユニットを選ぶ")
 		elif not issue.is_empty():
 			adopt.tooltip_text = DemoLocale.display(issue)
-		elif item.kind == "gear" and game.gear_count(owner) >= Capacity.GEAR_SLOTS:
-			adopt.tooltip_text = DemoLocale.text("ギアの共通枠は%d個まで") % Capacity.GEAR_SLOTS
 
 func _part_parameters(item: Dictionary, highlight := "") -> Dictionary:
 	var values := {"Capacity":DemoLocale.text("容量 %d") % int(item.cost)}

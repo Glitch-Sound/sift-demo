@@ -125,6 +125,7 @@ func _run() -> void:
 		_expect(game.story_notice.is_empty(),"確認後は探索へ戻る")
 	await _check_unlock_controls()
 	await _check_rematch_screen()
+	await _check_ai_defeat_presentation()
 	game.campaign_stage = 4
 	await _check_inheritance_marker()
 	await _check_inheritance_choices()
@@ -563,6 +564,22 @@ func _check_rematch_screen() -> void:
 	_expect(_text_present("高出力警備AI・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
 	await _capture("guard-rematch")
 	screen._close_encounter_confirmation()
+
+# REQ-053-S04
+func _check_ai_defeat_presentation() -> void:
+	var game := screen.game
+	game.story_notice = {"ai_defeat":true,"title":"選別実験庫の守護AI 停止","detail":"選別に疑問を呈した記録だけが、異常値として除外された\n残った記録では、全員が選別に同意していた","receipt":{"title":"最終パッシブ解放","detail":"GLITCH　手動復旧"}}
+	screen._render()
+	await _frames()
+	_expect_story_layer("CampaignNotice")
+	var done := screen.find_child("CloseCampaignNotice",true,false) as Button
+	if _expect(done != null and done.has_focus() and screen.find_child("AiDefeatTitle",true,false) != null
+		and screen.find_child("AiDefeatDetail",true,false) != null and _text_present("最終パッシブ解放")
+		and _text_present("手動復旧"), "AI撃破後文と報酬を枠なしの帯で確認できる"):
+		done.pressed.emit()
+		await _frames()
+		_expect(game.story_notice.is_empty(),"AI撃破通知の確認で探索に戻る")
+	game.story_notice.clear()
 
 # REQ-052-S01, REQ-072-S01
 func _read_block_intro(title: String) -> void:

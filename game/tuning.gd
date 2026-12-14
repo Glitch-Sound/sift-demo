@@ -330,19 +330,12 @@ static func _validate(data: Dictionary) -> String:
 				return Locale.text("加入時の初期武器をモジュールの増加予算に収める")
 	var inventory: Array = []
 	var reserves := 0
-	var gear_count := 0
 	for item in data.starting_items:
 		if not item is Dictionary or not data.items.has(item.get("item")) or item.get("owner") not in ["sift",""]:
 			return Locale.text("初期モジュールの参照先と採用先を確認する")
 		inventory.append({"key":item.item,"owner":item.owner})
 		if item.owner.is_empty():
 			reserves += 1
-			continue
-		var definition: Dictionary = data.items[item.item]
-		if definition.kind == "gear":
-			gear_count += 1
-			if gear_count > Capacity.GEAR_SLOTS:
-				return Locale.text("初期ギアが共通枠の上限を超える")
 	var starting_amounts := Capacity.distribute(data,["sift"],inventory,0)
 	if data.has("initial_budgets") and not data.initial_budgets is Dictionary:
 		return Locale.text("初期予算をオブジェクトで指定する")

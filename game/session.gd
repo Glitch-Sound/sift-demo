@@ -324,6 +324,8 @@ func _commit_campaign_site() -> void:
 	if stage == 0:
 		if site.get("kind") == "capstone":
 			_unlock_capstone(String(site.unit))
+		if bool(site.get("first_ai_defeat",false)):
+			_show_ai_defeat(String(site.name))
 		return
 	campaign_stage = maxi(campaign_stage,stage)
 	if stage < 4:
@@ -340,6 +342,16 @@ func _commit_campaign_site() -> void:
 		_finish_inheritance("destroyed")
 		return
 	story_notice["question"] = data.campaign.blocks[stage-1].question
+	_log(String(story_notice.title))
+
+## 実績と報酬が確定したAIの初回撃破だけ、物語形式の通知を出す。
+func _show_ai_defeat(ai_name: String) -> void:
+	var detail := String(data.get("campaign",{}).get("ai_defeat_epilogues",{}).get(ai_name,""))
+	if detail.is_empty():
+		return
+	# 外縁戦では既存のパッシブ解放内容も同じ通知に残す。
+	var receipt := story_notice
+	story_notice = {"ai_defeat":true,"title":Locale.text("%s 停止") % Locale.text(ai_name),"detail":Locale.text(detail),"receipt":receipt}
 	_log(String(story_notice.title))
 
 func _unlock_capstone(unit: String) -> void:
@@ -779,17 +791,13 @@ static func actions_from_stats(values: Dictionary) -> Array:
 			actions.append("skill:" + skill)
 	return actions
 
-## 採用中のギアの個体数を返す。
-func gear_count(character: String) -> int:
-	var count := 0
-	for instance in inventory:
-		if instance.owner == character and data.items[instance.key].kind == "gear":
-			count += 1
-	return count
-
 ## 装備や図鑑に使う武器の基礎成功率を返す。
 func weapon_rate(item: Dictionary) -> int:
 	return Modules.weapon_rate(data,item)
+
+## 戦闘前の装備だけを加味した武器の命中率を表示用に返す。
+static func weapon_loadout_rate(base: int, values: Dictionary) -> int:
+	return clampi(base+int(values.accuracy)-int(values.attack_hit_penalty),0,100)
 
 ## 行動の表記を返す。攻撃とサポートは通し番号を除いたモジュール名を表示する。
 func action_name(action: String, tactical := false) -> String:
@@ -929,7 +937,7 @@ func grant(key: String, owner := "") -> int:
 	_collected_modules[key] = true
 	return _id
 
-## 予備の個体をキャラまたは共通枠に採用する。不可時は理由を通知する。
+## ストレージ予算内で予備の個体を採用する。不可時は理由を通知する。
 func equip(id: int, owner: String) -> bool:
 	for instance in inventory:
 		if instance.id != id:
@@ -941,8 +949,6 @@ func equip(id: int, owner: String) -> bool:
 			return _reject(Locale.text("使用中の個体は取り外してから採用する"))
 		if not active.has(owner):
 			return _reject(Locale.text("編成中のキャラを選ぶ"))
-		if item.kind == "gear" and gear_count(owner) >= Capacity.GEAR_SLOTS:
-			return _reject(Locale.text("ギア枠の上限は%d個のため、先に使用中のギアを外す") % Capacity.GEAR_SLOTS)
 		var issue := part_budget_issue(instance.key)
 		if not issue.is_empty():
 			return _reject(issue)
@@ -1879,6 +1885,7 @@ func _settle_battle() -> void:
 	var battle := combat
 	var site := _battle_site
 	var real_battle: bool = not developer.skip_battle
+	var first_guard_defeat := _guard_battle and not _defeated_guard_posts.has(position)
 	if real_battle:
 		_protocol_battles += 1
 		if battle.result == "win":
@@ -1928,13 +1935,15 @@ func _settle_battle() -> void:
 	_battle_revisit_compute = 0
 	if battle.result == "win":
 		if not site.is_empty():
-			if site.get("kind") == "rematch":
-				_cleared_rematches[position] = true
-			else:
-				_cleared_sites[position] = true
-			_pending_site = site
+			var clears := _cleared_rematches if site.get("kind") == "rematch" else _cleared_sites
+			var first_clear := not clears.has(position)
+			clears[position] = true
+			_pending_site = site.duplicate()
+			_pending_site["first_ai_defeat"] = real_battle and first_clear
 			for hint: String in site.get("reward",[]):
 				loot.append(_pick_module_reward(hint,_battle_reward_rng))
+		elif first_guard_defeat and real_battle:
+			_pending_site = {"stage":0,"name":data.enemies.guard.name,"first_ai_defeat":true}
 		elif _boss_battle:
 			_finish_pending = true
 	var battle_spend := _battle_pool - battle.maintenance

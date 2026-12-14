@@ -70,6 +70,7 @@ func _play() -> void:
 	if OS.get_cmdline_user_args().has("--probe-loadout-bar"):
 		await _click("Loadout")
 		_check_loadout_capacity_bar("storage")
+		await _check_loadout_stats_summary()
 		game.grant("actions","sift")
 		for index in 8:
 			game.grant("force")
@@ -957,7 +958,12 @@ func _check_allocation_ui() -> void:
 	var gear_cost := screen.find_child("PartCapacity_%d" % spare_gear,true,false) as Label
 	var gear_button := screen.find_child("Equip_%d" % spare_gear,true,false) as Button
 	_expect(gear_cost != null and gear_cost.get_theme_color("font_color") != screen.RED
-		and gear_button != null and gear_button.tooltip_text.contains("共通枠"),"ギア枠の不足だけでは容量を赤くしない")
+		and gear_button != null and not gear_button.disabled and gear_button.tooltip_text.is_empty(),"3個目でも容量内なら枠不足を案内しない")
+	await _click("Equip_%d" % spare_gear)
+	_expect(game.module_instance(spare_gear).owner == "sift" and game.module_instance(1).owner == "sift"
+		and game.module_instance(2).owner == "sift","編成画面から3個目を追加できる")
+	await _capture("loadout-third-gear")
+	await _click("Remove_%d" % spare_gear)
 	await _click("CloseLoadout")
 
 	await _click("Resources")
@@ -1883,11 +1889,10 @@ func _capture_hardware_panels() -> void:
 	await _click("Member_sift")
 	await _click("PartsTab")
 	await _choose_part_family("armor_cut")
-	_expect(_label("PartPower_2").begins_with("防御 +2"),"同じギア枠を使う防具の効果を表示する")
+	_expect(_label("PartPower_2").begins_with("防御 +2"),"採用中の防具の効果を表示する")
 	_check_visible_controls(["UnitStats","Remove_2","CloseLoadout"])
 	await _choose_part_family("blade")
-	_expect(_label("PartPower_1").begins_with("攻撃 +5")
-		and game.gear_count("sift") == Capacity.GEAR_SLOTS,"同じギア枠を使う武器の効果を表示する")
+	_expect(_label("PartPower_1").begins_with("攻撃 +5"),"採用中の武器の効果を表示する")
 	_check_visible_controls(["UnitStats","Remove_1","CloseLoadout"])
 	await _capture("hardware-gear-1200x800")
 	await _click("LinesTab")
@@ -2642,6 +2647,32 @@ func _check_part_columns() -> void:
 	await _choose_part_family("drive")
 	_expect(screen.find_child("PartKind_3",true,false) == null and _label("PartOwner_3").is_empty(),"予備品の装着先は空欄にする")
 
+
+# REQ-041-S01
+func _check_loadout_stats_summary() -> void:
+	var game = screen.game
+	var start: Dictionary = game.stats("sift")
+	var start_weapon: Dictionary = start.weapon_profiles["gear:1"]
+	var rate := int(start_weapon.rate)
+	_expect(_label("LoadoutAttack") == "ATK %d" % int(start.attack)
+		and _label("LoadoutDefense") == "DEF %d" % int(start.armor)
+		and _label("LoadoutAccuracy") == "命中 %d%%" % rate,"選択中のユニットのATK、DEFと装備補正込みの命中を表示する")
+	var alt: int = game.grant("scatter","sift")
+	var boost: int = game.grant("force","sift")
+	screen._render()
+	await _frames()
+	var alt_rate: int = game.stats("sift").weapon_profiles["gear:%d" % alt].rate
+	var range_text := "命中 %d%%–%d%%" % [mini(rate,alt_rate)-8,maxi(rate,alt_rate)-8]
+	var header := screen.find_child("LoadoutStatsSummary",true,false) as Control
+	var storage := screen.find_child("LoadoutUsage",true,false) as Control
+	var tabs := screen.find_child("LinesTab",true,false) as Control
+	_expect(header != null and header.get_global_rect().position.x > tabs.get_global_rect().end.x
+		and header.get_global_rect().end.x < storage.get_global_rect().position.x
+		and _label("LoadoutAttack") == "ATK %d" % (int(start.attack)+int(game.data.items.force.value))
+		and _label("LoadoutAccuracy") == range_text,"火力と武器ごとの命中の範囲をタブとストレージの間で更新する")
+	game.inventory = game.inventory.filter(func(row): return row.id not in [alt,boost])
+	screen._render()
+	await _frames()
 
 # REQ-018-S04
 func _check_loadout_capacity_bar(selected: String) -> void:
@@ -3755,7 +3786,7 @@ func _check_compute_goal_scale() -> void:
 	var game = screen.game
 	var saved: int = game.compute_held
 	var goal: int = game.compute_goal()
-	for example: Array in [[100,0,0.0],[100,50,0.25],[100,100,0.5],[100,125,0.625],[100,200,1.0],[100,225,1.0],[160,160,0.5],[160,320,1.0]]:
+	for example: Array in [[100,0,0.0],[100,50,0.25],[100,100,0.5],[100,125,0.625],[100,200,1.0],[100,225,1.0],[160,160,0.5],[160,320,1.0],[999,0,0.0]]:
 		var amount := int(example[1])
 		game._compute_window.goal = int(example[0])
 		game.compute_held = amount
@@ -3769,6 +3800,12 @@ func _check_compute_goal_scale() -> void:
 		_expect(circle != null and is_equal_approx(float(circle.get("_progress")),example[2])
 			and _label("ComputeAmount") == "%d / %d" % [amount,example[0]],
 			"演算資源は目標で半周、2倍で一周とし、数値の分母は目標のまま: %d" % amount)
+		var center := circle.get_node_or_null("ComputeGoalCenter") as Label
+		_expect(center != null and center.text == str(example[0])
+			and center.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER
+			and center.vertical_alignment == VERTICAL_ALIGNMENT_CENTER
+			and center.get_global_rect().get_center().distance_to(circle.get_global_rect().get_center()) < 1.0,
+			"円の中心は現在の回収目標だけを示す: %d" % example[0])
 	game._compute_window.goal = goal
 	game.compute_held = saved
 	screen._render()

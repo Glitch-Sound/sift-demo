@@ -34,6 +34,7 @@ func _run() -> void:
 	var initial := Save.read(config,path)
 	_expect(initial.error == OK and initial.game != null and Save.signature(initial.game) == saved,"初回の状態と64bitシードが一致する")
 	_archive_round_trip(game,config)
+	_gear_round_trip(config)
 	_compute_round_trip(config)
 	_check_resource_round_trip(config)
 	_check_signal_round_trip(config)
@@ -82,6 +83,22 @@ func _archive_round_trip(game: Session, config: Dictionary) -> void:
 		_expect(not sample.loot.is_empty() and sample.compute_pending == 0,"次周期はモジュールを再抽選し演算資源は抽選しない")
 	_expect(restored.loot == game.loot and restored.compute_held == game.compute_held,"読込後も次周期の抽選と演算資源残量が一致する")
 	_expect(restored.confirm_all_loot() and restored.start_battle(["scout"],false) and Save.write(restored,path) == ERR_BUSY,"戦闘中の保存を拒否する")
+
+# REQ-001-S03, REQ-062-S02
+func _gear_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,661)
+	var equipped: Array[int] = []
+	for key: String in ["scatter","focus_lens"]:
+		var id := game.grant(key)
+		if not _expect(game.equip(id,"sift"),"3個以上を容量内で採用する: " + key):
+			return
+		equipped.append(id)
+	var action := "gear:%d" % equipped[0]
+	_expect(game.set_line("sift",0,"enemy",action) and Save.write(game,path) == OK,"追加の武器を設定して保存する")
+	var result := Save.read(config,path)
+	if _expect(result.error == OK,"保存したギアとプロトコルを復元する"):
+		_expect(result.game.inventory == game.inventory and result.game.module_usage() == game.module_usage()
+			and result.game.protocols.sift[0].action == action,"3個以上の装備、容量と個体別の武器を維持する")
 
 # REQ-062-S02
 # REQ-032-S02

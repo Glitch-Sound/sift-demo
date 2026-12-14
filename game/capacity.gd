@@ -7,7 +7,6 @@ const CATEGORIES := ["maintenance","storage","facility"]
 const MODULE_KINDS := ["stat","gear","skill","slots","triggers"]
 const MODULE_USES := ["slots","triggers","unassigned"]
 const KINDS := ["maintenance","stat","gear","storage","facility","skill","slots","triggers"]
-const GEAR_SLOTS := 2
 const LABELS := {
 	"maintenance":"エネルギー","modules":"モジュール","stat":"ステータス","gear":"ギア","slots":"プロトコル",
 	"triggers":"トリガー","storage":"ストレージ","facility":"ネットワーク","skill":"スキル",

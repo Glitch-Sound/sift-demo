@@ -71,7 +71,9 @@ func reach_ai(take_supplies := true, stop_before_ai := false) -> bool:
 	game.set_line("pulse",0,"enemy","skill:surge")
 	_equip("force","pulse")
 	_equip("reinforced_mesh","pulse")
-	_weapon("coil","patch",1)
+	# この試走では先に確保した散弾を使い続ける。未取得時だけ衝撃武器で補う。
+	if not game.inventory.any(func(item): return item.owner == "patch" and item.key == "scatter"):
+		_weapon("coil","patch",1)
 	var pulse_exit := _reverse_branch(PULSE,pulse_branch)
 	var side := pulse_exit + [Vector2i(22,8),Vector2i(23,8),Vector2i(23,9),Vector2i(23,10),Vector2i(24,10),Vector2i(25,10),
 		Vector2i(26,10),Vector2i(26,9),Vector2i(26,8)]
