@@ -4,7 +4,8 @@ extends Control
 const DURATION := 1.75
 const WEAK_DURATION := 0.92
 const WEAK_HINT_POINTS := 6
-const WEAK_COLOR := Color("#82a6b8")
+const WEAK_COLOR := Color("#ff8a8f")
+const WEAK_GLOW := Color("#f44e5c")
 const FALLBACK_HINT_POINTS := 10
 const COLOR := Color("#65b9ec")
 const CORE := Color("#baf5fe")
@@ -64,7 +65,7 @@ func _draw() -> void:
 		draw_arc(center,lerpf(5.0,12.0,received),0.0,TAU,32,Color(COLOR,0.7*strength),2.5,true)
 		draw_arc(center,lerpf(5.0,12.0,received),0.0,TAU,32,Color(CORE,strength),1.0,true)
 
-## 短い断続光だけにして、主信号と見分ける。光輪は出さない。
+## 短い赤の断続光で本信号と見分ける。光輪は出さない。
 func _draw_weak(incoming: Array[Vector2i]) -> void:
 	var steps := incoming.size()-1
 	var t := clampf(age/WEAK_DURATION,0.0,1.0)
@@ -80,9 +81,9 @@ func _draw_weak(incoming: Array[Vector2i]) -> void:
 				break
 			var lag := head-float(i)-(from+to)*0.5
 			var interference := 0.44 if (i*3+part+floori(t*15.0)) % 7 == 0 else 1.0
-			var level := (0.09+0.30*exp(-lag*1.6))*fade*interference
-			draw_line(a.lerp(b,from),a.lerp(b,to),Color(WEAK_COLOR,0.45*level),2.7,true)
-			draw_line(a.lerp(b,from),a.lerp(b,to),Color(WEAK_COLOR,level),0.95,true)
+			var level := (0.19+0.43*exp(-lag*1.35))*fade*interference
+			draw_line(a.lerp(b,from),a.lerp(b,to),Color(WEAK_GLOW,0.64*level),4.0,true)
+			draw_line(a.lerp(b,from),a.lerp(b,to),Color(WEAK_COLOR,level),1.40,true)
 
 func _travelled_segments(progress: float, steps: int) -> float:
 	return ease(clampf(progress/0.63,0.0,1.0),0.9)*float(steps)
