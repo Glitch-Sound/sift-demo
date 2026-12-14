@@ -3755,8 +3755,10 @@ func _check_compute_goal_scale() -> void:
 	var game = screen.game
 	var saved: int = game.compute_held
 	var goal: int = game.compute_goal()
-	for amount in [0,goal/2,goal,goal+25]:
-		game.compute_held = int(amount)
+	for example: Array in [[100,0,0.0],[100,50,0.25],[100,100,0.5],[100,125,0.625],[100,200,1.0],[100,225,1.0],[160,160,0.5],[160,320,1.0]]:
+		var amount := int(example[1])
+		game._compute_window.goal = int(example[0])
+		game.compute_held = amount
 		screen._render()
 		await _frames()
 		var circle := screen.find_child("ComputeCircle",true,false) as Control
@@ -3764,10 +3766,10 @@ func _check_compute_goal_scale() -> void:
 		var panel_content := readings.get_parent() as Control
 		_expect(absf(readings.get_global_rect().end.y-panel_content.get_global_rect().end.y) <= 1.0,
 			"演算資源を右ペイン最下部に揃える")
-		var expected := minf(1.0,float(amount)/goal)
-		_expect(circle != null and is_equal_approx(float(circle.get("_progress")),expected)
-			and _label("ComputeAmount") == "%d / %d" % [amount,goal],
-			"演算資源の円と数値を回収目標で揃える: %d" % amount)
+		_expect(circle != null and is_equal_approx(float(circle.get("_progress")),example[2])
+			and _label("ComputeAmount") == "%d / %d" % [amount,example[0]],
+			"演算資源は目標で半周、2倍で一周とし、数値の分母は目標のまま: %d" % amount)
+	game._compute_window.goal = goal
 	game.compute_held = saved
 	screen._render()
 	await _frames()
@@ -3832,8 +3834,8 @@ func _check_compute_hud() -> void:
 	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["断刃織 - 残華 -"]}
 	screen.call("_render")
 	await _frames()
-	_check_visible_controls(["ComputeCircle","ComputeIntakeResult"] + labels)
-	_expect(_label("ComputeIntakeResult") == "取込 75 / 目標 150　予備 −1","取込結果も最小画面で表示する")
+	_check_visible_controls(["ComputeCircle"] + labels)
+	_expect(screen.find_child("ComputeIntakeResult",true,false) == null,"チャートの下に取込結果を表示しない")
 	# REQ-032-S06
 	_check_visible_controls(["ComputeIntakeStory","ComputeIntakeTitle"])
 	_expect(_label("ComputeIntakeTitle") == "演算資源回収中…" and screen.find_child("ComputeIntakeReport",true,false) == null,
@@ -3848,6 +3850,7 @@ func _check_compute_hud() -> void:
 	await _click("CloseComputeIntake")
 	_expect(screen.find_child("ComputeIntakeStory",true,false) == null,
 		"確認後は同じ取込の演出を繰り返さない")
+	_expect(screen.find_child("ComputeIntakeResult",true,false) == null,"確認後もチャートの下に取込結果を表示しない")
 	game.compute_intake.clear()
 	game.compute_held = 0
 	game.cycles = 0
@@ -3890,7 +3893,7 @@ func _check_compute_progress_pixels() -> void:
 	var transform := root.get_stretch_transform() * chart.get_global_transform()
 	var center := chart.size * 0.5
 	var radius := center.x - 2.5
-	var angle := TAU * (37.5 / float(screen.game.compute_goal())) - PI * 0.5
+	var angle := TAU * (18.75 / float(screen.game.compute_goal())) - PI * 0.5
 	var filled := frame.get_pixelv(Vector2i(transform * (center + Vector2.from_angle(angle)*radius)))
 	var empty_angle := TAU*0.875-PI*0.5
 	var empty := frame.get_pixelv(Vector2i(transform * (center + Vector2.from_angle(empty_angle)*radius)))

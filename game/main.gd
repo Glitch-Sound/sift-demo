@@ -2179,20 +2179,6 @@ func _compute_readings(parent: Control) -> void:
 	row.resized.connect(reflow)
 	numbers.minimum_size_changed.connect(reflow)
 	reflow.call()
-	if not game.compute_intake.is_empty() and game.compute_intake.cycle == game.cycles and not game.underway:
-		var result := game.compute_intake
-		var tint := AMBER if result.invested < result.goal and not result.get("waived",false) else LIME
-		var title := DemoLocale.text("取込 %d / 目標 %d") % [result.invested,result.goal]
-		if result.get("waived",false):
-			title += DemoLocale.text("　喪失免除")
-		if not result.lost.is_empty():
-			title += DemoLocale.text("　予備 −%d") % result.lost.size()
-		var receipt := _label(block,title,13,tint)
-		receipt.name = "ComputeIntakeResult"
-		receipt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if not result.lost.is_empty():
-			receipt.mouse_filter = Control.MOUSE_FILTER_PASS
-			receipt.tooltip_text = DemoLocale.text("失った予備品: ") + DemoLocale.text("、").join(result.lost.map(func(title): return DemoLocale.display(title)))
 
 func _align_compute_chart(row: Control, chart: Control, numbers: Control) -> void:
 	var reading_size := numbers.get_combined_minimum_size().ceil()

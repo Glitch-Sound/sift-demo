@@ -9,9 +9,9 @@ const STROKE := 4.5
 
 var _progress: float
 
-## 演算資源の保有量と取込目標を受け取り、目標超過分は円を満たしたままにする。
+## 取込目標は半周、目標の2倍で円を満たす。
 func _init(held: int, goal: int) -> void:
-	_progress = clampf(float(held)/goal,0.0,1.0) if goal > 0 else 0.0
+	_progress = clampf(float(held)/(2.0*goal),0.0,1.0) if goal > 0 else 0.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
 
