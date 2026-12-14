@@ -422,8 +422,7 @@ func _update_map_signal(delta: float) -> void:
 		_signal_route.clear()
 		if _signal_echo_pending:
 			_signal_echo_pending = false
-			var echoes := game.nearby_ai_signal_routes(_signal_source)
-			_signal_echo_routes.assign(_signal_overlay.echo_paths_for_view(echoes,_map_area.size))
+			_signal_echo_routes.assign(game.nearby_ai_signal_routes(_signal_source))
 			_signal_age = 0.0
 	elif not _signal_echo_routes.is_empty() and _signal_age >= MapSignal.WEAK_DURATION:
 		_signal_echo_routes.clear()

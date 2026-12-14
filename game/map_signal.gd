@@ -3,7 +3,6 @@ extends Control
 
 const DURATION := 1.75
 const WEAK_DURATION := 0.92
-const WEAK_HINT_POINTS := 6
 const WEAK_COLOR := Color("#ff8a8f")
 const WEAK_GLOW := Color("#f44e5c")
 const FALLBACK_HINT_POINTS := 10
@@ -24,30 +23,6 @@ func path_for_view(path: Array[Vector2i], view_size: Vector2) -> Array[Vector2i]
 		if not frame.has_point(project_point.call(path[i])):
 			return path.slice(0,i+1)
 	return path.slice(0,FALLBACK_HINT_POINTS)
-
-## 短い案内を基本にし、枝が隠れるときだけ分岐直後まで延ばす。表示範囲外は最初の1マスまで。
-func echo_paths_for_view(paths: Array[Array], view_size: Vector2) -> Array[Array]:
-	var children := {}
-	for path in paths:
-		for i in range(path.size()-1):
-			var point: Vector2i = path[i]
-			if not children.has(point):
-				children[point] = {}
-			children[point][path[i+1]] = true
-	var frame := Rect2(Vector2.ZERO,view_size)
-	var hints: Array[Array] = []
-	for path in paths:
-		var limit := WEAK_HINT_POINTS
-		for i in range(path.size()-1):
-			if children[path[i]].size() > 1:
-				limit = maxi(limit,i+2)
-		if project_point.is_valid() and frame.has_point(project_point.call(path.front())):
-			for i in range(1,mini(limit,path.size())):
-				if not frame.has_point(project_point.call(path[i])):
-					limit = i+1
-					break
-		hints.append(path.slice(0,limit))
-	return hints
 
 func _draw() -> void:
 	if not project_point.is_valid():
@@ -91,17 +66,28 @@ func _draw() -> void:
 		draw_arc(center,lerpf(5.0,12.0,received),0.0,TAU,32,Color(COLOR,0.7*strength),2.5,true)
 		draw_arc(center,lerpf(5.0,12.0,received),0.0,TAU,32,Color(CORE,strength),1.0,true)
 
-## 短い赤の断続光で本信号と見分ける。合流後は同じ区間を重ねず一度だけ描く。
+## AIのマスから発光し、合流後は同じ区間を一度だけ描く。
 func _draw_weak() -> void:
 	var t := clampf(age/WEAK_DURATION,0.0,1.0)
-	for part: Dictionary in echo_samples(t).values():
+	var frame := Rect2(Vector2.ZERO,size).grow(4.0)
+	for part: Dictionary in echo_samples(t,frame).values():
 		var a: Vector2 = project_point.call(part.start)
 		var b: Vector2 = project_point.call(part.finish)
 		draw_line(a.lerp(b,part.from),a.lerp(b,part.to),Color(WEAK_GLOW,0.64*part.level),4.0,true)
 		draw_line(a.lerp(b,part.from),a.lerp(b,part.to),Color(WEAK_COLOR,part.level),1.40,true)
+	var ignition := smoothstep(0.0,0.07,t)*(1.0-smoothstep(0.12,0.36,t))
+	if ignition > 0.0:
+		for path in echo_routes:
+			if path.size() < 2:
+				continue
+			var source: Vector2 = project_point.call(path.back())
+			if frame.has_point(source):
+				draw_circle(source,4.0,Color(WEAK_GLOW,ignition*0.45),true,-1.0,true)
+				draw_circle(source,2.0,Color(WEAK_COLOR,ignition*0.85),true,-1.0,true)
 
-## BFSの経路同士は受信点へ向かって同じ方向に合流する。各小区間の強さは加算せず最大を取る。
-func echo_samples(t: float) -> Dictionary:
+## 経過時間は実際のAIマスから数え、画面外に描かないだけで経路自体は切らない。
+## 各小区間の強さは加算せず最大を取る。
+func echo_samples(t: float, frame := Rect2()) -> Dictionary:
 	var samples := {}
 	var fade := smoothstep(0.0,0.09,t)*(1.0-smoothstep(0.58,1.0,t))
 	for path in echo_routes:
@@ -111,6 +97,12 @@ func echo_samples(t: float) -> Dictionary:
 			var depth := steps-i
 			var start: Vector2i = path[depth]
 			var finish: Vector2i = path[depth-1]
+			if frame.has_area():
+				var a: Vector2 = project_point.call(start)
+				var b: Vector2 = project_point.call(finish)
+				if maxf(a.x,b.x) < frame.position.x or minf(a.x,b.x) >= frame.end.x \
+						or maxf(a.y,b.y) < frame.position.y or minf(a.y,b.y) >= frame.end.y:
+					continue
 			for part in 6:
 				var from := float(part)/6.0
 				var to := minf(float(part+1)/6.0,head-float(i))

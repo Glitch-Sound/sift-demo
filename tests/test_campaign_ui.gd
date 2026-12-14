@@ -2220,8 +2220,9 @@ func _check_signal_pulse() -> void:
 				"本信号が消えてから到達可能なAI全員の赤い信号を重ねる"):
 			for index in echoes.size():
 				var visible: Array = overlay.echo_routes[index]
-				_expect(visible.size() > 1 and visible.front() == position and visible == echoes[index].slice(0,visible.size()),
-					"各信号はAI側から現在地へ続く経路の一部を照らす")
+				_expect(visible.size() > 1 and visible.front() == position and visible == echoes[index]
+					and not session.encounter_site(visible.back()).is_empty(),
+					"赤い信号は実際のAIマスから現在地までの最短経路を保持する")
 		screen._update_map_signal(1.0)
 		_expect(screen._signal_route.is_empty() and overlay.echo_routes.is_empty(),"弱い信号が消え、次の歩数まで再表示されない")
 		session._signal_steps = Session.SIGNAL_WALK_INTERVAL-1
@@ -2244,22 +2245,22 @@ func _check_red_signal_branch_geometry() -> void:
 	upper.append_array([Vector2i(8,3),Vector2i(8,2),Vector2i(9,2)])
 	var lower := common.duplicate()
 	lower.append_array([Vector2i(8,5),Vector2i(8,6)])
-	var original: Array[Array] = [upper,lower]
-	var hints := overlay.echo_paths_for_view(original,Vector2(120,100))
-	_expect(hints.size() == 2 and hints[0].back() == Vector2i(8,3) and hints[1].back() == Vector2i(8,5),
-		"手前の7マスが共通でも画面内の分岐を両方残し、本来の先までは見せない")
-	overlay.echo_routes = hints
+	overlay.echo_routes.assign([upper,lower])
+	var early := overlay.echo_samples(0.04)
+	_expect(early.size() > 0 and early.values().all(func(part): return part.start in [upper.back(),lower.back()])
+		and early.has(Vector3i(9,2,0)) and early.has(Vector3i(8,6,0)),
+		"画面内では枝の途中ではなく、各AIマスから実際に描き始める")
 	var samples := overlay.echo_samples(0.63)
-	_expect(samples.size() == 9*6 and samples.has(Vector3i(8,3,0)) and samples.has(Vector3i(8,5,0)),
-		"2本の枝を描いて、合流部分の7区間は1回ずつ描く")
-	var clipped := overlay.echo_paths_for_view(original,Vector2(55,100))
-	_expect(clipped[0].back() == Vector2i(6,4) and clipped[0] == clipped[1],
-		"画面外に分岐がある場合は外に出た最初のマスまで")
-	var near_upper: Array[Vector2i] = [Vector2i(1,4),Vector2i(1,3),Vector2i(2,3),Vector2i(3,3),Vector2i(4,3),Vector2i(5,3),Vector2i(6,3)]
-	var near_lower: Array[Vector2i] = [Vector2i(1,4),Vector2i(1,5),Vector2i(2,5),Vector2i(3,5),Vector2i(4,5),Vector2i(5,5),Vector2i(6,5)]
-	var near: Array[Array] = [near_upper,near_lower]
-	var short_hints := overlay.echo_paths_for_view(near,Vector2(120,100))
-	_expect(short_hints[0].size() == 6 and short_hints[1].size() == 6,"近くで分岐するなら従来どおり手前6マスだけ")
+	_expect(samples.size() == 12*6 and samples.has(Vector3i(9,2,0)) and samples.has(Vector3i(8,6,0))
+		and samples[Vector3i(2,4,0)].finish == Vector2i(1,4),
+		"各AIから現在地まで全12区間をつなぎ、合流部分は一度だけ描く")
+	var frame := Rect2(0,0,55,100)
+	_expect(overlay.echo_samples(0.04,frame).is_empty(),
+		"AIが画面外なら途中のマスから新たに発信せず、信号が画面内へ届くまで待つ")
+	var clipped := overlay.echo_samples(0.63,frame)
+	_expect(clipped.size() == 5*6 and clipped.has(Vector3i(6,4,0)) and not clipped.has(Vector3i(7,4,0))
+		and overlay.echo_routes[0].back() == upper.back() and overlay.echo_routes[1].back() == lower.back(),
+		"本来の起点と経路を保ち、描画時だけ表示範囲外を省く")
 	overlay.free()
 
 # REQ-012-S12
