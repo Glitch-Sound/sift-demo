@@ -865,6 +865,9 @@ func fusion_cost(parent: Dictionary) -> int:
 	if parent.get("key") == "focus_core":
 		return 0
 	var costs: Array = data.get("fusion",{}).get("energy_costs",[])
+	var item: Dictionary = data.items.get(parent.get("key",""),{})
+	if item.get("kind") == "skill" and data.skills.get(item.get("value",""),{}).get("effect") == "shield":
+		return 0
 	var count := int(parent.get("fusion_count",0))
 	return int(costs[count]) if count < costs.size() else 0
 
@@ -1615,6 +1618,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		var tactics: Dictionary = def.get("field_tactics",{}) if site.is_empty() else {}
 		if index == 0 and not site.is_empty() and data.has("field_encounters"):
 			tactics = FieldEncounters.named(site,sector_number(position))
+		elif index == 0 and is_guard and data.get("campaign",{}).has("guard_firmware"):
+			tactics = {"moves":["strike"],"effects":[],"chance":0,"firmware":data.campaign.guard_firmware}
 		var opening_enemy: Dictionary = opening.get(key,{})
 		var maximum := int(opening_enemy.get("hp",int(values.hp)+hp_bonus))
 		var attack_attribute: String = def.get("attack_attribute","")
@@ -1627,6 +1632,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"armor_attribute":def.get("armor_attribute",""),
+			"resistances":site.get("resistances",[]) if index == 0 else [],
 			"field_protection":float(protection.get(def.get("field_base",key),1.0)) if opening_enemy.is_empty() else 1.0,
 			"field_tier":def.get("field_tier",""),"tactics":tactics,"repairs_left":int(tactics.get("repairs",0)),"enemy_turn":0,
 			"machine":def.get("machine",true),

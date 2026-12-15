@@ -7,12 +7,13 @@ const STRONG_AGAINST := {"cut":"cyber","cyber":"bullet","bullet":"impact","impac
 const EFFECTS := {"burn":"延焼","shock":"感電","virus":"ウイルス","delay":"遅延"}
 const STATUS_NAMES := {"burn":"延焼","shock":"感電","virus":"感染","delay":"遅延"}
 const STATUS_TURNS := 3
+const STATUS_MAX_STACKS := 3
 const STATUS_RESISTANCE_FACTOR := 0.5
 const DEFAULT_STATUSES := {
-	"burn":{"amount":6,"maximum":30},
-	"shock":{"amount":25,"maximum":75},
-	"virus":{"amount":20,"maximum":80,"secondary":10,"secondary_maximum":30},
-	"delay":{"amount":20,"maximum":80,"secondary":10,"secondary_maximum":30},
+	"burn":{"amount":10,"maximum":30},
+	"shock":{"amount":28,"maximum":84},
+	"virus":{"amount":40,"maximum":90,"secondary":10,"secondary_maximum":30},
+	"delay":{"amount":35,"maximum":90,"secondary":10,"secondary_maximum":30},
 }
 
 ## 武器の基礎成功率を0〜100で返す。個別値がなければ分類値、旧定義は共通値を使う。

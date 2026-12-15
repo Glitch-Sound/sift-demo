@@ -214,12 +214,14 @@ static func _validate(data: Dictionary) -> String:
 	if not _numeric_fields(data.field_heal, {"power":1,"cost":1}):
 		return Locale.text("回復の威力と消費を確認する")
 	for skill in data.skills.values():
-		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal","revive","cleanse"] or not _numeric_fields(skill, {"power":1,"cost":0}):
+		if not skill is Dictionary or not skill.get("name") is String or skill.get("effect") not in ["attack","heal","revive","cleanse","shield"] or not _numeric_fields(skill, {"power":1,"cost":0}):
 			return Locale.text("スキルの定義を確認する")
 		if skill.has("restore_hp") and (not skill.restore_hp is bool or skill.effect != "cleanse"):
 			return Locale.text("解除後のHP回復を確認する")
-		if skill.has("status") and (skill.effect != "cleanse" or not Modules.STATUS_NAMES.has(skill.status)):
+		if skill.has("status") and (skill.effect not in ["cleanse","shield"] or not Modules.STATUS_NAMES.has(skill.status)):
 			return Locale.text("専用の状態解除は対応する状態を指定する")
+		if skill.effect == "shield" and (not skill.has("status") or int(skill.cost) < 1):
+			return Locale.text("遮断符の状態と消費を確認する")
 		if (skill.effect in ["heal","revive","cleanse"] and skill.cost < 1) or (skill.effect == "attack" and skill.cost != 0):
 			return Locale.text("回復、状態解除、蘇生のエネルギー消費を確認する")
 	var blocks: Array = data.get("campaign",{}).get("blocks",[])

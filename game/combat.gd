@@ -449,9 +449,10 @@ func offensive_glyphs(actor: Dictionary) -> Array[String]:
 		var attack := _effect(actor,ENEMY_ATTACK)
 		available[str(attack.attribute)] = true
 		var plan: Dictionary = actor.get("tactics",{})
-		if plan.is_empty():
+		available[str(plan.get("firmware",{}).get("attribute",""))] = true
+		if plan.is_empty() or plan.get("effects",[]).is_empty():
 			available[str(attack.status)] = true
-		else:
+		if not plan.is_empty():
 			var extras: Array = plan.get("extras",[])
 			var modes: Array = plan.get("moves",[]) + extras.slice(0,actions_per_round(actor)-1)
 			for mode: String in modes:
@@ -497,6 +498,13 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 		"guard":
 			if target != actor:
 				return Locale.text("防御は自身のみ")
+		"shield":
+			if target.team != actor.team or target.hp <= 0:
+				return Locale.text("対象は生存中の味方のみ")
+			if target.modifiers.has("shield:"+str(effect.status)):
+				return Locale.text("同等以上の効果が適用中")
+			if not _free_energy and maintenance < int(effect.cost):
+				return Locale.text("エネルギー不足")
 		"cleanse":
 			if target.team != actor.team or target.hp <= 0 or not target.statuses.has(effect.get("status","")):
 				return Locale.text("解除できる状態なし")
@@ -505,6 +513,8 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 		"heal", "revive":
 			if target.team != actor.team:
 				return Locale.text("回復は味方のみ")
+			if effect.effect == "heal" and _is_heal_locked(target):
+				return Locale.text("感染で回復不可")
 			if effect.effect == "revive" and target.hp > 0:
 				return Locale.text("戦闘不能の味方なし")
 			if target.hp >= target.max_hp:
@@ -535,7 +545,33 @@ func _enemy_tactic(actor: Dictionary) -> Dictionary:
 			list = [{"target":"self" if self_only else "low:60","action":"field_repair"}]+actor.lines
 	elif mode == "pressure":
 		list = [{"target":"enemy_hp_min","action":ENEMY_ATTACK}]
-	return {"mode":mode,"lines":list,"effects":plan.effects,"chance":int(plan.chance),"extra":extra}
+	var firmware: Dictionary = plan.get("firmware",{})
+	var signature := {}
+	var phase_entered := false
+	var warning := false
+	# A rule cannot interrupt SPD order or act for a defeated actor.
+	if not extra and not firmware.is_empty():
+		var turn := int(actor.enemy_turn)
+		var below := int(firmware.get("below",0))
+		var state: Dictionary = actor.passive_state
+		if below > 0 and not state.has("firmware_start") and turn >= int(firmware.start)-1 \
+				and int(actor.hp)*100 <= int(actor.max_hp)*below:
+			state.firmware_start = turn+1
+			phase_entered = true
+		var first := int(state.get("firmware_start",int(firmware.start) if below == 0 else 0))
+		warning = below == 0 and turn == first-1
+		if first > 0 and turn >= first and (turn-first)%int(firmware.every) == 0:
+			signature = firmware
+			mode = "strike"
+			match firmware.mode:
+				"shield":
+					list = [{"target":"self","action":"guard"}]
+				"pressure":
+					list = [{"target":"enemy_hp_min","action":ENEMY_ATTACK}]
+				_:
+					list = actor.lines
+	return {"mode":mode,"lines":list,"effects":plan.effects,"chance":int(plan.chance),"extra":extra,"signature":signature,
+		"phase_entered":phase_entered,"firmware_warning":warning}
 
 func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
 	var mode: String = tactic.mode
@@ -558,6 +594,10 @@ func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
 func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	var event := {"kind":"pass","actor":actor.name,"actor_key":actor.key,"team":actor.team,"round":round_number,
 		"target":"","line":0,"action":"","damage":0,"heal":0,"spend":0,"skips":[]}
+	if _is_delay_locked(actor):
+		event.delay_pass = true
+		_round_changed = true
+		return event
 	var tactic := _enemy_tactic(actor) if not opening else {}
 	var options: Array = tactic.get("lines",actor.lines)
 	if options.is_empty():
@@ -565,8 +605,16 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	for index in options.size():
 		var line: Dictionary = options[index]
 		var effect := _effect(actor,line.action)
+		var signature: Dictionary = tactic.get("signature",{})
 		if not tactic.is_empty() and effect.get("effect","") == "attack":
 			_field_attack(effect,tactic)
+			if signature.has("attribute"):
+				effect.attribute = signature.attribute
+			if not signature.is_empty():
+				var is_burst: bool = signature.mode == "burst"
+				if is_burst:
+					effect.hits = 2
+				effect.field_damage = float(signature.get("power",104 if is_burst else 100)) / (200.0 if is_burst else 100.0)
 		if opening and effect.get("effect","") != "attack":
 			continue
 		if not effect.is_empty():
@@ -593,6 +641,13 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 			event.field_action = Locale.text("修復")
 		elif not tactic.is_empty() and not effect.get("field_effects",[]).is_empty():
 			event.field_action = Locale.text({"dual":"複合攻撃","pressure":"追い打ち"}.get(tactic.mode,"状態攻撃"))
+		if not signature.is_empty():
+			event.field_action = Locale.text(signature.name)
+			event.firmware = signature.mode
+		if tactic.get("phase_entered",false):
+			event.firmware_notice = Locale.text("行動パターン変化")
+		elif tactic.get("firmware_warning",false):
+			event.firmware_notice = Locale.text("固有行動を解析")
 		if not tactic.is_empty() and tactic.extra:
 			event.follow_up = _action_wave + 1
 		if targets.size() > 1:
@@ -674,7 +729,7 @@ func _next_trigger() -> Dictionary:
 				return rescue
 		var actor: Dictionary = allies[entry.owner]
 		entry.owner += 1
-		if actor.hp <= 0 or _triggered_this_round.has(actor.key):
+		if actor.hp <= 0 or _is_delay_locked(actor) or _triggered_this_round.has(actor.key):
 			continue
 		for rule: Dictionary in actor.get("triggers",[]):
 			if not _trigger_matches(entry,rule.condition) or rule.action not in trigger_actions_for(data,actor.skills,rule.condition):
@@ -701,7 +756,7 @@ func _next_trigger() -> Dictionary:
 
 func _triage_rescue(target: Dictionary) -> Dictionary:
 	for actor: Dictionary in _living(allies):
-		if not _has_passive(actor,"triage_revive") or actor.passive_state.get("rescue_used",false):
+		if _is_delay_locked(actor) or not _has_passive(actor,"triage_revive") or actor.passive_state.get("rescue_used",false):
 			continue
 		actor.passive_state.rescue_used = true
 		var amount := maxi(1,roundi(int(target.max_hp)*0.25))
@@ -742,6 +797,7 @@ func _sync_repeat(actor: Dictionary, primary: Dictionary, condition: String, eff
 
 func _restore_life(target: Dictionary, hp: int) -> void:
 	target.statuses.clear()
+	target.erase("delay_lock_round")
 	target.modifiers.clear()
 	target.guard = false
 	target.hp = hp
@@ -810,6 +866,17 @@ func _apply_strip(actor: Dictionary, targets: Array, effect: Dictionary, event: 
 		var hit := {"damage":0}
 		_apply(actor,targets[index],effect,hit,true)
 		event.damage += int(hit.damage)
+		if hit.has("status_spreads"):
+			event.get_or_add("status_spreads",[]).append_array(hit.status_spreads)
+		if hit.has("delay_locks"):
+			event.get_or_add("delay_locks",[]).append_array(hit.delay_locks)
+		if hit.has("heal_locks"):
+			event.get_or_add("heal_locks",[]).append_array(hit.heal_locks)
+		if hit.get("shield_blocked",false):
+			event.get_or_add("field_statuses",[]).append({"resisted_status":hit.resisted_status,"shield_blocked":true})
+		for effect_result: Dictionary in hit.get("field_statuses",[]):
+			if effect_result.get("shield_blocked",false):
+				event.get_or_add("field_statuses",[]).append(effect_result)
 		if hit.has("attack_impacts"):
 			event.get_or_add("attack_impacts",[]).append_array(hit.attack_impacts)
 		for name in hit.get("passive_names",[]):
@@ -827,7 +894,7 @@ func _apply_strip(actor: Dictionary, targets: Array, effect: Dictionary, event: 
 
 func _action_chance(actor: Dictionary, target: Dictionary, effect: Dictionary) -> int:
 	var base := 100
-	if effect.effect == "support":
+	if effect.effect in ["support","shield"]:
 		base = cyb_effect_chance(data.get("cyb_rules",DEFAULT_CYB_RULES),_stat(actor,"cyb"),"support_base")
 	elif effect.effect != "cleanse":
 		var key: String = effect.get("rate_key",effect.effect)
@@ -848,6 +915,10 @@ func _status_chance(actor: Dictionary,target: Dictionary,kind: String) -> int:
 	return clampi(roundi(float(base) + exposed),0,100)
 
 func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary, hit_confirmed := false) -> void:
+	if effect.effect == "heal" and _is_heal_locked(target):
+		event.heal = 0
+		event.failed = true
+		return
 	var control: Dictionary = data.get("cyb_rules",DEFAULT_CYB_RULES)
 	var cyb := _stat(actor,"cyb")
 	var normalized := _cyb_fraction(cyb)
@@ -855,7 +926,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 	event.failed = not hit_confirmed and not _roll(event.success_percent)
 	if event.failed and _retry_roll(actor,effect,event):
 		event.failed = not _roll(event.success_percent)
-	if effect.effect in ["heal","revive","cleanse"]:
+	if effect.effect in ["heal","revive","cleanse","shield"]:
 		event.spend = 0 if _free_energy else int(effect.cost)
 		maintenance -= event.spend
 		_round_changed = _round_changed or event.spend > 0
@@ -886,15 +957,20 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			if effect.stat == "speed":
 				_refresh_pending_order()
 			_retryable_stall = true
+		"shield":
+			target.modifiers["shield:"+str(effect.status)] = {"stat":"shield","amount":0,"expires":round_number+1}
+			event.shield_status = Locale.text(Modules.STATUS_NAMES[effect.status])
+			_retryable_stall = true
 		"guard":
 			actor.guard = true
 			_vault_guard(actor,event)
 		"cleanse":
 			target.statuses.erase(effect.status)
 			if effect.status == "delay":
+				target.erase("delay_lock_round")
 				_refresh_pending_order()
 			event.cleared_status = TRIGGER_STATUS_NAMES[effect.status]
-			if effect.get("restore_hp",false):
+			if effect.get("restore_hp",false) and not _is_heal_locked(target):
 				var factor := (1.0 - _status_total(target,"virus")/100.0) * float(effect.get("heal_fraction",1.0))
 				var healed := mini(maxi(1,roundi(int(effect.power)*factor)),int(target.max_hp-target.hp))
 				target.hp += healed
@@ -920,11 +996,21 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 
 func _apply_field_statuses(actor: Dictionary,target: Dictionary,effect: Dictionary,event: Dictionary) -> void:
 	var applied: Array[Dictionary] = []
+	var seen := {}
 	for status: String in effect.field_effects:
+		if status == effect.get("status","") or seen.has(status):
+			continue
+		seen[status] = true
 		if not _roll(mini(int(effect.field_chance),_status_chance(actor,target,status))):
 			continue
 		var detail := {}
 		_apply_status(actor,target,status,0,detail)
+		if detail.has("status_spreads"):
+			event.get_or_add("status_spreads",[]).append_array(detail.status_spreads)
+		if detail.has("delay_locks"):
+			event.get_or_add("delay_locks",[]).append_array(detail.delay_locks)
+		if detail.has("heal_locks"):
+			event.get_or_add("heal_locks",[]).append_array(detail.heal_locks)
 		if detail.has("status_name") or detail.has("resisted_status"):
 			applied.append(detail)
 		if detail.has("passive_names"):
@@ -1055,16 +1141,33 @@ func _has_pending_damage() -> bool:
 func _status_rule(kind: String) -> Dictionary:
 	return data.get("combat_modules",{}).get("statuses",{}).get(kind,Modules.DEFAULT_STATUSES.get(kind,{}))
 
+func _status_effect_layers(actor: Dictionary, kind: String, key := "amount") -> Array:
+	var layers: Array = actor.statuses.get(kind,[])
+	if layers.size() <= 2 or kind in ["burn","shock"]:
+		return layers
+	# 感染と遅延は3層目で固有の制限を得る。数値の補正は強い2層を使い、期限は維持する。
+	var effective := layers.duplicate()
+	var weakest := 0
+	for index in range(1,effective.size()):
+		if float(effective[index].get(key,0)) <= float(effective[weakest].get(key,0)):
+			weakest = index
+	effective.remove_at(weakest)
+	return effective
+
 func _status_total(actor: Dictionary, kind: String, secondary := false) -> float:
 	var key := "secondary" if secondary else "amount"
 	var total := 0.0
-	for layer: Dictionary in actor.statuses.get(kind,[]):
+	for layer: Dictionary in _status_effect_layers(actor,kind,key):
 		total += float(layer.get(key,0))
 	return minf(total,float(_status_rule(kind).get("secondary_maximum" if secondary else "maximum",100)))
 
-func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: int, event: Dictionary) -> void:
+func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: int, event: Dictionary, can_spread := true) -> void:
 	var rule := _status_rule(kind)
-	if rule.is_empty():
+	if rule.is_empty() or int(target.hp) <= 0 or target.statuses.get(kind,[]).size() >= Modules.STATUS_MAX_STACKS:
+		return
+	if target.modifiers.has("shield:"+kind) and int(target.modifiers["shield:"+kind].expires) > round_number:
+		event.resisted_status = Locale.text(Modules.STATUS_NAMES[kind])
+		event.shield_blocked = true
 		return
 	var resistant: bool = target.get("resistances",[]).has(kind)
 	var factor := Modules.STATUS_RESISTANCE_FACTOR if resistant else 1.0
@@ -1095,6 +1198,32 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 		_round_changed = true
 	elif kind == "delay":
 		_refresh_pending_order()
+	if layers.size() == Modules.STATUS_MAX_STACKS and kind == "delay":
+		target["delay_lock_round"] = round_number
+		event.get_or_add("delay_locks",[]).append(target.name)
+	elif layers.size() == Modules.STATUS_MAX_STACKS and kind == "virus":
+		event.get_or_add("heal_locks",[]).append(target.name)
+	if can_spread and layers.size() == Modules.STATUS_MAX_STACKS:
+		_spread_status(actor,target,kind,event)
+
+func _is_delay_locked(actor: Dictionary) -> bool:
+	return int(actor.get("delay_lock_round",-1)) == round_number
+
+func _is_heal_locked(actor: Dictionary) -> bool:
+	return actor.statuses.get("virus",[]).size() >= Modules.STATUS_MAX_STACKS
+
+func _spread_status(actor: Dictionary, target: Dictionary, kind: String, event: Dictionary) -> void:
+	for teammate: Dictionary in _living(allies if target.team == "ally" else enemies):
+		if teammate.seat != target.seat:
+			var splash := {}
+			_apply_status(actor,teammate,kind,0,splash,false)
+			if splash.has("status") or splash.has("resisted_status"):
+				event.get_or_add("status_spreads",[]).append({
+					"target":teammate.name,"status":Locale.text(Modules.STATUS_NAMES[kind]),"blocked":splash.has("resisted_status")})
+			for clue: String in ["passive_names","delay_locks","heal_locks"]:
+				if splash.has(clue):
+					event.get_or_add(clue,[]).append_array(splash[clue])
+
 
 func _expire_status_turn(actor: Dictionary) -> void:
 	for kind: String in actor.statuses.keys():
@@ -1108,7 +1237,7 @@ func _expire_status_turn(actor: Dictionary) -> void:
 			actor.statuses[kind] = active
 
 func _tick_damage(target: Dictionary) -> Dictionary:
-	var layers: Array = target.statuses.get("burn",[])
+	var layers := _status_effect_layers(target,"burn")
 	if layers.is_empty():
 		return {}
 	var event := {"kind":"status","actor":target.name,"actor_key":target.key,"team":target.team,

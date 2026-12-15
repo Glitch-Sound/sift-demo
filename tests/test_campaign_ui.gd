@@ -35,6 +35,11 @@ func _run() -> void:
 		return
 	var game := screen.game
 	_check_failed_support_log()
+	_check_status_shield_log()
+	if OS.get_cmdline_user_args().has("--probe-status-shield"):
+		print("状態シールド表示: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	_check_module_prefix_alignment()
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
@@ -179,6 +184,19 @@ func _check_failed_support_log() -> void:
 	var result := container.find_child("LogResultTitle",true,false) as Label
 	_expect(result != null and result.text == "失敗" and container.find_child("LogResultValue",true,false) == null,
 		"サポートの不発も効果量のない失敗として表示する")
+	container.queue_free()
+
+# REQ-082-S02
+func _check_status_shield_log() -> void:
+	var container := VBoxContainer.new()
+	screen.add_child(container)
+	screen._battle_event(container,{"kind":"attack","action":"敵の攻撃","actor":"敵",
+		"actor_key":"guard","team":"enemy","target":"GLITCH","damage":5,"spend":0,
+		"resisted_status":"延焼","shield_blocked":true},false,80.0)
+	var amount := container.find_child("LogResultValue",true,false) as Label
+	var extra := container.find_child("LogExtra",true,false) as Label
+	_expect(amount != null and amount.text == "5" and extra != null and extra.text.contains("遮断") and extra.text.contains("延焼"),
+		"遮断されたのは状態だけで、戦闘ログの攻撃ダメージはそのまま")
 	container.queue_free()
 
 # REQ-012-S04 / REQ-012-S05 / REQ-012-S06 / REQ-012-S07

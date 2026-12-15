@@ -129,8 +129,11 @@ static func _tactics(tier: String, effects: Array, actions: int, attack_bonus: i
 
 ## 名前付きAIは1〜2回だけ回復を選べる。継承システムは既存の専用戦を維持する。
 static func named(site: Dictionary, block: int) -> Dictionary:
-	if site.is_empty() or site.get("kind","") not in ["relay","optional","probe","rematch","capstone"]:
+	if site.is_empty() or site.get("kind","") not in ["relay","optional","probe","rematch","capstone","final"]:
 		return {}
+	var firmware: Dictionary = site.get("firmware",{})
+	if site.kind == "final":
+		return {"moves":["strike"],"effects":[],"chance":0,"firmware":firmware} if not firmware.is_empty() else {}
 	var primary: String = site.get("attack_status","")
 	if primary.is_empty():
 		primary = ["delay","shock","virus","burn"][clampi(block,1,4)-1]
@@ -138,10 +141,10 @@ static func named(site: Dictionary, block: int) -> Dictionary:
 	var late: bool = site.kind in ["rematch","capstone","probe"]
 	if int(site.get("stage",0)) == 1:
 		return {"moves":["strike","status","strike","repair","strike"],"effects":[primary],"chance":22,
-			"repairs":1,"repair_self":true,"repair_power":4}
+			"repairs":1,"repair_self":true,"repair_power":4,"firmware":firmware}
 	return {"moves":["strike","status","repair","pressure","dual","repair","guard"] if late else ["strike","status","repair","pressure","guard"],
 		"effects":[primary,secondary],"chance":38 if late else 28,"repairs":2 if late else 1,
-		"actions":2 if site.kind in ["rematch","capstone"] else 1,"extras":["guard"]}
+		"actions":2 if site.kind in ["rematch","capstone"] else 1,"extras":["guard"],"firmware":firmware}
 
 static func traits(tactics: Dictionary) -> String:
 	var effects: Array = tactics.get("effects",[])

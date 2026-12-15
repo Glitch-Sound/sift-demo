@@ -35,6 +35,11 @@ func _run() -> void:
 		print("AI信号の経路: %d 件、失敗 %d 件" % [checks,failures])
 		quit(int(failures > 0))
 		return
+	_check_status_shields(config)
+	if OS.get_cmdline_user_args().has("--probe-status-shield"):
+		print("状態シールド: %d 件、失敗 %d 件" % [checks,failures])
+		quit(int(failures > 0))
+		return
 	_check_weapon_families(config)
 	_check_module_copy(config)
 	_check_module_series_order(config)
@@ -1555,9 +1560,9 @@ func _check_unit_passives(config: Dictionary) -> void:
 		battle._apply_status(battle.enemies[0],target,"shock",0,{})
 		_expect(target.statuses.is_empty(),"隔離線は各味方の最初の状態異常を無効化")
 		battle._apply_status(battle.enemies[0],target,"shock",0,{})
-	_expect(is_equal_approx(float(battle.allies[0].statuses.shock[0].amount),12.5)
+	_expect(is_equal_approx(float(battle.allies[0].statuses.shock[0].amount),float(config.combat_modules.statuses.shock.amount)/2.0)
 		and int(battle.allies[0].statuses.shock[0].turns) == 3
-		and int(battle.allies[1].statuses.shock[0].amount) == 25,"検問はGATEに通った最初の状態異常だけを半減し、ターンを変えない")
+		and int(battle.allies[1].statuses.shock[0].amount) == int(config.combat_modules.statuses.shock.amount),"検問はGATEに通った最初の状態異常だけを半減し、ターンを変えない")
 	var triage := _passive_actor("patch",["triage_heal","triage_revive"])
 	other.hp = 25
 	battle = Combat.new(config,[triage,other],[dummy],20)
@@ -2258,3 +2263,53 @@ func _check_nearby_ai_signal(config: Dictionary) -> void:
 	var after := game.nearby_ai_signal_routes(Vector2i(-1,-1))
 	_expect(after.size() == echoes.size()-1 and not after.any(func(path: Array): return path.back() == former_boss),
 		"攻略済みの再戦AIだけを候補から除外する")
+
+# REQ-082-S01
+func _check_status_shields(config: Dictionary) -> void:
+	var fixture := config.duplicate(true)
+	fixture.cyb_rules.support_base = 100
+	fixture.cyb_rules.status_base = 100
+	var kinds := ["burn","shock","virus","delay"]
+	for kind: String in kinds:
+		var key := "shield:"+kind
+		var item_key := "shield_"+kind
+		var action := "skill:"+item_key
+		var game := Session.new(fixture,375)
+		var id := game.grant(item_key)
+		_expect(item_key in fixture.reward_pools.groups["skill:shield"].all and game.equip(id,"sift")
+			and action in game.available_actions("sift") and game.set_line("sift",0,"self",action),
+			"通常報酬に含まれ、採用した遮断符をプロトコルで使える: "+kind)
+		var caster := _passive_actor("caster",[],80)
+		caster.skills = [item_key]
+		caster.lines = [{"target":"low:90","action":action}]
+		var enemy := _passive_actor("enemy",[],10)
+		var battle := Combat.new(fixture,[caster,_passive_actor("ally",[],20,80)],[enemy],8)
+		var ally: Dictionary = battle.allies[1]
+		battle._apply_status(battle.enemies[0],ally,kind,0,{})
+		var previous: Array = ally.statuses[kind].duplicate(true)
+		var use := battle.step()
+		_expect(use.kind == "shield" and not use.failed and use.spend == 1 and ally.modifiers.has(key)
+			and ally.statuses[kind] == previous,"遮断符はここから有効で既存の状態は消さない: "+kind)
+		var attack := {"effect":"attack","power":10,"rate":100,"cost":0,"attribute":"cut","status":kind}
+		var hit := {"damage":0}
+		var other: String = kinds[(kinds.find(kind)+1)%kinds.size()]
+		attack.field_effects = [kind,other]
+		attack.field_chance = 100
+		battle._apply(battle.enemies[0],ally,attack,hit,true)
+		_expect(int(hit.damage) > 0 and hit.get("shield_blocked",false) and ally.statuses[kind] == previous
+			and ally.statuses.has(other) and not hit.field_statuses.any(func(entry): return entry.get("shield_blocked",false)),
+			"攻撃ダメージと他の状態は通し、重複した直接付与は一度だけ遮断する: "+kind)
+		attack.status = ""
+		var field_hit := {"damage":0}
+		battle._apply(battle.enemies[0],ally,attack,field_hit,true)
+		_expect(int(field_hit.damage) > 0 and ally.statuses[kind] == previous
+			and field_hit.field_statuses.any(func(entry): return entry.get("shield_blocked",false)),
+			"複合攻撃の効果も対応するものだけ遮断する: "+kind)
+		if kind == "burn":
+			var tick := battle._tick_damage(ally)
+			_expect(tick.damage > 0,"付与済みの延焼ダメージを遮断しない")
+		battle.round_number += 1
+		battle._start_round()
+		battle._apply_status(battle.enemies[0],ally,kind,0,{})
+		_expect(not ally.modifiers.has(key) and ally.statuses[kind].size() == previous.size()+1,
+			"次のラウンドには同じ状態が通常どおり付与される: "+kind)

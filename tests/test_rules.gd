@@ -95,6 +95,7 @@ func _run() -> void:
 	_test_no_growth()
 	_test_action_miss()
 	_test_minimum_damage()
+	_test_ai_firmware()
 	_test_action_effect()
 	_test_protocol_expansion()
 	_test_protocol_preview_mode()
@@ -102,6 +103,7 @@ func _run() -> void:
 	_test_support_accuracy_tradeoff()
 	_test_hunger_cleanse()
 	_test_status_stacks()
+	_test_status_spread()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
 	print("ルール検証: %d 件、失敗 %d 件" % [checks, failures])
@@ -2109,6 +2111,56 @@ func _test_minimum_damage() -> void:
 			and event.guarded and event.damage == 1 and targets[0].hp == 23,
 			"命中した攻撃は装甲と防御で威力が消えても対象のHPを1減らす: "+attacker_team)
 
+# REQ-081-S01, REQ-081-S02, REQ-081-S03, REQ-081-S04
+func _test_ai_firmware() -> void:
+	var data := _data()
+	data.reliability.weapon = 100
+	data.reliability.enemy = 100
+	var quick := _fighter("quick",120,99,5,10)
+	var named := _fighter("named",100,4,3,2,0,true)
+	named.attack_attribute = "cyber"
+	named.hp = 55
+	named.enemy_turn = 0
+	named.tactics = {"moves":["strike"],"extras":[],"effects":[],"chance":0,
+		"firmware":{"name":"工程再配分","mode":"burst","attribute":"impact","below":50,"start":2,"every":3}}
+	var combat = combat_script.new(data,[quick],[named],20)
+	var initiative: Dictionary = combat.step()
+	var first: Dictionary = combat.step()
+	var second_ally: Dictionary = combat.step()
+	var special: Dictionary = combat.step()
+	_expect(initiative.team == "ally" and second_ally.team == "ally","速度が高い味方はAIの変化後も先に手番を取る")
+	_expect(first.get("firmware_notice","") == "行動パターン変化" and first.get("firmware","").is_empty()
+		and special.get("firmware","") == "burst" and special.attack_attribute == "impact" and special.hits == 2,
+		"HPのしきい値を割った既存手番で切替を知らせ、その次の通常手番で異属性の連撃を使う")
+	_expect(combat.offensive_glyphs(combat.enemies[0]).has("impact"),"異属性の攻撃を戦闘の属性アイコンでも示す")
+	combat.enemies[0].hp = 1
+	var finish: Dictionary = combat.step()
+	_expect(finish.team == "ally" and finish.defeated and combat.step().is_empty() and combat.result == "win",
+		"先手で倒せばAIの特殊行動は割り込まない")
+	named.tactics.firmware = {"name":"封鎖壁","mode":"shield","start":2,"every":3}
+	var optional = combat_script.new(data,[quick],[named],20)
+	optional.step()
+	var preview: Dictionary = optional.step()
+	optional.step()
+	var defense: Dictionary = optional.step()
+	_expect(preview.get("firmware_notice","") == "固有行動を解析" and defense.kind == "guard"
+		and defense.get("field_action","") == "封鎖壁","任意AIは次の固有手番を知らせ、既存の防御処理を使う")
+	var loaded: Dictionary = tuning_script.read_campaign()
+	_expect(loaded.get("error","").is_empty(),"本編の固有行動データを読み込める")
+	if loaded.get("error","").is_empty():
+		var cfg: Dictionary = loaded.data.campaign
+		var all_sites: Array = cfg.sites + cfg.rematch_index.values() + cfg.exterior_bosses.values()
+		_expect(all_sites.size() == 37 and all_sites.all(func(site): return not site.get("firmware",{}).is_empty())
+			and cfg.has("guard_firmware"),"本編の必須・任意、再戦、守護AIと最初の警備AIに固有行動がある")
+		var game = session_script.new(loaded.data,int(loaded.data.seed))
+		var site: Dictionary = cfg.sites.filter(func(row): return int(row.stage) == 2)[0]
+		game.position = Vector2i(int(site.at[0]),int(site.at[1]))
+		if game.start_battle(site.group,false,site):
+			_expect(game.combat.enemies[0].resistances == ["shock"] and game.combat.enemies[1].resistances.is_empty(),"生産配分AIの耐性は主敵だけに適用する")
+		var ordinary = session_script.new(loaded.data,int(loaded.data.seed))
+		if ordinary.start_battle(["ai"],false):
+			_expect(ordinary.combat.enemies[0].resistances.is_empty(),"通常遭遇の同型機に専用戦の耐性を足さない")
+
 # REQ-040-S02 / REQ-040-S03
 func _test_action_effect() -> void:
 	var config := _data()
@@ -2479,7 +2531,7 @@ func _test_modern_module_combat() -> void:
 	_expect(strike.get("attack_attribute","") == "cut" and strike.get("attack_effects",[]) == ["burn"],
 		"攻撃ログに属性と攻撃の追加効果を保持する")
 	var tick: Dictionary = battle.step()
-	_expect(tick.kind == "status" and tick.damage == 1 and int(battle.enemies[0].statuses.get("burn",[]).size()) == 1,
+	_expect(tick.kind == "status" and tick.damage == 2 and int(battle.enemies[0].statuses.get("burn",[]).size()) == 1,
 		"耐性は有利ダメージを変えず延焼の効果量だけを半減する")
 	ally.lines = [{"target":"self","action":"support:3"},{"target":"enemy","action":"gear:1"}]
 	ally.support_actions = {"support:3":{"stat":"attack","amount":3,"duration":2}}
@@ -2569,7 +2621,7 @@ func _test_status_stacks() -> void:
 			battle._apply_status(a,b,"burn",0,{})
 		damages.append(battle.step().get("damage",0))
 		battle.step()
-	_expect(damages == [6,12,12,6] and b.statuses.is_empty(),"延焼は加算され、付与ごとに3手番で切れる")
+	_expect(damages == [10,20,20,10] and b.statuses.is_empty(),"延焼は加算され、付与ごとに3手番で切れる")
 	battle = combat_script.new(data,[ally],[enemy],100)
 	a = battle.allies[0]
 	b = battle.enemies[0]
@@ -2578,14 +2630,14 @@ func _test_status_stacks() -> void:
 	battle._apply_status(a,b,"delay",0,{})
 	var event := {}
 	battle._apply(a,b,{"effect":"attack","rate":80,"power":1},event,true)
-	_expect(event.get("success_percent") == 40 and battle._stat(b,"speed") == 8 and a.statuses.has("shock"),
+	_expect(event.get("success_percent") == 34 and battle._stat(b,"speed") == 7 and a.statuses.has("shock"),
 		"感電の成功率低下は重なり、遅延はSPDと相手からの成功率に影響する")
 	battle._apply_status(b,a,"virus",0,{})
 	battle._apply_status(b,a,"virus",0,{})
 	a.hp = 40
 	event = {}
 	battle._apply(a,a,battle._effect(a,"heal"),event,true)
-	_expect(event.get("heal") == 6 and a.hp == 46,"感染の重複で戦闘中の被回復量が低下する")
+	_expect(event.get("heal") == 2 and a.hp == 42,"感染の重複で戦闘中の被回復量が低下する")
 	_expect(battle.has_method("_status_chance"),"感染の付与率補正を計算できる")
 	if battle.has_method("_status_chance"):
 		_expect(battle._status_chance(b,a,"burn") == 98 and battle._status_chance(b,a,"virus") == 78,
@@ -2594,6 +2646,98 @@ func _test_status_stacks() -> void:
 	event = {}
 	battle._apply(b,a,{"effect":"revive","rate":100,"power":10,"cost":0},event,true)
 	_expect(event.get("heal") == 10 and a.statuses.is_empty(),"感染は蘇生を妨げず、蘇生後には残らない")
+
+# REQ-059-S09
+func _test_status_spread() -> void:
+	var config := _data()
+	for inbound in [false,true]:
+		var allies := [_fighter("a0",100,20,3,0),_fighter("a1",100,20,3,0,1),_fighter("a2",100,20,3,0,2)]
+		var enemies := [_fighter("e0",100,10,3,0,0,true),_fighter("e1",100,10,3,0,1,true),_fighter("e2",100,10,3,0,2,true)]
+		var battle = combat_script.new(config,allies,enemies,100)
+		var actor: Dictionary = battle.enemies[1] if inbound else battle.allies[1]
+		var team: Array = battle.allies if inbound else battle.enemies
+		var target: Dictionary = team[0]
+		var near: Dictionary = team[1]
+		var far: Dictionary = team[2]
+		battle._apply_status(actor,near,"burn",0,{},false)
+		battle._apply_status(actor,near,"burn",0,{},false)
+		battle._apply_status(actor,target,"burn",0,{})
+		battle._apply_status(actor,target,"burn",0,{})
+		var event := {"damage":7}
+		battle._apply_status(actor,target,"burn",0,event)
+		_expect(target.hp == 100 and near.hp == 100 and far.hp == 100 and event.damage == 7
+			and target.statuses.burn.size() == 3 and near.statuses.burn.size() == 3 and far.statuses.burn.size() == 1
+			and event.status_spreads == [{"target":near.name,"status":"延焼","blocked":false},
+				{"target":far.name,"status":"延焼","blocked":false}],
+			"両陣営とも3層目は別の生存者全員に各1層だけ付け、連鎖も即時ダメージも起こさない")
+		_expect(battle._tick_damage(target).damage == 30,"延焼3層では手番開始時に最大HPの30%を消耗する")
+		event = {}
+		battle._apply_status(actor,target,"burn",0,event)
+		_expect(event.is_empty() and target.statuses.burn.size() == 3,"4層目で付与を更新・再波及しない")
+		target.statuses.burn[0].turns = 1
+		battle._expire_status_turn(target)
+		_expect(target.statuses.burn.size() == 2 and int(target.statuses.burn[0].turns) == 2,
+			"3層目も個別に期限を持つ")
+		battle._apply_status(actor,target,"virus",0,{})
+		battle._apply_status(actor,target,"virus",0,{})
+		near.resistances = ["virus"]
+		event = {}
+		battle._apply_status(actor,target,"virus",0,event)
+		_expect(battle._status_total(target,"virus") == 80.0 and battle._status_total(target,"virus",true) == 20.0
+			and near.statuses.virus.size() == 1 and float(near.statuses.virus[0].amount) == 20.0
+			and far.statuses.virus.size() == 1 and float(far.statuses.virus[0].amount) == 40.0
+			and event.heal_locks == [target.name] and event.status_spreads.size() == 2 and not event.status_spreads[0].blocked,
+			"感染3層は波及と同時に回復を禁止する。通常耐性は波及の効果量を半減する")
+		var heal := {"effect":"heal","cost":1,"power":20,"rate":100}
+		target.hp = 50
+		_expect(battle._cannot_act(target,target,"self","heal",heal) == "感染で回復不可",
+			"主行動やトリガーの回復対象から感染3層を除外する")
+		event = {}
+		battle._apply(target,target,heal,event,true)
+		_expect(target.hp == 50 and event.heal == 0,"回復処理で直接解決してもHPを1以上回復しない")
+		battle._apply(target,target,{"effect":"cleanse","status":"burn","cost":0,"power":10,"rate":100,"restore_hp":true},{},true)
+		_expect(target.hp == 50 and not target.statuses.has("burn"),"感染3層でも別の状態は解除できるが回復しない")
+		battle._apply(target,target,{"effect":"cleanse","status":"virus","cost":0,"power":10,"rate":100,"restore_hp":true},{},true)
+		_expect(target.hp == 60 and not target.statuses.has("virus"),"感染を解除する回復付きモジュールは解除後に回復する")
+		near.modifiers["shield:shock"] = {"stat":"","expires":battle.round_number+1}
+		battle._apply_status(actor,target,"shock",0,{})
+		battle._apply_status(actor,target,"shock",0,{})
+		event = {}
+		battle._apply_status(actor,target,"shock",0,event)
+		_expect(battle._status_total(target,"shock") == 84.0 and not near.statuses.has("shock") and far.statuses.shock.size() == 1
+			and event.status_spreads[0].blocked and not event.status_spreads[1].blocked,
+			"感電3層で成功率を84ポイント下げ、対応シールドは波及を阻止する")
+		battle._apply_status(actor,near,"delay",0,{},false)
+		battle._apply_status(actor,near,"delay",0,{},false)
+		battle._apply_status(actor,target,"delay",0,{})
+		battle._apply_status(actor,target,"delay",0,{})
+		event = {}
+		battle._apply_status(actor,target,"delay",0,event)
+		_expect(battle._status_total(target,"delay") == 70.0 and event.delay_locks == [target.name,near.name]
+			and near.statuses.delay.size() == 3 and far.statuses.delay.size() == 1 and event.status_spreads.size() == 2,
+			"波及先が遅延3層に達したら行動不能になるが、ほかの波及先の層を余分に増やさない")
+		var remaining: int = battle.maintenance
+		var can_act: Dictionary = battle._attempt(target)
+		_expect(can_act.kind == "pass" and can_act.delay_pass and battle.maintenance == remaining,
+			"遅延3層が通常行動をエネルギー消費なしでスキップする")
+		if inbound:
+			target.triggers = [{"condition":"ally_hp_cross_below","action":"heal"}]
+			target.hp = 30
+			battle._queue_hp_trigger(target,100)
+			_expect(battle._next_trigger().is_empty(),"遅延3層で即時トリガーも発動しない")
+		battle._apply(target,target,{"effect":"cleanse","status":"delay","cost":0,"rate":100},{},true)
+		_expect(not battle._is_delay_locked(target) and battle._is_delay_locked(near), "遅延の解除はそのユニットの行動不能だけ解除する")
+		battle.round_number += 1
+		battle._start_round()
+		_expect(not battle._attempt(near).get("delay_pass",false),"3層が期限内でも行動不能は次ラウンドに持ち越さない")
+		near.hp = 0
+		target.statuses.erase("shock")
+		battle._apply_status(actor,target,"shock",0,{})
+		battle._apply_status(actor,target,"shock",0,{})
+		event = {}
+		battle._apply_status(actor,target,"shock",0,event)
+		_expect(far.statuses.shock.size() == 2 and event.status_spreads.size() == 1 and event.status_spreads[0].target == far.name,
+			"戦闘不能者を除いた生存ユニットだけに波及する")
 
 # REQ-012-S02 / REQ-012-S03 / REQ-012-S04 / REQ-012-S06
 func _test_protocol_expansion() -> void:

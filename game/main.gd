@@ -3397,7 +3397,8 @@ func _module_kind(item: Dictionary) -> String:
 		return DemoLocale.text("防具")
 	if item.kind == "gear" and item.stat == "accuracy":
 		return DemoLocale.text("サポート")
-	return DemoLocale.text("サポート") if item.has("support") else KIND[item.kind]
+	var skill: Dictionary = game.data.skills.get(item.get("value",""),{})
+	return DemoLocale.text("サポート") if item.has("support") or skill.get("effect") == "shield" else KIND[item.kind]
 
 func _weapon_effect_value(item: Dictionary, highlighted := "") -> String:
 	var name := _effect_value(DemoLocale.text(Modules.STATUS_NAMES.get(str(item.get("effect","")),"なし")),"effect",highlighted)
@@ -3422,6 +3423,9 @@ func _effect_note(item: Dictionary, highlighted := "", compact := false) -> Stri
 			effect = DemoLocale.text("%s解除 · エネルギー %d") % [status,Combat.trigger_cost(game.data,"skill:"+str(item.value))]
 			if skill.get("restore_hp",false):
 				effect += " · " + (DemoLocale.text("回復 %d") % power)
+		elif skill.effect == "shield":
+			var status := DemoLocale.text(Modules.STATUS_NAMES[skill.status])
+			effect = DemoLocale.text("%sを遮断 · エネルギー %d") % [status,skill.cost]
 		elif skill.effect in ["heal","revive"]:
 			effect = DemoLocale.text("%s %s · エネルギー %d") % [DemoLocale.text("蘇生") if skill.effect == "revive" else DemoLocale.text("回復"),power_label,skill.cost]
 		if not compact:
@@ -5184,7 +5188,7 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 		"pass":
 			action = ""
 			outcome = DemoLocale.text("行動なし")
-			extra = DemoLocale.text("順番送り")
+			extra = DemoLocale.text("遅延で行動不能") if event.get("delay_pass",false) else DemoLocale.text("順番送り")
 		"attack":
 			outcome = DemoLocale.text("ダメージ")
 			amount = str(event.damage)
@@ -5202,6 +5206,9 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 			if not event.get("failed",false):
 				outcome = {"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat]
 				amount = "%+d" % event.amount
+		"shield":
+			outcome = DemoLocale.text("シールド")
+			extra = event.get("shield_status","")
 		"cleanse":
 			action = DemoLocale.text("トリガー · ") + action
 			outcome = DemoLocale.text("%s解除") % event.get("cleared_status","")
@@ -5230,16 +5237,35 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 		if event.get("field_protected",false):
 			details.append(DemoLocale.text("装甲軽減"))
 		if event.has("resisted_status"):
-			details.append(DemoLocale.text("%sを防いだ") % event.resisted_status)
+			details.append(DemoLocale.text("遮断") + " " + event.resisted_status if event.get("shield_blocked",false)
+				else DemoLocale.text("%sを防いだ") % event.resisted_status)
 		elif event.has("status_name"):
 			var count: int = event.get("status_count",1)
 			details.append(event.status_name + (" ×%d" % count if count > 1 else "") + (DemoLocale.text("軽減") if event.get("resisted",false) else ""))
 		for state: Dictionary in event.get("field_statuses",[]):
 			if state.has("resisted_status"):
-				details.append(DemoLocale.text("%sを防いだ") % state.resisted_status)
+				var detail: String = DemoLocale.text("遮断") + " " + state.resisted_status if state.get("shield_blocked",false) \
+					else DemoLocale.text("%sを防いだ") % state.resisted_status
+				if not details.has(detail):
+					details.append(detail)
 			elif state.has("status_name"):
 				details.append(state.status_name + (" ×%d" % int(state.status_count) if int(state.status_count) > 1 else "") + (DemoLocale.text("軽減") if state.get("resisted",false) else ""))
+		for target: String in event.get("heal_locks",[]):
+			var notice := DemoLocale.text("%s：感染で回復不可") % target
+			if not details.has(notice):
+				details.append(notice)
+		for target: String in event.get("delay_locks",[]):
+			var notice := DemoLocale.text("%s：遅延で行動不能") % target
+			if not details.has(notice):
+				details.append(notice)
+		for spread: Dictionary in event.get("status_spreads",[]):
+			var label := DemoLocale.text("%s → %s（遮断）") if spread.blocked else DemoLocale.text("%s → %s")
+			var detail := label % [spread.status,spread.target]
+			if not details.has(detail):
+				details.append(detail)
 		extra = " · ".join(details)
+	if event.has("firmware_notice"):
+		extra = event.firmware_notice if extra.is_empty() else event.firmware_notice + " · " + extra
 	if event.has("follow_up"):
 		var mark := DemoLocale.text("%d回目") % int(event.follow_up)
 		extra = mark if extra.is_empty() else extra + " · " + mark

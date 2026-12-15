@@ -21,6 +21,7 @@ const MODULE_FAMILIES := {
 	"control_memory":"制御メモリ",
 	"repair_code":"修復コード",
 	"cleanse":"状態解除",
+	"shield":"遮断符",
 	"interference":"干渉器",
 	"unclassified":"未分類",
 }
@@ -92,7 +93,7 @@ static func _module_series_order(data: Dictionary, item: Dictionary) -> int:
 	var status: String = item.get("effect",item.get("resistance",""))
 	if item.kind == "skill" and not item.has("support"):
 		var definition: Dictionary = data.skills.get(item.get("value",""),{})
-		if definition.get("effect") == "cleanse":
+		if definition.get("effect") in ["cleanse","shield"]:
 			status = definition.get("status","")
 	var series := maxi(0,SERIES_ORDER.find(status))
 	var tier := MODEL_ORDER.find(item.get("weapon_model",""))

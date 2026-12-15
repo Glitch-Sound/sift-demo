@@ -156,6 +156,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 					_put(world,point,"C")
 				else:
 					release_archives[key] = item
+	if config.has("guard_firmware") and not _firmware_valid(config.guard_firmware):
+		return _error(Locale.text("AIの固有行動の設定が不正"))
 	var sites := {}
 	var required := {}
 	for site in config.sites:
@@ -386,6 +388,11 @@ static func _battle_profiles(data: Dictionary, profiles: Variant) -> String:
 
 static func _battle_adjustments_valid(site: Dictionary) -> bool:
 	var stats: Variant = site.get("primary",{})
+	var resistances: Variant = site.get("resistances",[])
+	if not resistances is Array or resistances.any(func(kind): return not Modules.STATUS_NAMES.has(kind)):
+		return false
+	if site.has("firmware") and not _firmware_valid(site.firmware):
+		return false
 	if site.has("attack_attribute") and not Modules.ATTRIBUTES.has(site.attack_attribute):
 		return false
 	if not stats is Dictionary or not _int_between(site.get("xp_bonus",0),0,1000) or site.get("attack_status","") not in ["","burn","shock","virus","delay"]:
@@ -394,6 +401,16 @@ static func _battle_adjustments_valid(site: Dictionary) -> bool:
 		if key not in Combat.UNIT_STAT_KEYS or not _int_between(stats[key],1 if key == "hp" else 0,ENEMY_STAT_INPUT_MAX):
 			return false
 	return true
+
+static func _firmware_valid(rule: Variant) -> bool:
+	if not rule is Dictionary or not rule.get("name") is String or rule.name.is_empty():
+		return false
+	if rule.get("mode") not in ["retarget","burst","pressure","shield"]:
+		return false
+	var attribute: Variant = rule.get("attribute","")
+	return (attribute == "" or Modules.ATTRIBUTES.has(attribute)) \
+		and _int_between(rule.get("below",0),0,95) and _int_between(rule.get("start",2),2,12) \
+		and _int_between(rule.get("every",3),2,8) and _int_between(rule.get("power",100),30,120)
 
 static func _node_spacing_issue(world: Array, facilities: Dictionary, minimum: Variant) -> String:
 	if not _int_between(minimum,1,SIDE):
