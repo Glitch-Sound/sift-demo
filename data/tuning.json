@@ -8,7 +8,7 @@
   "cyb_rules": {"status_base":78,"support_base":80,"effect_gain":22,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05},
   "combat_modules": {
     "weapon_rates": {"blade":98,"scattergun":92,"electromagnetic":97,"phase_lance":95},
-    "advantage": 1.5, "disadvantage": 0.75,
+    "advantage": 1.60, "disadvantage": 0.65,
     "statuses": {
       "burn": {"amount":10,"maximum":30},
       "shock": {"amount":28,"maximum":84},

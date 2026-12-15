@@ -1536,8 +1536,10 @@ func _check_unit_passives(config: Dictionary) -> void:
 	var proxy := _passive_actor("prism",["proxy_relief","proxy_neutral"])
 	dummy["armor_attribute"] = "impact"
 	battle = Combat.new(config,[proxy],[dummy],20)
+	var disadvantage := float(config.combat_modules.disadvantage)
+	var partially_relieved := disadvantage + (1.0 - disadvantage) * 0.20
 	_expect(_passive_hit(battle,battle.allies[0],battle.enemies[0],"cut").damage == 20
-		and _passive_hit(battle,battle.allies[0],battle.enemies[0],"cut").damage == 16,"不利属性を等倍にするのは最初だけ、次から減衰を2割緩和")
+		and _passive_hit(battle,battle.allies[0],battle.enemies[0],"cut").damage == roundi(20 * partially_relieved),"不利属性を等倍にするのは最初だけ、次から減衰を2割緩和")
 	dummy.erase("armor_attribute")
 	var fork := _passive_actor("drift",["fork_relay"])
 	var other := _passive_actor("other")

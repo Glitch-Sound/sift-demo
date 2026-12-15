@@ -2171,18 +2171,23 @@ func _test_action_effect() -> void:
 	ally.weapon_profiles = {"gear:1":{"rate":100,"attribute":"cut","status":"virus"}}
 	var enemy := _fighter("enemy",100,3,0,0,0,true)
 	enemy.armor_attribute = "impact"
+	var advantage := float(config.combat_modules.advantage)
+	var disadvantage := float(config.combat_modules.disadvantage)
 	for ability in [0,100]:
+		var cyb_fraction := float(ability) / 100.0
+		var damage_bonus := 1.0 + 0.03 * cyb_fraction
+		var reduced_penalty := minf(1.0,disadvantage + 0.05 * cyb_fraction)
 		ally.cyb = ability
 		var battle = combat_script.new(config,[ally],[enemy],20)
 		var event: Dictionary = battle.step()
 		_expect(event.success_percent == 100 and event.affinity == "不利"
-			and event.damage == (30 if ability == 0 else 33)
+			and event.damage == roundi(40 * reduced_penalty * damage_bonus)
 			and event.get("status","") == ("" if ability == 0 else "virus"),
 			"切断でもCYBは不利を緩和し、命中は変えずに追加効果の発動率を上げる")
 		enemy.armor_attribute = "cyber"
 		battle = combat_script.new(config,[ally],[enemy],20)
 		event = battle.step()
-		_expect(event.affinity == "有利" and event.damage == (60 if ability == 0 else 62),
+		_expect(event.affinity == "有利" and event.damage == roundi(40 * advantage * damage_bonus),
 			"有利倍率を維持し、CYBの威力補正だけを加える")
 		enemy.armor_attribute = "impact"
 	for ability in [0,100]:
@@ -2526,7 +2531,9 @@ func _test_modern_module_combat() -> void:
 	enemy.lines = [{"target":"self","action":"guard"}]
 	var battle = combat_script.new(config,[ally],[enemy],20)
 	var strike: Dictionary = battle.step()
-	_expect(strike.line == 2 and strike.damage == 18 and strike.get("hits",0) == 2
+	var advantage := float(config.combat_modules.advantage)
+	# 1発ごとに丸め、2発の合計を検証する。
+	_expect(strike.line == 2 and strike.damage == 2 * roundi((4 + 4 - 2) * advantage) and strike.get("hits",0) == 2
 		and strike.get("status","") == "burn","範囲、回数、属性は固有情報から決まり、延焼は1回だけ付く")
 	_expect(strike.get("attack_attribute","") == "cut" and strike.get("attack_effects",[]) == ["burn"],
 		"攻撃ログに属性と攻撃の追加効果を保持する")
@@ -2542,12 +2549,12 @@ func _test_modern_module_combat() -> void:
 	battle.allies[0].weapon_profiles["gear:1"].status = ""
 	battle.step()
 	var boosted: Dictionary = battle.step()
-	_expect(boosted.round == 2 and boosted.line == 2 and boosted.damage == 18,"強化中だけATKを上げ、サポートの連打を避ける")
+	_expect(boosted.round == 2 and boosted.line == 2 and boosted.damage == 2 * roundi((4 + 4 + 3 - 2 - 3) * advantage),"強化中だけATKを上げ、サポートの連打を避ける")
 	battle.allies[0].lines[0].action = "guard"
 	battle.allies[0].lines[0].target = "enemy"
 	battle.step()
 	var normal: Dictionary = battle.step()
-	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 10,"サポートは所定ラウンドで切れ、元の攻撃に戻る")
+	_expect(normal.round == 3 and normal.line == 2 and normal.damage == 2 * roundi((4 + 4 - 2 - 3) * advantage),"サポートは所定ラウンドで切れ、元の攻撃に戻る")
 
 
 # REQ-059-S03
