@@ -1001,7 +1001,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 		event.hits += 1
 	event.affinity = Locale.text("有利") if ratio > 1.0 else (Locale.text("不利") if ratio < 1.0 else "")
 	event.guarded = reduction > 0
-	_damage(actor,target,first+per_hit*(hits-1)+bonus,event)
+	_damage(actor,target,maxi(1,first+per_hit*(hits-1)+bonus),event)
 
 func _formation_damage_factor(actor: Dictionary, target: Dictionary, effect: Dictionary) -> float:
 	if not data.has("weapon_families"):

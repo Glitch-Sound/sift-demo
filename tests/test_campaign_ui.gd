@@ -2228,10 +2228,25 @@ func _check_signal_pulse() -> void:
 		session._signal_steps = Session.SIGNAL_WALK_INTERVAL-1
 		screen._tile(route.front())
 		await _frames()
-		screen._tile(position)
+		var new_receiver: Vector2i = position
+		for direction in Session.SIGNAL_DIRECTIONS:
+			var candidate: Vector2i = route.front()+direction
+			if candidate != position and session.tile_at(candidate) == ".":
+				new_receiver = candidate
+				break
+		screen._tile(new_receiver)
 		await _frames()
+		_expect(session.position == new_receiver and not screen._signal_route.is_empty()
+			and screen._signal_echo_routes.is_empty(),"青い信号が続く間に1マス進む")
+		var expected := session.nearby_ai_signal_routes(route.back())
 		screen._update_map_signal(2.0)
-		_expect(screen._signal_route.is_empty() and screen._signal_echo_routes.is_empty(),"受信後に移動したときは古い弱信号を描かない")
+		var follow := screen._signal_overlay
+		_expect(screen._signal_route.is_empty() and expected.size() > 1
+			and screen._signal_echo_routes == expected and follow.echo_routes == expected
+			and expected.all(func(path: Array): return path.front() == new_receiver),
+			"青い信号中に移動しても、赤い信号を移動後の現在地で受信する")
+		screen._update_map_signal(1.0)
+		_expect(follow.echo_routes.is_empty(),"移動後の赤い信号も一度受信したら消える")
 	_check_red_signal_branch_geometry()
 
 # REQ-075-S03

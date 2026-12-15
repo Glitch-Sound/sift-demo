@@ -94,6 +94,7 @@ func _run() -> void:
 	_test_level_xp_table()
 	_test_no_growth()
 	_test_action_miss()
+	_test_minimum_damage()
 	_test_action_effect()
 	_test_protocol_expansion()
 	_test_protocol_preview_mode()
@@ -1065,11 +1066,16 @@ func _test_return() -> void:
 	game.dismiss_recruitment()
 	game.move(Vector2i.RIGHT)
 	game.move(Vector2i.LEFT)
+	game.hp.sift = 1
+	game.hp.pulse = 0
 	_expect(game.return_to_base() and game.position == Vector2i(1,1) and game.cycles == 1
-		and game.maintenance == boosted, "登録済みの開始地点へ戻り、増やした上限まで任意帰還で補充する")
+		and game.maintenance == boosted and game.hp.sift == game.stats("sift").hp
+		and game.hp.pulse == game.stats("pulse").hp, "任意帰還するとエネルギーを補充し、待機中の戦闘不能者も全快する")
+	game.hp.sift = 1
 	game.maintenance = game.move_cost()
 	game.move(Vector2i.RIGHT)
-	_expect(game.position == Vector2i(1,1) and game.cycles == 2 and game.maintenance == boosted, "枯渇の自動帰還で増やした上限まで補充する")
+	_expect(game.position == Vector2i(1,1) and game.cycles == 2 and game.maintenance == boosted
+		and game.hp.sift == game.stats("sift").hp, "枯渇の自動帰還でもエネルギーとHPを全回復する")
 	var alert: Dictionary = game.return_alert
 	_expect(alert.get("destination") == Vector2i(1,1) and alert.get("reason") == "エネルギーを使い切った", "枯渇と帰還先を通知する")
 	_expect(not game.return_to_base() and game.cycles == 2, "再出発前の帰還は周期を増やさない")
@@ -1722,10 +1728,12 @@ func _test_recovery_shortfall() -> void:
 			"戦闘報酬の演算資源を確定し、全滅扱いにしない")
 		if shortfall:
 			_expect(game.position == Vector2i(1,1) and game.cycles == 1
-				and game.hp.sift == maximum - int(game.data.recovery_hp) and game.maintenance == game.maintenance_limit()
+				and game.hp.sift == maximum and game.maintenance == game.maintenance_limit()
 				and game.return_alert.get("reason") == "戦闘後の回復に必要なエネルギーが足りない"
 				and game.return_alert.get("available") == 1,
-				"残りが正でも全快できなければ帰還してHPを維持し、回復不足の理由を通知する")
+				"残りが正でも全快できなければ帰還してHPを全回復し、回復不足の理由を通知する")
+			_expect(game.dismiss_return_alert() and game.start_battle(["scout"],false)
+				and game.combat.allies[0].hp == game.combat.allies[0].max_hp, "回復不足で帰還した次の戦闘も満HPで始める")
 		elif case.energy == 2:
 			_expect(game.position == Vector2i(1,1) and game.cycles == 1 and game.hp.sift == maximum
 				and game.return_alert.get("reason") == "エネルギーを使い切った",
@@ -1763,11 +1771,17 @@ func _test_escape() -> void:
 	game.data.module_drops = {"one_percent":100,"two_percent":0}
 	game.move(Vector2i.RIGHT)
 	game.data.enemies.scout.hp = 1
-	game.data.enemies.runner.armor = 99
-	game.data.enemies.runner.attack = 0
 	game.set_line("sift", 0, "enemy", "gear:1")
 	game.set_line("sift", 1, "self", "guard")
 	game.start_battle(["scout", "runner"], false)
+	for enemy: Dictionary in game.combat.enemies:
+		enemy.lines = [{"target":"self","action":"guard"}]
+	for _step in 20:
+		game.step_battle()
+		if game.combat == null or game.combat.enemies[0].hp == 0:
+			break
+	if game.combat != null:
+		game.combat.allies[0].lines = [{"target":"self","action":"guard"}]
 	_settle(game)
 	_expect(game.summary.result == "escape" and game.summary.defeated == ["scout"], "膠着時は逃走、撃破済みの敵だけを記録")
 	_expect(game.loot.size() == 1, "部分撃破の物品報酬のみ")
@@ -2076,6 +2090,25 @@ func _test_action_miss() -> void:
 			and second.damage > 0 and battle.result.is_empty(),
 			"単一ラウンドの偶発的な外れで逃走せず、同じシードは同じ結果になる")
 
+# REQ-040-S04
+func _test_minimum_damage() -> void:
+	var config := _data()
+	config.reliability.weapon = 100
+	config.reliability.enemy = 100
+	for attacker_team in ["ally","enemy"]:
+		var ally := _fighter("ally",24,10,1,999)
+		var enemy := _fighter("enemy",24,3,1,999,0,true)
+		var defender: Dictionary = enemy if attacker_team == "ally" else ally
+		defender.speed = 99
+		defender.lines = [{"target":"self","action":"guard"}]
+		var battle = combat_script.new(config,[ally],[enemy],20)
+		_expect(battle.step().kind == "guard","硬い対象が先に防御を選ぶ")
+		var event: Dictionary = battle.step()
+		var targets: Array = battle.enemies if attacker_team == "ally" else battle.allies
+		_expect(event.team == attacker_team and event.kind == "attack" and not event.get("failed",true)
+			and event.guarded and event.damage == 1 and targets[0].hp == 23,
+			"命中した攻撃は装甲と防御で威力が消えても対象のHPを1減らす: "+attacker_team)
+
 # REQ-040-S02 / REQ-040-S03
 func _test_action_effect() -> void:
 	var config := _data()
@@ -2209,8 +2242,8 @@ func _test_retreat() -> void:
 	_expect(game.summary.defeated == ["scout"] and game.loot.size() == 1 and game.summary.xp_awards.is_empty(),
 		"撃破済みの敵の報酬を残し、勝利経験値は加えない")
 	_expect(game.confirm_all_loot() and game.position == game.registered_base and game.cycles == 1
-		and game.hp.pulse == heal and game.maintenance == game.maintenance_limit(),
-		"逃走後の回復で枯渇すると報酬確定後に一度だけ帰還し、HPは回復済みの値を保つ")
+		and game.hp.pulse == game.stats("pulse").hp and game.maintenance == game.maintenance_limit(),
+		"逃走後の回復で枯渇すると報酬確定後に一度だけ帰還し、戦闘不能から復活した味方も全快する")
 	_test_retreat_failure()
 
 # REQ-044-S02

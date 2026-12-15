@@ -3066,6 +3066,9 @@ func _check_escape_details() -> void:
 	if not _expect(screen.game.combat != null,"防御だけの交戦を開始する"):
 		return
 	await _click("PauseBattle")
+	# 命中は最低1ダメージになるので、膠着は双方の防御で再現する。
+	for enemy: Dictionary in screen.game.combat.enemies:
+		enemy.lines = [{"target":"self","action":"guard"}]
 	for tick in range(3):
 		await _click("StepBattle")
 		_check_latest_actor_crest()
@@ -3723,8 +3726,6 @@ func _check_battle_log_layout(latest_visible := true) -> void:
 				if event.kind == "attack":
 					if event.get("defeated",false):
 						expected = "撃破"
-					elif event.damage == 0:
-						expected = "効果なし"
 					elif event.get("guarded",false):
 						expected = "防御で軽減"
 				elif event.kind == "pass":

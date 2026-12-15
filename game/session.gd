@@ -1764,12 +1764,12 @@ func _return(wipe: bool) -> void:
 	if data.has("campaign"):
 		emptied_chests.clear()
 	_fork_steps = 0
+	for character in recruited:
+		hp[character] = stats(character).hp
 	if wipe:
-		for character in recruited:
-			hp[character] = stats(character).hp
 		compute_held = 0
 	_close_compute_cycle()
-	_log(Locale.text("%s へ帰還。エネルギーを補充。探索 %d 周期終了。") % [base_name(registered_base),cycles])
+	_log(Locale.text("%s へ帰還。HPとエネルギーが全回復。探索 %d 周期終了。") % [base_name(registered_base),cycles])
 
 func _open_archive(hints: Array) -> void:
 	emptied_chests[position] = true

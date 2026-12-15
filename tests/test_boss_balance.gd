@@ -50,15 +50,40 @@ func _run() -> void:
 		push_error("本編の高出力警備AIは初期武器寄りLv4、攻撃調整ありLv1が目安")
 		failures += 1
 	print(JSON.stringify({"boss":"高出力警備AI","initial_lv1":guard[0],"initial_lv3":guard[1],"initial_lv4":guard[2],"fit_lv1":guard[3]}))
+	failures += _check_optional_ai(config)
 	print("編成別ボス検証: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
 
+# REQ-048-S04
+func _check_optional_ai(config: Dictionary) -> int:
+	var failures := 0
+	for site: Dictionary in config.campaign.sites:
+		if site.kind != "optional" or int(site.at[0]) >= 50 or int(site.at[1]) >= 50:
+			continue
+		var results := {}
+		_wins(config,site,6,true,false,results)
+		print(JSON.stringify({"optional":site.name,"level":6,"outcomes":results}))
+		if int(results.wins) < TRIALS / 2 or int(results.clean) > TRIALS / 3 or int(results.before_enemy_turn) > TRIALS / 10:
+			push_error("居住ブロックの任意AIはLv6の対策で攻略でき、先制だけでは終わらない: " + str(site.name))
+			failures += 1
+		if site.name == "住民排除AI":
+			var unprepared := {}
+			_wins(config,site,6,false,false,unprepared)
+			print(JSON.stringify({"optional":site.name,"level":6,"unprepared":unprepared}))
+			if int(results.wins) < 2 * TRIALS / 3 or int(unprepared.wins) > 3 * TRIALS / 4:
+				push_error("住民排除AIではLv6の対策編成が初期武器寄りより有利になる")
+				failures += 1
+	return failures
+
 # REQ-051-S02
-func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false) -> int:
+func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false, optional := {}) -> int:
 	var wins := 0
+	var clean := 0
+	var before_enemy_turn := 0
+	var opening_optional: bool = site.kind == "optional"
 	for trial in TRIALS:
 		var game := Session.new(config,7419+trial)
-		game.campaign_stage = int(site.stage)-1
+		game.campaign_stage = maxi(int(site.stage)-1,0)
 		game.inventory.clear()
 		for member in ["patch","pulse"]:
 			game.recruited.append(member)
@@ -67,7 +92,7 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 		for index in MEMBERS.size():
 			var member: String = MEMBERS[index]
 			game._levels[member] = level
-			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 else ["phase_lance","coil","phase_lance"]
+			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 or opening_optional else ["phase_lance","coil","phase_lance"]
 			# 生産配分AIには衝撃を合わせ、味方の対電脳防具も見直す。
 			if int(site.stage) == 2 and index == 0:
 				weapons[0] = "coil"
@@ -75,7 +100,7 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 			var second := "reinforced_mesh" if matched else ("clock" if int(site.stage) == 5 and member == "sift" else "mesh")
 			if matched and index == 2:
 				# 命中が重要な後衛だけ照準を補い、前衛は防具を維持する。
-				second = "focus_lens" if int(site.stage) == 1 else "focus_core"
+				second = "focus_lens" if int(site.stage) == 1 or opening_optional else "focus_core"
 			if matched and ((index == 1 and int(site.stage) == 2) or (index == 0 and int(site.stage) == 5)):
 				second = "armor_cut_hunger_shock"
 			game.grant(second,member)
@@ -83,7 +108,7 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 				game.grant("force",member)
 			if stacked and index != 1:
 				for _chip in range(3):
-					game.grant("force" if int(site.stage) == 1 else "flux_core",member)
+					game.grant("force" if int(site.stage) == 1 or opening_optional else "flux_core",member)
 			if matched and index != 1 and (index != 0 or int(site.stage) not in [1,5]):
 				game.grant("force" if int(site.stage) == 1 else "flux_core",member)
 			if member == "patch":
@@ -105,7 +130,14 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 		game.position = Vector2i(int(site.at[0]),int(site.at[1]))
 		if not game.start_battle(site.group,int(site.stage) == 5,site):
 			continue
-		wins += int(_victory(game.combat))
+		var battle := game.combat
+		var victory := _victory(battle)
+		wins += int(victory)
+		if opening_optional and victory:
+			clean += int(MEMBERS.all(func(member): return int(battle.metrics[member].taken) == 0))
+			before_enemy_turn += int(not battle.history.any(func(event): return event.get("team") == "enemy"))
+	if opening_optional:
+		optional.merge({"wins":wins,"clean":clean,"before_enemy_turn":before_enemy_turn},true)
 	return wins
 
 # REQ-045-S03 : 本編設定でも初期メンバーと取得可能な初期モジュールを使う。

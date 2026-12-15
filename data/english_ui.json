@@ -500,7 +500,7 @@
   "最終 AI と交戦。": "Engaged the Final AI",
   "%sで敵に遭遇。": "Encounter in %s",
   "%sに必要なエネルギーが足りない": "Not enough energy for %s",
-  "%s へ帰還。エネルギーを補充。探索 %d 周期終了。": "Returned to %s and refilled energy. Cycle %d complete",
+  "%s へ帰還。HPとエネルギーが全回復。探索 %d 周期終了。": "Returned to %s with full HP and energy. Cycle %d complete",
   "演算資源を%d取込（目標%d）。予備品を%d個喪失。": "Intake: %d compute (goal %d). Lost %d reserves",
   "エネルギーを使い切った": "Out of energy",
   "戦闘後の回復に必要なエネルギーが足りない": "Not enough energy to fully heal after battle",

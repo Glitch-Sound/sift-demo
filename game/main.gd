@@ -401,8 +401,10 @@ func _update_map_signal(delta: float) -> void:
 	if not _signal_route.is_empty() and _signal_cycle != game.cycles:
 		_signal_route.clear()
 		_signal_overlay.queue_redraw()
-	if game.position != _signal_receiver or game.cycles != _signal_cycle:
+	# 青い信号のあとに出す赤い信号は、その時点の現在地へ向け直す。
+	if game.cycles != _signal_cycle:
 		_signal_echo_pending = false
+	if game.position != _signal_receiver or game.cycles != _signal_cycle:
 		if not _signal_echo_routes.is_empty():
 			_signal_echo_routes.clear()
 			_signal_overlay.queue_redraw()
@@ -422,6 +424,7 @@ func _update_map_signal(delta: float) -> void:
 		_signal_route.clear()
 		if _signal_echo_pending:
 			_signal_echo_pending = false
+			_signal_receiver = game.position
 			_signal_echo_routes.assign(game.nearby_ai_signal_routes(_signal_source))
 			_signal_age = 0.0
 	elif not _signal_echo_routes.is_empty() and _signal_age >= MapSignal.WEAK_DURATION:
@@ -5189,8 +5192,6 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 				extra = DemoLocale.text("%d体撃破") % event.defeated_count
 			elif event.get("defeated",false):
 				extra = DemoLocale.text("撃破")
-			elif event.damage == 0:
-				extra = DemoLocale.text("効果なし")
 			elif event.get("guarded",false):
 				extra = DemoLocale.text("防御で軽減")
 		"status":
