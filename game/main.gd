@@ -4025,7 +4025,11 @@ func _add_controller_budget_controls(parent: Control, ring: BudgetRing, preview:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _show_budget_guide(parent: Control) -> void:
-	var guide := _column(parent,4)
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_top",16)
+	inset.add_theme_constant_override("margin_left",24)
+	parent.add_child(inset)
+	var guide := _column(inset,4)
 	guide.name = "BudgetGuide"
 	for key: String in BUDGET_GUIDE:
 		var row := _row(guide,10)
