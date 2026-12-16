@@ -5,6 +5,7 @@ const Sonar := preload("res://game/node_arrival_sonar.gd")
 const ModuleWords := preload("res://game/combat_modules.gd")
 const TestLocale := preload("res://game/localization.gd")
 const Crest := preload("res://game/crest.gd")
+const TestSaveSlot := preload("res://game/save_slot.gd")
 const Session := preload("res://game/session.gd")
 const Main := preload("res://game/main.gd")
 const Scene := preload("res://game/main.tscn")
@@ -28,6 +29,11 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-node-arrival-coach"):
+		await _check_node_arrival_coach()
+		print("最初の追加ノード案内: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-ai-signal"):
 		await _check_signal_pulse()
 		print("AIの弱い信号: " + ("成功" if failures == 0 else "失敗"))
@@ -44,6 +50,7 @@ func _run() -> void:
 	_expect(screen._map_grid.get_child_count() < 2500,"表示範囲外まで1万マスを描画しない")
 	_check_center(game.position)
 	await _check_map_coach_rebuild()
+	await _check_node_arrival_coach()
 	await _check_recruit_coach_order()
 	await _check_node_arrival()
 	await _check_story_fade()
@@ -1098,6 +1105,135 @@ func _check_node_arrival() -> void:
 	game.owned_facilities.erase(site)
 	game.data.campaign.blocks[0].normal.chance = chance
 	screen._render()
+	await _frames()
+
+
+# REQ-033-S05
+func _check_node_arrival_coach() -> void:
+	var original := screen.game
+	var seen := screen._coach_seen.duplicate()
+	var was_enabled := screen._coach_enabled
+	var previous_language := TestLocale.language()
+	TestLocale.apply("ja")
+	screen._coach_seen = {"map":true,"compute":true,"capacity":true}
+	screen._coach_enabled = true
+	screen._start()
+	await _frames()
+	if screen.find_child("BlockIntro",true,false) != null:
+		await _read_block_intro("居住ブロック")
+	_expect(screen.find_child("CoachOverlay",true,false) == null,"開始ノードには到達案内を出さない")
+	var game := screen.game
+	game.data.campaign.blocks[0].normal.chance = 0.0
+	var site := Vector2i(-1,-1)
+	for key: String in game.data.facilities:
+		if game.data.facilities[key].recruit == "patch":
+			site = Vector2i(int(key.get_slice(",",0)),int(key.get_slice(",",1)))
+			break
+	var approach := site + Vector2i.LEFT
+	for step: Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]:
+		if game.tile_at(site+step) == ".":
+			approach = site+step
+			break
+	game.position = approach
+	game._reveal()
+	screen._render()
+	await _frames()
+	screen._tile(site)
+	await _frames()
+	var wave := screen.find_child("NodeArrivalSonar",true,false)
+	_expect(wave != null and screen.find_child("CoachOverlay",true,false) == null
+		and screen.find_child("RecruitmentPanel",true,false) == null,
+		"最初の追加ノード到達時は輪を最初に表示する")
+	if wave != null:
+		wave.call("_process",Sonar.SECONDS)
+	await _frames()
+	var dismiss := screen.find_child("DismissRecruitment",true,false) as Button
+	if _expect(dismiss != null and screen.find_child("CoachOverlay",true,false) == null,
+		"到達演出後も加入通知を先に表示する"):
+		dismiss.pressed.emit()
+		await _frames()
+	var overlay := screen.find_child("CoachOverlay",true,false) as Control
+	var menu := screen.find_child("Facilities",true,false) as Button
+	if _expect(overlay != null and menu != null and overlay.get_meta("screen","") == "node_arrival",
+		"加入通知の後で最初の追加ノード案内を表示する"):
+		var rect := menu.get_global_rect().grow(7.0)
+		var panel := overlay.get_node("CoachCard") as Control
+		var message := overlay.find_child("CoachText",true,false) as Label
+		var done := overlay.find_child("CoachDone",true,false) as Button
+		_expect(rect.is_equal_approx(overlay.call("highlight_rect")) and not rect.intersects(panel.get_global_rect())
+			and message.text == "確保したノードでは、左のネットワークから接続できる\n接続済みの現地ノードを帰還先に設定できる"
+			and message.get_line_count() == 2 and root.gui_get_focus_owner() == done,
+			"左メニューのネットワークだけを強調し、接続と帰還先を2行で案内する")
+		await _capture("first-node-network-guide")
+		done.pressed.emit()
+		await _frames()
+		var save_path := "user://test-node-guide-%d.dat" % OS.get_process_id()
+		var saved := TestSaveSlot.write(game,save_path,screen._coach_seen)
+		var restored := TestSaveSlot.read(game.data,save_path) if saved == OK else {}
+		_expect(restored.get("coach_seen",{}).get("node_arrival",false),
+			"確認済みの到達案内をセーブから復元できる")
+		DirAccess.remove_absolute(save_path)
+		menu.pressed.emit()
+		await _frames()
+		var detail := screen.find_child("CoachOverlay",true,false) as Control
+		_expect(detail != null and detail.get_meta("screen","") == "nodes",
+			"ネットワークを開いたときは従来のノード管理案内を別に表示する")
+		var detail_done := screen.find_child("CoachDone",true,false) as Button
+		if detail_done != null:
+			detail_done.pressed.emit()
+			await _frames()
+		screen._close_facilities()
+		await _frames()
+	screen._tile(approach)
+	screen._tile(site)
+	await _frames()
+	_expect(game.position == site and screen.find_child("CoachOverlay",true,false) == null,
+		"ノードに再訪しても案内を表示しない")
+	var second := Vector2i(10,26)
+	var second_approach := second + Vector2i.LEFT
+	for step: Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]:
+		if game.tile_at(second+step) == ".":
+			second_approach = second+step
+			break
+	game.position = second_approach
+	game._reveal()
+	screen._render()
+	await _frames()
+	screen._tile(second)
+	await _frames()
+	var second_wave := screen.find_child("NodeArrivalSonar",true,false)
+	if second_wave != null:
+		second_wave.call("_process",Sonar.SECONDS)
+		await _frames()
+	_expect(game.owned_facilities.has(second) and screen.find_child("CoachOverlay",true,false) == null,
+		"別のノードを確保しても到達案内は繰り返さない")
+	screen._coach_seen = {"map":true,"compute":true,"capacity":true}
+	screen._start()
+	await _frames()
+	if screen.find_child("BlockIntro",true,false) != null:
+		await _read_block_intro("居住ブロック")
+	var short_trip := screen.game
+	short_trip.data.campaign.blocks[0].normal.chance = 0.0
+	short_trip.position = second_approach
+	short_trip._reveal()
+	short_trip.maintenance = short_trip.move_cost()
+	screen._render()
+	await _frames()
+	screen._tile(second)
+	await _frames()
+	var returned := screen.find_child("DismissReturn",true,false) as Button
+	if _expect(returned != null and short_trip.owned_facilities.has(second)
+		and short_trip.position == short_trip.registered_base and screen.find_child("CoachOverlay",true,false) == null,
+		"新規確保と自動帰還が同時なら帰還通知を優先する"):
+		returned.pressed.emit()
+		await _frames()
+		var return_coach := screen.find_child("CoachOverlay",true,false) as Control
+		_expect(return_coach != null and return_coach.get_meta("screen","") == "node_arrival",
+			"帰還通知の後でも確保とネットワークの案内を出す")
+	screen._coach_seen = seen
+	screen._coach_enabled = was_enabled
+	TestLocale.apply(previous_language)
+	screen._start(original)
 	await _frames()
 
 

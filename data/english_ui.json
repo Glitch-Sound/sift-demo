@@ -134,6 +134,7 @@
   "リソース管理": "Resource Management",
   "編成管理": "Unit Management",
   "確保済みノードの現地で開けます": "Available while standing at a secured node",
+  "確保したノードでは、左のネットワークから接続できる\n接続済みの現地ノードを帰還先に設定できる": "Use Network on the left to connect from a secured node\nSet a connected node as your return point while there",
   "ノード管理": "Node Management",
   "探索に出発すると帰還できます": "Depart on an expedition before returning",
   "帰還": "Return",

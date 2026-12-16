@@ -235,6 +235,7 @@ var _signal_receiver := Vector2i.ZERO
 var _map_area: Control
 var _node_arrival: NodeArrivalSonar
 var _node_arrival_holds_notice := false
+var _node_arrival_coach_pending := false
 var _map_grid: GridContainer
 var _map_compact: TextureRect
 var _map_cursor: Control
@@ -764,6 +765,7 @@ func _start(restored: Session = null) -> void:
 	_signal_echo_pending = false
 	_signal_echo_routes.clear()
 	_clear_node_arrival()
+	_node_arrival_coach_pending = false
 	_clear_battle_entry()
 	_entry_open = false
 	_settings_open = false
@@ -868,12 +870,16 @@ func _tile(point: Vector2i) -> void:
 	else:
 		var was_in_battle := game.combat != null
 		var fresh_node := not game.facility_offer(point).is_empty()
-		var arrived := game.move(point - game.position) and game.position == point
+		var moved := game.move(point - game.position)
+		var arrived := moved and game.position == point
+		var acquired := moved and fresh_node and game.owned_facilities.has(point)
+		if acquired and _coach_enabled and not _coach_seen.has("node_arrival"):
+			_node_arrival_coach_pending = true
 		if arrived and _can_confirm_encounter():
 			_encounter_confirm_open = true
 		if arrived:
 			_clear_node_arrival()
-			if fresh_node and game.owned_facilities.has(point):
+			if acquired:
 				_begin_node_arrival(point)
 		_render_after_field_action(was_in_battle)
 
@@ -897,7 +903,7 @@ func _begin_node_arrival(point: Vector2i) -> void:
 	_node_arrival = NodeArrivalSonar.new(geometry,map_frame,explored,float(TILE_GAP)/_map_edge)
 	_node_arrival.name = "NodeArrivalSonar"
 	_node_arrival.finished.connect(_finish_node_arrival,CONNECT_ONE_SHOT)
-	_node_arrival_holds_notice = not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()
+	_node_arrival_holds_notice = _node_arrival_coach_pending or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty()
 
 func _finish_node_arrival() -> void:
 	var show_notice := _node_arrival_holds_notice
@@ -1392,7 +1398,12 @@ func _show_coach() -> void:
 		restore = "PauseBattle"
 	elif not (_editor or _organize or _resources_open or _facilities_open or _encounter_confirm_open or _archive_restore_open or _developer_open or game.completed
 			or not game.summary.is_empty() or not game.loot.is_empty() or not game.recruitment_notice.is_empty() or not game.return_alert.is_empty() or not game.story_notice.is_empty()):
-		if not _coach_seen.has("map"):
+		if _node_arrival_coach_pending and game.owned_facilities.has(game.position):
+			key = "node_arrival"
+			message = DemoLocale.text("確保したノードでは、左のネットワークから接続できる\n接続済みの現地ノードを帰還先に設定できる")
+			target_names = ["Facilities"]
+			restore = "Facilities"
+		elif not _coach_seen.has("map"):
 			key = "map"
 			message = DemoLocale.text("明るい枠で示された隣のマスに進む\n信号の発信源を見つけることが目標")
 			var current := game.position
@@ -1420,6 +1431,8 @@ func _show_coach() -> void:
 	if targets.is_empty():
 		return
 	_coach_seen[key] = true
+	if key == "node_arrival":
+		_node_arrival_coach_pending = false
 	# 穴を含めて背後の操作を止め、デフォルトのTab移動も案内内に留める。
 	for child in _screen.get_children():
 		_coach_modes[child] = child.process_mode

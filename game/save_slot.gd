@@ -10,7 +10,7 @@ const PATH := "user://sift-save-v1.dat"
 const _FORMAT := "SIFT"
 const _VERSION := 4
 const _MAX_BYTES := 1024 * 1024 * 4
-const _COACH_KEYS := ["map","compute","capacity","resources","nodes","loadout","tactical","battle","retreat"]
+const _COACH_KEYS := ["map","compute","capacity","resources","nodes","node_arrival","loadout","tactical","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
 	"_fork_reward_cycle","_protocol_battles","_protocol_wins","_furthest_block","_id","_signal_steps"]
 const _TILES := ["_walked_tiles","_released_walked_tiles","_read_field_logs","_cleared_sites","_cleared_rematches","owned_facilities",
