@@ -203,7 +203,7 @@
     "prism": {"id":"proxy_relief","name":"例外登録","detail":"不利属性で攻撃したときの相性の減衰を2割緩和"},
     "drift": {"id":"fork_walk","name":"迂回経路","detail":"未踏のマスを10歩進むとエネルギー2回復 · 1周期に1回"},
     "bulwark": {"id":"vault_layers","name":"多重隔壁","detail":"同じラウンドで2回目以降に受ける攻撃のダメージを8%軽減"},
-    "null": {"id":"gate_relief","name":"検問","detail":"自分に最初に通った状態異常の効果量を半減 · 持続は3ターン"},
+    "null": {"id":"gate_relief","name":"検問","detail":"自分に最初に通った状態異常の効果量を半減 · 持続は5ターン"},
     "patch": {"id":"triage_heal","name":"選別反転","detail":"HP30%未満の味方への回復量＋15%"},
     "echo": {"id":"sync_chance","name":"待機短縮","detail":"自分のトリガー行動の成功率＋10ポイント"},
     "pulse": {"id":"burst_repeat","name":"連続処理","detail":"直前の通常行動と同じ敵への通常攻撃は初撃ダメージ＋6%"},
@@ -654,10 +654,10 @@
   ],
   "sites": [
     {"at":[49,2],"name":"居住認証AI","firmware":{"name":"認証切替","mode":"retarget","attribute":"impact","below":50,"start":3,"every":3},"kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":196,"attack":43,"armor":47,"speed":49,"cyb":23},"xp_bonus":18},
-    {"at":[76,49],"name":"生産配分AI","firmware":{"name":"工程再配分","mode":"burst","attribute":"impact","below":50,"start":3,"power":48,"every":5},"resistances":["shock"],"kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":118,"attack":60,"armor":64,"speed":46,"cyb":67},"xp_bonus":32},
-    {"at":[50,76],"name":"配給統制AI","firmware":{"name":"配給遮断","mode":"pressure","below":50,"start":4,"power":84,"every":3},"kind":"relay","attack_attribute":"cut","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"primary":{"hp":200,"attack":78,"armor":76,"speed":40,"cyb":26},"xp_bonus":40},
+    {"at":[76,49],"name":"生産配分AI","firmware":{"name":"工程再配分","mode":"burst","attribute":"impact","below":50,"start":3,"power":48,"every":5},"resistances":["shock"],"kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":98,"attack":61,"armor":64,"speed":46,"cyb":67},"xp_bonus":32},
+    {"at":[50,76],"name":"配給統制AI","firmware":{"name":"配給遮断","mode":"pressure","below":50,"start":4,"power":84,"every":3},"kind":"relay","attack_attribute":"cut","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"resistances":["shock"],"primary":{"hp":200,"attack":73,"armor":76,"speed":40,"cyb":26},"xp_bonus":40},
     {"at":[24,74],"name":"文明維持AI","firmware":{"name":"維持優先","mode":"shield","below":45,"start":4,"every":3},"kind":"probe","attack_attribute":"bullet","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":93,"attack":73,"armor":64,"speed":67,"cyb":77},"xp_bonus":620},
-    {"at":[8,90],"name":"継承システム","firmware":{"name":"継承分岐","mode":"burst","attribute":"cyber","below":40,"start":3,"power":94,"every":3},"kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"primary":{"hp":146,"attack":83,"armor":85,"speed":47,"cyb":86},"xp_bonus":0},
+    {"at":[8,90],"name":"継承システム","firmware":{"name":"継承分岐","mode":"burst","attribute":"cyber","below":40,"start":3,"power":94,"every":3},"kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"resistances":["shock"],"primary":{"hp":146,"attack":77,"armor":85,"speed":47,"cyb":86},"xp_bonus":0},
     {"at":[4,21],"name":"生活電力監視AI","firmware":{"name":"停電処理","mode":"retarget","attribute":"cyber","start":2,"every":3},"kind":"optional","intro":"居住区に残る電力の利用を監視する","stage":0,"primary":{"hp":49,"attack":20,"armor":24,"speed":20,"cyb":10},"group":["sentinel"],"enemy_scale":1.18,"reward":["mesh","focus_lens"],"xp_bonus":23},
     {"at":[17,17],"name":"生活路封鎖AI","firmware":{"name":"封鎖壁","mode":"shield","start":2,"every":3},"kind":"optional","intro":"旧居住区の生活路を封鎖する","stage":0,"primary":{"hp":58,"attack":25,"armor":18,"speed":23,"cyb":12},"group":["warden"],"enemy_scale":1.21,"reward":["coil"],"xp_bonus":25},
     {"at":[46,40],"name":"居住外縁巡回AI","firmware":{"name":"巡回加速","mode":"burst","start":2,"every":3},"kind":"optional","intro":"居住圏の境目を無人で巡回する","stage":0,"primary":{"hp":72,"attack":23,"armor":15,"speed":30,"cyb":12},"group":["patrol"],"enemy_scale":1.17,"reward":["repair_cache"],"xp_bonus":27},
@@ -805,6 +805,6 @@
     {"name":"居住認証AI・再起動","firmware":{"name":"緊急認証","mode":"retarget","attribute":"impact","below":55,"start":3,"every":3},"group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":109,"attack":53,"armor":79,"speed":88,"cyb":38},"xp_bonus":950,"reward":["phase_lance"]},
     {"name":"生産配分AI・再起動","firmware":{"name":"再配分","mode":"burst","attribute":"impact","below":55,"start":3,"every":3},"group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":104,"attack":49,"armor":74,"speed":51,"cyb":73},"xp_bonus":850,"reward":["flux_core"]},
     {"name":"配給統制AI・再起動","firmware":{"name":"供給停止","mode":"pressure","below":55,"start":3,"every":3},"group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":108,"attack":46,"armor":69,"speed":72,"cyb":38},"xp_bonus":750,"reward":["reinforced_mesh"]},
-    {"name":"高出力警備AI・リミッター解除","firmware":{"name":"過電圧","mode":"burst","attribute":"cyber","below":55,"start":3,"every":3},"group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":146,"attack":91,"armor":85,"speed":84,"cyb":44},"xp_bonus":1000,"reward":["phase_lance","flux_core"]}
+    {"name":"高出力警備AI・リミッター解除","firmware":{"name":"過電圧","mode":"burst","attribute":"cyber","below":55,"start":3,"every":3},"group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":146,"attack":85,"armor":85,"speed":84,"cyb":44},"xp_bonus":1000,"reward":["phase_lance","flux_core"]}
   ]
 }

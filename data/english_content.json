@@ -305,7 +305,7 @@
   "多重隔壁": "Layered Bulkheads",
   "同じラウンドで2回目以降に受ける攻撃のダメージを8%軽減": "Take 8% less damage from the second incoming attack onward each round",
   "検問": "Checkpoint",
-  "自分に最初に通った状態異常の効果量を半減 · 持続は3ターン": "Halves the effect of the first status inflicted on this unit, lasting 3 turns",
+  "自分に最初に通った状態異常の効果量を半減 · 持続は5ターン": "Halves the effect of the first status inflicted on this unit, lasting 5 turns",
   "選別反転": "Reverse Triage",
   "HP30%未満の味方への回復量＋15%": "+15% healing to allies below 30% HP",
   "待機短縮": "Shorter Wait",

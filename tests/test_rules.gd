@@ -2617,18 +2617,19 @@ func _test_status_stacks() -> void:
 	var enemy := _fighter("enemy",100,10,3,0,0,true)
 	ally.lines = [{"target":"self","action":"guard"}]
 	enemy.lines = [{"target":"self","action":"guard"}]
+	enemy.resistances = ["burn"]
 	var battle = combat_script.new(data,[ally],[enemy],100)
 	var a: Dictionary = battle.allies[0]
 	var b: Dictionary = battle.enemies[0]
 	battle._apply_status(a,b,"burn",0,{})
 	var damages := []
-	for round_index in 4:
+	for round_index in 6:
 		battle.step()
 		if round_index == 1:
 			battle._apply_status(a,b,"burn",0,{})
 		damages.append(battle.step().get("damage",0))
 		battle.step()
-	_expect(damages == [10,20,20,10] and b.statuses.is_empty(),"延焼は加算され、付与ごとに3手番で切れる")
+	_expect(damages == [5,10,10,10,10,5] and b.statuses.is_empty(),"延焼は加算され、付与ごとに耐性に関係なく5手番で切れる")
 	battle = combat_script.new(data,[ally],[enemy],100)
 	a = battle.allies[0]
 	b = battle.enemies[0]
@@ -2658,24 +2659,29 @@ func _test_status_stacks() -> void:
 func _test_status_spread() -> void:
 	var config := _data()
 	for inbound in [false,true]:
-		var allies := [_fighter("a0",100,20,3,0),_fighter("a1",100,20,3,0,1),_fighter("a2",100,20,3,0,2)]
-		var enemies := [_fighter("e0",100,10,3,0,0,true),_fighter("e1",100,10,3,0,1,true),_fighter("e2",100,10,3,0,2,true)]
+		var allies := [_fighter("a0",100,20,3,0),_fighter("a2",100,20,3,0,2),_fighter("a1",100,20,3,0,1)]
+		var enemies := [_fighter("e0",100,10,3,0,0,true),_fighter("e2",100,10,3,0,2,true),_fighter("e1",100,10,3,0,1,true)]
 		var battle = combat_script.new(config,allies,enemies,100)
 		var actor: Dictionary = battle.enemies[1] if inbound else battle.allies[1]
 		var team: Array = battle.allies if inbound else battle.enemies
 		var target: Dictionary = team[0]
-		var near: Dictionary = team[1]
-		var far: Dictionary = team[2]
+		var near: Dictionary = team[2]
+		var far: Dictionary = team[1]
 		battle._apply_status(actor,near,"burn",0,{},false)
-		battle._apply_status(actor,near,"burn",0,{},false)
-		battle._apply_status(actor,target,"burn",0,{})
-		battle._apply_status(actor,target,"burn",0,{})
+		var initial := {}
+		battle._apply_status(actor,target,"burn",0,initial)
+		_expect(not initial.has("status_spreads"),"1層目の付与では波及しない")
+		var second := {}
+		battle._apply_status(actor,target,"burn",0,second)
+		_expect(target.statuses.burn.size() == 2 and near.statuses.burn.size() == 2
+			and not far.statuses.has("burn") and second.get("status_spreads",[]) == [{"target":near.name,"status":"延焼","blocked":false}],
+			"両陣営の2層目は配列順ではなく近い生存者1体へ1層だけ波及し、受け手が2層になっても連鎖しない")
 		var event := {"damage":7}
 		battle._apply_status(actor,target,"burn",0,event)
 		_expect(target.hp == 100 and near.hp == 100 and far.hp == 100 and event.damage == 7
 			and target.statuses.burn.size() == 3 and near.statuses.burn.size() == 3 and far.statuses.burn.size() == 1
-			and event.status_spreads == [{"target":near.name,"status":"延焼","blocked":false},
-				{"target":far.name,"status":"延焼","blocked":false}],
+			and event.status_spreads == [{"target":far.name,"status":"延焼","blocked":false},
+				{"target":near.name,"status":"延焼","blocked":false}],
 			"両陣営とも3層目は別の生存者全員に各1層だけ付け、連鎖も即時ダメージも起こさない")
 		_expect(battle._tick_damage(target).damage == 30,"延焼3層では手番開始時に最大HPの30%を消耗する")
 		event = {}
@@ -2683,15 +2689,15 @@ func _test_status_spread() -> void:
 		_expect(event.is_empty() and target.statuses.burn.size() == 3,"4層目で付与を更新・再波及しない")
 		target.statuses.burn[0].turns = 1
 		battle._expire_status_turn(target)
-		_expect(target.statuses.burn.size() == 2 and int(target.statuses.burn[0].turns) == 2,
+		_expect(target.statuses.burn.size() == 2 and int(target.statuses.burn[0].turns) == 4,
 			"3層目も個別に期限を持つ")
-		battle._apply_status(actor,target,"virus",0,{})
-		battle._apply_status(actor,target,"virus",0,{})
 		near.resistances = ["virus"]
+		battle._apply_status(actor,target,"virus",0,{})
+		battle._apply_status(actor,target,"virus",0,{})
 		event = {}
 		battle._apply_status(actor,target,"virus",0,event)
 		_expect(battle._status_total(target,"virus") == 80.0 and battle._status_total(target,"virus",true) == 20.0
-			and near.statuses.virus.size() == 1 and float(near.statuses.virus[0].amount) == 20.0
+			and near.statuses.virus.size() == 2 and float(near.statuses.virus[0].amount) == 20.0
 			and far.statuses.virus.size() == 1 and float(far.statuses.virus[0].amount) == 40.0
 			and event.heal_locks == [target.name] and event.status_spreads.size() == 2 and not event.status_spreads[0].blocked,
 			"感染3層は波及と同時に回復を禁止する。通常耐性は波及の効果量を半減する")
@@ -2708,13 +2714,15 @@ func _test_status_spread() -> void:
 		_expect(target.hp == 60 and not target.statuses.has("virus"),"感染を解除する回復付きモジュールは解除後に回復する")
 		near.modifiers["shield:shock"] = {"stat":"","expires":battle.round_number+1}
 		battle._apply_status(actor,target,"shock",0,{})
-		battle._apply_status(actor,target,"shock",0,{})
+		var shielded := {}
+		battle._apply_status(actor,target,"shock",0,shielded)
+		_expect(shielded.get("status_spreads",[]) == [{"target":near.name,"status":"感電","blocked":true}] and not far.statuses.has("shock"),
+			"近いユニットが2層目の波及を遮断しても、ほかの対象へ回さない")
 		event = {}
 		battle._apply_status(actor,target,"shock",0,event)
 		_expect(battle._status_total(target,"shock") == 84.0 and not near.statuses.has("shock") and far.statuses.shock.size() == 1
-			and event.status_spreads[0].blocked and not event.status_spreads[1].blocked,
+			and not event.status_spreads[0].blocked and event.status_spreads[1].blocked,
 			"感電3層で成功率を84ポイント下げ、対応シールドは波及を阻止する")
-		battle._apply_status(actor,near,"delay",0,{},false)
 		battle._apply_status(actor,near,"delay",0,{},false)
 		battle._apply_status(actor,target,"delay",0,{})
 		battle._apply_status(actor,target,"delay",0,{})
@@ -2743,8 +2751,19 @@ func _test_status_spread() -> void:
 		battle._apply_status(actor,target,"shock",0,{})
 		event = {}
 		battle._apply_status(actor,target,"shock",0,event)
-		_expect(far.statuses.shock.size() == 2 and event.status_spreads.size() == 1 and event.status_spreads[0].target == far.name,
+		_expect(far.statuses.shock.size() == 3 and event.status_spreads.size() == 1 and event.status_spreads[0].target == far.name,
 			"戦闘不能者を除いた生存ユニットだけに波及する")
+
+		near.hp = 100
+		target.statuses.erase("burn")
+		near.statuses.erase("burn")
+		far.statuses.erase("burn")
+		far.row = near.row
+		battle._apply_status(actor,target,"burn",0,{})
+		event = {}
+		battle._apply_status(actor,target,"burn",0,event)
+		_expect(event.get("status_spreads",[]) == [{"target":far.name,"status":"延焼","blocked":false}],
+			"同距離の波及先は陣営内の固定順で一意に決める")
 
 # REQ-012-S02 / REQ-012-S03 / REQ-012-S04 / REQ-012-S06
 func _test_protocol_expansion() -> void:

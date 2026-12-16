@@ -1140,6 +1140,7 @@ func _check_enemy_follow_ups(config: Dictionary) -> void:
 	for enemy: Dictionary in battle.enemies:
 		enemy.hp = 10000
 	battle._apply_status(battle.allies[0],strong,"burn",0,{})
+	var initial_turns := int(strong.statuses.burn[0].turns)
 	var events: Array = []
 	for _step in 20:
 		if battle.round_number != 1 or not battle.result.is_empty():
@@ -1164,7 +1165,7 @@ func _check_enemy_follow_ups(config: Dictionary) -> void:
 	_expect(counts.get("sift") == 1 and counts.get("field_weak_01") == 1
 		and counts.get("field_middle_11") == 2 and counts.get("field_strong_16") == 3 and ordered,
 		"通常組の初回行動後に敵だけが第2・第3行動を行う")
-	_expect(burn_ticks == 1 and int(strong.statuses.burn[0].turns) == 2,
+	_expect(burn_ticks == 1 and int(strong.statuses.burn[0].turns) == initial_turns-1,
 		"行動が3回でも延焼のダメージと残りターンの消費はラウンドに1回ずつ")
 	battle.enemies[0].hp = 0
 	var start: int = battle.history.size()
@@ -1563,7 +1564,7 @@ func _check_unit_passives(config: Dictionary) -> void:
 		_expect(target.statuses.is_empty(),"隔離線は各味方の最初の状態異常を無効化")
 		battle._apply_status(battle.enemies[0],target,"shock",0,{})
 	_expect(is_equal_approx(float(battle.allies[0].statuses.shock[0].amount),float(config.combat_modules.statuses.shock.amount)/2.0)
-		and int(battle.allies[0].statuses.shock[0].turns) == 3
+		and int(battle.allies[0].statuses.shock[0].turns) == 5
 		and int(battle.allies[1].statuses.shock[0].amount) == int(config.combat_modules.statuses.shock.amount),"検問はGATEに通った最初の状態異常だけを半減し、ターンを変えない")
 	var triage := _passive_actor("patch",["triage_heal","triage_revive"])
 	other.hp = 25
@@ -2113,7 +2114,7 @@ func _check_defense_and_support(config: Dictionary) -> void:
 		var target: Dictionary = battle.allies[1]
 		battle._apply_status(battle.enemies[0],target,other,0,{})
 		for count in 2:
-			battle._apply_status(battle.enemies[0],target,kind,0,{})
+			battle._apply_status(battle.enemies[0],target,kind,0,{},false)
 		var event := battle.step()
 		_expect(event.get("source") == "trigger" and event.get("spend") == 2 and not target.statuses.has(kind)
 			and target.statuses.has(other),"選んだ状態の全層だけを即時解除する: "+kind)

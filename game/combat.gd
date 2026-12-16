@@ -1203,8 +1203,8 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 		event.get_or_add("delay_locks",[]).append(target.name)
 	elif layers.size() == Modules.STATUS_MAX_STACKS and kind == "virus":
 		event.get_or_add("heal_locks",[]).append(target.name)
-	if can_spread and layers.size() == Modules.STATUS_MAX_STACKS:
-		_spread_status(actor,target,kind,event)
+	if can_spread and layers.size() >= 2:
+		_spread_status(actor,target,kind,event,layers.size() == 2)
 
 func _is_delay_locked(actor: Dictionary) -> bool:
 	return int(actor.get("delay_lock_round",-1)) == round_number
@@ -1212,17 +1212,23 @@ func _is_delay_locked(actor: Dictionary) -> bool:
 func _is_heal_locked(actor: Dictionary) -> bool:
 	return actor.statuses.get("virus",[]).size() >= Modules.STATUS_MAX_STACKS
 
-func _spread_status(actor: Dictionary, target: Dictionary, kind: String, event: Dictionary) -> void:
-	for teammate: Dictionary in _living(allies if target.team == "ally" else enemies):
-		if teammate.seat != target.seat:
-			var splash := {}
-			_apply_status(actor,teammate,kind,0,splash,false)
-			if splash.has("status") or splash.has("resisted_status"):
-				event.get_or_add("status_spreads",[]).append({
-					"target":teammate.name,"status":Locale.text(Modules.STATUS_NAMES[kind]),"blocked":splash.has("resisted_status")})
-			for clue: String in ["passive_names","delay_locks","heal_locks"]:
-				if splash.has(clue):
-					event.get_or_add(clue,[]).append_array(splash[clue])
+func _spread_status(actor: Dictionary, target: Dictionary, kind: String, event: Dictionary, nearest_only: bool) -> void:
+	var teammates := _living(allies if target.team == "ally" else enemies).filter(func(unit): return unit.seat != target.seat)
+	if nearest_only:
+		teammates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			var first := _target_distance(target,a)
+			var second := _target_distance(target,b)
+			return a.seat < b.seat if first == second else first < second)
+		teammates = teammates.slice(0,1)
+	for teammate: Dictionary in teammates:
+		var splash := {}
+		_apply_status(actor,teammate,kind,0,splash,false)
+		if splash.has("status") or splash.has("resisted_status"):
+			event.get_or_add("status_spreads",[]).append({
+				"target":teammate.name,"status":Locale.text(Modules.STATUS_NAMES[kind]),"blocked":splash.has("resisted_status")})
+		for clue: String in ["passive_names","delay_locks","heal_locks"]:
+			if splash.has(clue):
+				event.get_or_add(clue,[]).append_array(splash[clue])
 
 
 func _expire_status_turn(actor: Dictionary) -> void:
