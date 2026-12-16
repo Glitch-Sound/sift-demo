@@ -1631,6 +1631,7 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"attack":int(values.attack)+int(opening_enemy.get("attack_bonus",attack_bonus)),"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
+			"named_ai":index == 0 and (not site.is_empty() or is_guard or is_boss),
 			"armor_attribute":def.get("armor_attribute",""),
 			"resistances":site.get("resistances",[]) if index == 0 else [],
 			"field_protection":float(protection.get(def.get("field_base",key),1.0)) if opening_enemy.is_empty() else 1.0,

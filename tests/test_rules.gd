@@ -103,6 +103,7 @@ func _run() -> void:
 	_test_support_accuracy_tradeoff()
 	_test_hunger_cleanse()
 	_test_status_stacks()
+	_test_enemy_status_chance()
 	_test_status_spread()
 	_test_relay_without_recruit()
 	_test_boss_party_size()
@@ -2179,6 +2180,8 @@ func _test_action_effect() -> void:
 		var reduced_penalty := minf(1.0,disadvantage + 0.05 * cyb_fraction)
 		ally.cyb = ability
 		var battle = combat_script.new(config,[ally],[enemy],20)
+		# 最初の抽選値を7に固定し、CYBが高い場合だけ付与されることを確認する。
+		battle._rng.seed = 6
 		var event: Dictionary = battle.step()
 		_expect(event.success_percent == 100 and event.affinity == "不利"
 			and event.damage == roundi(40 * reduced_penalty * damage_bonus)
@@ -2530,6 +2533,8 @@ func _test_modern_module_combat() -> void:
 	enemy.resistances = ["burn"]
 	enemy.lines = [{"target":"self","action":"guard"}]
 	var battle = combat_script.new(config,[ally],[enemy],20)
+	# 敵への付与率に左右されず、付与された場合の範囲、回数と耐性を確認する。
+	battle._rng.seed = 6
 	var strike: Dictionary = battle.step()
 	var advantage := float(config.combat_modules.advantage)
 	# 1発ごとに丸め、2発の合計を検証する。
@@ -2654,6 +2659,62 @@ func _test_status_stacks() -> void:
 	event = {}
 	battle._apply(b,a,{"effect":"revive","rate":100,"power":10,"cost":0},event,true)
 	_expect(event.get("heal") == 10 and a.statuses.is_empty(),"感染は蘇生を妨げず、蘇生後には残らない")
+
+# REQ-083-S01
+func _test_enemy_status_chance() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	config.cyb_rules.status_base = 78
+	var rolls := {}
+	var sample := RandomNumberGenerator.new()
+	for picked in range(2000):
+		sample.seed = picked
+		rolls.get_or_add(sample.randi_range(1,100),picked)
+	var cases := [
+		{"site":{},"guard":false,"boss":false,"limit":39},
+		{"site":{"kind":"relay","name":"必須AI"},"guard":false,"boss":false,"limit":20},
+		{"site":{"kind":"optional","name":"任意AI"},"guard":false,"boss":false,"limit":20},
+		{"site":{},"guard":true,"boss":false,"limit":20},
+	]
+	for setup: Dictionary in cases:
+		var game = session_script.new(config,int(config.seed))
+		if not _expect_battle_start(game,setup):
+			continue
+		var battle = game.combat
+		var ally: Dictionary = battle.allies[0]
+		var primary: Dictionary = battle.enemies[0]
+		var escort: Dictionary = battle.enemies[1]
+		ally.cyb = 0
+		primary.cyb = 0
+		for pair: Array in [[ally,primary,setup.limit],[ally,escort,39],[primary,ally,78]]:
+			var attacker: Dictionary = pair[0]
+			var defender: Dictionary = pair[1]
+			var threshold: int = pair[2]
+			for roll in [threshold,threshold+1]:
+				defender.statuses.clear()
+				defender.hp = 200
+				battle._rng.seed = rolls[roll]
+				var result := {}
+				battle._apply(attacker,defender,{"effect":"attack","rate":100,"power":1,"status":"burn"},result,true)
+				_expect(result.damage > 0 and result.success_percent == 100 and defender.statuses.has("burn") == (roll == threshold),
+					"命中を下げず、対象の付与率%dと抽選%dの境界でのみ延焼を付ける" % [threshold,roll])
+		var secondary_limit := 20 if setup.limit == 39 else 10
+		for roll in [secondary_limit,secondary_limit+1]:
+			primary.statuses.clear()
+			primary.hp = 200
+			battle._rng.seed = rolls[roll]
+			battle._apply(ally,primary,{"effect":"attack","rate":100,"power":1,"field_effects":["shock"],"field_chance":40},{},true)
+			_expect(primary.statuses.has("shock") == (roll == secondary_limit),
+				"追加状態は固有の付与率上限を先に適用する: %d / %d" % [secondary_limit,roll])
+		primary.statuses.clear()
+		escort.statuses.clear()
+		battle._apply_status(ally,escort,"burn",0,{})
+		battle._apply_status(ally,escort,"burn",0,{})
+		_expect(primary.statuses.get("burn",[]).size() == 1,"波及は新しい付与率で再抽選しない")
+
+func _expect_battle_start(game,setup: Dictionary) -> bool:
+	var started: bool = game.start_battle(["ai","runner"],setup.boss,setup.site,setup.guard)
+	_expect(started,"付与率の検証用の戦闘を開始する")
+	return started
 
 # REQ-059-S09
 func _test_status_spread() -> void:

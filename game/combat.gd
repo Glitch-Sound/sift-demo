@@ -19,6 +19,8 @@ const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retrea
 const ACTION_RANK_LIMIT := 5
 const UNIT_STAT_MAX := 100
 const WEAPON_ACCURACY_BONUS_MAX := 15
+const ENEMY_STATUS_CHANCE_FACTOR := 0.50
+const AI_STATUS_CHANCE_FACTOR := 0.25
 const DEFAULT_CYB_RULES := {"status_base":78,"support_base":80,"effect_gain":22,"damage_gain":0.03,"heal_gain":0.06,"disadvantage_relief":0.05}
 const UNIT_STAT_KEYS := ["hp","attack","armor","speed","cyb"]
 
@@ -909,10 +911,14 @@ func _action_chance(actor: Dictionary, target: Dictionary, effect: Dictionary) -
 		bonus += 10
 	return clampi(roundi(float(base) - _status_total(actor,"shock") + exposed)+bonus,0,100)
 
-func _status_chance(actor: Dictionary,target: Dictionary,kind: String) -> int:
+func _status_chance(actor: Dictionary,target: Dictionary,kind: String,maximum := 100) -> int:
 	var base := cyb_effect_chance(data.get("cyb_rules",DEFAULT_CYB_RULES),_stat(actor,"cyb"),"status_base")
 	var exposed := _status_total(target,"virus",true) if kind != "virus" else 0.0
-	return clampi(roundi(float(base) + exposed),0,100)
+	var chance := clampi(roundi(float(base) + exposed),0,maximum)
+	if target.team != "enemy":
+		return chance
+	var factor := AI_STATUS_CHANCE_FACTOR if target.get("named_ai",false) else ENEMY_STATUS_CHANCE_FACTOR
+	return roundi(chance * factor)
 
 func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary, hit_confirmed := false) -> void:
 	if effect.effect == "heal" and _is_heal_locked(target):
@@ -1001,7 +1007,7 @@ func _apply_field_statuses(actor: Dictionary,target: Dictionary,effect: Dictiona
 		if status == effect.get("status","") or seen.has(status):
 			continue
 		seen[status] = true
-		if not _roll(mini(int(effect.field_chance),_status_chance(actor,target,status))):
+		if not _roll(_status_chance(actor,target,status,int(effect.field_chance))):
 			continue
 		var detail := {}
 		_apply_status(actor,target,status,0,detail)

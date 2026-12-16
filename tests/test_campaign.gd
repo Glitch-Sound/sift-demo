@@ -1979,7 +1979,7 @@ func _check_paid_weapon_accuracy(config: Dictionary) -> void:
 	var status_before := battle._status_chance(source,target,"burn")
 	source.accuracy = 0
 	_expect(battle._action_chance(source,target,effect) == 60 and battle._status_chance(source,target,"burn") == status_before
-		and status_before == Combat.cyb_effect_chance(control,int(source.cyb),"status_base"),
+		and status_before == roundi(Combat.cyb_effect_chance(control,int(source.cyb),"status_base") * 0.5),
 		"外すと元の成功率に戻り、追加効果の抽選には影響しない")
 
 
