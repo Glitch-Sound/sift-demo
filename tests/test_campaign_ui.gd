@@ -29,6 +29,11 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-damaged-archive"):
+		await _check_locked_archive()
+		print("破損表示: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-arrival-coach"):
 		await _check_node_arrival_coach()
 		print("最初の追加ノード案内: " + ("成功" if failures == 0 else "失敗"))
@@ -501,21 +506,36 @@ func _check_inheritance_choices() -> void:
 	_expect(game.completed and game.ending == "preserved" and _text_present("走破完了：継承"),"維持を選んだ結果を画面に表示する")
 	await _capture("inheritance-preserved")
 
-# REQ-050-S01 / REQ-050-S02 / REQ-050-S04
-func _check_unlock_controls() -> void:
+# REQ-050-S06
+func _check_locked_archive() -> void:
 	var game := screen.game
+	var language := TestLocale.language()
 	game.position = Vector2i(10,30)
 	game.discovered[game.position] = true
 	game.campaign_stage = 2
-	screen._interact()
-	await _frames()
-	var restore := screen.find_child("RestoreArchive",true,false) as Button
-	_expect(restore != null and restore.disabled and _text_present("第3ブロック"),"未解放の破損アーカイブは理由を表示する")
-	screen._close_archive_restore()
+	for lang in ["ja","en"]:
+		TestLocale.apply(lang)
+		screen._interact()
+		await _frames()
+		var window := screen.find_child("ArchiveRestore",true,false) as PanelContainer
+		var restore := screen.find_child("RestoreArchive",true,false) as Button
+		var title := "破損アーカイブ" if lang == "ja" else "Damaged Archive"
+		if _expect(window != null and restore != null and restore.disabled,"未解放の復元ボタンは無効にする: " + lang):
+			var labels := window.get_child(0).get_children().filter(func(child): return child is Label)
+			_expect(labels.map(func(label: Label): return label.text) == [title,"0x??  ▒▒�▒  #?/#"],
+				"解放時期に触れず、破損文字だけを表示する: " + lang)
+		screen._close_archive_restore()
+		await _frames()
+	TestLocale.apply(language)
+
+# REQ-050-S01 / REQ-050-S02 / REQ-050-S04
+func _check_unlock_controls() -> void:
+	var game := screen.game
+	await _check_locked_archive()
 	game.campaign_stage = 3
 	screen._interact()
 	await _frames()
-	restore = screen.find_child("RestoreArchive",true,false) as Button
+	var restore := screen.find_child("RestoreArchive",true,false) as Button
 	_expect(restore != null and not restore.disabled and _text_present("エネルギー 8"),"解放済みなら消費を表示する")
 	await _capture("archive-restore")
 	screen._close_archive_restore()

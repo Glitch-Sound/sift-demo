@@ -2908,7 +2908,8 @@ func _close_facilities() -> void:
 func _facility_panel() -> void:
 	var panel := _overlay(680,0,false,_close_facilities)
 	panel.get_parent().name = "FacilityPanel"
-	_label(panel,DemoLocale.text("ノード管理"),26,TEXT)
+	var title := _label(panel,DemoLocale.text("ノード管理"),26,TEXT)
+	_facility_network_usage(title)
 	var gap := Control.new()
 	gap.name = "FacilityHeaderGap"
 	gap.custom_minimum_size.y = 14
@@ -2982,6 +2983,33 @@ func _facility_panel() -> void:
 		_fit_list_dialog(panel,list,Vector2(530 if compact else 680,420))
 	_screen.resized.connect(fit)
 	list.minimum_size_changed.connect(fit)
+	fit.call()
+
+func _facility_network_usage(title: Label) -> void:
+	var used := game.connection_capacity()
+	var limit := int(game.capacity_budget().facility)
+	var row := _row(title,8)
+	row.name = "FacilityNetwork"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	var label := _label(row,DemoLocale.text("ネットワーク"),14,MUTED)
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fill: Color = CapacityRing.PALETTES[CapacityRing.Layer.OUTER].connected
+	var bar := _meter(row,used,limit,fill,8)
+	bar.name = "FacilityNetworkUsage"
+	bar.custom_minimum_size.x = 42
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_END
+	var reading := _label(row,"%d / %d" % [used,limit],14,TEXT)
+	reading.name = "FacilityNetworkReading"
+	reading.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var fit := func():
+		var available := title.size.x - title.get_minimum_size().x - 16.0
+		var minimum := row.get_combined_minimum_size()
+		row.offset_left = -clampf(available,minimum.x,236.0)
+		row.offset_bottom = -4.0
+		row.offset_top = row.offset_bottom - minimum.y
+	title.resized.connect(fit)
 	fit.call()
 
 func _recruit_name(key: String) -> String:

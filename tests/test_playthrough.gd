@@ -64,6 +64,10 @@ func _play() -> void:
 		print("ノードの案内: " + ("失敗" if failed else "成功"))
 		quit(int(failed))
 		return
+	if OS.get_cmdline_user_args().has("--probe-node-network-bar"):
+		await _check_node_network_bar()
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-disconnect"):
 		await _check_remote_node_disconnect()
 		print("ノード遠隔解除: " + ("失敗" if failed else "成功"))
@@ -295,6 +299,7 @@ func _play() -> void:
 	await _check_storage_switches()
 	await _check_field_recruitment()
 	await _check_remote_node_disconnect()
+	await _check_node_network_bar()
 	await _reach_repair_facility()
 	if window_probe:
 		await _check_facility_map_states()
@@ -1518,6 +1523,61 @@ func _reach_repair_facility() -> void:
 			await _battle(false)
 	await _facility_join("patch",Vector2i(2,5),"TRIAGE","修復ノード","修復パルス")
 	await _click("CloseLoadout")
+
+# REQ-029-S02
+func _check_node_network_bar() -> void:
+	var original = screen.game
+	var data: Dictionary = preload("res://game/tuning.gd").read().data
+	var fixture := preload("res://game/session.gd").new(data,original.seed)
+	var target := Vector2i(2,5)
+	var local := Vector2i(21,8)
+	var connected_cost := int(data.facilities["2,5"].connection_cost)
+	var base_point := fixture.registered_base
+	var base_cost := int(data.facilities["%d,%d" % [base_point.x,base_point.y]].connection_cost)
+	var limit := base_cost + connected_cost
+	var allocation := fixture.capacity_budget()
+	allocation.storage += allocation.facility - limit
+	allocation.facility = limit
+	_expect(fixture.apply_capacity_plan(allocation),"検証用に2個分を割り当てる")
+	fixture.owned_facilities[target] = true
+	fixture.owned_facilities[local] = true
+	fixture.position = target
+	screen.game = fixture
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	_expect_node_network_bar(base_cost,limit)
+	await _click("FacilityConnect_2_5")
+	_expect_node_network_bar(limit,limit)
+	await _capture("SIFT-network-used")
+	await _click("CloseFacilities")
+	fixture.position = local
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	await _click("FacilityDisconnect_2_5")
+	_expect_node_network_bar(base_cost,limit)
+	await _capture("SIFT-network-free")
+	await _click("CloseFacilities")
+	screen.game = original
+	screen._render()
+	await _frames()
+
+func _expect_node_network_bar(used: int, limit: int) -> void:
+	var bar := screen.find_child("FacilityNetworkUsage",true,false) as ProgressBar
+	if not _expect(bar != null,"ノード管理にネットワークの横棒を表示する"):
+		return
+	_expect(bar.value == float(used) and bar.max_value == float(limit) and not bar.show_percentage
+		and _label("FacilityNetworkReading") == "%d / %d" % [used,limit],"横棒と表示数値が接続容量と配分量を示す")
+	var reading := screen.find_child("FacilityNetworkReading",true,false) as Label
+	var panel := screen.find_child("FacilityPanel",true,false) as PanelContainer
+	var title := panel.get_child(0).get_child(0) as Label
+	_expect(title != null and reading != null and
+		is_equal_approx(reading.get_global_rect().end.x,title.get_global_rect().end.x)
+		and absf(bar.get_global_rect().end.y-title.get_global_rect().end.y) <= 5.0
+		and bar.global_position.x >= title.global_position.x + title.get_minimum_size().x,
+		"タイトルの下端の高さで横棒を右に揃える")
+	_check_visible_controls(["FacilityNetworkUsage","FacilityNetworkReading","CloseFacilities"])
 
 # REQ-025-S01
 func _check_remote_node_disconnect() -> void:

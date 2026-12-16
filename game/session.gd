@@ -226,7 +226,7 @@ func damaged_archive(point: Vector2i) -> Dictionary:
 ## 現地でアーカイブを復元できない理由を返す。
 func restore_issue() -> String:
 	if not feature_unlocked("restore"):
-		return Locale.text("第3ブロックの必須ボス撃破で復元機能を解放")
+		return "0x??  ▒▒�▒  #?/#"
 	var archive := damaged_archive(position)
 	if not _can_explore() or archive.is_empty():
 		return Locale.text("未回収の破損アーカイブで復元する")
