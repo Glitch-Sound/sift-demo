@@ -1135,13 +1135,13 @@ func _check_normal_battle() -> void:
 	var last_ms := Time.get_ticks_msec()
 	var deadline := last_ms + 12000
 	var measured: Array[int] = []
-	var decided_ms := -1
+	var decided := false
 	_expect(interval >= 1.0,"通常速度を1秒以上の表示間隔にする")
 	while game.combat != null and Time.get_ticks_msec() < deadline:
 		await process_frame
-		if game.combat != null and not game.combat.result.is_empty() and decided_ms == -1:
-			decided_ms = Time.get_ticks_msec()
-			screen._fast = true
+		if game.combat != null and not game.combat.result.is_empty():
+			decided = true
+			screen.set_process(false)
 			_expect(_latest_log("Result").contains("ダメージ"),"決着後も最後の行が残る")
 		if game.combat == null or game.combat.history.size() == previous:
 			continue
@@ -1163,16 +1163,26 @@ func _check_normal_battle() -> void:
 			await _frames()
 			_check_battle_log_layout()
 			await _capture("field-latest-action")
-	_expect(game.combat == null and previous == 3,"最初の交戦を通常速度で最後まで自動進行する")
-	screen._fast = false
-	var hold_seconds := preload("res://game/main.gd").BATTLE_RESULT_HOLD_SECONDS
-	var hold_ms := Time.get_ticks_msec()-decided_ms
-	_expect(decided_ms >= 0 and hold_ms >= hold_seconds * 1000.0 - 110.0,
-		"決着時に高速へ切り替えても最後のログを読む間を保つ")
-	measured.append(Time.get_ticks_msec() - last_ms)
+		if decided:
+			break
+	_expect(decided and previous == 3,"最初の交戦を通常速度で最後まで自動進行する")
+	if decided:
+		# 描画負荷に左右されないよう、決着後の待ちだけフレーム時間を指定する。
+		screen._clock = 0.0
+		screen._fast = true
+		const SAMPLE_STEP := 0.01
+		screen._process(Main.BATTLE_RESULT_HOLD_SECONDS - SAMPLE_STEP)
+		_expect(game.combat != null and screen.find_child("BattleResult",true,false) == null,
+			"決着時に高速へ切り替えても最後のログを読む間を保つ")
+		screen._process(SAMPLE_STEP * 2.0)
+		_expect(game.combat == null and screen.find_child("BattleResult",true,false) is Label,
+			"決着後の保持が終われば次の通常行動を待たずに結果を表示する")
+		screen._fast = false
+		screen.set_process(true)
+		await _frames()
 	for elapsed in measured:
-		_expect(elapsed >= interval * 1000.0 - 110.0,"通常の行動と結果切替の間隔を確保する: %d ms" % elapsed)
-	print("通常速度の表示間隔 %s ms、決着後の保持 %d ms" % [measured,hold_ms])
+		_expect(elapsed >= interval * 1000.0 - 110.0,"通常の行動間隔を確保する: %d ms" % elapsed)
+	print("通常速度の表示間隔 %s ms、決着後の保持 %.2f 秒" % [measured,Main.BATTLE_RESULT_HOLD_SECONDS])
 
 # REQ-008-S01, REQ-008-S02, REQ-008-S03, REQ-019-S01
 # REQ-029-S01
