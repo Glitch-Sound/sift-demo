@@ -78,6 +78,10 @@ func _play() -> void:
 		await _check_battle_log_values()
 		quit(int(failed))
 		return
+	if OS.get_cmdline_user_args().has("--probe-compute-shortfall-guide"):
+		await _check_compute_shortfall_guide()
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-field-readings"):
 		_check_capacity_legend()
 		await _check_compute_goal_scale()
@@ -160,6 +164,7 @@ func _play() -> void:
 		and _label("CapacityRate_maintenance") == "%d / %d" % [start_energy,start_energy-int(tuning.base_maintenance)],
 		"起動時の設備、装備と調整データの初期配分を表示する")
 	await _check_compute_hud()
+	await _check_compute_shortfall_guide()
 	await _capture("01-start")
 	await _check_field_protocol("sift",true)
 	if window_probe:
@@ -3971,6 +3976,35 @@ func _check_compute_goal_scale() -> void:
 	game._compute_window.goal = goal
 	game.compute_held = saved
 	screen._render()
+	await _frames()
+
+# REQ-033-S06
+func _check_compute_shortfall_guide() -> void:
+	var game = screen.game
+	var prior := [game.cycles,game.compute_held,screen._coach_enabled,screen._coach_seen.duplicate()]
+	var period := int(game.data.compute.intake_cycles)
+	var goal: int = game.compute_goal()
+	screen._coach_enabled = true
+	for key in ["map","compute","capacity"]:
+		screen._coach_seen[key] = true
+	for sample: Array in [[period-2,0,false],[period-1,goal,false],[period-1,goal-1,true],[period-1,0,false],[2*period-1,goal-1,true]]:
+		game.cycles = int(sample[0])
+		game.compute_held = int(sample[1])
+		screen.call("_render")
+		await _frames()
+		_expect(_label("ComputeDeadline") == "残周期 %d" % (period-game.cycles%period),"残周期の表示は変えない")
+		if sample[2]:
+			await _verify_coach_layout("compute_shortfall","coach-compute-shortfall")
+			_expect(_label("CoachText") == "取込まで残り1周期　演算資源が1不足\n未達で帰還すると予備モジュールを失うことがある\n装備中やクラスタで使用中のモジュールは失わない","不足数、喪失と装備の保護を案内する")
+			if screen.find_child("CoachDone",true,false) != null:
+				await _click("CoachDone")
+		else:
+			_expect(screen.find_child("CoachOverlay",true,false) == null,"不足案内は最終周期の未達時に1回だけ: %s" % str(sample))
+	game.cycles = prior[0]
+	game.compute_held = prior[1]
+	screen._coach_enabled = prior[2]
+	screen._coach_seen = prior[3]
+	screen.call("_render")
 	await _frames()
 
 # REQ-031-S01

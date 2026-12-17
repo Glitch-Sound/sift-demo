@@ -167,6 +167,7 @@
   "攻撃属性": "Attack Type",
   "付与効果": "Inflicts",
   "耐属性": "Resists",
+  "取込まで残り1周期　演算資源が%d不足\n未達で帰還すると予備モジュールを失うことがある\n装備中やクラスタで使用中のモジュールは失わない": "1 cycle left  |  %d compute short\nA shortfall on return can cost spare modules\nEquipped modules and those used by clusters are safe",
   "演算資源": "Compute",
   "残周期 %d": "Cycles left: %d",
   "取込 %d / 目標 %d": "Intake %d / Goal %d",

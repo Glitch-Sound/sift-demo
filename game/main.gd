@@ -273,6 +273,7 @@ var _facilities_open := false
 var _encounter_confirm_open := false
 var _archive_restore_open := false
 var _seen_compute_intake_cycle := 0
+var _seen_compute_shortfall_cycle := -1
 var _developer_open := false
 var _capacity_gauge: Control
 var _developer_pointer := DEVELOPER_NO_POINTER
@@ -787,6 +788,7 @@ func _start(restored: Session = null) -> void:
 	_encounter_confirm_open = false
 	_archive_restore_open = false
 	_seen_compute_intake_cycle = 0 if restored == null else restored.cycles
+	_seen_compute_shortfall_cycle = -1
 	_developer_open = false
 	_collection_open = ""
 	_block_intro.clear()
@@ -1417,6 +1419,10 @@ func _show_coach() -> void:
 			key = "compute"
 			message = DemoLocale.text("演算資源は敵対勢力やアーカイブから取得可能\nノード維持のため、指定周期内に一定数の確保が必要\n確保できない場合は予備品を失うことになる")
 			target_names = ["ComputeReadings"]
+		elif game.cycles != _seen_compute_shortfall_cycle and game.compute_cycles_left() == 1 and game.compute_held < game.compute_goal():
+			key = "compute_shortfall"
+			message = DemoLocale.text("取込まで残り1周期　演算資源が%d不足\n未達で帰還すると予備モジュールを失うことがある\n装備中やクラスタで使用中のモジュールは失わない") % (game.compute_goal()-game.compute_held)
+			target_names = ["ComputeReadings"]
 		else:
 			key = "capacity"
 			message = DemoLocale.text("総容量のグラフで配分と使用量を確認できる")
@@ -1430,7 +1436,10 @@ func _show_coach() -> void:
 			targets.append(target)
 	if targets.is_empty():
 		return
-	_coach_seen[key] = true
+	if key == "compute_shortfall":
+		_seen_compute_shortfall_cycle = game.cycles
+	else:
+		_coach_seen[key] = true
 	if key == "node_arrival":
 		_node_arrival_coach_pending = false
 	# 穴を含めて背後の操作を止め、デフォルトのTab移動も案内内に留める。
@@ -1488,7 +1497,7 @@ func _finish_coach() -> void:
 	for child: Node in _coach_modes:
 		child.process_mode = _coach_modes[child]
 	_coach_modes.clear()
-	if key in ["map","compute","battle"]:
+	if key in ["map","compute","compute_shortfall","battle"]:
 		_show_coach()
 		return
 	if key == "loadout" and _tab == "lines" and _editor_return.get("entry","") == "recruit":
