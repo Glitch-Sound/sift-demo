@@ -1601,6 +1601,12 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	var field_encounter := site.is_empty() and not is_guard
 	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if field_encounter else 0
 	var hp_bonus := int(region.get("enemy_hp_bonus",0)) if field_encounter else 0
+	var campaign: Dictionary = data.get("campaign",{})
+	var pressure: Dictionary = campaign.get("enemy_attack_pressure",{})
+	var attack_percent := int(pressure.get("fixed_percent",0)) if int(site.get("stage",0)) == 0 else 0
+	if field_encounter:
+		var route: Dictionary = campaign.get("main_route_tiles",{})
+		attack_percent = int(pressure.get("route_percent" if route.has(position) else "field_percent",0))
 	var opening: Dictionary = {}
 	var protection: Dictionary = data.get("campaign",{}).get("field_protection",{}) if field_encounter else {}
 	if data.has("campaign") and campaign_stage < 4 and site.is_empty() and not is_guard and region == data.regions[0]:
@@ -1622,13 +1628,16 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			tactics = {"moves":["strike"],"effects":[],"chance":0,"firmware":data.campaign.guard_firmware}
 		var opening_enemy: Dictionary = opening.get(key,{})
 		var maximum := int(opening_enemy.get("hp",int(values.hp)+hp_bonus))
+		var attack := int(values.attack)+int(opening_enemy.get("attack_bonus",attack_bonus))
+		if attack_percent > 0:
+			attack += maxi(1,roundi(attack*attack_percent/100.0))
 		var attack_attribute: String = def.get("attack_attribute","")
 		if index == 0:
 			attack_attribute = site.get("attack_attribute",attack_attribute)
 		opponents.append({
 			"key":key,"name":title,
 			"hp":maximum,"max_hp":maximum,"row":index,"formation_cell":positions[index],"formation_size":sizes[index],
-			"attack":int(values.attack)+int(opening_enemy.get("attack_bonus",attack_bonus)),"armor":values.armor,"speed":values.speed,
+			"attack":attack,"armor":values.armor,"speed":values.speed,
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"named_ai":index == 0 and (not site.is_empty() or is_guard or is_boss),

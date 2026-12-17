@@ -256,6 +256,12 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var reach_error := _reachability(world,reach_gates,required,sites,side_sites)
 	if not reach_error.is_empty():
 		return _error(reach_error)
+	var pressure: Variant = config.get("enemy_attack_pressure")
+	if not pressure is Dictionary or not _int_between(pressure.get("field_percent"),1,100) \
+			or not _int_between(pressure.get("route_percent"),int(pressure.field_percent)+1,150) \
+			or not _int_between(pressure.get("fixed_percent"),1,100):
+		return _error(Locale.text("本編の通常戦、最短経路、固定戦の攻撃補正を指定する"))
+	config["main_route_tiles"] = _main_route_tiles(world,reach_gates,required)
 	var approaches: Variant = config.get("safe_approaches")
 	if not approaches is Array or approaches.any(func(key): return not _inside(_parse_key(key)) or _tile(world,_parse_key(key)) != "."):
 		return _error(Locale.text("安全な加入支線は通路を指定する"))
@@ -665,6 +671,48 @@ static func _reachability(world: Array, gates: Dictionary, required: Dictionary,
 				if not reached.has(_parse_key(key)):
 					return Locale.text("最終区画の開通後も到達できない: %s") % key
 	return ""
+
+## 固定の入口から必須地点まで、どれかの最短経路上にある本編マスを返す。
+static func _main_route_tiles(world: Array, gates: Dictionary, required: Dictionary) -> Dictionary:
+	var home := Vector2i(-1,-1)
+	for y in SIDE:
+		var x: int = world[y].find("B")
+		if x >= 0:
+			home = Vector2i(x,y)
+			break
+	var entries := {1:home,5:required[4]}
+	for key: String in gates:
+		var stage := int(gates[key])
+		var point := _parse_key(key)
+		if stage in [1,2,3] and block_number(point) == stage+1:
+			entries[stage+1] = point
+	var result := {}
+	for stage in range(1,6):
+		var start: Vector2i = entries[stage]
+		var goal: Vector2i = required[stage]
+		var sector := mini(stage,4)
+		var from := _route_distances(world,gates,start,sector,stage-1)
+		var to := _route_distances(world,gates,goal,sector,stage-1)
+		var distance := int(from.get(goal,-1))
+		for point: Vector2i in from:
+			if to.has(point) and int(from[point])+int(to[point]) == distance:
+				result[point] = true
+	return result
+
+static func _route_distances(world: Array, gates: Dictionary, start: Vector2i, block: int, stage: int) -> Dictionary:
+	var queue: Array[Vector2i] = [start]
+	var distances := {start:0}
+	var cursor := 0
+	while cursor < queue.size():
+		var point := queue[cursor]
+		cursor += 1
+		for direction: Vector2i in DIRS:
+			var next := point+direction
+			if distances.has(next) or block_number(next) != block or _tile(world,next) == "#" or int(gates.get(_key(next),0)) > stage:
+				continue
+			distances[next] = int(distances[point])+1
+			queue.append(next)
+	return distances
 
 static func _tile(world: Array, point: Vector2i) -> String:
 	return world[point.y][point.x]

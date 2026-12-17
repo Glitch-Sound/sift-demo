@@ -70,6 +70,7 @@ func _run() -> void:
 	_check_ai_defeat_notices(config)
 	_check_first_encounters(config)
 	_check_regional_pressure(config)
+	_check_campaign_attack_pressure(original.data,config)
 	_check_reference_xp(config)
 	_check_progression_and_drop_floor(config)
 	_check_field_protection(config)
@@ -766,7 +767,7 @@ func _check_battle_profiles(config: Dictionary) -> void:
 			continue
 		var primary: Dictionary = site.get("primary",{})
 		var first: Dictionary = game.combat.enemies[0]
-		_expect(primary.keys().all(func(stat): return int(first.max_hp if stat == "hp" else first[stat]) == int(primary[stat])),
+		_expect(primary.keys().all(func(stat): return int(first.max_hp if stat == "hp" else first[stat]) == (_pressure_expected(int(primary[stat]),int(config.campaign.enemy_attack_pressure.fixed_percent)) if stat == "attack" and int(site.get("stage",0)) == 0 else int(primary[stat]))),
 			"名前付き戦闘の個別能力を実戦に適用する: " + str(site.name))
 		game.combat = null
 
@@ -861,6 +862,7 @@ func _check_first_encounters(config: Dictionary) -> void:
 	for group: Array in config.regions[0].groups:
 		var wins := 0
 		var single_hits := 0
+		var wipes := 0
 		var min_hp := 100
 		var max_hp := 0
 		for seed in range(7419,7479):
@@ -878,20 +880,21 @@ func _check_first_encounters(config: Dictionary) -> void:
 					first_hit = false
 					single_hits += int(event.defeated)
 			wins += int(battle.result == "win")
+			wipes += int(battle.result == "wipe")
 			var remaining := int(battle.allies[0].hp)
 			min_hp = mini(min_hp,remaining)
 			max_hp = maxi(max_hp,remaining)
 		_expect(single_hits == 0,"GLITCHの初期装備は開始地点付近の通常敵を一撃で倒さない: "+str(group))
-		_expect((wins == 60 and min_hp >= 4) if group.size() == 1 else (wins >= 51 and min_hp < 12),
-			"満HPでも複数戦では消耗し、単独戦は初期編成で勝てる: "+str(group))
-		outcomes.append({"group":group,"wins":wins,"one_hit_kills":single_hits,"end_hp":[min_hp,max_hp]})
+		_expect(wins >= 45 if group == ["scout"] else (wipes >= 45 and wins < 20),
+			"初期編成でも弱い単独戦は勝てるが、本筋の多人数や強い通常敵は全滅しやすい: "+str(group))
+		outcomes.append({"group":group,"wins":wins,"one_hit_kills":single_hits,"wipes":wipes,"end_hp":[min_hp,max_hp]})
 	var outside := Session.new(config,7419)
 	outside.position = Vector2i(5,1)
 	outside.start_battle(["scout","runner"],false)
 	for enemy in outside.combat.enemies:
 		var region := outside.region_at(outside.position)
 		var expected := Combat.enemy_stats(config.enemies[enemy.key],{},region.get("enemy_scale",1.0),true)
-		_expect(enemy.max_hp == int(expected.hp)+int(region.get("enemy_hp_bonus",0)) and enemy.attack == expected.attack+int(region.get("enemy_attack_bonus",0)),
+		_expect(enemy.max_hp == int(expected.hp)+int(region.get("enemy_hp_bonus",0)) and enemy.attack == _pressure_expected(int(expected.attack)+int(region.get("enemy_attack_bonus",0)),_test_field_percent(config,outside.position)),
 			"隣の制御区では同じ敵でも開始地点付近の補正を適用しない")
 	for mode in ["patrol","guard","released"]:
 		var game := Session.new(config,7419)
@@ -918,13 +921,69 @@ func _check_regional_pressure(config: Dictionary) -> void:
 		var bonus := int(region.get("enemy_attack_bonus",0))
 		var hp_bonus := int(region.get("enemy_hp_bonus",0))
 		var base := Combat.enemy_stats(config.enemies.warden,{},region.get("enemy_scale",1.0),true)
-		_expect(game.start_battle(["warden"],false) and game.combat.enemies[0].attack == base.attack+bonus
+		_expect(game.start_battle(["warden"],false) and game.combat.enemies[0].attack == _pressure_expected(int(base.attack)+bonus,_test_field_percent(config,points[index]))
 			and game.combat.enemies[0].max_hp == int(base.hp)+hp_bonus and game.combat.enemies[0].armor == base.armor,
 			"通常敵のHPと攻撃だけに地域補正を適用する: %d" % (index+1))
 		_expect(bonus > previous and hp_bonus > previous_hp,"通常敵のHPと火力補正を段階的に増やす")
 		previous = bonus
 		previous_hp = hp_bonus
 
+
+# 既存補正に新しい攻撃力の倍率を加えた値。敵能力の組立処理から独立して計算する。
+func _pressure_expected(base: int, percent: int) -> int:
+	return base+maxi(1,roundi(float(base)*float(percent)/100.0))
+
+func _test_field_percent(config: Dictionary, point: Vector2i) -> int:
+	# 内外の分類は REQ-051-S11 の固定座標で別に観測する。
+	var entry: Dictionary = config.campaign.enemy_attack_pressure
+	return int(entry.route_percent if config.campaign.main_route_tiles.has(point) else entry.field_percent)
+
+# REQ-051-S11
+func _check_campaign_attack_pressure(legacy: Dictionary, config: Dictionary) -> void:
+	var data := config.duplicate(true)
+	# 地域の差をなくして、経路の内と外で同じ敵を比較する。
+	for block: Dictionary in data.campaign.blocks:
+		block.normal.enemy_attack_bonus = 0
+	for region: Dictionary in data.regions:
+		region.enemy_attack_bonus = 0
+	var opening: Dictionary = data.campaign.early_progression
+	opening.opening_enemies = {}
+	var game := Session.new(data,7419)
+	var route := Vector2i(23,2)
+	var side := Vector2i(2,13)
+	var old := Session.new(legacy,7419)
+	_expect(old.start_battle(["warden"],false) and old.combat.enemies[0].attack == int(legacy.enemies.warden.attack),
+		"本編外の単独区画の攻撃値を変えない")
+	game.position = side
+	var base := Combat.enemy_stats(data.enemies.warden,{},float(game.region_at(side).get("enemy_scale",1.0)),true)
+	if not _expect(game.start_battle(["warden"],false),"本筋を外れた通常遭遇を開始"):
+		return
+	var branch: int = game.combat.enemies[0].attack
+	_expect(branch > int(base.attack) and game.combat.enemies[0].max_hp == int(base.hp)+int(game.region_at(side).get("enemy_hp_bonus",0)),
+		"寄り道でも攻撃力を上げ、HPは変えない")
+	game.combat = null
+	game.position = route
+	var route_base := Combat.enemy_stats(data.enemies.warden,{},float(game.region_at(route).get("enemy_scale",1.0)),true)
+	if not _expect(game.start_battle(["warden"],false),"本筋の通常遭遇を開始"):
+		return
+	var pressure: int = game.combat.enemies[0].attack
+	var tune: Dictionary = data.campaign.enemy_attack_pressure
+	_expect(pressure == _pressure_expected(int(route_base.attack),int(tune.route_percent)) and branch == _pressure_expected(int(base.attack),int(tune.field_percent))
+		and int(tune.route_percent) > int(tune.field_percent),"本筋では寄り道より強い攻撃力補正を適用する")
+	game.combat = null
+	game.registered_base = Vector2i(20,2)
+	_expect(game.start_battle(["warden"],false) and game.combat.enemies[0].attack == pressure,
+		"帰還先を変えても本筋の攻撃力補正は変わらない")
+	game.combat = null
+	var site: Dictionary = data.campaign.site_index["24,2"]
+	game.position = Vector2i(24,2)
+	if _expect(game.start_battle(site.group,false,site),"固定の必須戦を開始"):
+		_expect(int(game.combat.enemies[0].attack) == int(site.primary.attack),"必須戦の戦力と既存の攻略条件を維持する")
+	game.combat = null
+	var optional: Dictionary = data.campaign.site_index["2,9"]
+	game.position = Vector2i(2,9)
+	if _expect(game.start_battle(optional.group,false,optional),"任意AIの固定戦を開始"):
+		_expect(int(game.combat.enemies[0].attack) > int(optional.primary.attack),"任意AIにも通常戦とは別の攻撃力補正を適用する")
 
 # REQ-051-S01
 # REQ-051-S05
@@ -1307,12 +1366,12 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 				var other := Campaign.block_number(next)
 				if other > 0 and other != block and expanded.map[next.y][next.x] != "#":
 					crossings.append("%d,%d>%d,%d" % [x,y,next.x,next.y])
-			if Campaign.block_number(point+Vector2i(7,7)) == block and _open_square(expanded.map,point,8):
+			if Campaign.block_number(point+Vector2i(5,5)) == block and _open_square(expanded.map,point,6):
 				chambers[block-1] += 1
 	_expect(starter_ok,"開始地点、回復地点、初期アーカイブと警備AIを維持する")
 	_expect(crossings == ["24,2>25,2","38,24>38,25","24,38>25,38"],"隣のブロックへ渡れるのは進行ゲートだけ")
 	_expect(counts == [313,312,312,313],"本編の歩ける1,250マスを4ブロックに均等配分する: %s" % str(counts))
-	_expect(chambers.all(func(count): return count > 0 and count <= 9),"通路を主体に、各ブロックに少数の広い空間を置く")
+	_expect(chambers.all(func(count): return count == 1),"通路を主体に、各ブロックに6×6の広場を1つだけ置く")
 	_expect(expanded.campaign.exterior.size() == 9 and expanded.campaign.exterior_bosses.size() == 9,"9か所の隠し区画と強敵を維持する")
 	var legs: Array[int] = []
 	for i in range(5):
