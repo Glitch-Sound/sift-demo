@@ -3401,7 +3401,7 @@ func _close_storage_step() -> void:
 	_render()
 
 func _storage() -> void:
-	var panel := _overlay(690,390,false,_close_storage_step)
+	var panel := _overlay(540,390,false,_close_storage_step,false)
 	panel.get_parent().name = "ReservePanel"
 	_label(panel,DemoLocale.text("予備品の整理"),24,TEXT)
 	_label(panel,DemoLocale.text("ストレージ %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
@@ -5816,7 +5816,7 @@ func _dialog_actions(panel: Control) -> HBoxContainer:
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	return actions
 
-func _overlay(width: float, height: float, compact := false, dismiss := Callable()) -> VBoxContainer:
+func _overlay(width: float, height: float, compact := false, dismiss := Callable(), expand_width := true) -> VBoxContainer:
 	var shade := ColorRect.new()
 	shade.color = Color(INK,0.84)
 	_screen.add_child(shade)
@@ -5831,14 +5831,16 @@ func _overlay(width: float, height: float, compact := false, dismiss := Callable
 		shade.set_meta(DialogBackdrop.DISMISS,dismiss)
 	box.custom_minimum_size = Vector2(width,height)
 	if height > 0:
-		var fit := _fit_overlay.bind(box,Vector2(width,height),compact)
+		var fit := _fit_overlay.bind(box,Vector2(width,height),compact,expand_width)
 		_screen.resized.connect(fit)
 		fit.call()
 	return panel
 
-func _fit_overlay(box: PanelContainer, minimum: Vector2, compact: bool) -> void:
+func _fit_overlay(box: PanelContainer, minimum: Vector2, compact: bool, expand_width: bool) -> void:
 	var available := _screen.size - Vector2(PAGE_MARGIN.x*2,OVERLAY_VERTICAL_INSET*2)
 	var preferred := minimum if compact else minimum.max(_screen.size * Vector2(0.92,0.84))
+	if not expand_width:
+		preferred.x = minimum.x
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
 func _fit_list_dialog(panel: VBoxContainer, rows: VBoxContainer, preferred: Vector2) -> void:
