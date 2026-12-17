@@ -10,9 +10,10 @@ const Rewards := preload("res://game/reward_pools.gd")
 
 const WEAPON_MODEL_ORDER := ["standard","wild","hunger"]
 const ENEMY_STAT_INPUT_MAX := 10000
-const SIDE := 100
-const BLOCK_SIZE := 50
-const ORIGINS := [Vector2i(0,0),Vector2i(50,0),Vector2i(50,50),Vector2i(0,50)]
+const BLOCK_SIZE := 25
+const SIDE := BLOCK_SIZE * 2
+const ORIGINS := [Vector2i.ZERO,Vector2i(BLOCK_SIZE,0),Vector2i(BLOCK_SIZE,BLOCK_SIZE),Vector2i(0,BLOCK_SIZE)]
+const LEGACY_WIDTH := BLOCK_SIZE-1
 const DIRS := [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]
 
 ## 座標の所属ブロックを1から4で返す。範囲外は0。
@@ -31,8 +32,11 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var world: Array = []
 	# 単独区画の検証用地形を保持し、4ブロック版だけAI・扉・障害物の旧マスを通路にする。
 	for y in SIDE:
-		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).replace("A",".").replace("D",".").replace("X",".").rpad(SIDE,"#"))
+		world.append("#".repeat(SIDE) if y >= base.map.size() else String(base.map[y]).replace("A",".").replace("D",".").replace("X",".").left(LEGACY_WIDTH).rpad(SIDE,"#"))
 	var data := base.duplicate(true)
+	for key in data.chests.keys():
+		if _parse_key(key).x >= LEGACY_WIDTH:
+			data.chests.erase(key)
 	var config: Dictionary = layout.duplicate(true)
 	var narrative: Variant = config.get("narrative")
 	if not narrative is Dictionary or ["inheritance","preserved","destroyed"].any(func(key): return not _story_text(narrative.get(key))):
@@ -258,7 +262,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var freight_issue := _build_freight_passage(config,world,data)
 	if not freight_issue.is_empty():
 		return _error(freight_issue)
-	config["legacy_extent"] = Vector2i(String(base.map[0]).length(),base.map.size())
+	config["legacy_extent"] = Vector2i(LEGACY_WIDTH,base.map.size())
 	var sampling: Variant = config.get("reward_sampling")
 	if not sampling is Dictionary or not _int_between(sampling.get("block_1_low_capacity"),1,999) \
 			or not _int_between(sampling.get("block_1_low_percent"),0,100) \
@@ -282,8 +286,8 @@ static func freight_step_cost(passage: Dictionary, point: Vector2i) -> int:
 static func _build_freight_passage(config: Dictionary, world: Array, data: Dictionary) -> String:
 	var passage: Variant = config.get("freight_passage")
 	var walk := int(data.move_cost)
-	if not passage is Dictionary or not _int_between(passage.get("west_x"),51,96) \
-			or not _int_between(passage.get("east_x"),int(passage.west_x),98) \
+	if not passage is Dictionary or not _int_between(passage.get("west_x"),BLOCK_SIZE+1,SIDE-4) \
+			or not _int_between(passage.get("east_x"),int(passage.west_x),SIDE-2) \
 			or not _int_between(passage.get("step_cost"),walk+1,99):
 		return Locale.text("長距離搬送路の範囲と通常より高い移動費を指定する")
 	var origin := _point(passage.get("from"))

@@ -3,6 +3,7 @@ extends SceneTree
 
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
+const Campaign := preload("res://game/campaign.gd")
 const TRIALS := 120
 const START_ENERGY := 120
 const MEMBERS := ["sift","patch","pulse"]
@@ -58,7 +59,7 @@ func _run() -> void:
 func _check_optional_ai(config: Dictionary) -> int:
 	var failures := 0
 	for site: Dictionary in config.campaign.sites:
-		if site.kind != "optional" or int(site.at[0]) >= 50 or int(site.at[1]) >= 50:
+		if site.kind != "optional" or Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1]))) != 1:
 			continue
 		var results := {}
 		_wins(config,site,6,true,false,results)

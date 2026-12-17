@@ -109,17 +109,17 @@ func _run() -> void:
 		_check_center(point)
 	await _read_block_intro("生産ブロック")
 	await _capture("block-2")
-	game.position = Vector2i(49,2)
+	game.position = Vector2i(24,2)
 	screen._render()
 	await _frames()
 	_expect(screen.find_child("CloseBlockIntro",true,false) == null,"居住ブロックに戻っても導入を繰り返さない")
 	game.campaign_stage = 2
-	game.position = Vector2i(76,49)
+	game.position = Vector2i(38,24)
 	game.data.campaign.blocks[2].normal.chance = 0.0
-	game.discovered[Vector2i(76,50)] = true
+	game.discovered[Vector2i(38,25)] = true
 	screen._render()
 	await _frames()
-	screen._tile(Vector2i(76,50))
+	screen._tile(Vector2i(38,25))
 	await _frames()
 	await _read_block_intro("配給ブロック")
 	await _check_freight_advice()
@@ -510,7 +510,7 @@ func _check_inheritance_choices() -> void:
 func _check_locked_archive() -> void:
 	var game := screen.game
 	var language := TestLocale.language()
-	game.position = Vector2i(10,30)
+	game.position = Vector2i(5,15)
 	game.discovered[game.position] = true
 	game.campaign_stage = 2
 	for lang in ["ja","en"]:
@@ -540,16 +540,16 @@ func _check_unlock_controls() -> void:
 	await _capture("archive-restore")
 	screen._close_archive_restore()
 	var home := game.registered_base
-	var other := Vector2i(41,2)
+	var other := Vector2i(20,2)
 	game.position = home
 	game.owned_facilities[other] = true
 	game.connected_facilities[other] = true
-	game.owned_facilities[Vector2i(2,16)] = true
+	game.owned_facilities[Vector2i(2,13)] = true
 	screen._open_facilities()
 	await _frames()
 	var status_home := screen.find_child("FacilityStatus_1_1",true,false) as Label
-	var status_other := screen.find_child("FacilityStatus_41_2",true,false) as Label
-	var status_offline := screen.find_child("FacilityStatus_2_16",true,false) as Label
+	var status_other := screen.find_child("FacilityStatus_20_2",true,false) as Label
+	var status_offline := screen.find_child("FacilityStatus_2_13",true,false) as Label
 	if _expect(status_home != null and status_other != null and status_offline != null,"ノード名とは別に接続状態を表示する"):
 		_expect(status_home.text == "接続済み" and status_other.text == "接続済み" and status_offline.text == "未接続"
 			and is_equal_approx(status_home.global_position.x,status_other.global_position.x)
@@ -563,7 +563,7 @@ func _check_unlock_controls() -> void:
 				widest = maxf(widest,font.get_string_size(item.text,HORIZONTAL_ALIGNMENT_LEFT,-1,item.get_theme_font_size("font_size")).x)
 			var gap := status_home.global_position.x-title.global_position.x-widest
 			_expect(gap >= 6 and gap <= 10,"最長のノード名のすぐ隣に接続状態を揃える")
-	var travel := screen.find_child("FastTravel_41_2",true,false) as Button
+	var travel := screen.find_child("FastTravel_20_2",true,false) as Button
 	if _expect(travel != null and not travel.disabled,"接続済みノードの転送ボタンを表示する"):
 		await _capture("fast-travel")
 		travel.pressed.emit()
@@ -585,7 +585,7 @@ func _check_unlock_controls() -> void:
 		_expect(roster.get_global_rect().intersects(last.get_global_rect()) and screen.find_child("OpenUnitFormation",true,false).visible,"最後のユニットにスクロールしても配置ボタンは残る")
 	await _capture("expanded-roster")
 	screen._close_editor()
-	game.position = Vector2i(35,-7)
+	game.position = Vector2i(18,-7)
 	game.discovered[game.position] = true
 	screen._render()
 	await _frames()
@@ -1041,7 +1041,7 @@ func _check_node_arrival() -> void:
 	var previous := game.position
 	var energy := game.maintenance
 	var discovered := game.discovered.duplicate()
-	var site := Vector2i(10,26)
+	var site := Vector2i(5,13)
 	var approach := site + Vector2i.LEFT
 	for step: Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]:
 		if game.tile_at(site + step) == ".":
@@ -1209,7 +1209,7 @@ func _check_node_arrival_coach() -> void:
 	await _frames()
 	_expect(game.position == site and screen.find_child("CoachOverlay",true,false) == null,
 		"ノードに再訪しても案内を表示しない")
-	var second := Vector2i(10,26)
+	var second := Vector2i(5,13)
 	var second_approach := second + Vector2i.LEFT
 	for step: Vector2i in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]:
 		if game.tile_at(second+step) == ".":
@@ -1519,7 +1519,7 @@ func _check_freight_advice() -> void:
 	var game := screen.game
 	_expect(screen.find_child("FreightPassage",true,false) == null,"対象外では搬送路の案内を出さない")
 	var home := game.registered_base
-	var departure := Vector2i(81,70)
+	var departure := Vector2i(40,35)
 	game.position = departure
 	game.owned_facilities[game.position] = true
 	game.connected_facilities[game.position] = true
@@ -1605,19 +1605,19 @@ func _check_admin_key_marker() -> void:
 	var legend := screen.find_child("Legend_admin_key",true,false) as Control
 	_expect(legend != null and legend.get_child(0).get_node_or_null("Symbol") is Control
 		and legend.get_child(1).text == "管理者キー","地図の凡例に鍵の図柄と管理者キーを表示する")
-	var point := Vector2i(32,0)
+	var point := Vector2i(15,0)
 	var before := game.position
 	var discovery := game.discovered.duplicate()
 	game.position = point+Vector2i.DOWN
 	game.discovered.erase(point)
 	screen._render()
 	await _frames()
-	var cell := screen.find_child("Tile_32_0",true,false) as Button
+	var cell := screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
 	_expect(cell != null and cell.get_node_or_null("Symbol") == null,"未踏の入口には鍵を出さない")
 	game.discovered[point] = true
 	screen._render()
 	await _frames()
-	cell = screen.find_child("Tile_32_0",true,false) as Button
+	cell = screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
 	_expect(cell != null and cell.accessibility_name == "管理者キーが必要" and cell.get_node_or_null("Symbol") is Control
 		and cell.text.is_empty(),"未開通の管理者入口は×ではなく鍵の図柄を表示する")
 	await _capture("admin-key-map")
@@ -1637,13 +1637,13 @@ func _check_admin_key_marker() -> void:
 	screen._map_zoom = zoom
 	screen._place_map()
 	await _frames()
-	cell = screen.find_child("Tile_32_0",true,false) as Button
+	cell = screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
 	_expect(cell != null and cell.get_node_or_null("Symbol") is Control,"拡大し直すと鍵の図柄が戻る")
 	var stage := game.campaign_stage
 	game.campaign_stage = 4
 	screen._render()
 	await _frames()
-	cell = screen.find_child("Tile_32_0",true,false) as Button
+	cell = screen.find_child("Tile_%d_%d" % [point.x,point.y],true,false) as Button
 	_expect(cell != null and cell.accessibility_name.begins_with("管理者ゲート / 開通済み") and cell.get_node_or_null("Symbol") == null,
 		"鍵を得たあとの入口に鍵マークを残さない")
 	var portal: Dictionary = game.data.campaign.exterior.filter(func(row): return bool(row.get("transfer",false)))[0]
@@ -2229,14 +2229,14 @@ func _check_unit_catalog() -> void:
 	fixture.combat.result = "retreat"
 	fixture._settle_battle()
 	_expect(seen.call(fixture,"enemy_scout") and not seen.call(fixture,"enemy_drone"),"撃破した敵だけを登録し、逃走した敵は未登録")
-	var site: Dictionary = game.data.campaign.site_index["4,21"]
+	var site: Dictionary = game.data.campaign.site_index["2,9"]
 	fixture = preload("res://game/session.gd").new(game.data,int(game.seed))
-	fixture.position = Vector2i(4,21)
+	fixture.position = Vector2i(2,9)
 	_expect(fixture.start_battle(site.group,false,site),"名前付きAIとの戦闘を開始する")
 	fixture.combat.enemies[0].hp = 0
 	fixture.combat.result = "win"
 	fixture._settle_battle()
-	_expect(seen.call(fixture,"site_4_21") and not seen.call(fixture,"enemy_sentinel") and not seen.call(fixture,"site_17_17"),
+	_expect(seen.call(fixture,"site_2_9") and not seen.call(fixture,"enemy_sentinel") and not seen.call(fixture,"site_8_8"),
 		"名前付きAIの撃破で同じ基本データの別個体を開放しない")
 	fixture.summary.clear()
 	fixture.loot.clear()
@@ -2248,7 +2248,7 @@ func _check_unit_catalog() -> void:
 	category.button_pressed = true
 	category.pressed.emit()
 	await _frames()
-	var named := screen.find_child("CollectionItem_site_4_21",true,false) as Button
+	var named := screen.find_child("CollectionItem_site_2_9",true,false) as Button
 	named.button_pressed = true
 	named.pressed.emit()
 	await _frames()

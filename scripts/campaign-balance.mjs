@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const PHASES = ['normal', 'released'];
-const WORLD_SIZE = 100;
-const BLOCK_ORIGINS = [[0, 0], [50, 0], [50, 50], [0, 50]];
+const BLOCK_SIZE = 25;
+const WORLD_SIZE = BLOCK_SIZE * 2;
+const BLOCK_ORIGINS = [[0, 0], [BLOCK_SIZE, 0], [BLOCK_SIZE, BLOCK_SIZE], [0, BLOCK_SIZE]];
 const BASELINE_KEYS = ['baseline-tuning', 'baseline-campaign'];
 const PATH_KEYS = ['tuning', 'campaign', ...BASELINE_KEYS];
 const USAGE = `使い方: node scripts/campaign-balance.mjs [オプション]
@@ -107,7 +108,7 @@ function tuningOf(tuning) {
   return {
     thresholds, cap, win, one, two, compute,
     moveCost: number(data.move_cost, 'tuning.move_cost', 1, Infinity, true),
-    legacyArchives: data.chests ?? {},
+    legacyArchives: Object.fromEntries(Object.entries(data.chests ?? {}).filter(([key]) => Number(key.split(",")[0]) < BLOCK_SIZE - 1)),
     legacyNodes: data.facilities ?? {},
     items: object(data.items, 'tuning.items'),
     enemies: object(data.enemies, 'tuning.enemies'),

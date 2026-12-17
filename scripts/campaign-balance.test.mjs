@@ -19,7 +19,7 @@ const tuning = {
 const normal = { chance: 0.5, groups: [['scout'], ['scout', 'scout']], patrol_chance: 0.2, patrol_group: ['patrol'], drops: ['armour'], enemy_scale: 1 };
 const campaign = {
   blocks: Array.from({ length: 4 }, (_, index) => ({
-    origin: [[0, 0], [50, 0], [50, 50], [0, 50]][index],
+    origin: [[0, 0], [25, 0], [25, 25], [0, 25]][index],
     name: `ブロック ${index + 1}`,
     level_cap: 10 + index,
     routes: [[[0, 0], [1, 0]]], nodes: {},
@@ -31,10 +31,10 @@ const campaign = {
     released_archives: { '1,1': ['weapon'] },
   })),
   xp_after_10: [33, 36, 40],
-  gates: [{ at: [50, 2], stage: 1 }],
+  gates: [{ at: [25, 2], stage: 1 }],
   sites: [
     { at: [5, 5], kind: 'optional', stage: 0, min_stage: 4, min_party: 2, name: '護衛', group: ['patrol'], enemy_scale: 2, reward: ['armour'] },
-    { at: [99, 99], kind: 'final', stage: 5, name: '最終AI', group: ['patrol'], enemy_scale: 3 },
+    { at: [49, 49], kind: 'final', stage: 5, name: '最終AI', group: ['patrol'], enemy_scale: 3 },
   ],
 };
 
@@ -90,9 +90,9 @@ test('不正なID、範囲、XP不足を拒否する', () => {
   invalid.sites[0].group = ['unknown'];
   assert.throws(() => inspectCampaign(tuning, invalid), /sites\[0\]\.group\[0\]/);
   invalid.sites[0].group = ['scout'];
-  invalid.blocks[3].origin = [0, 100];
-  assert.throws(() => inspectCampaign(tuning, invalid), /blocks\[3\]\.origin\[1\]/);
   invalid.blocks[3].origin = [0, 50];
+  assert.throws(() => inspectCampaign(tuning, invalid), /blocks\[3\]\.origin\[1\]/);
+  invalid.blocks[3].origin = [0, 25];
   invalid.xp_after_10.pop();
   assert.throws(() => inspectCampaign(tuning, invalid), /xp_after_10/);
 });

@@ -6,9 +6,9 @@ const Formation := preload("res://game/battle_formation.gd")
 const Capacity := preload("res://game/capacity.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 
-const PATH := "user://sift-save-v1.dat"
+const PATH := "user://sift-save-v5.dat"
 const _FORMAT := "SIFT"
-const _VERSION := 4
+const _VERSION := 5
 const _MAX_BYTES := 1024 * 1024 * 4
 const _COACH_KEYS := ["map","compute","capacity","resources","nodes","node_arrival","loadout","tactical","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",

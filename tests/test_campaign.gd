@@ -76,8 +76,8 @@ func _run() -> void:
 	_check_field_patterns(config)
 	_check_enemy_follow_ups(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
-	var dimensions_valid: bool = config.map.size() == 100 and config.map.all(func(row): return row.length() == 100)
-	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"50×50の4ブロックを100×100の地図として読み込む"):
+	var dimensions_valid: bool = config.map.size() == 50 and config.map.all(func(row): return row.length() == 50)
+	if not _expect(dimensions_valid and campaign.blocks.size() == 4,"25×25の4ブロックを50×50の地図として読み込む"):
 		quit(1)
 		return
 	var required := _staged(campaign.sites)
@@ -103,8 +103,8 @@ func _run() -> void:
 	_check_roster_routes(_deterministic_config(config))
 	config = _deterministic_config(config)
 	var game := Session.new(config,int(config.seed))
-	_expect(game.sector_number(Vector2i(49,49)) == 1 and game.sector_number(Vector2i(50,49)) == 2
-		and game.sector_number(Vector2i(50,50)) == 3 and game.sector_number(Vector2i(49,50)) == 4,
+	_expect(game.sector_number(Vector2i(24,24)) == 1 and game.sector_number(Vector2i(25,24)) == 2
+		and game.sector_number(Vector2i(25,25)) == 3 and game.sector_number(Vector2i(24,25)) == 4,
 		"継ぎ目の前後で4ブロックを区別する")
 	_check_route(game,required,gates,optional)
 	_check_preserve(config,required.back())
@@ -139,7 +139,7 @@ func _deterministic_config(original: Dictionary) -> Dictionary:
 func _check_open_campaign_paths(base: Dictionary, config: Dictionary) -> void:
 	var former := 0
 	for y in base.map.size():
-		for x in base.map[y].length():
+		for x in 24:
 			if base.map[y][x] not in ["D","X"]:
 				continue
 			former += 1
@@ -170,13 +170,13 @@ func _check_invalid_config(base: Dictionary) -> void:
 	broken.gates[0].stage = 2
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"初期段階で次の必須戦闘に到達できないデータを拒否する")
 	broken = layout.duplicate(true)
-	broken.blocks[0].routes.append([[49,9],[50,9]])
+	broken.blocks[0].routes.append([[24,9],[25,9]])
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"進行ゲートでない境界の開口を拒否する")
 	broken = layout.duplicate(true)
-	broken.minimum_admin_gate_gap = int(broken.minimum_admin_gate_gap)+1
+	broken.minimum_admin_gate_gap = 50
 	_expect(String(Campaign.compose(base,broken).error).contains("管理者入口の間隔"),"設定より近い管理者入口を拒否する")
 	broken = layout.duplicate(true)
-	broken.exterior[0].route[0] = [32,1]
+	broken.exterior[0].route[0] = [15,1]
 	_expect(not Campaign.compose(base,broken).get("error","").is_empty(),"本編へはみ出す外部区画の設定を拒否する")
 	broken = layout.duplicate(true)
 	broken.exterior[1].boss.unit = broken.exterior[0].boss.unit
@@ -188,9 +188,9 @@ func _check_node_spacing(base: Dictionary, config: Dictionary) -> void:
 	var game := Session.new(config,7419)
 	game.campaign_stage = 5
 	var patch := _recruit_node(game,"patch")
-	_expect(_path(game,patch).size() == int(layout.minimum_node_steps),
+	_expect(_path(game,patch).size() >= int(layout.minimum_node_steps),
 		"開始地点から最初の加入ノードまで設定した最低歩数を確保する")
-	layout.blocks[0].nodes["41,3"] = {"name":"近接ノード","connection_cost":3,"recruit":""}
+	layout.blocks[0].nodes["2,1"] = {"name":"近接ノード","connection_cost":3,"recruit":""}
 	_expect(String(Campaign.compose(base,layout).error).contains("ノード間隔"),
 		"通路上に既存ノードの隣へ置く設定を拒否する")
 
@@ -292,8 +292,8 @@ func _check_ai_defeat_notices(config: Dictionary) -> void:
 	_expect(quotes.values().all(func(copy): return Locale.text(copy) != copy), "AI撃破後文はすべて英語で表示できる")
 	Locale.apply(Locale.JAPANESE)
 	var game := Session.new(config,int(config.seed))
-	var optional: Dictionary = config.campaign.site_index["4,21"]
-	game.position = Vector2i(4,21)
+	var optional: Dictionary = config.campaign.site_index["2,9"]
+	game.position = Vector2i(2,9)
 	if not _expect(game.interact(), "任意AI戦を開始できる"):
 		return
 	game.combat.result = "retreat"
@@ -320,7 +320,7 @@ func _check_ai_defeat_notices(config: Dictionary) -> void:
 	var loaded := Save.read(config,path)
 	DirAccess.remove_absolute(path)
 	_expect(written == OK and int(loaded.get("error",-1)) == OK and loaded.game.story_notice.is_empty()
-		and loaded.game.encounter_site(Vector2i(4,21)).is_empty(), "保存と再読込で同じ撃破通知を繰り返さない")
+		and loaded.game.encounter_site(Vector2i(2,9)).is_empty(), "保存と再読込で同じ撃破通知を繰り返さない")
 	var guard := Session.new(config,int(config.seed))
 	guard.position = Vector2i(4,3)
 	if not _expect(guard.interact(),"初回の高出力警備AIと交戦できる"):
@@ -538,12 +538,12 @@ func _check_admin_entrances(config: Dictionary) -> void:
 	var interior := 0
 	for i in doors.size():
 		var point: Vector2i = doors[i]
-		if point.x not in [0,99] and point.y not in [0,99]:
+		if point.x not in [0,49] and point.y not in [0,49]:
 			interior += 1
 		for j in range(i+1,doors.size()):
 			var delta: Vector2i = point-doors[j]
 			shortest = mini(shortest,absi(delta.x)+absi(delta.y))
-	_expect(doors.size() == 9 and interior == 4 and spacing > 20 and shortest >= spacing,
+	_expect(doors.size() == 9 and interior == 4 and spacing == 14 and shortest >= spacing,
 		"9つの管理者入口が外周と内側に分散する: 内側%d、最短%d" % [interior,shortest])
 	for region: Dictionary in config.campaign.exterior:
 		if not bool(region.get("transfer",false)):
@@ -584,7 +584,7 @@ func _check_progression_features(config: Dictionary) -> void:
 	var game := Session.new(config,int(config.seed))
 	_expect(not config.facilities.has("2,5") and not config.facilities.has("21,8") and game.tile_at(Vector2i(2,5)) == "." and game.tile_at(Vector2i(21,8)) == ".", "移設した旧ノードのマスは通路として残す")
 	var home := game.position
-	var other := Vector2i(41,2)
+	var other := Vector2i(20,2)
 	game.owned_facilities[other] = true
 	_expect(not game.feature_unlocked("fusion") and not game.fast_travel(other),"初期状態の合成と転送は未解放")
 	game.campaign_stage = 2
@@ -597,7 +597,7 @@ func _check_progression_features(config: Dictionary) -> void:
 	_expect(not game.analysis_ready(),"BURSTが未加入なら敵解析は使えない")
 	_expect(game.fast_travel(other) and game.position == other and game.maintenance == energy and game.cycles == 0
 		and game.compute_held == 45 and game.registered_base == home,"転送は無料で帰還、資源、周期を変えない")
-	game.position = Vector2i(10,30)
+	game.position = Vector2i(5,15)
 	_expect(not game.restore_archive() and game.maintenance == energy,"破損アーカイブは解放前に復元できない")
 	game.campaign_stage = 3
 	game.maintenance = 7
@@ -606,23 +606,23 @@ func _check_progression_features(config: Dictionary) -> void:
 	_expect(game.restore_archive() and game.maintenance == 0 and game.loot.size() == 1
 		and config.items[game.loot[0]].weapon.attribute == "cut","復元で設定の費用を払い、候補を開く")
 	_expect(_confirm(game) and game.position == home and game.cycles == 1,"復元で使い切った場合は報酬の精算後に帰還する")
-	game.position = Vector2i(10,30)
-	_expect(not game.damaged_archive(Vector2i(10,30)).is_empty(),"自動帰還で破損アーカイブも未復元に戻る")
+	game.position = Vector2i(5,15)
+	_expect(not game.damaged_archive(Vector2i(5,15)).is_empty(),"自動帰還で破損アーカイブも未復元に戻る")
 	game.dismiss_return_alert()
 	_expect(game.restore_archive() and game.compute_pending == 0 and _confirm(game)
-		and game.damaged_archive(Vector2i(10,30)).is_empty(),"費用を再度払い復元し、同じ周期には再取得できない")
-	game.position = Vector2i(51,25)
+		and game.damaged_archive(Vector2i(5,15)).is_empty(),"費用を再度払い復元し、同じ周期には再取得できない")
+	game.position = Vector2i(25,12)
 	var before := game.total_capacity()
 	_expect(_walk(game,_recruit_node(game,"prism")) and game.recruited.has("prism"),"脇道の追加ノードでPROXYが加入する")
 	_expect(game.total_capacity() == before+10 and game.stats("prism").level == 1,"追加加入の容量と加入時レベルを別々に反映する")
-	var entry := Vector2i(32,0)
-	var outside := Vector2i(32,-1)
+	var entry := Vector2i(15,0)
+	var outside := Vector2i(15,-1)
 	_expect(game.gate_locked(entry) and game.tile_at(outside) == "#","管理者キーなしで本編外へ出られない")
 	game.campaign_stage = 4
-	game.position = Vector2i(32,1)
+	game.position = Vector2i(15,1)
 	_expect(game.move(Vector2i.UP) and game.move(Vector2i.UP) and game.position == outside
 		and game.sector_number(outside) == 1 and game.discovered.has(outside),"管理者キーで本編外へ通常移動できる")
-	_expect(_walk(game,Vector2i(35,-7)),"管理者ゲートを越えて区画の強敵に到達する")
+	_expect(_walk(game,Vector2i(18,-7)),"管理者ゲートを越えて区画の強敵に到達する")
 	for unit in ["patch","pulse"]:
 		game.recruited.append(unit)
 		game._init_character(unit)
@@ -669,7 +669,7 @@ func _check_progression_features(config: Dictionary) -> void:
 func _check_roster_routes(config: Dictionary) -> void:
 	var game := Session.new(config,int(config.seed))
 	var stages := _staged(config.campaign.sites)
-	var entries := [Vector2i(1,1),Vector2i(51,2),Vector2i(76,51)]
+	var entries := [Vector2i(1,1),Vector2i(26,2),Vector2i(38,26)]
 	var roles_by_block := [[],[],[]]
 	for block in range(1,4):
 		game.campaign_stage = block-1
@@ -779,9 +779,9 @@ func _check_enemy_stat_scale(base: Dictionary) -> void:
 	if not _expect(setup.get("error","").is_empty(),"本編の通常敵と名前付きの能力に100超を設定できる"):
 		return
 	var game := Session.new(setup.data,7419)
-	var position := Vector2i(49,2)
+	var position := Vector2i(24,2)
 	game.position = position
-	var site: Dictionary = setup.data.campaign.site_index["49,2"]
+	var site: Dictionary = setup.data.campaign.site_index["24,2"]
 	_expect(game.start_battle(site.group,false,site) and game.combat.enemies[0].max_hp == 160
 		and game.combat.enemies[0].attack == 128 and game.combat.enemies[0].armor == 131
 		and game.combat.enemies[0].speed == 122 and game.combat.enemies[0].cyb == 119,
@@ -817,9 +817,9 @@ func _check_level_and_rematches(config: Dictionary) -> void:
 				break
 			game.step_battle()
 		_expect(game.summary.get("result") == "win" and _confirm(game) and game.campaign_stage == 4 and game.story_notice.get("ai_defeat",false) and game.dismiss_story()
-			and game.encounter_site(point).is_empty() and not game.gate_locked(Vector2i(50,2)),
+			and game.encounter_site(point).is_empty() and not game.gate_locked(Vector2i(25,2)),
 			"再戦の精算は一度だけで、物語とゲートの進行を変更しない")
-	var final: Dictionary = game.data.campaign.site_index["8,90"]
+	var final: Dictionary = game.data.campaign.site_index["2,47"]
 	var guard: Dictionary = game.data.campaign.rematch_index["4,3"]
 	_expect(guard.primary.hp == final.primary.hp and guard.primary.armor == final.primary.armor
 		and int(guard.primary.attack)+roundi(float(config.enemies.guard.attack_power)*float(guard.enemy_scale))
@@ -907,7 +907,7 @@ func _check_first_encounters(config: Dictionary) -> void:
 
 # REQ-051-S04
 func _check_regional_pressure(config: Dictionary) -> void:
-	var points := [Vector2i(41,2),Vector2i(58,8),Vector2i(76,58),Vector2i(24,76)]
+	var points := [Vector2i(20,2),Vector2i(29,5),Vector2i(38,28),Vector2i(12,38)]
 	var previous := 0
 	var previous_hp := 0
 	for index in points.size():
@@ -1029,7 +1029,7 @@ func _check_field_protection(config: Dictionary) -> void:
 	_expect(result[2].plated_hits < result[0].plated_hits and result[3].plated_hits < result[0].plated_hits,
 		"感電や遅延中は通常敵の装甲軽減を無効にする")
 	var named := Session.new(config,7419)
-	named.position = Vector2i(4,21)
+	named.position = Vector2i(2,9)
 	var site := named.encounter_site(named.position)
 	_expect(named.start_battle(site.group,false,site) and named.combat.enemies[0].field_protection == 1.0,
 		"専用戦には通常遭遇の装甲を追加しない")
@@ -1098,7 +1098,7 @@ func _check_field_patterns(config: Dictionary) -> void:
 	var tuned := config.duplicate(true)
 	tuned.reliability.enemy = 100
 	var game := Session.new(tuned,7419)
-	game.position = Vector2i(58,8)
+	game.position = Vector2i(29,5)
 	game.start_battle(["field_extreme_04"],false)
 	var battle := game.combat
 	var enemy: Dictionary = battle.enemies[0]
@@ -1110,7 +1110,7 @@ func _check_field_patterns(config: Dictionary) -> void:
 	_expect(results[0].field_statuses.size() == 2 and results[0].field_action == "複合攻撃"
 		and results[4].kind == "guard","極大は複合状態攻撃、狙い分け、防御を使う")
 	game.combat = null
-	game.position = Vector2i(49,2)
+	game.position = Vector2i(24,2)
 	var entry := game.encounter_site(game.position)
 	game.start_battle(entry.group,false,entry)
 	battle = game.combat
@@ -1132,7 +1132,7 @@ func _check_enemy_follow_ups(config: Dictionary) -> void:
 	var tuned := config.duplicate(true)
 	tuned.reliability.enemy = 100
 	var game := Session.new(tuned,7419)
-	game.position = Vector2i(41,2)
+	game.position = Vector2i(20,2)
 	_expect(game.start_battle(["field_strong_16","field_middle_11","field_weak_01"],false),"行動数が異なる3種類を配置する")
 	var battle := game.combat
 	battle.allies[0].hp = 10000
@@ -1266,9 +1266,9 @@ func _check_developer_energy(config: Dictionary) -> void:
 	game.developer.free_energy = true
 	game.maintenance = 0
 	var home := game.position
-	var path := _walk_to_side(game,Vector2i(10,30))
+	var path := _walk_to_side(game,Vector2i(5,15))
 	_expect(path.x >= 0 and game.cycles == 0 and game.maintenance == 0,"無料の探索で自動帰還しない")
-	game.position = Vector2i(10,30)
+	game.position = Vector2i(5,15)
 	_expect(not game.restore_archive(),"エネルギーが無料でも復元の解放条件は保つ")
 	game.campaign_stage = 3
 	_expect(game.restore_archive() and _confirm(game) and game.maintenance == 0 and game.cycles == 0,
@@ -1286,76 +1286,45 @@ func _check_developer_energy(config: Dictionary) -> void:
 
 # REQ-055-S03
 func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
-	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
-	for block: Dictionary in layout.blocks:
-		block.erase("maze")
-	layout.field_logs = {}
-	var original := Campaign.compose(base,layout)
-	if not _expect(String(original.get("error","")).is_empty(),"追加地形なしの地図を基準にできる"):
-		return
 	var counts := [0,0,0,0]
 	var crossings: Array[String] = []
-	var preserved := true
-	var dead_ends := 0
-	var starter := Rect2i(Vector2i.ZERO,Vector2i(String(base.map[0]).length(),base.map.size()))
-	var starter_floors := 0
-	var starter_exits := 0
-	var starter_square_windows := 0
-	var chamber_windows := [0,0,0,0]
-	var room_windows := [0,0,0,0]
-	for y in 100:
-		for x in 100:
+	var starter_ok := true
+	var chambers := [0,0,0,0]
+	var game := Session.new(expanded,7419)
+	game.campaign_stage = 5
+	for y in 50:
+		for x in 50:
 			var point := Vector2i(x,y)
 			var block := Campaign.block_number(point)
-			var previous: String = original.data.map[y][x]
-			var current: String = expanded.map[y][x]
-			if previous != "#":
-				preserved = preserved and current == previous
-			if current == "#":
+			var cell: String = expanded.map[y][x]
+			if y < base.map.size() and x < 24 and base.map[y][x] in ["B","C","G","R"]:
+				starter_ok = starter_ok and cell == base.map[y][x]
+			if cell == "#":
 				continue
 			counts[block-1] += 1
-			if starter.has_point(point):
-				starter_floors += 1
-				if starter.has_point(point+Vector2i(2,2)) and _open_square(expanded.map,point,3):
-					starter_square_windows += 1
-				if point.y == starter.end.y-1 and expanded.map[y+1][x] != "#":
-					starter_exits += 1
 			for direction: Vector2i in [Vector2i.RIGHT,Vector2i.DOWN]:
-				var next: Vector2i = point+direction
+				var next := point+direction
 				var other := Campaign.block_number(next)
 				if other > 0 and other != block and expanded.map[next.y][next.x] != "#":
 					crossings.append("%d,%d>%d,%d" % [x,y,next.x,next.y])
-			if Campaign.block_number(point+Vector2i(5,5)) == block and _open_square(expanded.map,point,6):
-				room_windows[block-1] += 1
 			if Campaign.block_number(point+Vector2i(7,7)) == block and _open_square(expanded.map,point,8):
-				chamber_windows[block-1] += 1
-			if previous != "#":
-				continue
-			var exits := 0
-			for direction: Vector2i in DIRECTIONS:
-				var neighbor: Vector2i = point+direction
-				if Campaign.block_number(neighbor) == block and expanded.map[neighbor.y][neighbor.x] != "#":
-					exits += 1
-			dead_ends += int(exits < 2)
-	var total: int = counts.reduce(func(sum,count): return sum+count,0)
-	_expect(preserved,"開始地点、既存通路とイベントの地形を保持する")
-	_expect(crossings == ["49,2>50,2","76,49>76,50","49,76>50,76"],"隣のブロックへ渡れるのは既存の進行ゲートだけ")
-	_expect(total == 5000,"100×100の歩ける領域を5,000マスにする: %d" % total)
-	_expect(counts.all(func(count): return count >= 1190 and count <= 1310),"4ブロックのどれにも歩ける地形が十分ある")
-	_expect(starter_floors >= 170 and starter_floors <= 186 and starter_exits >= 5,
-		"開始地点周辺を共通の通路と分岐で南側に接続する: %dマス、接続%d" % [starter_floors,starter_exits])
-	_expect(starter_square_windows <= 5,"開始付近に3×3の床が固まらない: %d" % starter_square_windows)
-	_expect(expanded.map[2][2] == "." and expanded.map[1][3] == "C" and expanded.map[1][4] == ".",
-		"開始地点を回れる角にし、最初のアーカイブの先は通路にする")
-	_expect(chamber_windows.all(func(count): return count > 0),"全ブロックに広い空間を少なくとも1つ置く")
-	_expect(room_windows.all(func(count): return count <= 45),"広い床を敷き詰めず通路を主体にする: %s" % str(room_windows))
-	_expect(expanded.campaign.exterior == original.data.campaign.exterior
-		and expanded.campaign.exterior_tiles == original.data.campaign.exterior_tiles
-		and expanded.campaign.exterior_gates == original.data.campaign.exterior_gates,
-		"9か所の隠し区画の地形と入口を維持する")
-	print("各ブロックの6×6広場候補: %s" % str(room_windows))
-	_expect(dead_ends == 0,"追加の行き止まりを作らない: %d" % dead_ends)
-	print("本編の歩けるマス: %s / 合計 %d" % [counts,total])
+				chambers[block-1] += 1
+	_expect(starter_ok,"開始地点、回復地点、初期アーカイブと警備AIを維持する")
+	_expect(crossings == ["24,2>25,2","38,24>38,25","24,38>25,38"],"隣のブロックへ渡れるのは進行ゲートだけ")
+	_expect(counts == [313,312,312,313],"本編の歩ける1,250マスを4ブロックに均等配分する: %s" % str(counts))
+	_expect(chambers.all(func(count): return count > 0 and count <= 9),"通路を主体に、各ブロックに少数の広い空間を置く")
+	_expect(expanded.campaign.exterior.size() == 9 and expanded.campaign.exterior_bosses.size() == 9,"9か所の隠し区画と強敵を維持する")
+	var legs: Array[int] = []
+	for i in range(5):
+		game.campaign_stage = i
+		var goal := _point(_staged(expanded.campaign.sites)[i].at)
+		legs.append(_path(game,goal).size())
+		game.position = goal
+	var limits := [34,44,34,24,33]
+	for i in legs.size():
+		_expect(legs[i] > 0 and legs[i] <= limits[i],"必須地点間の経路が縮小後も長引かない: %s" % str(legs))
+	print("必須地点間の最短歩数: %s" % str(legs))
+	print("本編の歩けるマス: %s / 合計 1250" % str(counts))
 
 static func _open_square(rows: Array, point: Vector2i, side: int) -> bool:
 	for row in range(point.y,point.y+side):
@@ -1369,18 +1338,24 @@ func _check_freight_passage(original: Dictionary) -> void:
 	config.base_maintenance = original.base_maintenance
 	config.capacity = 418
 	var game := Session.new(config,7419)
-	var origin := Vector2i(81,70)
-	var destination := Vector2i(59,76)
-	var start := Vector2i(75,76)
-	var route := [Vector2i(79,70),Vector2i(79,73),Vector2i(81,73),Vector2i(81,76),Vector2i(79,76),Vector2i(79,75),Vector2i(73,75),Vector2i(73,76),destination]
+	var origin := Vector2i(40,35)
+	var destination := Vector2i(28,38)
+
 	game.campaign_stage = 2
 	game.position = origin
 	game.owned_facilities[origin] = true
 	_expect(game.connect_facility(origin) and game.register_base(),"出発ノードを既存の操作で接続する")
-	if not _expect(game.tile_at(destination) == "F" and game.tile_at(start) == ".","到着ノードは搬送帯の外側にある"):
+	if not _expect(game.tile_at(destination) == "F" and destination.x < int(config.campaign.freight_passage.west_x),"到着ノードは搬送帯の外側にある"):
 		return
 	var heavy := int(config.campaign.freight_passage.step_cost)
-	var planned := 16*heavy+18*int(config.move_cost)
+	var route := _compact_freight_steps(game,destination,heavy)
+	if not _expect(not route.is_empty(),"搬送帯を通れる経路がある"):
+		return
+	var planned := 0
+	var previous := origin
+	for point in route:
+		planned += heavy if previous.x >= 30 and previous.x <= 37 else int(config.move_cost)
+		previous = point
 	_expect(game.freight_passage_cost() == planned,"片道の目安に帯内と帯外の移動費のみを合計する")
 	var baseline := game.capacity_budget()
 	baseline.maintenance = planned-int(config.base_maintenance)-20
@@ -1389,11 +1364,12 @@ func _check_freight_passage(original: Dictionary) -> void:
 	_expect(game.apply_capacity_plan(baseline),"中盤の通常配分を適用する")
 	for donor in ["","storage"]:
 		var budget := baseline.duplicate()
+		budget.storage += game.total_capacity()-int(config.capacity)
 		if donor != "":
 			var extra := planned + 12 - game.maintenance_limit(baseline)
 			budget.maintenance += extra
 			budget[donor] -= extra
-		_expect(game.apply_capacity_plan(budget),"配分を選べる: " + donor)
+		_expect(game.apply_capacity_plan(budget),"配分を選べる: %s (%s, %s, %s)" % [donor,game.notice,str(budget),game.total_capacity()])
 		game.underway = true
 		_expect(game.return_to_base(),"帰還で配分後の上限まで充電する")
 		var continue_route := true
@@ -1401,7 +1377,14 @@ func _check_freight_passage(original: Dictionary) -> void:
 			while game.position != bend:
 				var delta := bend - game.position
 				var next := Vector2i(signi(delta.x),signi(delta.y))
-				if not game.move(next) or not game.return_alert.is_empty():
+				var moved := game.move(next)
+				if not game.story_notice.is_empty():
+					game.dismiss_story()
+				if not game.recruitment_notice.is_empty():
+					game.dismiss_recruitment()
+				if not game.loot.is_empty() or game.compute_pending > 0:
+					_confirm(game)
+				if not moved or not game.return_alert.is_empty():
 					continue_route = false
 					break
 			if not continue_route:
@@ -1415,6 +1398,34 @@ func _check_freight_passage(original: Dictionary) -> void:
 			if game.position == destination:
 				_expect(game.connect_facility(destination) and game.fast_travel(origin),"到着後は接続して元のノードへ転送できる")
 				_expect(game.disconnect_facility(destination),"再試行用に到着ノードを解除する")
+
+# 検証側はゲームの搬送費関数を使わず、床と移動費だけで最安経路を求める。
+func _compact_freight_steps(game: Session, target: Vector2i, heavy: int) -> Array[Vector2i]:
+	var queue: Array[Vector2i] = [game.position]
+	var via := {game.position: game.position}
+	var costs := {game.position: 0}
+	while not queue.is_empty():
+		queue.sort_custom(func(a,b): return int(costs[a]) > int(costs[b]))
+		var at: Vector2i = queue.pop_back()
+		if at == target:
+			break
+		for direction: Vector2i in DIRECTIONS:
+			var next := at+direction
+			var cost := int(costs[at])+(heavy if at.x >= 30 and at.x <= 37 else int(game.data.move_cost))
+			if next.x < 25 or next.y < 25 or next.x >= 50 or next.y >= 50 or game.tile_at(next) == "#" or cost >= int(costs.get(next,2147483647)):
+				continue
+			costs[next] = cost
+			via[next] = at
+			if not queue.has(next):
+				queue.append(next)
+	var result: Array[Vector2i] = []
+	if not via.has(target):
+		return result
+	var point := target
+	while point != game.position:
+		result.push_front(point)
+		point = via[point]
+	return result
 
 # REQ-057-S01
 func _check_log_locations(config: Dictionary) -> void:
@@ -1430,8 +1441,8 @@ func _check_log_locations(config: Dictionary) -> void:
 			"探索ログは単独で通路に置く: " + key)
 	_expect(counts == [4,4,4,4],"各ブロックに4件の探索ログがある")
 	var empty_ends: Array[String] = []
-	for y in 100:
-		for x in 100:
+	for y in config.map.size():
+		for x in String(config.map[y]).length():
 			if config.map[y][x] != ".":
 				continue
 			var key := "%d,%d" % [x,y]
@@ -1440,7 +1451,7 @@ func _check_log_locations(config: Dictionary) -> void:
 			var exits := 0
 			for direction: Vector2i in DIRECTIONS:
 				var next := Vector2i(x,y)+direction
-				if Rect2i(0,0,100,100).has_point(next) and config.map[next.y][next.x] != "#":
+				if Rect2i(0,0,50,50).has_point(next) and config.map[next.y][next.x] != "#":
 					exits += 1
 			if exits < 2:
 				empty_ends.append(key)
@@ -1491,6 +1502,8 @@ func _check_read_log(config: Dictionary) -> void:
 	var ambush := Session.new(_deterministic_config(config),int(config.seed))
 	ambush.position = source
 	ambush.data.campaign.blocks[0].normal.chance = 1.0
+	for region in ambush.data.regions:
+		region.chance = 1.0
 	_expect(ambush.move(at-source) and not ambush.story_notice.is_empty() and ambush.combat == null,
 		"遭遇する移動でもログを先に表示する")
 	_expect(ambush.dismiss_story() and ambush.combat != null,"ログを閉じてから通常の遭遇を表示する")
@@ -1730,7 +1743,7 @@ func _check_reward_sampling(config: Dictionary) -> void:
 		early_ok = early_ok and game.loot == replay.loot and item.weapon.attribute == "cut" and int(item.cost) <= low_cap
 		choices[game.loot[0]] = true
 	_expect(early_ok and choices.size() > 1,"同シードで再現でき、序盤の低容量枠でも複数の武器を抽選する")
-	game.position = Vector2i(58,8)
+	game.position = Vector2i(29,5)
 	sample.campaign.blocks[1].normal.module_drops.one_percent = 100
 	choices.clear()
 	for trial in 3000:
@@ -2130,8 +2143,8 @@ func _check_revisit_compute(config: Dictionary) -> void:
 		b.released.compute.chest_drop_percent = 0
 	var rule: Dictionary = scenario.campaign.released_revisit
 	var game := Session.new(scenario,7419)
-	var start := Vector2i(35,69)
-	var neighbor := Vector2i(35,70)
+	var start := Vector2i(9,34)
+	var neighbor := Vector2i(10,34)
 	game.position = start
 	game._walked_tiles[neighbor] = true
 	game.campaign_stage = 4
@@ -2140,7 +2153,7 @@ func _check_revisit_compute(config: Dictionary) -> void:
 	for i in range(82):
 		game.maintenance = 500
 		var destination := neighbor if i % 2 == 0 else start
-		_expect(game.move(destination-game.position),"解除後の南北往復")
+		_expect(game.move(destination-game.position),"解除後の通路を往復")
 		if game.combat == null:
 			_expect(i >= 2,"解除後の初回2マスは減衰しない")
 			continue

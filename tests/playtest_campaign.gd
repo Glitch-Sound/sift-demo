@@ -8,14 +8,12 @@ const Expedition := preload("res://tests/expedition_route.gd")
 class Route extends Expedition:
 	const DIRS := [Vector2i.UP,Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT]
 	const MAIN_PATH := [
-		[Vector2i(41,2),Vector2i(58,8),Vector2i(68,16),Vector2i(76,29),Vector2i(82,41)],
-		[Vector2i(76,58),Vector2i(81,70),Vector2i(59,76)],
-		[Vector2i(43,78),Vector2i(35,68)],
-		[Vector2i(24,76),Vector2i(17,87)]
+		[Vector2i(20,2),Vector2i(29,5),Vector2i(34,8),Vector2i(38,14),Vector2i(40,20)],
+		[Vector2i(38,28),Vector2i(40,35),Vector2i(28,38)],
+		[Vector2i(21,39),Vector2i(17,34)],
+		[Vector2i(12,38),Vector2i(8,42)]
 	]
 	const LEVEL_TARGETS := [16,26,29,40]
-	const FREIGHT_BENDS := [Vector2i(79,70),Vector2i(79,73),Vector2i(81,73),Vector2i(81,76),
-		Vector2i(79,76),Vector2i(79,75),Vector2i(73,75),Vector2i(73,76),Vector2i(59,76)]
 	var fights := []
 	var deaths := 0
 	var wipes := 0
@@ -45,6 +43,7 @@ class Route extends Expedition:
 	var recovery_attempts := []
 	var transfers := []
 	var freight := {}
+	var first_relay_arrival := {}
 
 	func _elapsed_seconds() -> float:
 		return battle_seconds + walk_steps*MOVE_SECONDS + rewards*REWARD_SECONDS + game.cycles*RETURN_SECONDS + relays*NODE_SECONDS + prep_visits*PREP_SECONDS
@@ -67,12 +66,17 @@ class Route extends Expedition:
 		game = Session.new(config,seed)
 
 	func run() -> bool:
-		if not reach_ai(true,true):
+		if not _reach_compact_opening():
 			return false
 		if game.underway and not _return():
 			return false
 		_fit_first_relay()
 		var first := _site_position(1)
+		if not _take_boss_route(first):
+			return false
+		first_relay_arrival = {"party":_party_state(),"owned_gear":game.inventory.map(func(item): return item.key),"walk_steps":walk_steps,"battles":encounters}
+		if game.underway and not _return():
+			return false
 		if not _prepare(first,9) or (fit_relay and not _fit_owned_relay()) or not _take_boss_route(first) or not _fight_site():
 			return false
 		# 最初の認証後、次の中継地点まで余力がなければ手動で補充する。
@@ -97,7 +101,7 @@ class Route extends Expedition:
 				var network_floor := 0
 				var passage := game.freight_passage_cost()
 				if passage > 0:
-					var destination := Vector2i(59,76)
+					var destination := Vector2i(28,38)
 					if not _prepare_connection(destination):
 						return false
 					network_floor = game.connection_capacity()+game.facility_cost(destination)
@@ -122,6 +126,33 @@ class Route extends Expedition:
 			if index < MAIN_PATH.size()-1 and game.underway and game.maintenance < 90 and not _return():
 				return false
 		return game.completed
+
+	func _reach_compact_opening() -> bool:
+		if not _navigate(Vector2i(3,1)) or not _return():
+			return false
+		_equip("force","sift")
+		_equip("actions","sift")
+		game.set_trigger("sift",0,"ally_hp_cross_below","heal")
+		for member: String in ["patch","pulse"]:
+			var node := Vector2i(-1,-1)
+			for key: String in game.data.facilities:
+				if game.data.facilities[key].recruit == member:
+					var parts := key.split(",")
+					node = Vector2i(int(parts[0]),int(parts[1]))
+					break
+			if node.x < 0 or not _allocate_expedition(18,game.connection_capacity()+game.facility_cost(node),3):
+				return false
+			if not _navigate(node) or not _checkpoint() or not game.set_active(member,true):
+				return false
+			if member == "patch":
+				if not game.set_line(member,1,"low","skill:mend") or not game.move_line(member,1,-1):
+					return false
+				if not _navigate(Vector2i(5,5)) or not _return():
+					return false
+				_weapon("scatter",member,1)
+			else:
+				game.set_line(member,0,"enemy","skill:surge")
+		return _allocate_expedition(20,game.connection_capacity(),3)
 
 	func _site_position(stage: int) -> Vector2i:
 		for site in game.data.campaign.sites:
@@ -314,20 +345,12 @@ class Route extends Expedition:
 			from = point
 		return cost
 
-	func _freight_steps() -> Array[Vector2i]:
-		var from := game.position
-		var steps: Array[Vector2i] = []
-		for bend: Vector2i in FREIGHT_BENDS:
-			while from != bend:
-				var delta := bend-from
-				from += Vector2i(signi(delta.x),signi(delta.y))
-				steps.append(from)
-		return steps
 
 	func _navigate(target: Vector2i) -> bool:
 		for attempt in (3 if fit_relay else 1):
-			var across_freight := game.position == Vector2i(81,70) and target == Vector2i(59,76)
-			var path := _freight_steps() if across_freight else _path(target)
+			var passage: Dictionary = game.data.campaign.freight_passage
+			var across_freight: bool = game.position == passage.origin and target == passage.destination
+			var path := _path(target)
 			if path.is_empty() and target != game.position:
 				return _fail("経路なし %s" % target)
 			var failure_start := errors.size()
@@ -584,7 +607,7 @@ class Route extends Expedition:
 	func metrics() -> Dictionary:
 		return {"cleared":game.completed,"ending":game.ending,"stage":game.campaign_stage,"position":str(game.position),"cycles":game.cycles,
 			"party":_party_state(),"sites":sites,"battles":encounters,"downs":deaths,"wipes":wipes,"archives":archives,"field_logs_by_block":logs_by_block,
-			"modules":claimed,"compute":collected_compute,"intakes":intake_history,
+			"modules":claimed,"first_relay_arrival":first_relay_arrival,"compute":collected_compute,"intakes":intake_history,
 			"field_combat_by_block":field_combat,"recovery_attempts":recovery_attempts,"transfers":transfers,"freight":freight,"pace":{"steps":walk_steps,"battle_seconds":battle_seconds,"estimated_seconds":_elapsed_seconds(),"levels":level_marks},"last_battle":fights.back() if not fights.is_empty() else {},"errors":errors}
 
 func _initialize() -> void:

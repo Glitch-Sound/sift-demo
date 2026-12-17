@@ -181,7 +181,7 @@ func _check_old_version_rejected(config: Dictionary) -> void:
 	var file := FileAccess.open(path,FileAccess.READ)
 	var payload: Dictionary = file.get_var(false).payload
 	file.close()
-	payload.version = 3
+	payload.version = 4
 	payload.optional._budgets = {"maintenance":30,"modules":30,"storage":30,"facility":10}
 	_write_envelope({"payload":payload,"checksum":Save._digest(payload)})
 	var bytes := FileAccess.get_file_as_bytes(path)

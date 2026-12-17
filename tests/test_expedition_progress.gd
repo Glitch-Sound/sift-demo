@@ -19,7 +19,7 @@ func _expect(ok: bool, description: String) -> bool:
 # REQ-074-S02
 func _check_records(game: Session, data: Dictionary) -> void:
 	var first: Dictionary = game.call("expedition_progress")
-	_expect(first.size() == 10 and first.cells.done == 1 and first.cells.total > 5000,
+	_expect(first.size() == 10 and first.cells.done == 1 and first.cells.total == 1250 + data.campaign.exterior_tiles.size(),
 		"開始地点を数え、未開通の外部区画を母数に含める")
 	_expect(first.enemies.done == 0 and first.units.done == 1 and first.admin.done == 0
 		and first.archives.total > data.chests.size() and first.nodes.total == data.facilities.size(),
