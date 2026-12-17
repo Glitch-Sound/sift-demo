@@ -4093,8 +4093,8 @@ func _check_compute_hud() -> void:
 	var lost_modules := screen.find_child("ComputeIntakeLostModules",true,false) as RichTextLabel
 	_expect(lost_modules != null and lost_modules.get_parsed_text() == "不足分は 絶断刀 - 残華 -・増力芯 - 喰 - で代替"
 		and lost_modules.get_theme_color("default_color") == main.MUTED
-		and lost_modules.text == "不足分は [color=#%s]絶断刀 - 残華 -[/color]・[color=#%s]増力芯 - 喰 -[/color] で代替" % [main.TEXT.to_html(false),main.TEXT.to_html(false)],
-		"説明と中点を灰色にし、失ったモジュール名だけ明るく表示する")
+		and lost_modules.text == "不足分は [color=#%s]絶断刀 - 残華 -[/color]・[color=#%s]増力芯 - 喰 -[/color] で代替" % [main.RED.to_html(false),main.RED.to_html(false)],
+		"説明と中点を灰色にし、失ったモジュール名を未達と同じ赤で表示する")
 	await _capture("compute-intake-shortfall")
 	await _click("CloseComputeIntake")
 	_expect(screen.find_child("ComputeIntakeStory",true,false) == null,

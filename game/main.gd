@@ -1209,7 +1209,7 @@ func _show_compute_intake_lost_modules(body: Control, lost: Array) -> void:
 	var names := PackedStringArray()
 	for name: String in lost:
 		var display := DemoLocale.display(name).replace("[","[lb]")
-		names.append("[color=#%s]%s[/color]" % [TEXT.to_html(false),display])
+		names.append("[color=#%s]%s[/color]" % [RED.to_html(false),display])
 	var label := RichTextLabel.new()
 	label.name = "ComputeIntakeLostModules"
 	label.bbcode_enabled = true
