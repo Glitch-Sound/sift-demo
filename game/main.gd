@@ -1421,7 +1421,7 @@ func _show_coach() -> void:
 			target_names = ["ComputeReadings"]
 		elif game.cycles != _seen_compute_shortfall_cycle and game.compute_cycles_left() == 1 and game.compute_held < game.compute_goal():
 			key = "compute_shortfall"
-			message = DemoLocale.text("取込まで残り1周期　演算資源が%d不足\n未達で帰還すると予備モジュールを失うことがある\n装備中やクラスタで使用中のモジュールは失わない") % (game.compute_goal()-game.compute_held)
+			message = DemoLocale.text("演算資源の取込まで残り1周期\n未達で帰還すると、不足量に応じて予備モジュールを失うことがある\n使用中のモジュールは失わない")
 			target_names = ["ComputeReadings"]
 		else:
 			key = "capacity"

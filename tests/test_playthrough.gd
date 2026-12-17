@@ -3995,7 +3995,7 @@ func _check_compute_shortfall_guide() -> void:
 		_expect(_label("ComputeDeadline") == "残周期 %d" % (period-game.cycles%period),"残周期の表示は変えない")
 		if sample[2]:
 			await _verify_coach_layout("compute_shortfall","coach-compute-shortfall")
-			_expect(_label("CoachText") == "取込まで残り1周期　演算資源が1不足\n未達で帰還すると予備モジュールを失うことがある\n装備中やクラスタで使用中のモジュールは失わない","不足数、喪失と装備の保護を案内する")
+			_expect(_label("CoachText") == "演算資源の取込まで残り1周期\n未達で帰還すると、不足量に応じて予備モジュールを失うことがある\n使用中のモジュールは失わない","期限、喪失の条件と使用中の保護を案内する")
 			if screen.find_child("CoachDone",true,false) != null:
 				await _click("CoachDone")
 		else:
