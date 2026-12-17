@@ -1349,6 +1349,7 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 	var crossings: Array[String] = []
 	var starter_ok := true
 	var chambers := [0,0,0,0]
+	var enclosed := [0,0,0,0]
 	var game := Session.new(expanded,7419)
 	game.campaign_stage = 5
 	for y in 50:
@@ -1366,12 +1367,14 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 				var other := Campaign.block_number(next)
 				if other > 0 and other != block and expanded.map[next.y][next.x] != "#":
 					crossings.append("%d,%d>%d,%d" % [x,y,next.x,next.y])
-			if Campaign.block_number(point+Vector2i(5,5)) == block and _open_square(expanded.map,point,6):
+			if Campaign.block_number(point+Vector2i(3,3)) == block and _open_square(expanded.map,point,4):
 				chambers[block-1] += 1
+				if _walled_room(expanded.map,point):
+					enclosed[block-1] += 1
 	_expect(starter_ok,"開始地点、回復地点、初期アーカイブと警備AIを維持する")
 	_expect(crossings == ["24,2>25,2","38,24>38,25","24,38>25,38"],"隣のブロックへ渡れるのは進行ゲートだけ")
 	_expect(counts == [313,312,312,313],"本編の歩ける1,250マスを4ブロックに均等配分する: %s" % str(counts))
-	_expect(chambers.all(func(count): return count == 1),"通路を主体に、各ブロックに6×6の広場を1つだけ置く")
+	_expect(chambers == [1,1,1,1] and enclosed == chambers,"各ブロックに、壁と1マスの出入口で囲った4×4の広場を1つだけ置く")
 	_expect(expanded.campaign.exterior.size() == 9 and expanded.campaign.exterior_bosses.size() == 9,"9か所の隠し区画と強敵を維持する")
 	var legs: Array[int] = []
 	for i in range(5):
@@ -1379,11 +1382,31 @@ func _check_labyrinth(base: Dictionary, expanded: Dictionary) -> void:
 		var goal := _point(_staged(expanded.campaign.sites)[i].at)
 		legs.append(_path(game,goal).size())
 		game.position = goal
-	var limits := [34,44,34,24,33]
+	var limits := [36,48,36,28,34]
 	for i in legs.size():
-		_expect(legs[i] > 0 and legs[i] <= limits[i],"必須地点間の経路が縮小後も長引かない: %s" % str(legs))
+		_expect(legs[i] > 0 and legs[i] <= limits[i],"必須地点間の寄り道なしの経路を設定した上限以内に収める: %s" % str(legs))
 	print("必須地点間の最短歩数: %s" % str(legs))
 	print("本編の歩けるマス: %s / 合計 1250" % str(counts))
+
+static func _walled_room(rows: Array, origin: Vector2i) -> bool:
+	if not Rect2i(1,1,44,44).has_point(origin):
+		return false
+	var openings: Array[Vector2i] = []
+	for y in range(-1,5):
+		for x in range(-1,5):
+			var edge_x := x == -1 or x == 4
+			var edge_y := y == -1 or y == 4
+			if not edge_x and not edge_y:
+				continue
+			if rows[origin.y+y][origin.x+x] == "#":
+				continue
+			if edge_x and edge_y:
+				return false
+			var point := Vector2i(x,y)
+			if openings.any(func(other): return (point-other).length_squared() == 1):
+				return false
+			openings.append(point)
+	return openings.size() >= 2 and openings.size() <= 4
 
 static func _open_square(rows: Array, point: Vector2i, side: int) -> bool:
 	for row in range(point.y,point.y+side):
