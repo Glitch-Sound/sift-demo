@@ -36,5 +36,5 @@ run_case controller 'コントローラー: 成功' 1600
 run_case protocol_analysis '戦闘ログ解析: 成功' 1600
 run_case expedition_progress '探索の達成率: 成功' 1600
 run_case boss_balance '編成別ボス検証: 成功' 1800
-# 長い最終AI戦を最後まで操作しても、残りの画面検証を実行できるようにする。
-run_case playthrough '起動画面から走破: 成功' 3600
+# 最終AI戦と取込結果の各分岐を操作したあとも、残りの画面検証を完走できるようにする。
+run_case playthrough '起動画面から走破: 成功' 4200

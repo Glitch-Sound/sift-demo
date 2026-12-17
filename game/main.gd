@@ -1190,13 +1190,38 @@ func _show_compute_intake() -> void:
 	pause.tween_interval(STORY_FADE_IN_SECONDS+0.75)
 	pause.tween_callback(func():
 		title.hide()
-		_story_copy(body,DemoLocale.text("演算資源回収完了"),28,46,TEXT).name = "ComputeIntakeComplete"
+		var shortage := maxi(0,int(result.goal)-int(result.invested))
+		var heading: Control = _row(body,12) if shortage > 0 else body
+		_story_copy(heading,DemoLocale.text("演算資源回収完了"),28,46,TEXT,shortage > 0).name = "ComputeIntakeComplete"
 		var report := DemoLocale.text("取込 %d  /  目標 %d  /  次の目標 %d") % [result.invested,result.goal,game.compute_goal()]
-		var tint := AMBER if result.invested < result.goal and not result.get("waived",false) else Color("a6a6a6")
+		if shortage > 0:
+			_story_copy(heading,DemoLocale.text("- 未達 -"),28,46,RED,true).name = "ComputeIntakeMissed"
+			report = DemoLocale.text("取込 %d (不足 %d) / 目標 %d / 次の目標 %d") % [result.invested,shortage,result.goal,game.compute_goal()]
+		var tint := AMBER if shortage > 0 and not result.get("waived",false) else Color("a6a6a6")
 		_story_copy(body,report,19,32,tint,true).name = "ComputeIntakeReport"
+		if shortage > 0 and not result.lost.is_empty():
+			_show_compute_intake_lost_modules(body,result.lost)
 		_story_continue(body,func():
 			_seen_compute_intake_cycle = int(result.cycle)
 			_render(),"CloseComputeIntake").grab_focus())
+
+func _show_compute_intake_lost_modules(body: Control, lost: Array) -> void:
+	var names := PackedStringArray()
+	for name: String in lost:
+		var display := DemoLocale.display(name).replace("[","[lb]")
+		names.append("[color=#%s]%s[/color]" % [TEXT.to_html(false),display])
+	var label := RichTextLabel.new()
+	label.name = "ComputeIntakeLostModules"
+	label.bbcode_enabled = true
+	label.fit_content = true
+	label.scroll_active = false
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_override("normal_font",get_theme_default_font())
+	label.add_theme_color_override("default_color",MUTED)
+	label.text = DemoLocale.text("不足分は %s で代替") % "・".join(names)
+	body.add_child(label)
+	_fit_orientation_control(label,0,0,19,32)
 
 func _story_layer(identifier: String, width: float, over_report := false) -> VBoxContainer:
 	var shade := TextureRect.new()

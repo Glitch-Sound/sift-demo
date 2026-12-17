@@ -78,6 +78,10 @@ func _play() -> void:
 		await _check_battle_log_values()
 		quit(int(failed))
 		return
+	if OS.get_cmdline_user_args().has("--probe-compute-intake-result"):
+		await _check_compute_hud()
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-compute-shortfall-guide"):
 		await _check_compute_shortfall_guide()
 		quit(int(failed))
@@ -4064,7 +4068,7 @@ func _check_compute_hud() -> void:
 		_check_compute_alignment()
 		await _check_compute_progress_pixels()
 		await _capture("compute-03-progress-small")
-	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["断刃織 - 残華 -"]}
+	game.compute_intake = {"cycle":game.cycles,"invested":75,"goal":150,"lost":["絶断刀 - 残華 -","増力芯 - 喰 -"]}
 	screen.call("_render")
 	await _frames()
 	_check_visible_controls(["ComputeCircle"] + labels)
@@ -4075,15 +4079,43 @@ func _check_compute_hud() -> void:
 		"取込の直後は回収中の演出を表示する")
 	var main := preload("res://game/main.gd")
 	await create_timer(1.0+main.STORY_FADE_IN_SECONDS).timeout
-	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeReport","CloseComputeIntake"])
+	_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeMissed","ComputeIntakeReport","ComputeIntakeLostModules","CloseComputeIntake"])
 	var intake_report := screen.find_child("ComputeIntakeReport",true,false) as Label
-	_expect(intake_report != null and intake_report.text == "取込 75  /  目標 150  /  次の目標 %d" % int(game.data.compute.initial_goal)
+	var missed := screen.find_child("ComputeIntakeMissed",true,false) as Label
+	var complete := screen.find_child("ComputeIntakeComplete",true,false) as Label
+	_expect(complete != null and missed != null and complete.get_line_count() == 1
+		and complete.get_global_rect().end.x < missed.global_position.x,"回収完了の右に未達を一行で表示する")
+	_expect(missed != null and missed.text == "- 未達 -" and missed.get_theme_color("font_color") == main.RED,
+		"未達ラベルだけを赤系で表示する")
+	_expect(intake_report != null and intake_report.text == "取込 75 (不足 75) / 目標 150 / 次の目標 %d" % int(game.data.compute.initial_goal)
 		and intake_report.get_line_count() == 1,
-		"取込・目標・次の目標を同じ行に並べて表示する")
+		"取込と不足・目標・次の目標を同じ行に並べて表示する")
+	var lost_modules := screen.find_child("ComputeIntakeLostModules",true,false) as RichTextLabel
+	_expect(lost_modules != null and lost_modules.get_parsed_text() == "不足分は 絶断刀 - 残華 -・増力芯 - 喰 - で代替"
+		and lost_modules.get_theme_color("default_color") == main.MUTED
+		and lost_modules.text == "不足分は [color=#%s]絶断刀 - 残華 -[/color]・[color=#%s]増力芯 - 喰 -[/color] で代替" % [main.TEXT.to_html(false),main.TEXT.to_html(false)],
+		"説明と中点を灰色にし、失ったモジュール名だけ明るく表示する")
+	await _capture("compute-intake-shortfall")
 	await _click("CloseComputeIntake")
 	_expect(screen.find_child("ComputeIntakeStory",true,false) == null,
 		"確認後は同じ取込の演出を繰り返さない")
 	_expect(screen.find_child("ComputeIntakeResult",true,false) == null,"確認後もチャートの下に取込結果を表示しない")
+	var committed_cycle := int(game.cycles)
+	for sample: Array in [[75,true],[150,false]]:
+		game.cycles += 1
+		game.compute_intake = {"cycle":game.cycles,"invested":sample[0],"goal":150,"lost":[]}
+		screen.call("_render")
+		await _frames()
+		await create_timer(1.0+main.STORY_FADE_IN_SECONDS).timeout
+		_check_visible_controls(["ComputeIntakeComplete","ComputeIntakeReport","CloseComputeIntake"])
+		_expect((screen.find_child("ComputeIntakeMissed",true,false) != null) == sample[1],
+			"予備モジュールの有無に関係なく達成と未達を区別する")
+		_expect(screen.find_child("ComputeIntakeLostModules",true,false) == null,"損失がなければ代替行を出さない")
+		if not sample[1]:
+			_expect(_label("ComputeIntakeReport") == "取込 150  /  目標 150  /  次の目標 %d" % int(game.data.compute.initial_goal),
+				"達成時の結果文を変えない")
+		await _click("CloseComputeIntake")
+	screen._seen_compute_intake_cycle = committed_cycle
 	game.compute_intake.clear()
 	game.compute_held = 0
 	game.cycles = 0
