@@ -1532,7 +1532,10 @@ func _finish_coach() -> void:
 	if not restore.is_empty():
 		var button := _screen.find_child(restore,true,false) as Button
 		if button != null and not button.disabled:
-			button.grab_focus()
+			if button.has_node("FocusHint"):
+				_restore_field_tool_focus(restore)
+			else:
+				button.grab_focus()
 
 func _freight_advice(cost: int) -> String:
 	var destination: Vector2i = game.data.campaign.freight_passage.destination

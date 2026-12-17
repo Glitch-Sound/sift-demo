@@ -1128,7 +1128,7 @@ func _check_node_arrival() -> void:
 	await _frames()
 
 
-# REQ-033-S05
+# REQ-033-S05, REQ-022-S08
 func _check_node_arrival_coach() -> void:
 	var original := screen.game
 	var seen := screen._coach_seen.duplicate()
@@ -1187,6 +1187,22 @@ func _check_node_arrival_coach() -> void:
 		await _capture("first-node-network-guide")
 		done.pressed.emit()
 		await _frames()
+		var hint := menu.get_node("FocusHint") as Control
+		_expect(menu.has_focus() and not hint.visible and menu.get_tooltip().is_empty(),
+			"到達案内の後は操作位置だけを左メニューに戻し、操作名を残さない")
+		var motion := InputEventMouseMotion.new()
+		motion.position = menu.get_global_rect().get_center()
+		motion.global_position = motion.position
+		root.push_input(motion,true)
+		await _frames()
+		_expect(menu.get_tooltip() == "ノード管理","案内後にマウスで選び直すと操作名を確認できる")
+		motion.position = Vector2(8,8)
+		motion.global_position = motion.position
+		root.push_input(motion,true)
+		menu.release_focus()
+		menu.grab_focus()
+		await _frames()
+		_expect(hint.visible,"案内後にキーボードで選び直すと操作名を確認できる")
 		var save_path := "user://test-node-guide-%d.dat" % OS.get_process_id()
 		var saved := TestSaveSlot.write(game,save_path,screen._coach_seen)
 		var restored := TestSaveSlot.read(game.data,save_path) if saved == OK else {}
