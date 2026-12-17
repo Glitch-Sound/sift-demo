@@ -64,6 +64,11 @@ func _play() -> void:
 		print("ノードの案内: " + ("失敗" if failed else "成功"))
 		quit(int(failed))
 		return
+	if OS.get_cmdline_user_args().has("--probe-reserve-multi"):
+		await _check_storage_switches()
+		print("予備品の整理: " + ("失敗" if failed else "成功"))
+		quit(int(failed))
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-network-bar"):
 		await _check_node_network_bar()
 		quit(int(failed))
@@ -1392,18 +1397,22 @@ func _check_join_text(identifier: String, key: String) -> void:
 	print("加入ラベル %s / %s / %s / 論理幅 %.1fpx / 一行に必要 %.1fpx / 行 %d" % [key,identifier,root.size,label.size.x,natural.x,label.get_line_count()])
 	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入するユニットの名前と固有スキルを一行で表示する: " + key)
 
-# REQ-003-S04
+# REQ-003-S04, REQ-003-S06, REQ-003-S07
 func _check_storage_switches() -> void:
 	screen._start()
 	await _frames()
 	if window_probe:
 		await _resize_for_probe(Vector2i(800,540))
 	var game = screen.game
+	game.grant("clock")
 	var held: Array = game.inventory.duplicate(true)
 	await _click("Loadout")
 	await _click("PartsStorage")
 	var cell := screen.find_child("Discard_3",true,false) as CheckButton
 	var memory := screen.find_child("Discard_4",true,false) as CheckButton
+	var summary := screen.find_child("ReserveOverview_3",true,false) as Label
+	_expect(summary != null and summary.text.contains("容量") and summary.text.contains("速度 +")
+		and summary.get_theme_color("font_color") == Main.MUTED,"予備品の効果と容量を灰色で表示する")
 	_expect(cell != null and memory != null and not cell.button_pressed and cell.text.is_empty()
 		and screen.find_child("Discard_1",true,false) == null,"予備だけをOFFの整理スイッチで表示する")
 	await _click("Discard_3")
@@ -1412,16 +1421,22 @@ func _check_storage_switches() -> void:
 	_check_item_switch_focus(cell,"ConfirmDiscard")
 	await _capture_focused_switch("storage-discard-mixed")
 	await _click("Discard_4")
-	_expect(not cell.button_pressed and memory.button_pressed and _label("DiscardTarget") == "手順拡張 を破棄する",
-		"別の個体をONにすると単品の確認対象を切り替える")
-	await _send_key(KEY_ESCAPE)
-	memory = screen.find_child("Discard_4",true,false) as CheckButton
-	_expect(memory != null and not memory.button_pressed and memory.text.is_empty() and game.inventory == held,
-		"Escで破棄候補を取り消して所持品を保つ")
+	_expect(cell.button_pressed and memory.button_pressed and _label("DiscardTarget") == "2 個を破棄する"
+		and game.inventory == held,"別の個体も選択でき、確定までは所持品が変わらない")
 	await _click("Discard_3")
+	_expect(not cell.button_pressed and memory.button_pressed and _label("DiscardTarget") == "手順拡張 を破棄する",
+		"個別解除は他の候補を維持する")
+	await _click("Discard_3")
+	await _send_key(KEY_ESCAPE)
+	cell = screen.find_child("Discard_3",true,false) as CheckButton
+	memory = screen.find_child("Discard_4",true,false) as CheckButton
+	_expect(cell != null and not cell.button_pressed and memory != null and not memory.button_pressed
+		and memory.text.is_empty() and game.inventory == held,"Escで全部の候補を取り消して所持品を保つ")
+	await _click("Discard_3")
+	await _click("Discard_4")
 	await _click("ConfirmDiscard")
-	_expect(game.inventory.size() == held.size()-1 and not game.inventory.any(func(item): return item.id == 3),
-		"明示確定を選ぶと対象の予備だけを破棄する")
+	_expect(game.inventory == held.filter(func(item): return item.id not in [3,4]),
+		"明示確定を選ぶと選択した予備だけをすべて破棄する")
 	await _click("CloseStorage")
 	await _click("CloseLoadout")
 

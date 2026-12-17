@@ -625,17 +625,29 @@ func _storage_release_issue(added: int, released: int) -> String:
 
 ## id で指定した予備品1個を破棄する。採用品は対象外。
 func discard_reserve(id: int) -> bool:
-	if cluster_uses_module(id):
-		return _reject(Locale.text("別のClusterで使用中"))
+	return discard_reserves([id])
+
+## ids の予備品を一括で破棄する。空、存在しない個体、採用品、Clusterで使う個体は変更せず拒否する。
+func discard_reserves(ids: Array[int]) -> bool:
 	if combat != null or completed or not return_alert.is_empty() or not recruitment_notice.is_empty():
 		return _reject(Locale.text("現在は予備品を整理できない"))
+	var selected := {}
+	for id in ids:
+		if cluster_uses_module(id):
+			return _reject(Locale.text("別のClusterで使用中"))
+		selected[id] = true
+	var targets: Array[int] = []
 	for index in inventory.size():
 		var item: Dictionary = inventory[index]
-		if item.id == id and item.owner.is_empty():
-			inventory.remove_at(index)
-			_log(Locale.text("%s を破棄。") % module_name(item))
-			return true
-	return _reject(Locale.text("指定した予備品が見つからない"))
+		if selected.has(item.id) and item.owner.is_empty():
+			targets.append(index)
+	if targets.is_empty() or targets.size() != selected.size():
+		return _reject(Locale.text("指定した予備品が見つからない"))
+	targets.reverse()
+	for index in targets:
+		_log(Locale.text("%s を破棄。") % module_name(inventory[index]))
+		inventory.remove_at(index)
+	return true
 
 ## ノードの接続容量を返す。ノードがないマスは0。
 func facility_cost(point: Vector2i) -> int:

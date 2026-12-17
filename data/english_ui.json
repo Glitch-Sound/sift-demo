@@ -279,6 +279,8 @@
   "予備品の整理": "Manage Reserves",
   "ストレージ %d / %d  ·  空き %d 枠": "Storage %d / %d  ·  %d free",
   "この個体を破棄": "Discard this module",
+  "選択した品を破棄": "Discard Selected",
+  "%d 個を破棄する": "Discard %d modules",
   "破棄": "Discard",
   "%s を破棄する": "Discard %s",
   "選択を解除": "Clear Selection",

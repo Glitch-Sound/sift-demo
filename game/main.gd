@@ -290,7 +290,7 @@ var _coach_overlay: CoachOverlay
 var _coach_modes := {}
 var _joined_member_after_return := ""
 var _organize := false
-var _discard_id := -1
+var _discard_ids: Array[int] = []
 var _member := "sift"
 var _tab := "parts"
 var _editor_return: Dictionary[String,String] = {}
@@ -796,7 +796,7 @@ func _start(restored: Session = null) -> void:
 	_resources_open = false
 	_joined_member_after_return = ""
 	_organize = false
-	_discard_id = -1
+	_discard_ids.clear()
 	_loot_selection.clear()
 	_paused = false
 	_fast = false
@@ -3387,18 +3387,19 @@ func _confirm_rewards(all := false) -> void:
 
 func _open_storage() -> void:
 	_organize = true
-	_discard_id = -1
+	_discard_ids.clear()
 	_render()
 
 func _close_storage_step() -> void:
-	if _discard_id >= 0:
-		_discard_id = -1
+	if not _discard_ids.is_empty():
+		_discard_ids.clear()
 	else:
 		_organize = false
 	_render()
 
 func _storage() -> void:
 	var panel := _overlay(690,390,false,_close_storage_step)
+	panel.get_parent().name = "ReservePanel"
 	_label(panel,DemoLocale.text("予備品の整理"),24,TEXT)
 	_label(panel,DemoLocale.text("ストレージ %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
 	var items := _scroll(panel)
@@ -3415,8 +3416,14 @@ func _storage() -> void:
 			continue
 		var title := _aligned_module_instance(item)
 		var row := _row(items,8)
-		_label(row,title,16,TEXT).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var choice := _item_switch(row,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),item.id == _discard_id)
+		var description := _column(row,1)
+		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_wrap(description,title,16,TEXT)
+		var values := game.module_values(item)
+		_wrap(description,DemoLocale.text("%s  ·  %s  ·  容量 %d") % [
+			DemoLocale.text(_module_kind(values)),_effect_note(values,"",true),values.cost],14,MUTED).name = "ReserveOverview_%d" % item.id
+		var choice := _item_switch(row,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),_discard_ids.has(item.id))
+		choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if game.cluster_uses_module(item.id):
 			choice.disabled = true
 			choice.text = DemoLocale.text("別のClusterで使用中")
@@ -3428,20 +3435,29 @@ func _storage() -> void:
 	_review_discard(choices,target,confirm,close)
 
 func _choose_discard(selected: bool, id: int, choices: Dictionary, target: Label, confirm: Button, close: Button) -> void:
-	_discard_id = id if selected else -1
+	if selected:
+		if not _discard_ids.has(id):
+			_discard_ids.append(id)
+	else:
+		_discard_ids.erase(id)
 	_review_discard(choices,target,confirm,close)
 
 func _review_discard(choices: Dictionary, target: Label, confirm: Button, close: Button) -> void:
 	for id in choices:
-		_refresh_item_switch(choices[id].button,id == _discard_id,DemoLocale.text("破棄"))
-	var selected := choices.has(_discard_id)
-	target.text = DemoLocale.text("%s を破棄する") % DemoLocale.display(choices[_discard_id].title) if selected else ""
-	confirm.disabled = not selected
-	close.text = DemoLocale.text("選択を解除") if selected else DemoLocale.text("閉じる")
+		_refresh_item_switch(choices[id].button,_discard_ids.has(id),DemoLocale.text("破棄"))
+	var count := _discard_ids.size()
+	target.text = ""
+	if count == 1:
+		target.text = DemoLocale.text("%s を破棄する") % DemoLocale.display(choices[_discard_ids[0]].title)
+	elif count > 1:
+		target.text = DemoLocale.text("%d 個を破棄する") % count
+	confirm.text = DemoLocale.text("選択した品を破棄" if count > 1 else "この個体を破棄")
+	confirm.disabled = count == 0
+	close.text = DemoLocale.text("選択を解除") if count > 0 else DemoLocale.text("閉じる")
 
 func _discard_confirm() -> void:
-	game.discard_reserve(_discard_id)
-	_discard_id = -1
+	game.discard_reserves(_discard_ids)
+	_discard_ids.clear()
 	_render()
 
 func _effect_value(value: String, field: String, highlighted: String) -> String:

@@ -112,7 +112,7 @@ func _check_growth_and_old_save(config: Dictionary) -> void:
 		"枠がない従来のバージョン4でも進行や装備を保ったままCluster 1で開く")
 	DirAccess.remove_absolute(path)
 
-# REQ-076-S01, REQ-076-S03
+# REQ-076-S01, REQ-076-S03, REQ-003-S06
 func _check_picker(config: Dictionary) -> void:
 	var screen = Scene.instantiate()
 	root.add_child(screen)
@@ -138,4 +138,7 @@ func _check_picker(config: Dictionary) -> void:
 	screen._open_storage()
 	var discard := screen.find_child("Discard_%d" % weapon,true,false) as CheckButton
 	_expect(discard != null and discard.disabled,"別枠使用中の個体は整理画面で選択できない")
+	var held := game.inventory.duplicate(true)
+	_expect(not game.discard_reserves([3,weapon]) and game.inventory == held,
+		"別枠使用中を含む一括破棄を全体ごと拒否する")
 	screen.queue_free()
