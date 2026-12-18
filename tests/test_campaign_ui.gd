@@ -45,6 +45,7 @@ func _run() -> void:
 		await _check_machine_board_backplate()
 		await _check_final_ai_layers()
 		await _check_capstone_glyph()
+		await _check_guard_limit_glyph()
 		print("AIの盤面記号: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
@@ -83,6 +84,7 @@ func _run() -> void:
 	await _check_machine_board_backplate()
 	await _check_final_ai_layers()
 	await _check_capstone_glyph()
+	await _check_guard_limit_glyph()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -918,6 +920,53 @@ func _check_final_ai_layers() -> void:
 			and fixture.find_child("FormationCrest_enemy_1",true,false) != null and enemies[1].hp > 0
 			and fixture.game.combat.result.is_empty(),"最終AIが倒れると背景回路だけは消え、生存中の護衛との戦闘は続く")
 	fixture.queue_free()
+
+# REQ-024-S11
+func _check_guard_limit_glyph() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	fixture.game.position = Vector2i(4,3)
+	var rematch: Dictionary = fixture.game.data.campaign.rematch_index["4,3"]
+	if not _expect(fixture.game.start_battle(["guard"],false,{},true),"通常の高出力警備AIと交戦する"):
+		fixture.queue_free()
+		return
+	fixture._render()
+	await _frames()
+	var normal := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+	_expect(normal != null and not normal.ai_board_detail.has("inner")
+		and fixture.find_child("GuardLimitLattice",true,false) == null,"通常の警備AIには解除演出を出さない")
+	fixture.game.combat = null
+	if not _expect(fixture.game.start_battle(rematch.group,false,rematch),"高出力警備AIの再戦を起動する"):
+		fixture.queue_free()
+		return
+	fixture._render()
+	await _frames()
+	var board := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+	var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
+	var lattice := fixture.find_child("GuardLimitLattice",true,false) as Control
+	var escort := fixture.find_child("FormationCrest_enemy_1",true,false) as Crest
+	if _expect(board != null and heading != null and lattice != null and escort != null,"解除個体にだけ多層の専用背景を描く"):
+		var frame := board.get_parent().get_parent() as Control
+		var escort_frame := escort.get_parent().get_parent() as Control
+		_expect(lattice.get_parent() == frame and lattice.clip_contents
+			and frame.get_global_rect().is_equal_approx(lattice.get_global_rect())
+			and not lattice.get_global_rect().intersects(escort_frame.get_global_rect())
+			and fixture.find_child("InheritanceBoardLattice",true,false) == null,"背景回路は占有枠に一致し護衛と盤面には出ない")
+		_expect(board.ai_board_detail.has("inner") and board.polygons == heading.polygons
+			and heading.ai_board_detail.is_empty() and not escort.ai_board_detail.has("inner"),"多層の内装は解除個体の盤面だけに描く")
+	fixture.game.combat.enemies[0].hp = 0
+	fixture._render()
+	await _frames()
+	_expect(fixture.find_child("GuardLimitLattice",true,false) == null
+		and fixture.find_child("FormationCrest_enemy_1",true,false) != null,"解除個体が倒れた後は護衛だけ表示する")
+	fixture.queue_free()
+
 
 # REQ-024-S10
 func _check_capstone_glyph() -> void:

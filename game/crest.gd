@@ -104,6 +104,8 @@ const AI_TRACES := [
 const FINAL_INNER_PLATES := "3,4 8,4 10,6 8,8 5,8 3,6|20,3 20,8 18,10 16,8 16,5 18,3|21,20 16,20 14,18 16,16 19,16 21,18|4,21 4,16 6,14 8,16 8,19 6,21"
 const FINAL_INNER_TRACES := "3,5 8,5 11,8 11,10|19,3 19,8 16,11 14,11|21,19 16,19 13,16 13,14|5,21 5,16 8,13 10,13|8,2 10,2 12,4 14,4 16,2|22,8 22,10 20,12 20,14 22,16|16,22 14,22 12,20 10,20 8,22|2,16 2,14 4,12 4,10 2,8"
 const FINAL_CORE_INK := Color("#a2d9fb")
+const LIMIT_OUTER_INK := Color("#f09358")
+const LIMIT_INNER_INK := Color("#fff2b6")
 const CAPSTONE_FRAME := "1,8 8,1 11,1 8,3 3,8 3,11 1,13|16,1 23,8 23,11 21,9 15,3 13,3 13,1|23,16 16,23 13,23 16,21 21,16 21,13 23,11|8,23 1,16 1,13 3,15 9,21 11,21 11,23"
 const CAPSTONE_PROFILE := {"sift":0,"patch":1,"pulse":2,"prism":3,"bulwark":1,"relay":2,"echo":3,"drift":0,"null":1}
 const CAPSTONE_PLATES := [
@@ -167,13 +169,21 @@ func apply_enemy_state(armored: bool, actions: int, firmware: bool, statuses: Di
 	queue_redraw()
 
 ## 盤面のAIにだけ、識別子から決まる回路と装甲を加える。
-func enable_ai_board(key: String) -> void:
+func enable_ai_board(key: String, limit_released := false) -> void:
 	var token := ("SIFT/ai-board/v1\n"+key).sha256_buffer()
 	var profile: int = AI_PROFILE.get(key,int(token[0])%AI_PLATES.size())
 	var hue: int = profile if AI_PROFILE.has(key) else int(token[1])%AI_SIGNAL.size()
 	ai_board_detail = {"plates":_read_grid(AI_PLATES[profile]),"traces":_read_grid(AI_TRACES[profile]),
 		"ink":AI_SIGNAL[hue],"ports":3+int(token[2])%4,"offset":int(token[3])%6}
-	if key in ["site_2_47","inheritance"]:
+	if limit_released:
+		ai_board_detail.ink = LIMIT_OUTER_INK
+		ai_board_detail.plate_base = Color("#51243b")
+		ai_board_detail.frame = _read_grid(CAPSTONE_FRAME)
+		ai_board_detail.plates = _read_grid(AI_PLATES[5])
+		ai_board_detail.traces = _read_grid(AI_TRACES[5])
+		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES),
+			"ink":LIMIT_INNER_INK}
+	elif key in ["site_2_47","inheritance"]:
 		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES)}
 	queue_redraw()
 

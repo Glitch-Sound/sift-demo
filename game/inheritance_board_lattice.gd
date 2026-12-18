@@ -1,15 +1,18 @@
 extends Control
 ## 継承システムが起動中の敵盤面に、マスの占有と無関係な背景回路を描く。
 
+const Crest := preload("res://game/crest.gd")
 const VIOLET := Color("#b499fa")
 const CYAN := Color("#8fc9e8")
 var _columns: int
 var _rows: int
 var _pitch: float
 var _edge: float
+var _outer: Color
+var _inner: Color
 
 ## dimensions は敵側の盤面の列数と行数。pitch と edge はマス間隔とマスの辺を表す。
-func _init(dimensions: Vector2i, pitch: float, edge: float) -> void:
+func _init(dimensions: Vector2i, pitch: float, edge: float, local_guard := false) -> void:
 	_columns = dimensions.x
 	_rows = dimensions.y
 	_pitch = pitch
@@ -17,7 +20,9 @@ func _init(dimensions: Vector2i, pitch: float, edge: float) -> void:
 	size = Vector2(dimensions-Vector2i.ONE)*pitch+Vector2.ONE*edge
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	clip_contents = true
-	name = "InheritanceBoardLattice"
+	_outer = Crest.LIMIT_OUTER_INK if local_guard else VIOLET
+	_inner = Crest.LIMIT_INNER_INK if local_guard else CYAN
+	name = "GuardLimitLattice" if local_guard else "InheritanceBoardLattice"
 
 func _draw() -> void:
 	# 細い端子を全マスに敷き、占有枠とは異なる線の薄さにする。
@@ -25,9 +30,9 @@ func _draw() -> void:
 		for x in _columns:
 			var at := Vector2(x,y)*_pitch
 			var alpha := 0.33 if (x+y)%4 == 0 else 0.19
-			draw_line(at+Vector2(4,7),at+Vector2(4,4),Color(VIOLET,alpha),0.95,true)
-			draw_line(at+Vector2(4,4),at+Vector2(10,4),Color(VIOLET,alpha),0.95,true)
-			draw_circle(at+Vector2(_edge-5,_edge-5),1.05,Color(CYAN,alpha*0.82),true,-1.0,true)
+			draw_line(at+Vector2(4,7),at+Vector2(4,4),Color(_outer,alpha),0.95,true)
+			draw_line(at+Vector2(4,4),at+Vector2(10,4),Color(_outer,alpha),0.95,true)
+			draw_circle(at+Vector2(_edge-5,_edge-5),1.05,Color(_inner,alpha*0.82),true,-1.0,true)
 	var low := Vector2(7,7)
 	var extents := size-2.0*low
 	var routes := [
@@ -37,7 +42,7 @@ func _draw() -> void:
 		[Vector2(0.22,1),Vector2(0.22,0.86),Vector2(0.35,0.68),Vector2(0.49,0.68),Vector2(0.66,0.44),Vector2(0.84,0.44),Vector2(0.92,0.30),Vector2(0.92,0)],
 	]
 	for index in routes.size():
-		var ink := VIOLET if index < 2 else CYAN
+		var ink := _outer if index < 2 else _inner
 		var points := PackedVector2Array()
 		for point: Vector2 in routes[index]:
 			points.append(low+point*extents)

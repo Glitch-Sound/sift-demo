@@ -5138,6 +5138,9 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 	var fill := Color(color,0.20 if selected else (0.10 if alive else 0.03))
 	frame.add_theme_stylebox_override("panel",_style(fill,rim,3,2 if selected else 1))
 	field.add_child(frame)
+	var local_limit := ai_form and int(actor.get("hp",0)) > 0 and bool(actor.get("guard_limit_visual",false))
+	if local_limit:
+		frame.add_child(InheritanceBoardLattice.new(footprint,pitch,pitch-BATTLE_CELL_GAP,true))
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(center)
@@ -5147,7 +5150,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 		mark.enable_capstone_form(key)
 	if kind == Crest.Kind.ENEMY and not actor.is_empty():
 		if ai_form:
-			mark.enable_ai_board(key)
+			mark.enable_ai_board(key,local_limit)
 		elif bool(actor.get("machine",false)):
 			mark.enable_machine_board()
 		_apply_enemy_identity(mark,actor)
