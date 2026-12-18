@@ -44,6 +44,7 @@ func _run() -> void:
 		await _check_ai_board_glyphs()
 		await _check_machine_board_backplate()
 		await _check_final_ai_layers()
+		await _check_capstone_glyph()
 		print("AIの盤面記号: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
@@ -81,6 +82,7 @@ func _run() -> void:
 	await _check_ai_board_glyphs()
 	await _check_machine_board_backplate()
 	await _check_final_ai_layers()
+	await _check_capstone_glyph()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -915,6 +917,54 @@ func _check_final_ai_layers() -> void:
 		_expect(fixture.find_child("InheritanceBoardLattice",true,false) == null
 			and fixture.find_child("FormationCrest_enemy_1",true,false) != null and enemies[1].hp > 0
 			and fixture.game.combat.result.is_empty(),"最終AIが倒れると背景回路だけは消え、生存中の護衛との戦闘は続く")
+	fixture.queue_free()
+
+# REQ-024-S10
+func _check_capstone_glyph() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	fixture.game._levels.sift = 20
+	fixture.game.start_battle(["runner"],false)
+	fixture._render()
+	await _frames()
+	var before := fixture.find_child("FormationCrest_ally_0",true,false) as Crest
+	if not _expect(before != null and "capstone_detail" in before,"味方の取得状態で盤面記号の追加層を決める"):
+		fixture.queue_free()
+		return
+	var base := before.polygons.duplicate()
+	var original_size := before.size
+	_expect(before.get("capstone_detail").is_empty(),"レベルスキルのみでは元の記号を描く")
+	fixture.game.unlocked_capstones.sift = true
+	fixture._render()
+	await _frames()
+	var after := fixture.find_child("FormationCrest_ally_0",true,false) as Crest
+	var small := fixture.find_child("BattleCrest_sift",true,false) as Crest
+	var frame := after.get_parent().get_parent() as Control
+	_expect(after.polygons == base and after.size.x > original_size.x
+		and after.get("capstone_detail").get("traces",[]).size() >= 3
+		and after.get("capstone_detail").get("ink") == Color("#b4b9c1")
+		and after.get("capstone_detail").get("opacity",1.0) < 1.0
+		and frame.get_global_rect().encloses(after.get_global_rect())
+		and small.polygons == base and small.get("capstone_detail").is_empty(),"取得済みの盤面だけ多層で、名前横と占有枠はそのまま")
+	fixture.game.combat = null
+	fixture._open_collection("units")
+	await _frames()
+	var trace := fixture.find_child("CollectionItem_unit_sift",true,false) as Button
+	trace.pressed.emit()
+	await _frames()
+	var portrait := fixture.find_child("UnitCatalogCrest",true,false) as Crest
+	_expect(portrait != null and portrait.polygons == base and not portrait.get("capstone_detail").is_empty(),"取得済みなら図鑑詳細も同じ基本記号に層を加える")
+	fixture.game.unlocked_capstones.erase("sift")
+	trace.pressed.emit()
+	await _frames()
+	portrait = fixture.find_child("UnitCatalogCrest",true,false) as Crest
+	_expect(portrait != null and portrait.get("capstone_detail").is_empty(),"未取得の図鑑詳細に層は出さない")
 	fixture.queue_free()
 
 func _active_status_number(fixture: Main, suffix: String, key: String) -> String:

@@ -104,12 +104,26 @@ const AI_TRACES := [
 const FINAL_INNER_PLATES := "3,4 8,4 10,6 8,8 5,8 3,6|20,3 20,8 18,10 16,8 16,5 18,3|21,20 16,20 14,18 16,16 19,16 21,18|4,21 4,16 6,14 8,16 8,19 6,21"
 const FINAL_INNER_TRACES := "3,5 8,5 11,8 11,10|19,3 19,8 16,11 14,11|21,19 16,19 13,16 13,14|5,21 5,16 8,13 10,13|8,2 10,2 12,4 14,4 16,2|22,8 22,10 20,12 20,14 22,16|16,22 14,22 12,20 10,20 8,22|2,16 2,14 4,12 4,10 2,8"
 const FINAL_CORE_INK := Color("#a2d9fb")
+const CAPSTONE_PROFILE := {"sift":0,"patch":1,"pulse":2,"prism":3,"bulwark":1,"relay":2,"echo":3,"drift":0,"null":1}
+const CAPSTONE_PLATES := [
+	"2,6 6,2 13,2 11,5 7,5 5,8 5,12 2,10|22,15 22,19 18,22 11,22 13,19 17,19 19,17 19,13|4,16 7,16 9,19 9,21 5,21 3,19",
+	"3,4 7,4 7,7 5,8 5,16 7,17 7,20 3,20 1,17 1,7|21,4 17,4 17,7 19,8 19,16 17,17 17,20 21,20 23,17 23,7|9,20 15,20 17,22 7,22",
+	"2,8 6,4 10,4 7,8 7,12 9,15 4,15 2,12|14,3 20,3 23,7 20,11 16,11 19,7|13,17 19,12 22,12 22,16 17,21 9,21",
+	"4,4 10,2 13,2 10,6 7,7 7,10 3,9|20,20 14,22 11,22 14,18 17,17 17,14 21,15|19,4 22,7 22,10 18,11 18,8 16,6|5,20 2,17 2,14 6,13 6,16 8,18",
+]
+const CAPSTONE_TRACES := [
+	"4,9 7,6 11,6 14,9 17,9|20,15 17,18 13,18 10,15 7,15|6,20 6,17 9,14",
+	"3,8 8,8 10,10|21,16 16,16 14,14|3,16 8,16 10,18 14,18 16,16|21,8 16,8 14,6 10,6 8,8",
+	"4,11 8,7 12,7 15,10|22,14 18,18 14,18 12,16|16,5 19,5 20,7 17,10",
+	"4,8 8,5 11,5 12,7|20,16 16,19 13,19 12,17|20,7 17,10 17,12|4,17 7,14 7,12",
+]
 static var _shapes: Dictionary = {}
 
 var polygons: Array
 var accents: Dictionary = {}
 var ai_board_detail: Dictionary = {}
 var machine_backplate := PackedVector2Array()
+var capstone_detail: Dictionary = {}
 var _ink: Color
 
 ## key は不変の表示識別子。kind はユニットまたは敵。
@@ -162,6 +176,14 @@ func enable_ai_board(key: String) -> void:
 		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES)}
 	queue_redraw()
 
+## 味方の基本色を変えず、取得後の大型記号に半透明の回路を加える。
+func enable_capstone_form(key: String) -> void:
+	var profile: int = CAPSTONE_PROFILE.get(key,0)
+	capstone_detail = {"plates":_read_grid(CAPSTONE_PLATES[profile]),"traces":_read_grid(CAPSTONE_TRACES[profile]),
+		"ink":Color("#b4b9c1"),"plate_base":Color("#272a2e"),"opacity":0.67,
+		"ports":4+profile%3,"offset":profile}
+	queue_redraw()
+
 ## 機械の盤面記号の右下に、透けた面を一枚だけ置く。
 func enable_machine_board() -> void:
 	machine_backplate = _read_grid("12,5 20,5 23,8 23,17 19,22 9,22 7,19 7,10")[0]
@@ -199,12 +221,16 @@ func _draw() -> void:
 	if radius <= 0.0:
 		return
 	if not ai_board_detail.is_empty():
-		_draw_ai_board(center,radius)
+		_draw_structured_mark(ai_board_detail,center,radius)
+	elif not capstone_detail.is_empty():
+		_draw_structured_mark(capstone_detail,center,radius)
 	elif not machine_backplate.is_empty():
 		draw_colored_polygon(_at_radius(machine_backplate,center,radius),Color(0.46,0.65,0.74,0.32))
 	var core_radius := radius if accents.is_empty() else radius*0.75
 	if not ai_board_detail.is_empty():
 		core_radius = radius*0.57
+	elif not capstone_detail.is_empty():
+		core_radius = radius*0.68
 	_draw_shapes(polygons,_ink,center,core_radius)
 	var depth := clampf(radius*0.027,0.24,0.72)
 	for accent: Dictionary in accents.values():
@@ -214,34 +240,36 @@ func _draw() -> void:
 		var accent_ink: Color = accent.ink.lerp(_ink,0.12)
 		_draw_shapes(accent.polygons,accent_ink,center,radius,0.33)
 
-func _draw_ai_board(center: Vector2, radius: float) -> void:
-	var signal_ink: Color = ai_board_detail.ink
+func _draw_structured_mark(detail: Dictionary, center: Vector2, radius: float) -> void:
+	var signal_ink: Color = detail.ink
+	var opacity: float = detail.get("opacity",1.0)
+	var plate_base: Color = detail.get("plate_base",Color("#203149"))
 	# 暗い面を先に置き、回路の光と中央の識別記号を手前に残す。
-	for plate: PackedVector2Array in ai_board_detail.plates:
+	for plate: PackedVector2Array in detail.plates:
 		var path := _at_radius(plate,center,radius)
-		draw_colored_polygon(path,Color(signal_ink.lerp(Color("#203149"),0.50),0.30))
+		draw_colored_polygon(path,Color(signal_ink.lerp(plate_base,0.50),0.30*opacity))
 		path.append(path[0])
-		draw_polyline(path,Color(signal_ink,0.52),0.95,true)
-	for trace: PackedVector2Array in ai_board_detail.traces:
+		draw_polyline(path,Color(signal_ink,0.52*opacity),0.95,true)
+	for trace: PackedVector2Array in detail.traces:
 		var path := _at_radius(trace,center,radius)
-		draw_polyline(path,Color(signal_ink,0.15),4.4,true)
-		draw_polyline(path,Color(signal_ink,0.84),1.15,true)
-		draw_circle(path[0],1.45,signal_ink.lightened(0.38),true,-1.0,true)
-		draw_circle(path[-1],0.95,signal_ink,true,-1.0,true)
+		draw_polyline(path,Color(signal_ink,0.15*opacity),4.4,true)
+		draw_polyline(path,Color(signal_ink,0.84*opacity),1.15,true)
+		draw_circle(path[0],1.45,Color(signal_ink.lightened(0.38),opacity),true,-1.0,true)
+		draw_circle(path[-1],0.95,Color(signal_ink,opacity),true,-1.0,true)
 	var port_step := radius*0.112
-	var offset: int = ai_board_detail.offset
-	for index in int(ai_board_detail.ports):
+	var offset: int = detail.offset
+	for index in int(detail.ports):
 		var x := center.x + port_step*(float(index)-2.4)
 		var y := center.y + radius*(0.53 if (offset+index)%3 != 0 else -0.55)
 		var w := 1.1 if (index+offset)%2 == 0 else 2.25
-		draw_rect(Rect2(Vector2(x,y),Vector2(w,1.15)),Color(signal_ink,0.71))
+		draw_rect(Rect2(Vector2(x,y),Vector2(w,1.15)),Color(signal_ink,0.71*opacity))
 	# 核を囲み切らない補助線で、多層の厚みを見せる。
 	for side: float in [-1.0,1.0]:
 		var a := center+Vector2(side*0.49,-0.23)*radius
 		var b := center+Vector2(side*0.49,0.23)*radius
-		draw_line(a,b,Color(signal_ink,0.33),0.9,true)
-	if ai_board_detail.has("inner"):
-		_draw_final_layers(center,radius,ai_board_detail.inner)
+		draw_line(a,b,Color(signal_ink,0.33*opacity),0.9,true)
+	if detail.has("inner"):
+		_draw_final_layers(center,radius,detail.inner)
 
 func _draw_final_layers(center: Vector2, radius: float, inner: Dictionary) -> void:
 	# 外殻の紫とは違う青白い内層を、基本記号の下に通す。
