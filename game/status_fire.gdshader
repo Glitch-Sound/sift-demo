@@ -37,5 +37,5 @@ void fragment() {
 	float halo = (1.0 - smoothstep(0.03, 0.11 + spread * 0.22, x)) * bottom
 		* (1.0 - smoothstep(0.08, 0.76, height)) * 0.20;
 	COLOR = vec4(mix(vec3(0.83, 0.15, 0.045), c, clamp(flame * 1.5, 0.0, 1.0)),
-		clamp(flame * 0.73 + halo, 0.0, 0.81));
+		clamp(flame * 0.62 + halo * 0.72, 0.0, 0.69));
 }

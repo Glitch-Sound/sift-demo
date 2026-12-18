@@ -1,27 +1,10 @@
 extends Control
-## ユニットと敵種を識別する SIFT の紋を描く。紋は表示にだけ使う。
+## 線と面で識別記号を描く。基本形と戦闘中の補助形を別の層に置く。
 
 enum Kind { UNIT, ENEMY }
 
-enum EnemyForm { OUTWARD, INWARD, POINTED }
-
-# 同じ部品と回転数の組を使わず、敵種ごとに異なる紋にする。
-const ENEMY_RECIPES := {
-	"scout":Vector2i(2,EnemyForm.OUTWARD),
-	"runner":Vector2i(2,EnemyForm.INWARD),
-	"drone":Vector2i(3,EnemyForm.OUTWARD),
-	"guard":Vector2i(4,EnemyForm.POINTED),
-	"patrol":Vector2i(3,EnemyForm.POINTED),
-	"ai":Vector2i(4,EnemyForm.OUTWARD),
-	"inheritance":Vector2i(5,EnemyForm.POINTED),
-	"sentinel":Vector2i(4,EnemyForm.INWARD),
-	"warden":Vector2i(2,EnemyForm.POINTED),
-	"field_strong_08":Vector2i(5,EnemyForm.OUTWARD),
-	"field_strong_09":Vector2i(5,EnemyForm.POINTED),
-	"field_strong_13":Vector2i(5,EnemyForm.INWARD),
-	"field_extreme_02":Vector2i(6,EnemyForm.INWARD),
-	"field_weak_17":Vector2i(6,EnemyForm.POINTED),
-}
+const BattleGlyph := preload("res://game/battle_glyph.gd")
+const TRAIT_INK := Color("#88a8bb")
 const UNIT_COLORS := {
 	"sift":Color("#b35f73"),
 	"patch":Color("#cea774"),
@@ -35,23 +18,77 @@ const UNIT_COLORS := {
 }
 const DEFAULT_UNIT_COLOR := Color("#83a6cc")
 
-# 巴の尾が境界を横切る半径を使い、抜き模様を背景へつなぐ。
-const TOMOE_FIELD_RADIUS := 0.78
-const TOMOE_MASK_EDGE := 256
-static var _tomoe_texture: ImageTexture
+# 頂点を24単位のグリッドに置く。多角形は空白で座標を、縦線で面を分ける。
+const UNIT_FORMS := {
+	"sift":"3,3 16,3 16,6 6,6 6,16 3,16|21,21 8,21 8,18 18,18 18,8 21,8|9,8 13,8 13,12 9,12",
+	"bulwark":"2,4 8,4 8,7 5,7 5,17 8,17 8,20 2,20|22,4 16,4 16,7 19,7 19,17 16,17 16,20 22,20|10,7 14,7 14,17 10,17",
+	"relay":"2,4 7,4 13,12 7,20 2,20 8,12|11,4 16,4 22,12 16,20 11,20 17,12",
+	"patch":"10,2 14,2 14,10 21,10 21,14 14,14 14,22 10,22|3,10 8,10 8,14 3,14",
+	"pulse":"3,12 8,12 11,4 15,16 18,11 22,11 22,15 20,15 15,21 11,12 10,16 3,16",
+	"prism":"11,2 21,10 17,10 11,6 5,12 11,18 15,14 19,14 11,22 1,12|18,4 22,4 22,8 18,8",
+	"echo":"20,3 20,7 7,7 7,17 20,17 20,21 3,21 3,3|10,10 18,10 18,14 10,14",
+	"drift":"2,7 8,7 12,3 20,3 20,7 14,7 9,12 2,12|4,17 10,17 15,12 22,12 22,17 16,17 12,21 4,21",
+	"null":"4,4 10,4 10,20 4,20|14,4 20,4 20,20 14,20",
+}
+const ENEMY_FORMS := {
+	"scout":"2,12 8,12 12,16 16,12 22,12 12,22|8,4 16,4 16,7 8,7",
+	"runner":"3,17 12,5 21,5 21,9 14,9 8,17|10,20 17,11 21,11 15,20",
+	"drone":"3,5 21,5 21,9 3,9|3,15 21,15 21,19 3,19|10,10 14,10 14,14 10,14",
+	"guard":"4,3 20,3 20,12 12,21 4,12|10,19 14,19 12,23",
+	"patrol":"2,4 18,4 22,8 18,12 2,12 6,8|4,15 16,15 20,19 4,19",
+	"ai":"2,8 11,2 11,7 6,11 6,15 2,15|22,16 13,22 13,17 18,13 18,9 22,9|9,9 15,9 15,15 9,15",
+	"inheritance":"3,4 12,9 21,4 21,8 12,13 3,8|3,11 12,16 21,11 21,15 12,20 3,15",
+	"sentinel":"2,4 7,4 7,16 11,20 7,22 2,17|22,4 17,4 17,16 13,20 17,22 22,17|10,5 14,5 14,14 10,14",
+	"warden":"3,3 21,3 21,7 7,7 7,20 3,20|10,10 21,10 21,14 14,14 14,20 10,20",
+	"field_weak_10":"3,3 7,3 7,10 12,10 18,4 22,4 22,7 19,7 13,13 7,13 7,21 3,21|12,14 16,13 18,15 16,17|17,18 19,16 22,19 22,21 19,21",
+	"field_strong_08":"2,20 7,6 11,11 16,2 21,6 16,10 12,19 8,15 6,22|17,13 21,13 21,21 17,21",
+}
+
+# 背骨のシルエットと切片の形・位置を離して選ぶ。実データ内の重複はテストで検出する。
+const SPINES := [
+	"2,3 6,3 6,14 10,18 10,22 6,22 2,18",
+	"2,21 9,2 13,2 6,21",
+	"2,4 13,4 13,8 7,8 7,13 10,13 10,17 7,17 7,22 2,22",
+	"2,3 7,8 7,16 12,21 7,21 2,16",
+	"2,5 6,2 12,6 12,10 6,7 6,17 9,20 4,20 2,18",
+	"2,3 10,3 10,7 6,7 6,21 2,21",
+	"2,4 7,4 7,9 12,9 12,13 7,13 7,20 2,20",
+	"2,5 11,5 11,9 6,9 6,14 11,14 11,18 2,18",
+	"2,2 7,2 7,16 12,16 12,21 2,21",
+	"2,4 7,8 12,4 12,9 7,13 7,21 2,21",
+	"2,4 7,4 12,9 7,14 7,21 2,21 2,13 6,9",
+	"2,3 6,3 6,9 11,12 6,15 6,21 2,21",
+]
+const TERMINALS := [
+	"0,0 7,0 7,4 0,4",
+	"0,2 3,0 7,2 4,5",
+	"0,0 4,0 7,5 3,5",
+	"0,0 7,0 7,4 3,4 3,6 0,6",
+	"0,0 3,0 3,3 7,3 7,6 0,6",
+	"0,0 3,0 3,6 0,6",
+	"0,0 7,0 5,5 2,5",
+	"0,1 7,1 7,4 4,4 4,6 1,6",
+]
+const STATUS_FORMS := {
+	"burn":"2,5.2 5.1,1 6.2,1.9 4.5,4.6 7.2,3.5 7.7,4.8 4.4,6.3",
+	"shock":"18.6,2.1 22.5,2.1 22.5,3.5 19.4,3.5 18,4.7 17.2,3.6|19.7,5.4 22.0,5.4 22.0,6.8 19.7,6.8",
+	"virus":"2.1,18.5 4.1,16.5 6.1,18.5 4.1,20.5|5.7,20.5 7.1,19.1 8.5,20.5 7.1,21.9",
+	"delay":"17.3,17.3 22.2,17.3 22.2,18.8 17.3,18.8|18.7,20.3 22.2,20.3 22.2,21.8 18.7,21.8",
+}
+const TRAIT_FORMS := {
+	"armor":"8,20.8 16,20.8 17,22.2 7,22.2",
+	"firmware":"21,8.6 22.6,10.7 22.6,13.3 21,15.4 20.1,14.5 21.3,12.9 21.3,11.1 20.1,9.5",
+}
+static var _shapes: Dictionary = {}
 
 var polygons: Array
+var accents: Dictionary = {}
 var _ink: Color
-var _knockout: ImageTexture
 
-## key は不変の識別子。kind はユニットまたは敵。
+## key は不変の表示識別子。kind はユニットまたは敵。
 func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	polygons = shape_for(key,kind)
 	_ink = ink
-	if kind == Kind.UNIT and key == "sift":
-		if _tomoe_texture == null:
-			_tomoe_texture = ImageTexture.create_from_image(_glitch_knockout_image(polygons))
-		_knockout = _tomoe_texture
 	custom_minimum_size = Vector2(edge,edge)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
@@ -60,146 +97,78 @@ func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 static func unit_color(key: String) -> Color:
 	return UNIT_COLORS.get(key,DEFAULT_UNIT_COLOR)
 
-## 同じ識別子と種類から単位正方形内の図形を返す。
+## 同じ識別子と種類から、中央を原点とする基本図形の複製を返す。
 static func shape_for(key: String, kind: Kind) -> Array:
-	if kind == Kind.ENEMY:
-		return _enemy_mark(key)
-	if key == "sift":
-		return _glitch_mark()
-	var bytes := ("SIFT/crest/v1/unit\n%s" % key).sha256_buffer()
-	var folds: int = [2,3,4,3,2][bytes[0]%5]
-	var orientation := -PI/2 + (TAU/folds)*float(bytes[1]%4)*0.25
-	var width := 0.15 + float(bytes[2]%4)*0.027
-	var root := 0.34 + float(bytes[3]%3)*0.045
-	var arm := [
-		Vector2(root,0),Vector2(0.63,-width),Vector2(0.92,0),Vector2(0.63,width),
-	]
-	match bytes[4]%3:
-		1:
-			arm = [
-				Vector2(root,-width),Vector2(0.72,-width),Vector2(0.92,0),
-				Vector2(0.72,width),Vector2(root,width),Vector2(root+0.12,0),
-			]
-		2:
-			arm = [
-				Vector2(root,0),Vector2(0.52,-width),Vector2(0.86,-width*0.64),
-				Vector2(0.92,0),Vector2(0.86,width*0.64),Vector2(0.52,width),
-			]
-	var shape := _radial_copies(arm,folds,orientation)
-	if bytes[5]%2 == 0:
-		var hub: Array[Vector2] = []
-		var corners := maxi(folds,4) if folds != 3 else 3
-		for corner in corners:
-			hub.append(Vector2.from_angle(orientation+TAU*corner/corners)*0.16)
-		shape.append(PackedVector2Array(hub))
+	var id := "%s:%s" % [kind,key]
+	if not _shapes.has(id):
+		var forms := UNIT_FORMS if kind == Kind.UNIT else ENEMY_FORMS
+		_shapes[id] = _read_grid(forms[key]) if forms.has(key) else _generated_form(id)
+	return _shapes[id].duplicate()
+
+## 敵の実際の特性と現在の状態を、基本形とは別の層に反映する。
+func apply_enemy_state(armored: bool, actions: int, firmware: bool, statuses: Dictionary, alive: bool) -> void:
+	accents = {}
+	if armored:
+		_add_accent("armor",TRAIT_FORMS.armor,TRAIT_INK)
+	if actions > 1:
+		var bars := "8,2.1 11,2.1 11,3.5 8,3.5|13,2.1 16,2.1 16,3.5 13,3.5"
+		if actions > 2:
+			bars = "7,2.1 9,2.1 9,3.5 7,3.5|11,2.1 13,2.1 13,3.5 11,3.5|15,2.1 17,2.1 17,3.5 15,3.5"
+		_add_accent("actions",bars,TRAIT_INK)
+	if firmware:
+		_add_accent("firmware",TRAIT_FORMS.firmware,TRAIT_INK)
+	if alive:
+		for key: String in STATUS_FORMS:
+			var layers: Array = statuses.get(key,[])
+			if layers.any(func(layer: Dictionary) -> bool: return int(layer.get("turns",0)) > 0):
+				_add_accent(key,STATUS_FORMS[key],BattleGlyph.INK[key])
+	queue_redraw()
+
+func _add_accent(key: String, recipe: String, ink: Color) -> void:
+	accents[key] = {"polygons":_read_grid(recipe),"ink":ink}
+
+static func _read_grid(recipe: String, offset := Vector2.ZERO) -> Array:
+	var result := []
+	for part: String in recipe.split("|",false):
+		var polygon := PackedVector2Array()
+		for point: String in part.split(" ",false):
+			var xy := point.split(",")
+			polygon.append((Vector2(xy[0].to_float(),xy[1].to_float()) + offset - Vector2(12,12))/12.0)
+		result.append(polygon)
+	return result
+
+static func _generated_form(key: String) -> Array:
+	var token := ("SIFT/unit-id/v3\n"+key).sha256_buffer()
+	var shape := _read_grid(SPINES[token[0]%SPINES.size()])
+	shape.append_array(_read_grid(TERMINALS[token[1]%TERMINALS.size()],Vector2(14,2+int(token[2]%3)*2)))
+	shape.append_array(_read_grid(TERMINALS[token[3]%TERMINALS.size()],Vector2(14,13+int(token[4]%3)*2)))
+	if token[5]%2 == 0:
+		for index in shape.size():
+			var mirrored := PackedVector2Array()
+			for point: Vector2 in shape[index]:
+				mirrored.append(Vector2(-point.x,point.y))
+			shape[index] = mirrored
 	return shape
-
-static func _enemy_mark(key: String) -> Array:
-	var bytes := ("SIFT/crest/v1/enemy\n%s" % key).sha256_buffer()
-	var recipe: Vector2i = ENEMY_RECIPES.get(key,Vector2i(2+bytes[0]%3,bytes[1]%3))
-	var folds := recipe.x
-	var direction := -PI/2 + (TAU/folds)*float(bytes[2]%4)*0.25
-	var width := 0.145 + float(bytes[3]%4)*0.024
-	var root := 0.34 + float(bytes[4]%3)*0.04
-	var arm: Array[Vector2] = [Vector2(root,-width),Vector2(0.93,0),Vector2(root,width)]
-	match recipe.y:
-		EnemyForm.INWARD:
-			arm = [Vector2(root,0),Vector2(0.88,-width),Vector2(0.88,width)]
-		EnemyForm.POINTED:
-			arm = [Vector2(root,-width*0.64),Vector2(0.70,-width),Vector2(0.94,0),
-				Vector2(0.70,width),Vector2(root,width*0.64)]
-	var mark := _radial_copies(arm,folds,direction)
-	match key:
-		"guard":
-			mark.append(_enemy_hub(folds,direction+PI/folds,0.19))
-		"ai":
-			# 外側の三角の間に菱形を置き、2層が重ならないようにする。
-			var diamond := [Vector2(0.135,0),Vector2(0.258,-0.075),
-				Vector2(0.39,0),Vector2(0.258,0.075)]
-			mark.append_array(_radial_copies(diamond,folds,direction+PI/folds))
-		"inheritance":
-			mark.append(_enemy_hub(folds,direction,0.22))
-	return mark
-
-static func _enemy_hub(folds: int, direction: float, radius: float) -> PackedVector2Array:
-	var hub := PackedVector2Array()
-	for corner in folds:
-		hub.append(Vector2.from_angle(direction+TAU*corner/folds)*radius)
-	return hub
-
-static func _glitch_mark() -> Array:
-	# 丸い頭から外周を回る細い尾まで、1つの閉じた曲線を反復する。
-	const STEPS_PER_CURVE := 10
-	var curves := [
-		[Vector2(0.2690,-0.4966),Vector2(0.3276,-0.4276),Vector2(0.3621,-0.2034),Vector2(0.2069,-0.1103)],
-		[Vector2(0.2069,-0.1103),Vector2(0.0138,0.0034),Vector2(-0.2207,-0.1034),Vector2(-0.2828,-0.2724)],
-		[Vector2(-0.2828,-0.2724),Vector2(-0.3448,-0.4241),Vector2(-0.2379,-0.6448),Vector2(-0.0828,-0.7207)],
-		[Vector2(-0.0828,-0.7207),Vector2(0.1034,-0.8310),Vector2(0.3310,-0.7655),Vector2(0.4862,-0.6586)],
-		[Vector2(0.4862,-0.6586),Vector2(0.8345,-0.4207),Vector2(0.8724,-0.0207),Vector2(0.6793,0.3552)],
-		[Vector2(0.6793,0.3552),Vector2(0.7621,0.0414),Vector2(0.6000,-0.3379),Vector2(0.3517,-0.4793)],
-		[Vector2(0.3517,-0.4793),Vector2(0.1931,-0.5759),Vector2(0.0862,-0.5517),Vector2(0.0034,-0.4138)],
-		[Vector2(0.0034,-0.4138),Vector2(0.0828,-0.4966),Vector2(0.1793,-0.5379),Vector2(0.2690,-0.4966)],
-	]
-	var lobe: Array[Vector2] = []
-	for curve: Array in curves:
-		var start: Vector2 = curve[0]
-		for step in STEPS_PER_CURVE:
-			lobe.append(start.bezier_interpolate(curve[1],curve[2],curve[3],float(step)/STEPS_PER_CURVE))
-	return _radial_copies(lobe,3,0.0)
-
-static func _glitch_knockout_image(lobes: Array) -> Image:
-	var contour := PackedVector2Array()
-	for step in 120:
-		contour.append(Vector2.from_angle(TAU*step/120.0)*TOMOE_FIELD_RADIUS)
-	for lobe: PackedVector2Array in lobes:
-		# 外縁で切り離された細い破片は残さず、中央の輪郭だけを使う。
-		for piece: PackedVector2Array in Geometry2D.clip_polygons(contour,lobe):
-			if Geometry2D.is_point_in_polygon(Vector2.ZERO,piece):
-				contour = piece
-				break
-		# 外縁と尾の間にできる細い突起を落とす。
-	const TIP_ROUNDING := 0.014
-	var path := ""
-	for core: PackedVector2Array in Geometry2D.offset_polygon(contour,-TIP_ROUNDING,Geometry2D.JOIN_ROUND):
-		var area := 0.0
-		for index in core.size():
-			area += core[index].cross(core[(index+1)%core.size()])
-		if absf(area) < 0.003:
-			continue
-		for rounded: PackedVector2Array in Geometry2D.offset_polygon(core,TIP_ROUNDING,Geometry2D.JOIN_ROUND):
-			path += " M %f %f" % [rounded[0].x,rounded[0].y]
-			for index in range(1,rounded.size()):
-				path += " L %f %f" % [rounded[index].x,rounded[index].y]
-			path += " Z"
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="-1 -1 2 2"><path fill="#fff" fill-rule="evenodd" d="%s"/></svg>' % [TOMOE_MASK_EDGE,TOMOE_MASK_EDGE,path]
-	var mask := Image.new()
-	mask.load_svg_from_string(svg)
-	return mask
-
-static func _radial_copies(points: Array, folds: int, orientation: float) -> Array:
-	var copies: Array = []
-	for branch in folds:
-		copies.append(_rotate(points,orientation+TAU*branch/folds))
-	return copies
-
-static func _rotate(points: Array, angle: float) -> PackedVector2Array:
-	var transformed := PackedVector2Array()
-	for point: Vector2 in points:
-		transformed.append(point.rotated(angle))
-	return transformed
 
 func _draw() -> void:
 	var center := size * 0.5
 	var radius := minf(center.x,center.y) - 1.5
 	if radius <= 0.0:
 		return
-	if _knockout != null:
-		draw_texture_rect(_knockout,Rect2(center-Vector2.ONE*radius,Vector2.ONE*radius*2.0),false,_ink)
-		return
-	for polygon: PackedVector2Array in polygons:
+	_draw_shapes(polygons,_ink,center,radius if accents.is_empty() else radius*0.75)
+	var depth := clampf(radius*0.027,0.24,0.72)
+	for accent: Dictionary in accents.values():
+		# 輪郭にかからない補助形に、重なった場合だけ見える程度の浅い影を添える。
+		_draw_shapes(accent.polygons,Color(0.02,0.03,0.05,0.23),
+			center+Vector2(0.65,1.0)*depth,radius,0.28)
+		var accent_ink: Color = accent.ink.lerp(_ink,0.12)
+		_draw_shapes(accent.polygons,accent_ink,center,radius,0.33)
+
+func _draw_shapes(shapes: Array, ink: Color, center: Vector2, radius: float, edge := 0.65) -> void:
+	for polygon: PackedVector2Array in shapes:
 		var path := PackedVector2Array()
-		for point in polygon:
+		for point: Vector2 in polygon:
 			path.append(center+point*radius)
-		draw_colored_polygon(path,_ink)
+		draw_colored_polygon(path,ink)
 		path.append(path[0])
-		draw_polyline(path,_ink,1.0,true)
+		draw_polyline(path,ink,edge,true)

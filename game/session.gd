@@ -1660,6 +1660,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
+		if index == 0 and not site.is_empty() and data.has("campaign"):
+			opponents.back()["crest_key"] = Collections.site_unit_key(_key(position),str(site.get("kind","")))
 	_battle_pool = maintenance
 	_boss_battle = is_boss
 	_battle_site = site if data.has("campaign") else {}

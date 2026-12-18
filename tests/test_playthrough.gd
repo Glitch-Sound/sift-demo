@@ -3320,7 +3320,7 @@ func _check_battle_formation() -> void:
 				_expect(emblem_frame.get_global_rect().is_equal_approx(footprint)
 					and mark.get_global_rect().get_center().distance_to(footprint.get_center()) <= 1.0,"種別ごとの枠の中央に紋を1つ置く")
 			var kind := Crest.Kind.UNIT if ally else Crest.Kind.ENEMY
-			_expect(mark != null and mark.get("polygons") == Crest.shape_for(actor.key,kind),"各マスで該当ユニットの家紋だけを表示する")
+			_expect(mark != null and mark.get("polygons") == Crest.shape_for(_expected_identity_key(actor.key,kind,actor),kind),"各マスで該当ユニットの家紋だけを表示する")
 	var ally_grid := screen.find_child("AllyFormationGrid",true,false) as GridContainer
 	var enemy_grid := screen.find_child("EnemyFormationGrid",true,false) as GridContainer
 	if ally_grid != null and enemy_grid != null:
@@ -3878,11 +3878,18 @@ func _check_latest_actor_crest() -> void:
 	if _expect(rows != null and rows.get_child_count() == combat.history.size(),"行動と紋の履歴が対応する"):
 		_check_actor_crest(rows.get_child(-1),combat.history.back())
 
+func _expected_identity_key(actor_key: String, kind: int, state: Dictionary) -> String:
+	if kind == Crest.Kind.UNIT:
+		return actor_key
+	if state.has("crest_key"):
+		return state.crest_key
+	return screen.game.data.enemies[actor_key].get("catalog_parent",actor_key)
+
 func _check_actor_crest(row: Control, event: Dictionary) -> void:
 	var slot := row.get_node("BattleCrestSlot") as Control
 	var mark := slot.get_node_or_null("BattleActorCrest") as Control
 	var kind := Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT
-	_expect(mark != null and mark.get("polygons") == Crest.shape_for(event.actor_key,kind),"行動ログの紋が行動者と一致する: " + event.actor)
+	_expect(mark != null and mark.get("polygons") == Crest.shape_for(_expected_identity_key(event.actor_key,kind,event),kind),"行動ログの紋が行動者と一致する: " + event.actor)
 	_expect(mark != null and slot.size.x == mark.custom_minimum_size.x,"家紋の欄を全行で固定する")
 	var actor_name := row.find_child("LogActor",true,false) as Label
 	if actor_name != null:

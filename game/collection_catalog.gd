@@ -231,7 +231,7 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 	var row := _unit_entry(id,family,title,preview or defeated.has(id),missing)
 	if row.collected:
 		var definition: Dictionary = data.enemies[key]
-		row.crest = key
+		row.crest = key if site.is_empty() else id
 		row.intro = site.get("intro",definition.get("intro",Locale.text("廃墟に残る自律戦力")))
 		row.variant_profile = site.is_empty() and definition.get("catalog_has_variants",false)
 		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),Locale.text("なし"))

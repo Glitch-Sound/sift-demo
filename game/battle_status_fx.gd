@@ -6,7 +6,7 @@ const FRONT_KINDS := ["burn","shock","virus"]
 const FIRE_SHADER := preload("res://game/status_fire.gdshader")
 const EMBER := Color("#ee9b59")
 const FLAME := Color("#d96a48")
-const SPARK := Color("#70c9ff")
+const SPARK := Color("#8ec0dc")
 const BUBBLE := Color("#a7d758")
 const RING := Color("#b1bbdc")
 const FRAME_MS := 33
@@ -86,51 +86,36 @@ func _draw_burn(center: Vector2, r: float, t: float) -> void:
 		var p := center + Vector2(lane + drift,r * (0.46 - 1.25 * age))
 		var opacity := sin(PI * age)
 		var edge := lerpf(2.0,0.65,age)
-		_glow(p,edge * 3.2,FLAME,opacity * 0.62)
-		draw_circle(p,edge * 0.62,Color(EMBER.lightened(0.38),opacity * 0.94),true,-1.0,true)
+		_glow(p,edge * 3.2,FLAME,opacity * 0.44)
+		draw_circle(p,edge * 0.62,Color(EMBER.lightened(0.38),opacity * 0.81),true,-1.0,true)
 
 func _draw_shock(center: Vector2, r: float, t: float) -> void:
-	_glow(center,r * 1.08,SPARK,0.14)
+	# 紋を横切る大きな稲妻ではなく、輪郭の短い放電が断続的に走る。
 	for i in range(2):
-		var flow := t * (2.8 + float(i) * 0.39) + float(i) * 0.318
+		var flow := t * (2.25 + float(i)*0.31) + float(i)*0.48
 		var age := fposmod(flow,1.0)
-		if age >= 0.69:
+		if age >= 0.53:
 			continue
 		var pulse := floori(flow)
-		var nonce := float(pulse * 89 + i * 31)
-		var angle := float(pulse) * 2.39996 + float(i) * 2.12
+		var energy := smoothstep(0.0,0.09,age) * (1.0 - smoothstep(0.23,0.53,age))
+		var angle := float(pulse)*2.39996 + float(i)*2.32 + age*0.55
 		var direction := Vector2.from_angle(angle)
-		var root := center + direction.rotated(0.65) * r * (0.12 if i == 0 else 0.30)
-		var end := center + direction * r * (1.04 if i == 0 else 0.94)
-		var power := smoothstep(0.0,0.06,age) * (1.0 - smoothstep(0.34,0.69,age))
-		if age > 0.25 and age < 0.33:
-			power *= 0.40
-		var bolt := _electric_path(root,end,nonce,21,r * 0.25)
-		_draw_arc_spark(bolt,power,1.0 if i == 0 else 0.84)
-		var split := 9 if i == 0 else 13
-		var base := bolt[split]
-		var side := -1.0 if pulse % 2 == 0 else 1.0
-		var tip := base + direction.rotated(side * 1.17) * r * 0.38
-		var branch := _electric_path(base,tip,nonce + 29.5,12,r * 0.13)
-		_draw_arc_spark(branch,power * 0.65,0.53)
-		_glow(bolt[8],r * 0.40,SPARK,power * 0.37)
-		_glow(bolt[16],r * 0.25,SPARK,power * 0.27)
-
-func _electric_path(start: Vector2, end: Vector2, seed: float, count: int, wobble: float) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var normal := (end - start).normalized().orthogonal()
-	for i in range(count):
-		var step := float(i) / float(count - 1)
-		var envelope := sin(PI * step)
-		var bend := sin(seed * 0.71 + step * 9.3) * 0.58 + sin(seed * 1.17 - step * 22.0) * 0.27
-		var grain := sin(seed * 13.06 + float(i) * 44.67) * 0.19
-		points.append(start.lerp(end,step) + normal * (bend + grain) * envelope * wobble)
-	return points
-
-func _draw_arc_spark(points: PackedVector2Array, energy: float, width: float) -> void:
-	draw_polyline(points,Color(SPARK,energy * 0.16),width * 8.4,true)
-	draw_polyline(points,Color(SPARK,energy * 0.44),width * 3.45,true)
-	draw_polyline(points,Color(SPARK.lightened(0.88),energy * 0.99),width * 1.1,true)
+		var tangent := direction.orthogonal()
+		var anchor := center + direction*r*(0.61 + float(i)*0.12)
+		var joints := PackedVector2Array([
+			anchor - tangent*r*0.17 + direction*r*0.045,
+			anchor - tangent*r*0.065,
+			anchor + tangent*r*0.055 + direction*r*0.035,
+			anchor + tangent*r*0.19,
+		])
+		draw_polyline(joints,Color(SPARK,energy*0.19),2.7,true)
+		draw_polyline(joints,Color(SPARK.lightened(0.78),energy*0.84),0.95,true)
+		_glow(anchor,r*0.16,SPARK,energy*0.28)
+		for j in range(2):
+			var drift := maxf(0.0,age-0.08)*r*(0.22 + float(j)*0.26)
+			var point := joints[0] if j == 0 else joints[-1]
+			point += direction*drift + tangent*drift*(-0.25 if j == 0 else 0.6)
+			draw_circle(point,lerpf(0.92,0.45,age),Color(SPARK.lightened(0.68),energy*0.64),true,-1.0,true)
 
 func _draw_infection(center: Vector2, r: float, t: float) -> void:
 	var fumes := Color("#717232")
@@ -138,7 +123,7 @@ func _draw_infection(center: Vector2, r: float, t: float) -> void:
 		var phase := t * 0.71 + float(j) * 2.1
 		var mist := center + Vector2(sin(phase) * r * 0.27,cos(phase * 0.81) * r * 0.22)
 		_glow(mist,r * (0.42 + float(j) * 0.06),fumes,0.13 + sin(phase) * 0.035)
-	for i in range(8):
+	for i in range(6):
 		var age := fposmod(t * (0.41 + float(i % 3) * 0.085) + float(i) * 0.173,1.0)
 		var lane := sin(float(i) * 3.9) * r * (0.12 + age * 0.61)
 		var p := center + Vector2(lane + sin(t * 2.6 + float(i)) * (1.1 + age * 3.3),
@@ -166,11 +151,11 @@ func _draw_delay(center: Vector2, r: float, t: float) -> void:
 		var edge := r * lerpf(1.0,0.24,smoothstep(0.0,1.0,age))
 		var opacity := sin(PI * age)
 		var phase := t * 0.20 + float(i) * PI
-		draw_arc(center,edge,0.0,TAU,42,Color(RING,opacity * 0.18),5.5,true)
-		draw_arc(center,edge,0.0,TAU,42,Color(RING,opacity * 0.61),1.5,true)
+		draw_arc(center,edge,0.0,TAU,42,Color(RING,opacity * 0.12),3.8,true)
+		draw_arc(center,edge,0.0,TAU,42,Color(RING,opacity * 0.53),1.2,true)
 		draw_arc(center,edge * 0.84,phase,phase + TAU * 0.68,28,Color(RING,opacity * 0.36),1.0,true)
 		for j in range(3):
 			var angle := phase + TAU * float(j) / 3.0
 			var head := center + Vector2.from_angle(angle) * edge
 			_glow(head,5.5,RING,opacity * 0.54)
-			draw_arc(center,edge,angle - 0.38,angle,8,Color(RING.lightened(0.56),opacity * 0.91),1.8,true)
+			draw_arc(center,edge,angle - 0.38,angle,8,Color(RING.lightened(0.56),opacity * 0.78),1.4,true)

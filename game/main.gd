@@ -5056,8 +5056,8 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 			dissolve_age = float(Time.get_ticks_msec()-started)/1000.0
 			if _fast or started < 0 or dissolve_age >= ENEMY_DISSOLVE_SECONDS:
 				continue
-		var frame := _formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.key,kind,
-			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive or not allied,false,footprint)
+		var frame := _formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.get("crest_key",actor.key),kind,
+			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive or not allied,false,footprint,actor)
 		if not allied and not alive:
 			_dissolve_enemy_frame(frame,actor.row,dissolve_age)
 		if alive and not actor.statuses.is_empty():
@@ -5118,7 +5118,7 @@ func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier
 	return grid
 
 func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
-		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE) -> Panel:
+		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE, actor := {}) -> Panel:
 	var color := _identity_ink(key,kind)
 	var frame := Panel.new()
 	frame.position = Vector2(cell) * pitch
@@ -5133,6 +5133,8 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 	frame.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var mark := _crest(center,key,kind,identifier,edge)
+	if kind == Crest.Kind.ENEMY and not actor.is_empty():
+		_apply_enemy_identity(mark,actor)
 	if not alive:
 		mark.modulate.a = 0.32
 	return frame
@@ -5155,9 +5157,11 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		unit.add_child(rows)
 		var identity := _row(rows,4)
 		var crest_name: String = "BattleCrest_" + actor.key if allied else "EnemyCrest_%d" % actor.row
-		var emblem := _crest(identity,actor.key,kind,crest_name,BATTLE_INFO_CREST_EDGE)
-		if not allied and int(actor.hp) <= 0:
-			emblem.modulate.a = 0.0
+		var emblem := _crest(identity,actor.get("crest_key",actor.key),kind,crest_name,BATTLE_INFO_CREST_EDGE)
+		if not allied:
+			_apply_enemy_identity(emblem,actor)
+			if int(actor.hp) <= 0:
+				emblem.modulate.a = 0.0
 		var label := _label(identity,actor.name,BATTLE_INFO_FONT,_identity_name_ink(actor.key,kind))
 		label.name = "FighterName_" + suffix
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -5190,6 +5194,13 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 			label.custom_minimum_size.x = minf(ceilf(text_width)+1.0,maxf(0.0,floorf(available-fixed_width)))
 		unit.resized.connect(fit_name)
 		fit_name.call()
+
+func _apply_enemy_identity(mark: Crest, actor: Dictionary) -> void:
+	var armored := float(actor.get("field_protection",1.0)) < 1.0 or bool(actor.get("guard",false))
+	var tactics: Dictionary = actor.get("tactics",{})
+	var special: Dictionary = tactics.get("firmware",{})
+	mark.apply_enemy_state(armored,Combat.actions_per_round(actor),not special.is_empty(),
+		actor.get("statuses",{}),int(actor.hp) > 0)
 
 func _fighter_active_statuses(parent: Control, actor: Dictionary, suffix: String) -> void:
 	var statuses: Dictionary = actor.get("statuses",{})
@@ -5531,7 +5542,7 @@ func _battle_log_row(parent: Control, color: Color, event := {}) -> VBoxContaine
 	slot.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	if not event.is_empty():
 		var kind := Crest.Kind.ENEMY if event.team == "enemy" else Crest.Kind.UNIT
-		_crest(slot,event.actor_key,kind,"BattleActorCrest",LOG_CREST_EDGE)
+		_crest(slot,event.get("crest_key",event.actor_key),kind,"BattleActorCrest",LOG_CREST_EDGE)
 	var body := _column(row,2)
 	body.name = "BattleEventBody"
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5800,7 +5811,7 @@ func _outcome_details(parent: Control, report: Dictionary) -> void:
 		if last.get("kind") == "attack" and last.team == "enemy":
 			var hit := _row(parent,6)
 			_label(hit,DemoLocale.text("最後の被弾"),15,AMBER).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			_crest(hit,last.actor_key,Crest.Kind.ENEMY,"LastAttackerCrest",22)
+			_crest(hit,last.get("crest_key",last.actor_key),Crest.Kind.ENEMY,"LastAttackerCrest",22)
 			var detail := _wrap(hit,DemoLocale.text("%s → %s  ダメージ %d") % [last.actor,last.target,last.damage],15,AMBER)
 			detail.name = "LastHit"
 			detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL

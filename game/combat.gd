@@ -596,6 +596,8 @@ func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
 func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 	var event := {"kind":"pass","actor":actor.name,"actor_key":actor.key,"team":actor.team,"round":round_number,
 		"target":"","line":0,"action":"","damage":0,"heal":0,"spend":0,"skips":[]}
+	if actor.has("crest_key"):
+		event.crest_key = actor.crest_key
 	if _is_delay_locked(actor):
 		event.delay_pass = true
 		_round_changed = true
@@ -1254,6 +1256,8 @@ func _tick_damage(target: Dictionary) -> Dictionary:
 		return {}
 	var event := {"kind":"status","actor":target.name,"actor_key":target.key,"team":target.team,
 		"round":round_number,"target":"","line":0,"action":Locale.text(Modules.STATUS_NAMES.burn),"damage":0,"heal":0,"spend":0,"skips":[]}
+	if target.has("crest_key"):
+		event.crest_key = target.crest_key
 	var cap := float(_status_rule("burn").maximum)
 	var total := 0.0
 	var applied := 0

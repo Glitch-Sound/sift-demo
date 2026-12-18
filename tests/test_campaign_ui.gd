@@ -34,6 +34,12 @@ func _run() -> void:
 		print("破損表示: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-identity-glyphs"):
+		_check_crest_families()
+		await _check_enemy_identity_glyphs()
+		print("識別記号: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-arrival-coach"):
 		await _check_node_arrival_coach()
 		print("最初の追加ノード案内: " + ("成功" if failures == 0 else "失敗"))
@@ -64,6 +70,7 @@ func _run() -> void:
 	await _check_enemy_exit()
 	await _check_offensive_badges()
 	await _check_live_status_badges()
+	await _check_enemy_identity_glyphs()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -745,6 +752,62 @@ func _check_live_status_badges() -> void:
 	fixture._render()
 	await _frames()
 	_expect(fixture.find_child("FighterActiveStatuses_enemy_0",true,false) == null,"戦闘不能のユニットには付着バッジを表示しない")
+	fixture.queue_free()
+
+# REQ-024-S05
+# REQ-024-S06
+func _check_enemy_identity_glyphs() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	fixture.game.start_battle(["runner"],false)
+	var foe: Dictionary = fixture.game.combat.enemies[0]
+	foe.tactics = {}
+	foe.field_protection = 1.0
+	foe.armor_attribute = ""
+	fixture._render()
+	await _frames()
+	var plain := fixture.find_child("EnemyCrest_0",true,false) as Crest
+	if not _expect(plain != null and "accents" in plain,"敵名の横に特性と状態の表示を反映する記号を置く"):
+		fixture.queue_free()
+		return
+	var base: Array = plain.polygons.duplicate()
+	_expect(plain.get("accents").is_empty(),"特性も状態もない敵では飾りを追加しない")
+	foe.tactics = {"actions":2,"firmware":{"mode":"burst"}}
+	foe.field_protection = 0.8
+	foe.statuses = {"burn":[{"turns":3},{"turns":1}],"shock":[{"turns":0}],"delay":[{"turns":2}]}
+	fixture._render()
+	await _frames()
+	var info := fixture.find_child("EnemyCrest_0",true,false) as Crest
+	var board := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+	var accents: Dictionary = info.get("accents")
+	_expect(info.polygons == base and board.polygons == base and board.get("accents") == accents
+		and accents.keys() == ["armor","actions","firmware","burn","delay"],"盤面と敵名は基本を残し、特性と有効な異常だけ同じ形を重ねる")
+	_expect(accents.burn.ink == Color("#dfa784") and accents.delay.ink == Color("#b1bbdc")
+		and accents.armor.ink == accents.actions.ink and accents.armor.ink != accents.burn.ink
+		and accents.burn.polygons != accents.delay.polygons,"状態は既存アイコンと同じ色で、形も種類ごとに区別する")
+	foe.statuses.erase("burn")
+	fixture._render()
+	await _frames()
+	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
+	_expect(info.polygons == base and info.get("accents").keys() == ["armor","actions","firmware","delay"],
+		"延焼を解除しても遅延の形と特性は残す")
+	foe.statuses.delay[0].turns = 0
+	fixture._render()
+	await _frames()
+	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
+	_expect(info.polygons == base and info.get("accents").keys() == ["armor","actions","firmware"],"解除と期限切れでは状態の形だけ消す")
+	foe.statuses.virus = [{"turns":3}]
+	foe.hp = 0
+	fixture._render()
+	await _frames()
+	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
+	_expect(info.modulate.a == 0.0 and not info.get("accents").has("virus"),"戦闘不能では状態の形を残さない")
 	fixture.queue_free()
 
 func _active_status_number(fixture: Main, suffix: String, key: String) -> String:
@@ -2005,87 +2068,51 @@ func _check_condition_catalog() -> void:
 
 # REQ-058-S05
 # REQ-058-S06
+# REQ-024-S03
 # REQ-024-S04
 func _check_crest_families() -> void:
-	var allies := []
+	var shapes := {}
 	for key: String in screen.game.data.characters:
-		var shape := Crest.shape_for(key,Crest.Kind.UNIT)
-		_expect(not allies.has(_crest_silhouette(shape)) and _crest_is_rotational(shape),"味方の紋は重複しない回転対称図形: "+key)
-		allies.append(_crest_silhouette(shape))
-	var foes := []
-	var simple := 0
-	var centered := 0
-	var layered := 0
+		_expect_distinct_crest(shapes,key,Crest.Kind.UNIT)
 	for key: String in screen.game.data.enemies:
 		var definition: Dictionary = screen.game.data.enemies[key]
 		if definition.has("catalog_parent"):
 			var holder := Control.new()
 			var mark := screen._crest(holder,key,Crest.Kind.ENEMY,"SharedCrest",34)
-			_expect(mark.polygons == Crest.shape_for(definition.catalog_parent,Crest.Kind.ENEMY),"同じ機体の性能違いは共通の紋: "+key)
+			_expect(mark.polygons == Crest.shape_for(definition.catalog_parent,Crest.Kind.ENEMY),"同型の性能違いは基本記号を共有する: "+key)
 			holder.free()
-			continue
-		var shape := Crest.shape_for(key,Crest.Kind.ENEMY)
-		_expect(shape.size() >= 2 and not allies.has(_crest_silhouette(shape)) and not foes.has(_crest_silhouette(shape)) and _crest_is_rotational(shape)
-			and _crest_has_gaps(shape),
-			"敵種の紋はすき間のある回転対称図形で、味方と重ならない: "+key)
-		foes.append(_crest_silhouette(shape))
-		var inner := 0
-		var center := false
-		for part: PackedVector2Array in shape:
-			if Geometry2D.is_point_in_polygon(Vector2.ZERO,part):
-				center = true
-			elif Array(part).all(func(point: Vector2): return point.length() < 0.5):
-				inner += 1
-		if center:
-			centered += 1
-		elif inner > 1:
-			layered += 1
 		else:
-			simple += 1
-	_expect(centered > 0 and layered > 0 and simple > centered+layered,"敵の紋は簡素なものを多く残し、中心飾りと二重配置を混ぜる")
-	var tomoe := Crest.shape_for("sift",Crest.Kind.UNIT)
-	if _expect(tomoe.size() == 3,"GLITCHは3つの同形で紋を作る"):
-		var consistent := true
-		for part in range(1,3):
-			for index in tomoe[0].size():
-				consistent = consistent and tomoe[part][index].distance_to(tomoe[0][index].rotated(TAU*part/3.0)) < 0.001
-		_expect(consistent,"GLITCHの3つの図形は120度ごとに同形である")
-		_expect(tomoe.all(func(shape): return not Geometry2D.triangulate_polygon(shape).is_empty()),"三つ巴の全ての輪郭を欠けずに描画できる")
-		var ink_area := 0.0
-		for shape: PackedVector2Array in tomoe:
-			var area := 0.0
-			for index in shape.size():
-				area += shape[index].cross(shape[(index+1)%shape.size()])
-			ink_area += absf(area)*0.5
-		_expect(ink_area > 1.2 and ink_area < 2.0 and Geometry2D.is_point_in_polygon(Vector2(0,-0.36),tomoe[0]),
-			"三つ巴は細い線でなく丸い頭と尾を持つ")
-		_expect(tomoe.all(func(shape): return not Geometry2D.is_point_in_polygon(Vector2.ZERO,shape))
-			and Geometry2D.intersect_polygons(tomoe[0],tomoe[1]).is_empty(),"元の巴の形は中心や隣の巴に重ならない")
-		var mark := Crest.new("sift",Crest.Kind.UNIT,Crest.unit_color("sift"),34)
-		var texture: Variant = mark.get("_knockout")
-		if _expect(texture is Texture2D and mark.get("_ink") == Color("#b35f73"),"GLITCHはボルドーの円から巴を抜いて描く"):
-			var pixels: Image = texture.get_image()
-			var diameter := pixels.get_width()
-			var mid := Vector2.ONE*diameter*0.5
-			var origin := Vector2i(mid)
-			_expect(pixels.get_pixelv(origin).a > 0.99 and pixels.get_pixelv(Vector2i(0,origin.y)).a < 0.01,
-				"反転するのは円内だけで中央は塗る")
-			for lobe in 3:
-				var sample := Vector2(0,-0.36).rotated(TAU*lobe/3.0)
-				_expect(pixels.get_pixelv(Vector2i(mid+sample*diameter*0.5)).a < 0.01,"巴は黒を重ねず透明にする")
-			for lobe in 3:
-				var turn := TAU*lobe/3.0
-				var gap := Vector2.from_angle(turn-0.9)
-				var ink := Vector2(0.44,-0.25).rotated(turn)
-				_expect(pixels.get_pixelv(Vector2i(mid+ink*diameter*0.5)).a > 0.95
-					and pixels.get_pixelv(Vector2i(mid+gap*0.85*diameter*0.5)).a < 0.05
-					and pixels.get_pixelv(Vector2i(mid+gap*0.75*diameter*0.5)).a < 0.05,
-					"各巴から外側まで透け、連続する円周がない")
-		mark.free()
+			_expect_distinct_crest(shapes,key,Crest.Kind.ENEMY)
+	var definitions: Array[Dictionary] = screen.game.collection_entries("units",true)
+	for row: Dictionary in definitions:
+		if str(row.key).begins_with("site_") or str(row.key).begins_with("rematch_"):
+			_expect(row.crest == row.key,"名前付きAIの基本記号は図鑑の交戦IDで決まる: "+row.key)
+			_expect_distinct_crest(shapes,row.key,Crest.Kind.ENEMY)
+	var game := Session.new(screen.game.data,int(screen.game.data.seed))
+	game.position = Vector2i(24,2)
+	var site: Dictionary = game.data.campaign.site_index["24,2"]
+	if _expect(game.start_battle(site.group,true,site),"交戦ごとの試験用の戦闘を開始する"):
+		var foe: Dictionary = game.combat.enemies[0]
+		var event: Dictionary = game.combat._attempt(foe)
+		_expect(foe.get("crest_key") == "site_24_2" and event.get("crest_key") == "site_24_2" and event.actor_key == "ai",
+			"戦闘と履歴は敵種IDを変えず図鑑と共通の交戦記号を使う")
+	var glitch := Crest.shape_for("sift",Crest.Kind.UNIT)
+	_expect(glitch.size() == 3 and glitch[0].size() == 6 and glitch[2].size() == 4
+		and Geometry2D.is_point_in_polygon(Vector2(-0.12,-0.12),glitch[2])
+		and not Geometry2D.is_point_in_polygon(Vector2(0,0.10),glitch[2]),"GLITCHはずれた角と中央からずらした四角で描く")
 	for key: String in screen.game.data.characters:
 		var color := Crest.unit_color(key)
 		var bordeaux := color.r-color.g > 0.26 and color.b-color.g > 0.05 and color.r < 0.75
-		_expect(bordeaux == (key == "sift"),"味方でGLITCHだけがボルドー: "+key)
+		_expect(bordeaux == (key == "sift"),"既存の味方配色を保つ: "+key)
+
+func _expect_distinct_crest(seen: Dictionary, key: String, kind: int) -> void:
+	var shape := Crest.shape_for(key,kind)
+	var silhouette := _crest_silhouette(shape)
+	_expect(not shape.is_empty() and not seen.has(silhouette),"色なしでも基本記号は重複しない: "+key+" / "+str(seen.get(silhouette,"")))
+	seen[silhouette] = key
+	_expect(shape.all(func(part: PackedVector2Array) -> bool:
+		return not Geometry2D.triangulate_polygon(part).is_empty() and Array(part).all(func(point: Vector2) -> bool:
+			return absf(point.x) <= 1.0 and absf(point.y) <= 1.0)),"記号の全ての面がグリッド内で描ける: "+key)
 
 func _crest_silhouette(shape: Array) -> PackedByteArray:
 	var pixels := PackedByteArray()
@@ -2095,40 +2122,6 @@ func _crest_silhouette(shape: Array) -> PackedByteArray:
 			var sample := Vector2(x,y)/12.0
 			pixels.append(int(shape.any(func(polygon): return Geometry2D.is_point_in_polygon(sample,polygon))))
 	return pixels
-
-func _crest_has_gaps(shape: Array) -> bool:
-	for first in shape.size():
-		var outline := Geometry2D.offset_polygon(shape[first],0.02)
-		if outline.is_empty():
-			return false
-		for second in range(first+1,shape.size()):
-			if not Geometry2D.intersect_polygons(outline[0],shape[second]).is_empty():
-				return false
-	return true
-
-func _crest_is_rotational(shape: Array) -> bool:
-	var points := PackedVector2Array()
-	for polygon: PackedVector2Array in shape:
-		if Geometry2D.triangulate_polygon(polygon).is_empty():
-			return false
-		points.append_array(polygon)
-	if points.is_empty():
-		return false
-	for folds in range(2,11):
-		var matches := true
-		for point in points:
-			var rotated := point.rotated(TAU/folds)
-			var found := false
-			for candidate in points:
-				if rotated.distance_to(candidate) < 0.001:
-					found = true
-					break
-			if not found:
-				matches = false
-				break
-		if matches:
-			return true
-	return false
 
 func _check_unit_catalog() -> void:
 	var game := screen.game
