@@ -285,7 +285,7 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 func _check_ai_defeat_notices(config: Dictionary) -> void:
 	var quotes: Dictionary = config.campaign.ai_defeat_epilogues
 	var names: Array = config.campaign.sites.filter(func(site): return site.kind == "optional").map(func(site): return site.name)
-	names.append_array(config.campaign.rematches.map(func(site): return site.name))
+	names.append_array(config.campaign.rematches.map(func(site): return site.get("epilogue_key",site.name)))
 	names.append_array(config.campaign.exterior_bosses.values().map(func(site): return site.name))
 	names.append(config.enemies.guard.name)
 	_expect(quotes.size() == names.size() and names.all(func(ai): return quotes.has(ai)), "個別に出会う未収録の専用AIすべてに固有の撃破後文がある")
@@ -332,6 +332,18 @@ func _check_ai_defeat_notices(config: Dictionary) -> void:
 	_expect(_confirm(guard) and guard.story_notice.title == "High-Output Guard AI shut down"
 		and guard.story_notice.detail == "The first recorded intruder was a resident looking for shelter\nThe building was the only thing under protection"
 		and guard.dismiss_story() and guard.guard_post(Vector2i(4,3)).is_empty(), "最初の警備AIも英語で通知し、再戦の発生は変えない")
+	var rematch := Session.new(config,int(config.seed))
+	rematch.campaign_stage = 4
+	rematch.position = Vector2i(4,3)
+	for unit: String in ["patch","pulse"]:
+		rematch.recruited.append(unit)
+		rematch._init_character(unit)
+		rematch.active.append(unit)
+	if _expect(rematch.interact() and rematch.combat.enemies[0].name == "高出力警備AI","再戦の高出力警備AIと短い名前で交戦できる"):
+		rematch.combat.skip_as_victory()
+		rematch.step_battle()
+		_expect(_confirm(rematch) and rematch.story_notice.get("title") == "High-Output Guard AI shut down"
+			and rematch.story_notice.get("detail") == Locale.text("警備出力の上限は解除された\n誰を守るのかを確認する処理は、追加されなかった"),"再戦は短い英語名で、初戦とは異なる再戦専用の撃破文を表示する")
 	Locale.apply(Locale.JAPANESE)
 
 func _check_wipe(game: Session, site: Vector2i, gate: Vector2i) -> bool:

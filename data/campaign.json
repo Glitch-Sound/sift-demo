@@ -22,7 +22,7 @@
     "居住認証AI・再起動": "再起動後も、住民名簿だけは復元された\n生きていることを証明する項目は、追加されなかった",
     "生産配分AI・再起動": "再起動と同時に、欠員へ次の作業が割り当てられた\n人員不足は、予定表の上では解消した",
     "配給統制AI・再起動": "承認待ちの配給申請が、すべて復元された\n申請者の生死は、再審査の対象外だった",
-    "高出力警備AI・リミッター解除": "警備出力の上限は解除された\n誰を守るのかを確認する処理は、追加されなかった",
+    "guard_rematch": "警備出力の上限は解除された\n誰を守るのかを確認する処理は、追加されなかった",
     "高出力警備AI": "最初に侵入者とされたのは、避難先を探す住民だった\n警備対象は、建物だけだった",
     "選別実験庫の守護AI": "選別に疑問を呈した記録だけが、異常値として除外された\n残った記録では、全員が選別に同意していた",
     "重層試験区の守護AI": "隔壁は、外からの衝撃をすべて防いだ\n内側からの救助要請にも、同じ性能を発揮した",
@@ -1002,6 +1002,6 @@
     {"name":"居住認証AI・再起動","firmware":{"name":"緊急認証","mode":"retarget","attribute":"impact","below":55,"start":3,"every":3},"group":["ai","warden"],"enemy_scale":2.45,"primary":{"hp":109,"attack":53,"armor":79,"speed":88,"cyb":38},"xp_bonus":950,"reward":["phase_lance"]},
     {"name":"生産配分AI・再起動","firmware":{"name":"再配分","mode":"burst","attribute":"impact","below":55,"start":3,"every":3},"group":["ai","warden"],"enemy_scale":2.25,"primary":{"hp":104,"attack":49,"armor":74,"speed":51,"cyb":73},"xp_bonus":850,"reward":["flux_core"]},
     {"name":"配給統制AI・再起動","firmware":{"name":"供給停止","mode":"pressure","below":55,"start":3,"every":3},"group":["ai","warden"],"enemy_scale":2.05,"primary":{"hp":108,"attack":46,"armor":69,"speed":72,"cyb":38},"xp_bonus":750,"reward":["reinforced_mesh"]},
-    {"name":"高出力警備AI・リミッター解除","firmware":{"name":"過電圧","mode":"burst","attribute":"cyber","below":55,"start":3,"every":3},"group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":146,"attack":82,"armor":85,"speed":84,"cyb":44},"xp_bonus":1000,"reward":["phase_lance","flux_core"]}
+    {"name":"高出力警備AI","epilogue_key":"guard_rematch","firmware":{"name":"過電圧","mode":"burst","attribute":"cyber","below":55,"start":3,"every":3},"group":["guard","warden"],"enemy_scale":2.65,"primary":{"hp":146,"attack":82,"armor":85,"speed":84,"cyb":44},"xp_bonus":1000,"reward":["phase_lance","flux_core"]}
   ]
 }

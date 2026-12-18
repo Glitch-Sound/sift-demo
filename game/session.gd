@@ -325,7 +325,7 @@ func _commit_campaign_site() -> void:
 		if site.get("kind") == "capstone":
 			_unlock_capstone(String(site.unit))
 		if bool(site.get("first_ai_defeat",false)):
-			_show_ai_defeat(String(site.name))
+			_show_ai_defeat(String(site.name),String(site.get("epilogue_key",site.name)))
 		return
 	campaign_stage = maxi(campaign_stage,stage)
 	if stage < 4:
@@ -345,8 +345,9 @@ func _commit_campaign_site() -> void:
 	_log(String(story_notice.title))
 
 ## 実績と報酬が確定したAIの初回撃破だけ、物語形式の通知を出す。
-func _show_ai_defeat(ai_name: String) -> void:
-	var detail := String(data.get("campaign",{}).get("ai_defeat_epilogues",{}).get(ai_name,""))
+func _show_ai_defeat(ai_name: String, epilogue_key := "") -> void:
+	var key := ai_name if epilogue_key.is_empty() else epilogue_key
+	var detail := String(data.get("campaign",{}).get("ai_defeat_epilogues",{}).get(key,""))
 	if detail.is_empty():
 		return
 	# 外縁戦では既存のパッシブ解放内容も同じ通知に残す。

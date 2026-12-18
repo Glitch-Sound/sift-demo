@@ -632,7 +632,7 @@ func _check_rematch_screen() -> void:
 	await _frames()
 	screen._interact()
 	await _frames()
-	_expect(_text_present("高出力警備AI・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
+	_expect(_text_present("高出力警備AI") and not _text_present("高出力警備AI・リミッター解除"),"強化警備機の再戦をマップの現地から確認できる")
 	await _capture("guard-rematch")
 	screen._close_encounter_confirmation()
 
@@ -947,6 +947,7 @@ func _check_guard_limit_glyph() -> void:
 		return
 	fixture._render()
 	await _frames()
+	_expect(fixture.game.combat.enemies[0].name == "高出力警備AI","再戦でも敵の表示名にはリミッター解除を付けない")
 	var board := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
 	var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
 	var lattice := fixture.find_child("GuardLimitLattice",true,false) as Control
@@ -1003,6 +1004,20 @@ func _check_capstone_glyph() -> void:
 		and small.polygons == base and small.get("capstone_detail").is_empty(),"取得済みの盤面だけ多層で、名前横と占有枠はそのまま")
 	# REQ-024-S10: 外装とは別に継承システムと同じ内層を持ち、色の差ではなく明度で区別する。
 	var battle_layers: Dictionary = after.get("capstone_detail")
+	var seen_plates := []
+	var seen_traces := []
+	var seen_frames := []
+	for key: String in fixture.game.data.characters:
+		var icon := Crest.new(key,Crest.Kind.UNIT,Crest.unit_color(key),65)
+		icon.enable_capstone_form(key)
+		_expect(icon.capstone_detail.plates not in seen_plates and icon.capstone_detail.traces not in seen_traces
+			and icon.capstone_detail.frame not in seen_frames
+			and icon.capstone_detail.opacity == battle_layers.opacity
+			and icon.polygons == Crest.shape_for(key,Crest.Kind.UNIT),"背景の外装と回路はユニットごとに異なり、基本形と透過は維持する: "+key)
+		seen_plates.append(icon.capstone_detail.plates)
+		seen_traces.append(icon.capstone_detail.traces)
+		seen_frames.append(icon.capstone_detail.frame)
+		icon.free()
 	var inherited: Dictionary = battle_layers.get("inner",{})
 	var light: Color = inherited.get("ink", Color.BLACK)
 	_expect(inherited.get("plates",[]).size() == 4 and inherited.get("traces",[]).size() == 8
