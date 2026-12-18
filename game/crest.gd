@@ -104,6 +104,7 @@ const AI_TRACES := [
 const FINAL_INNER_PLATES := "3,4 8,4 10,6 8,8 5,8 3,6|20,3 20,8 18,10 16,8 16,5 18,3|21,20 16,20 14,18 16,16 19,16 21,18|4,21 4,16 6,14 8,16 8,19 6,21"
 const FINAL_INNER_TRACES := "3,5 8,5 11,8 11,10|19,3 19,8 16,11 14,11|21,19 16,19 13,16 13,14|5,21 5,16 8,13 10,13|8,2 10,2 12,4 14,4 16,2|22,8 22,10 20,12 20,14 22,16|16,22 14,22 12,20 10,20 8,22|2,16 2,14 4,12 4,10 2,8"
 const FINAL_CORE_INK := Color("#a2d9fb")
+const CAPSTONE_FRAME := "1,8 8,1 11,1 8,3 3,8 3,11 1,13|16,1 23,8 23,11 21,9 15,3 13,3 13,1|23,16 16,23 13,23 16,21 21,16 21,13 23,11|8,23 1,16 1,13 3,15 9,21 11,21 11,23"
 const CAPSTONE_PROFILE := {"sift":0,"patch":1,"pulse":2,"prism":3,"bulwark":1,"relay":2,"echo":3,"drift":0,"null":1}
 const CAPSTONE_PLATES := [
 	"2,6 6,2 13,2 11,5 7,5 5,8 5,12 2,10|22,15 22,19 18,22 11,22 13,19 17,19 19,17 19,13|4,16 7,16 9,19 9,21 5,21 3,19",
@@ -176,12 +177,15 @@ func enable_ai_board(key: String) -> void:
 		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES)}
 	queue_redraw()
 
-## 味方の基本色を変えず、取得後の大型記号に半透明の回路を加える。
+## 基本記号を核に残し、半透明の外殻と継承システムと同じ構造の内層を組む。
 func enable_capstone_form(key: String) -> void:
 	var profile: int = CAPSTONE_PROFILE.get(key,0)
 	capstone_detail = {"plates":_read_grid(CAPSTONE_PLATES[profile]),"traces":_read_grid(CAPSTONE_TRACES[profile]),
-		"ink":Color("#b4b9c1"),"plate_base":Color("#272a2e"),"opacity":0.67,
-		"ports":4+profile%3,"offset":profile}
+		"frame":_read_grid(CAPSTONE_FRAME),
+		"ink":Color("#b4b9c1"),"plate_base":Color("#272a2e"),"opacity":0.22,
+		"ports":4+profile%3,"offset":profile,
+		"inner":{"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES),
+			"ink":Color("#e0e1e4"),"opacity":0.26}}
 	queue_redraw()
 
 ## 機械の盤面記号の右下に、透けた面を一枚だけ置く。
@@ -230,7 +234,11 @@ func _draw() -> void:
 	if not ai_board_detail.is_empty():
 		core_radius = radius*0.57
 	elif not capstone_detail.is_empty():
-		core_radius = radius*0.68
+		core_radius = radius*0.53
+		# 記号の色は変えず、回路との間に短く浅い影を落とす。
+		var lift := clampf(radius*0.042,0.55,1.4)
+		_draw_shapes(polygons,Color(0.015,0.02,0.028,0.38),
+			center+Vector2(0.65,1.0)*lift,core_radius,0.5)
 	_draw_shapes(polygons,_ink,center,core_radius)
 	var depth := clampf(radius*0.027,0.24,0.72)
 	for accent: Dictionary in accents.values():
@@ -244,6 +252,11 @@ func _draw_structured_mark(detail: Dictionary, center: Vector2, radius: float) -
 	var signal_ink: Color = detail.ink
 	var opacity: float = detail.get("opacity",1.0)
 	var plate_base: Color = detail.get("plate_base",Color("#203149"))
+	for panel: PackedVector2Array in detail.get("frame",[]):
+		var path := _at_radius(panel,center,radius)
+		draw_colored_polygon(path,Color(signal_ink,0.24*opacity))
+		path.append(path[0])
+		draw_polyline(path,Color(signal_ink,0.58*opacity),0.85,true)
 	# 暗い面を先に置き、回路の光と中央の識別記号を手前に残す。
 	for plate: PackedVector2Array in detail.plates:
 		var path := _at_radius(plate,center,radius)
@@ -272,26 +285,28 @@ func _draw_structured_mark(detail: Dictionary, center: Vector2, radius: float) -
 		_draw_final_layers(center,radius,detail.inner)
 
 func _draw_final_layers(center: Vector2, radius: float, inner: Dictionary) -> void:
-	# 外殻の紫とは違う青白い内層を、基本記号の下に通す。
+	# 外殻から離した内装と接点を、基本記号の下に通す。
+	var ink: Color = inner.get("ink",FINAL_CORE_INK)
+	var alpha: float = inner.get("opacity",1.0)
 	for plate: PackedVector2Array in inner.plates:
 		var path := _at_radius(plate,center,radius*0.81)
-		draw_colored_polygon(path,Color(FINAL_CORE_INK,0.18))
+		draw_colored_polygon(path,Color(ink,0.18*alpha))
 		path.append(path[0])
-		draw_polyline(path,Color(FINAL_CORE_INK,0.64),0.92,true)
+		draw_polyline(path,Color(ink,0.64*alpha),0.92,true)
 	for index in inner.traces.size():
 		var path := _at_radius(inner.traces[index],center,radius*0.94)
-		draw_polyline(path,Color(FINAL_CORE_INK,0.13),4.8,true)
-		draw_polyline(path,Color(FINAL_CORE_INK,0.80 if index < 4 else 0.54),1.04,true)
+		draw_polyline(path,Color(ink,0.13*alpha),4.8,true)
+		draw_polyline(path,Color(ink,(0.80 if index < 4 else 0.54)*alpha),1.04,true)
 		var joint := path[-1]
 		if index < 4:
-			draw_circle(joint,3.1,Color(FINAL_CORE_INK,0.16),true,-1.0,true)
-			draw_circle(joint,1.42,FINAL_CORE_INK.lightened(0.58),true,-1.0,true)
+			draw_circle(joint,3.1,Color(ink,0.16*alpha),true,-1.0,true)
+			draw_circle(joint,1.42,Color(ink.lightened(0.58),alpha),true,-1.0,true)
 	for side in range(4):
 		var angle := float(side)*PI/2.0 + PI/4.0
 		var along := Vector2.from_angle(angle)
 		for j in range(3):
 			var node := center+along*radius*(0.45+float(j)*0.07)
-			draw_circle(node,0.76+float(j)*0.19,Color(FINAL_CORE_INK,0.84-float(j)*0.13),true,-1.0,true)
+			draw_circle(node,0.76+float(j)*0.19,Color(ink,(0.84-float(j)*0.13)*alpha),true,-1.0,true)
 
 func _at_radius(points: PackedVector2Array, center: Vector2, radius: float) -> PackedVector2Array:
 	var path := PackedVector2Array()

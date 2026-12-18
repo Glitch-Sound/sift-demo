@@ -952,6 +952,13 @@ func _check_capstone_glyph() -> void:
 		and after.get("capstone_detail").get("opacity",1.0) < 1.0
 		and frame.get_global_rect().encloses(after.get_global_rect())
 		and small.polygons == base and small.get("capstone_detail").is_empty(),"取得済みの盤面だけ多層で、名前横と占有枠はそのまま")
+	# REQ-024-S10: 外装とは別に継承システムと同じ内層を持ち、色の差ではなく明度で区別する。
+	var battle_layers: Dictionary = after.get("capstone_detail")
+	var inherited: Dictionary = battle_layers.get("inner",{})
+	var light: Color = inherited.get("ink", Color.BLACK)
+	_expect(inherited.get("plates",[]).size() == 4 and inherited.get("traces",[]).size() == 8
+		and light.s < 0.09 and light.v > Color("#b4b9c1").v
+		and inherited.get("opacity",1.0) < 1.0,"味方の継承記号は独立した明るい半透明グレーの内層を持つ")
 	fixture.game.combat = null
 	fixture._open_collection("units")
 	await _frames()
@@ -959,7 +966,7 @@ func _check_capstone_glyph() -> void:
 	trace.pressed.emit()
 	await _frames()
 	var portrait := fixture.find_child("UnitCatalogCrest",true,false) as Crest
-	_expect(portrait != null and portrait.polygons == base and not portrait.get("capstone_detail").is_empty(),"取得済みなら図鑑詳細も同じ基本記号に層を加える")
+	_expect(portrait != null and portrait.polygons == base and portrait.get("capstone_detail") == battle_layers,"取得済みなら図鑑詳細も同じ基本記号と継承の層を描く")
 	fixture.game.unlocked_capstones.erase("sift")
 	trace.pressed.emit()
 	await _frames()
