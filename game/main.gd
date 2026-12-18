@@ -23,6 +23,7 @@ const ResourceAllocationFlow := preload("res://game/resource_allocation_flow.gd"
 const ResourceUsageRing := preload("res://game/resource_usage_ring.gd")
 const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
+const InheritanceBoardLattice := preload("res://game/inheritance_board_lattice.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
 const BattleAttackFx := preload("res://game/battle_attack_fx.gd")
 const BattleEnemyDissolve := preload("res://game/battle_enemy_dissolve.gdshader")
@@ -2136,8 +2137,8 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 		return
 	_clear_unit_collection(detail)
 	var ally: bool = row.family == "unit"
-	var heading := _row(detail,7)
-	_crest(heading,row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,"UnitCatalogCrest",34)
+	var heading := _row(detail,14)
+	_crest(heading,row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,"UnitCatalogCrest",76)
 	var title := _wrap(heading,row.title,19,_identity_name_ink(row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -5044,11 +5045,17 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 		grid.add_child(tile)
 	var field := grid.get_parent() as Control
 	field.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+	if not allied and actors.any(func(actor: Dictionary) -> bool: return actor.key == "inheritance" and int(actor.hp) > 0):
+		field.add_child(InheritanceBoardLattice.new(dimensions,BATTLE_CELL_EDGE+BATTLE_CELL_GAP,BATTLE_CELL_EDGE))
 	var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 	for actor: Dictionary in actors:
 		var footprint: Vector2i = actor.get("formation_size",Formation.UNIT_SIZE)
 		var scale := sqrt(float(footprint.x * footprint.y) / 4.0)
-		var crest_edge := mini(roundi(BATTLE_FORMATION_CREST_EDGE * scale),mini(footprint.x,footprint.y) * (BATTLE_CELL_EDGE + BATTLE_CELL_GAP) - BATTLE_CELL_GAP - 2)
+		var ai_form: bool = not allied and (bool(actor.get("named_ai",false))
+			or game.data.enemies.get(actor.key,{}).get("catalog_family","") == "ai")
+		var usable_edge := mini(footprint.x,footprint.y) * (BATTLE_CELL_EDGE + BATTLE_CELL_GAP) - BATTLE_CELL_GAP
+		var wanted_edge := roundi(float(BATTLE_FORMATION_CREST_EDGE) * scale)
+		var crest_edge := usable_edge-6 if ai_form else mini(wanted_edge,usable_edge-2)
 		var alive := int(actor.hp) > 0
 		var dissolve_age := 0.0
 		if not allied and not alive:
@@ -5057,7 +5064,7 @@ func _formation_board(parent: Control, actors: Array, allied: bool) -> void:
 			if _fast or started < 0 or dissolve_age >= ENEMY_DISSOLVE_SECONDS:
 				continue
 		var frame := _formation_emblem(field,actor.formation_cell,BATTLE_CELL_EDGE + BATTLE_CELL_GAP,actor.get("crest_key",actor.key),kind,
-			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive or not allied,false,footprint,actor)
+			"FormationCrest_%s_%d" % [actor.team,actor.row],crest_edge,alive or not allied,false,footprint,actor,ai_form)
 		if not allied and not alive:
 			_dissolve_enemy_frame(frame,actor.row,dissolve_age)
 		if alive and not actor.statuses.is_empty():
@@ -5118,7 +5125,7 @@ func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier
 	return grid
 
 func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
-		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE, actor := {}) -> Panel:
+		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE, actor := {}, ai_form := false) -> Panel:
 	var color := _identity_ink(key,kind)
 	var frame := Panel.new()
 	frame.position = Vector2(cell) * pitch
@@ -5134,6 +5141,10 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var mark := _crest(center,key,kind,identifier,edge)
 	if kind == Crest.Kind.ENEMY and not actor.is_empty():
+		if ai_form:
+			mark.enable_ai_board(key)
+		elif bool(actor.get("machine",false)):
+			mark.enable_machine_board()
 		_apply_enemy_identity(mark,actor)
 	if not alive:
 		mark.modulate.a = 0.32

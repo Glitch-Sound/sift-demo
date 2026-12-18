@@ -79,10 +79,37 @@ const TRAIT_FORMS := {
 	"armor":"8,20.8 16,20.8 17,22.2 7,22.2",
 	"firmware":"21,8.6 22.6,10.7 22.6,13.3 21,15.4 20.1,14.5 21.3,12.9 21.3,11.1 20.1,9.5",
 }
+# 大型盤面でだけ、主要AIの仕事に合わせた輪郭を使う。
+const AI_PROFILE := {
+	"guard":0,"site_24_2":1,"site_38_24":2,"site_25_38":3,"site_12_37":4,"site_2_47":5,
+}
+const AI_SIGNAL := [Color("#7ea9ed"),Color("#64d5e2"),Color("#78cdb2"),
+	Color("#a6a1e9"),Color("#81bcea"),Color("#b69ef1")]
+const AI_PLATES := [
+	"1,9 5,5 8,5 6,9 6,16 3,18 1,15|23,9 19,5 16,5 18,9 18,16 21,18 23,15|8,19 16,19 18,22 6,22",
+	"2,7 7,2 13,2 11,5 7,5 4,8 4,13 2,16|22,8 22,17 17,22 11,22 13,19 17,19 19,17 19,11|6,17 9,18 9,22 5,22 3,20",
+	"2,4 8,4 8,8 4,8 4,11 2,11|16,3 22,3 22,10 19,10 19,7 16,7|2,14 5,14 5,18 8,18 8,21 2,21|17,16 22,16 22,21 15,21",
+	"2,6 9,2 12,2 10,5 6,7 6,11 2,12|22,12 18,13 18,17 14,19 12,22 15,22 22,18|2,16 5,15 8,19 7,22 3,21|16,2 19,2 22,5 22,8 19,9 16,5",
+	"12,1 18,4 18,7 12,4 6,7 6,4|2,9 5,8 5,16 8,19 7,21 2,17|22,9 19,8 19,16 16,19 17,21 22,17|9,20 12,21 15,20 15,22 12,23 9,22",
+	"12,1 17,4 15,6 12,4 7,8 4,8|23,12 20,17 18,15 20,12 16,7 16,4|12,23 7,20 9,18 12,20 17,16 20,16|1,12 4,7 6,9 4,12 8,17 8,20",
+]
+const AI_TRACES := [
+	"3,11 7,7 9,7 11,9|21,11 17,7 15,7 13,9|8,20 10,18 14,18 16,20",
+	"3,11 7,7 10,7 12,9 16,9|21,13 17,17 14,17 12,15 9,15|7,21 7,17 9,15",
+	"3,6 9,6 11,8 15,8 17,6 21,6|3,19 8,19 10,17 14,17 16,19 21,19|21,9 21,12 17,12",
+	"4,8 10,4 12,4 14,7|20,16 14,20 12,20 10,17|6,20 4,17 8,13|18,4 20,7 16,11",
+	"4,10 8,6 10,6 12,8 14,6 16,6 20,10|4,14 8,18 12,18 16,18 20,14|12,2 12,4|12,20 12,22",
+	"12,2 16,6 13,9|22,12 18,16 15,13|12,22 8,18 11,15|2,12 6,8 9,11",
+]
+const FINAL_INNER_PLATES := "3,4 8,4 10,6 8,8 5,8 3,6|20,3 20,8 18,10 16,8 16,5 18,3|21,20 16,20 14,18 16,16 19,16 21,18|4,21 4,16 6,14 8,16 8,19 6,21"
+const FINAL_INNER_TRACES := "3,5 8,5 11,8 11,10|19,3 19,8 16,11 14,11|21,19 16,19 13,16 13,14|5,21 5,16 8,13 10,13|8,2 10,2 12,4 14,4 16,2|22,8 22,10 20,12 20,14 22,16|16,22 14,22 12,20 10,20 8,22|2,16 2,14 4,12 4,10 2,8"
+const FINAL_CORE_INK := Color("#a2d9fb")
 static var _shapes: Dictionary = {}
 
 var polygons: Array
 var accents: Dictionary = {}
+var ai_board_detail: Dictionary = {}
+var machine_backplate := PackedVector2Array()
 var _ink: Color
 
 ## key は不変の表示識別子。kind はユニットまたは敵。
@@ -124,6 +151,22 @@ func apply_enemy_state(armored: bool, actions: int, firmware: bool, statuses: Di
 				_add_accent(key,STATUS_FORMS[key],BattleGlyph.INK[key])
 	queue_redraw()
 
+## 盤面のAIにだけ、識別子から決まる回路と装甲を加える。
+func enable_ai_board(key: String) -> void:
+	var token := ("SIFT/ai-board/v1\n"+key).sha256_buffer()
+	var profile: int = AI_PROFILE.get(key,int(token[0])%AI_PLATES.size())
+	var hue: int = profile if AI_PROFILE.has(key) else int(token[1])%AI_SIGNAL.size()
+	ai_board_detail = {"plates":_read_grid(AI_PLATES[profile]),"traces":_read_grid(AI_TRACES[profile]),
+		"ink":AI_SIGNAL[hue],"ports":3+int(token[2])%4,"offset":int(token[3])%6}
+	if key in ["site_2_47","inheritance"]:
+		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES)}
+	queue_redraw()
+
+## 機械の盤面記号の右下に、透けた面を一枚だけ置く。
+func enable_machine_board() -> void:
+	machine_backplate = _read_grid("12,5 20,5 23,8 23,17 19,22 9,22 7,19 7,10")[0]
+	queue_redraw()
+
 func _add_accent(key: String, recipe: String, ink: Color) -> void:
 	accents[key] = {"polygons":_read_grid(recipe),"ink":ink}
 
@@ -155,7 +198,14 @@ func _draw() -> void:
 	var radius := minf(center.x,center.y) - 1.5
 	if radius <= 0.0:
 		return
-	_draw_shapes(polygons,_ink,center,radius if accents.is_empty() else radius*0.75)
+	if not ai_board_detail.is_empty():
+		_draw_ai_board(center,radius)
+	elif not machine_backplate.is_empty():
+		draw_colored_polygon(_at_radius(machine_backplate,center,radius),Color(0.46,0.65,0.74,0.32))
+	var core_radius := radius if accents.is_empty() else radius*0.75
+	if not ai_board_detail.is_empty():
+		core_radius = radius*0.57
+	_draw_shapes(polygons,_ink,center,core_radius)
 	var depth := clampf(radius*0.027,0.24,0.72)
 	for accent: Dictionary in accents.values():
 		# 輪郭にかからない補助形に、重なった場合だけ見える程度の浅い影を添える。
@@ -164,11 +214,66 @@ func _draw() -> void:
 		var accent_ink: Color = accent.ink.lerp(_ink,0.12)
 		_draw_shapes(accent.polygons,accent_ink,center,radius,0.33)
 
+func _draw_ai_board(center: Vector2, radius: float) -> void:
+	var signal_ink: Color = ai_board_detail.ink
+	# 暗い面を先に置き、回路の光と中央の識別記号を手前に残す。
+	for plate: PackedVector2Array in ai_board_detail.plates:
+		var path := _at_radius(plate,center,radius)
+		draw_colored_polygon(path,Color(signal_ink.lerp(Color("#203149"),0.50),0.30))
+		path.append(path[0])
+		draw_polyline(path,Color(signal_ink,0.52),0.95,true)
+	for trace: PackedVector2Array in ai_board_detail.traces:
+		var path := _at_radius(trace,center,radius)
+		draw_polyline(path,Color(signal_ink,0.15),4.4,true)
+		draw_polyline(path,Color(signal_ink,0.84),1.15,true)
+		draw_circle(path[0],1.45,signal_ink.lightened(0.38),true,-1.0,true)
+		draw_circle(path[-1],0.95,signal_ink,true,-1.0,true)
+	var port_step := radius*0.112
+	var offset: int = ai_board_detail.offset
+	for index in int(ai_board_detail.ports):
+		var x := center.x + port_step*(float(index)-2.4)
+		var y := center.y + radius*(0.53 if (offset+index)%3 != 0 else -0.55)
+		var w := 1.1 if (index+offset)%2 == 0 else 2.25
+		draw_rect(Rect2(Vector2(x,y),Vector2(w,1.15)),Color(signal_ink,0.71))
+	# 核を囲み切らない補助線で、多層の厚みを見せる。
+	for side: float in [-1.0,1.0]:
+		var a := center+Vector2(side*0.49,-0.23)*radius
+		var b := center+Vector2(side*0.49,0.23)*radius
+		draw_line(a,b,Color(signal_ink,0.33),0.9,true)
+	if ai_board_detail.has("inner"):
+		_draw_final_layers(center,radius,ai_board_detail.inner)
+
+func _draw_final_layers(center: Vector2, radius: float, inner: Dictionary) -> void:
+	# 外殻の紫とは違う青白い内層を、基本記号の下に通す。
+	for plate: PackedVector2Array in inner.plates:
+		var path := _at_radius(plate,center,radius*0.81)
+		draw_colored_polygon(path,Color(FINAL_CORE_INK,0.18))
+		path.append(path[0])
+		draw_polyline(path,Color(FINAL_CORE_INK,0.64),0.92,true)
+	for index in inner.traces.size():
+		var path := _at_radius(inner.traces[index],center,radius*0.94)
+		draw_polyline(path,Color(FINAL_CORE_INK,0.13),4.8,true)
+		draw_polyline(path,Color(FINAL_CORE_INK,0.80 if index < 4 else 0.54),1.04,true)
+		var joint := path[-1]
+		if index < 4:
+			draw_circle(joint,3.1,Color(FINAL_CORE_INK,0.16),true,-1.0,true)
+			draw_circle(joint,1.42,FINAL_CORE_INK.lightened(0.58),true,-1.0,true)
+	for side in range(4):
+		var angle := float(side)*PI/2.0 + PI/4.0
+		var along := Vector2.from_angle(angle)
+		for j in range(3):
+			var node := center+along*radius*(0.45+float(j)*0.07)
+			draw_circle(node,0.76+float(j)*0.19,Color(FINAL_CORE_INK,0.84-float(j)*0.13),true,-1.0,true)
+
+func _at_radius(points: PackedVector2Array, center: Vector2, radius: float) -> PackedVector2Array:
+	var path := PackedVector2Array()
+	for point: Vector2 in points:
+		path.append(center+point*radius)
+	return path
+
 func _draw_shapes(shapes: Array, ink: Color, center: Vector2, radius: float, edge := 0.65) -> void:
 	for polygon: PackedVector2Array in shapes:
-		var path := PackedVector2Array()
-		for point: Vector2 in polygon:
-			path.append(center+point*radius)
+		var path := _at_radius(polygon,center,radius)
 		draw_colored_polygon(path,ink)
 		path.append(path[0])
 		draw_polyline(path,ink,edge,true)

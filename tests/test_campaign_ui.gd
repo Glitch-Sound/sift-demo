@@ -40,6 +40,13 @@ func _run() -> void:
 		print("識別記号: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-ai-board-glyphs"):
+		await _check_ai_board_glyphs()
+		await _check_machine_board_backplate()
+		await _check_final_ai_layers()
+		print("AIの盤面記号: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-arrival-coach"):
 		await _check_node_arrival_coach()
 		print("最初の追加ノード案内: " + ("成功" if failures == 0 else "失敗"))
@@ -71,6 +78,9 @@ func _run() -> void:
 	await _check_offensive_badges()
 	await _check_live_status_badges()
 	await _check_enemy_identity_glyphs()
+	await _check_ai_board_glyphs()
+	await _check_machine_board_backplate()
+	await _check_final_ai_layers()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _capture("block-1")
@@ -808,6 +818,103 @@ func _check_enemy_identity_glyphs() -> void:
 	await _frames()
 	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
 	_expect(info.modulate.a == 0.0 and not info.get("accents").has("virus"),"戦闘不能では状態の形を残さない")
+	fixture.queue_free()
+
+# REQ-024-S07
+func _check_ai_board_glyphs() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	fixture.game.position = Vector2i(24,2)
+	var site: Dictionary = fixture.game.data.campaign.site_index["24,2"]
+	if not _expect(fixture.game.start_battle(["ai","runner"],true,site),"盤面でAIと一般の敵を並べる"):
+		fixture.queue_free()
+		return
+	fixture.game.combat.enemies[0].statuses.delay = [{"turns":2}]
+	fixture._render()
+	await _frames()
+	var board := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+	var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
+	var ordinary := fixture.find_child("FormationCrest_enemy_1",true,false) as Crest
+	if _expect(board != null and heading != null and ordinary != null and "ai_board_detail" in board,
+		"AIの盤面専用記号を描く"):
+		var detail: Dictionary = board.get("ai_board_detail")
+		var frame := board.get_parent().get_parent() as Control
+		_expect(not detail.is_empty() and frame.get_global_rect().encloses(board.get_global_rect())
+			and board.size.x >= minf(frame.size.x,frame.size.y)*0.80,"複雑な図形を大きくしても占有枠の内側に収める")
+		_expect(board.polygons == heading.polygons and heading.get("ai_board_detail").is_empty()
+			and ordinary.get("ai_board_detail").is_empty(),"AI以外の盤面と名前横は基本記号を維持する")
+		_expect(board.accents.has("delay") and heading.accents.has("delay"),"遅延の形はAIの盤面と名前横に残る")
+	fixture.queue_free()
+
+# REQ-024-S08
+func _check_machine_board_backplate() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	if not _expect(fixture.game.start_battle(["drone","runner"],false),"一般の機械と生存者を並べる"):
+		fixture.queue_free()
+		return
+	fixture._render()
+	await _frames()
+	var drone := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+	var survivor := fixture.find_child("FormationCrest_enemy_1",true,false) as Crest
+	var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
+	if _expect(drone != null and survivor != null and heading != null and "machine_backplate" in drone,
+		"機械の背面の単一の面を検査する"):
+		var plate: PackedVector2Array = drone.get("machine_backplate")
+		_expect(not Geometry2D.triangulate_polygon(plate).is_empty()
+			and survivor.get("machine_backplate").is_empty() and heading.get("machine_backplate").is_empty()
+			and drone.ai_board_detail.is_empty() and drone.polygons == heading.polygons,
+			"一般の機械だけ盤面に面を加え、基本形と名前横は変えない")
+	fixture.queue_free()
+
+# REQ-024-S09
+func _check_final_ai_layers() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._metrics_enabled = false
+	fixture._start()
+	fixture._prologue_open = false
+	fixture._block_intro.clear()
+	fixture._paused = true
+	fixture.game.position = Vector2i(2,47)
+	var site: Dictionary = fixture.game.data.campaign.site_index["2,47"]
+	if _expect(fixture.game.start_battle(site.group,true,site),"継承システムの戦闘を起動する"):
+		fixture._render()
+		await _frames()
+		var board := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+		var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
+		_expect(board != null and heading != null and board.ai_board_detail.has("inner")
+			and board.ai_board_detail.inner.get("traces",[]).size() >= 4
+			and not heading.ai_board_detail.has("inner") and board.polygons == heading.polygons,
+			"継承システムだけ複数の内層を盤面に重ね、小記号はそのまま")
+		var lattice := fixture.find_child("InheritanceBoardLattice",true,false) as Control
+		var grid := fixture.find_child("EnemyFormationGrid",true,false) as GridContainer
+		var enemies: Array = fixture.game.combat.enemies
+		_expect(lattice != null and grid != null and lattice.get_global_rect().is_equal_approx(grid.get_global_rect())
+			and lattice.get_index() > grid.get_index() and lattice.mouse_filter == Control.MOUSE_FILTER_IGNORE
+			and enemies.size() == 2 and enemies[0].formation_size == Vector2i(5,5)
+			and enemies[1].key == "warden","最終AIの背景は敵の全マスを覆い、5×5の占有と護衛は維持する")
+		_expect(fixture.game.combat._best_strip(enemies,"row").size() == 2
+			and fixture.game.combat._best_strip(enemies,"column").is_empty(),"横一列は両者を含め、縦一列には同時に含めない")
+		enemies[0].hp = 0
+		fixture._render()
+		await _frames()
+		_expect(fixture.find_child("InheritanceBoardLattice",true,false) == null
+			and fixture.find_child("FormationCrest_enemy_1",true,false) != null and enemies[1].hp > 0
+			and fixture.game.combat.result.is_empty(),"最終AIが倒れると背景回路だけは消え、生存中の護衛との戦闘は続く")
 	fixture.queue_free()
 
 func _active_status_number(fixture: Main, suffix: String, key: String) -> String:
