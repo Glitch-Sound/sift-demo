@@ -1586,7 +1586,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 		if not data.enemies.has(key):
 			return false
 		sizes.append(Formation.enemy_size(data.enemies[key]))
-	var positions := Formation.enemy_layout(sizes,_formation_rng)
+	var ai_rear: bool = data.has("campaign") and (is_boss or is_guard or not site.is_empty())
+	var positions := Formation.enemy_layout(sizes,_formation_rng,ai_rear)
 	if positions.is_empty():
 		return false
 	var allies: Array = []

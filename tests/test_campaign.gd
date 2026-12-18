@@ -28,6 +28,11 @@ func _run() -> void:
 		return
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
+	_check_ai_rear_positions(config)
+	if OS.get_cmdline_user_args().has("--probe-ai-rear"):
+		print("AI後方配置: %d 件、失敗 %d 件" % [checks,failures])
+		quit(int(failures > 0))
+		return
 	_check_signal_walk(config)
 	_check_signal_shortest(config)
 	_check_nearby_ai_signal(config)
@@ -2423,3 +2428,40 @@ func _check_status_shields(config: Dictionary) -> void:
 		battle._apply_status(battle.enemies[0],ally,kind,0,{})
 		_expect(not ally.modifiers.has(key) and ally.statuses[kind].size() == previous.size()+1,
 			"次のラウンドには同じ状態が通常どおり付与される: "+kind)
+
+# REQ-037-S04
+func _check_ai_rear_positions(config: Dictionary) -> void:
+	for seed in [1,42,7419,7420]:
+		var game := Session.new(config,seed)
+		game.campaign_stage = 4
+		for catalogue: Dictionary in [config.campaign.site_index,config.campaign.rematch_index,config.campaign.exterior_bosses]:
+			for key: String in catalogue:
+				var xy := key.split(",")
+				game.position = Vector2i(int(xy[0]),int(xy[1]))
+				var site: Dictionary = catalogue[key]
+				if not _expect(game.start_battle(site.group,site.get("kind") == "final",site),"本編の専用戦を開始: "+site.name):
+					continue
+				var enemies: Array = game.combat.enemies
+				var chief := Rect2i(enemies[0].formation_cell,enemies[0].formation_size)
+				var board := Rect2i(Vector2i.ZERO,Vector2i(8,6))
+				_expect(board.encloses(chief) and chief.end.x == 8 and enemies.slice(1).all(func(enemy: Dictionary) -> bool:
+					var rect := Rect2i(enemy.formation_cell,enemy.formation_size)
+					return board.encloses(rect) and rect.end.x <= chief.position.x
+				),"主敵が右端、護衛が完全に手前: "+site.name)
+				if site.get("kind") == "final":
+					_expect(game.combat._best_strip(enemies,"row").size() == 2 and game.combat._best_strip(enemies,"column").is_empty()
+						and game.combat._target_distance(game.combat.allies[0],enemies[0]) > game.combat._target_distance(game.combat.allies[0],enemies[1]),
+						"継承システムの実距離と列攻撃は後ろの占有位置を参照する")
+				game.combat = null
+		game.campaign_stage = 0
+		game.position = Vector2i(4,3)
+		_expect(game.start_battle(["guard"],false,{},true)
+			and game.combat.enemies[0].formation_cell.x == 4,"高出力警備AIの初戦も右端に置く")
+		game.combat = null
+		var snapshot := RandomNumberGenerator.new()
+		snapshot.state = game._formation_rng.state
+		var sizes: Array[Vector2i] = [Vector2i(3,2),Vector2i(3,3)]
+		var expected := Formation.enemy_layout(sizes,snapshot)
+		_expect(game.start_battle(["runner","drone"],false)
+			and game.combat.enemies.map(func(enemy: Dictionary): return enemy.formation_cell) == expected
+			and game._formation_rng.state == snapshot.state,"通常遭遇は従来と同じ配置と抽選を使う")

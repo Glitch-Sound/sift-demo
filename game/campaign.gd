@@ -174,7 +174,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		var key := _key(point)
 		if block == 0 or _tile(world,point) not in [".","A"] or sites.has(key) or release_archives.has(key) \
 				or not site.get("name") is String or not _int_between(stage,0,5) or not _scale(site.get("enemy_scale",1.0)) \
-				or not _group_fits(site.get("group"),data.enemies) or not _int_between(site.get("min_stage",0),0,4) \
+				or not _group_fits(site.get("group"),data.enemies,true) or not _int_between(site.get("min_stage",0),0,4) \
 				or not _int_between(site.get("min_party",1),1,int(data.max_party)) \
 				or (site.has("reward") and not _refs(site.reward,data.items)) or not _battle_adjustments_valid(site):
 			return _error(Locale.text("ボスの座標、戦力、条件を確認する: %s") % key)
@@ -199,7 +199,7 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	for i in rematches.size():
 		var row: Variant = rematches[i]
 		var key: String = _key(required[i+1]) if i < 3 else data.guard_posts.keys()[0]
-		if not row is Dictionary or not row.get("name") is String or not _group_fits(row.get("group"),data.enemies) \
+		if not row is Dictionary or not row.get("name") is String or not _group_fits(row.get("group"),data.enemies,true) \
 				or not _scale(row.get("enemy_scale")) or not _refs(row.get("reward"),data.items) or not _battle_adjustments_valid(row):
 			return _error(Locale.text("再戦の戦力、経験値または報酬を確認する"))
 		row.merge({"kind":"rematch","stage":0,"min_stage":4,"min_party":3},true)
@@ -546,7 +546,7 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 				a += v
 		var boss: Variant = row.get("boss")
 		if not boss is Dictionary or not boss.get("name") is String or not recruits.has(boss.get("unit")) or assigned.has(boss.unit) \
-				or not _group_fits(boss.get("group"),data.enemies) or not _scale(boss.get("enemy_scale")) or not _refs(boss.get("reward"),data.items) \
+				or not _group_fits(boss.get("group"),data.enemies,true) or not _scale(boss.get("enemy_scale")) or not _refs(boss.get("reward"),data.items) \
 				or not _battle_adjustments_valid(boss) or boss.get("kind") != "capstone" or boss.get("stage") != 0 or boss.get("min_stage") != 4 or boss.get("min_party") != 3:
 			return Locale.text("隠し区画のボスと解放先を確認する")
 		var target := _exterior_point(boss.get("at"))
@@ -746,13 +746,13 @@ static func _inside(point: Vector2i) -> bool:
 static func _refs(values: Variant, choices: Dictionary) -> bool:
 	return values is Array and not values.is_empty() and values.all(func(key): return key is String and choices.has(key))
 
-static func _group_fits(values: Variant, enemies: Dictionary) -> bool:
+static func _group_fits(values: Variant, enemies: Dictionary, ai_rear := false) -> bool:
 	if not _refs(values,enemies):
 		return false
 	var sizes: Array[Vector2i] = []
 	for key in values:
 		sizes.append(Formation.enemy_size(enemies[key]))
-	return not Formation.enemy_layout(sizes).is_empty()
+	return not Formation.enemy_layout(sizes,null,ai_rear).is_empty()
 
 static func _scale(value: Variant) -> bool:
 	return _decimal_between(value,0.1,8.0)
