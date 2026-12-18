@@ -824,7 +824,7 @@ func _check_enemy_identity_glyphs() -> void:
 	_expect(info.modulate.a == 0.0 and not info.get("accents").has("virus"),"戦闘不能では状態の形を残さない")
 	fixture.queue_free()
 
-# REQ-024-S07
+# REQ-024-S07, REQ-024-S12
 func _check_ai_board_glyphs() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
@@ -853,8 +853,33 @@ func _check_ai_board_glyphs() -> void:
 			and board.size.x >= minf(frame.size.x,frame.size.y)*0.80,"複雑な図形を大きくしても占有枠の内側に収める")
 		_expect(board.polygons == heading.polygons and heading.get("ai_board_detail").is_empty()
 			and ordinary.get("ai_board_detail").is_empty(),"AI以外の盤面と名前横は基本記号を維持する")
+		var flow := board.get_node_or_null("CircuitPulse") as Control
+		_expect(flow != null and frame.get_global_rect().encloses(flow.get_global_rect())
+			and not heading.has_node("CircuitPulse") and not ordinary.has_node("CircuitPulse"),"生存する通常AIだけが枠内に流れる回路を持つ")
+		if flow != null:
+			await _check_circuit_flow(flow,board)
 		_expect(board.accents.has("delay") and heading.accents.has("delay"),"遅延の形はAIの盤面と名前横に残る")
 	fixture.queue_free()
+
+# REQ-024-S12
+func _check_circuit_flow(flow: Control, core: Crest) -> void:
+	var original_shape := core.polygons.duplicate()
+	var rect := core.get_global_rect()
+	var a: Array = flow.call("segments_at",1.31)
+	var b: Array = flow.call("segments_at",2.03)
+	_expect(not a.is_empty() and not b.is_empty() and a != b,"光の細い尾と先端だけが時刻に応じて進む")
+	for segment: Dictionary in a + b:
+		var on_trace := false
+		for route: PackedVector2Array in flow.get("paths"):
+			for i in range(1,route.size()):
+				var p := Geometry2D.get_closest_point_to_segment(segment.from,route[i-1],route[i])
+				var q := Geometry2D.get_closest_point_to_segment(segment.to,route[i-1],route[i])
+				if p.distance_to(segment.from) < 0.01 and q.distance_to(segment.to) < 0.01:
+					on_trace = true
+		_expect(on_trace and Rect2(Vector2.ZERO,flow.size).has_point(segment.from)
+			and Rect2(Vector2.ZERO,flow.size).has_point(segment.to),"光は折れ線の角を飛ばず、背景からはみ出さない")
+	await _frames()
+	_expect(core.polygons == original_shape and core.get_global_rect().is_equal_approx(rect),"中央の記号は回転や移動をしない")
 
 # REQ-024-S08
 func _check_machine_board_backplate() -> void:
@@ -883,7 +908,7 @@ func _check_machine_board_backplate() -> void:
 			"一般の機械だけ盤面に面を加え、基本形と名前横は変えない")
 	fixture.queue_free()
 
-# REQ-024-S09
+# REQ-024-S09, REQ-024-S12
 func _check_final_ai_layers() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
@@ -911,6 +936,9 @@ func _check_final_ai_layers() -> void:
 			and lattice.get_index() > grid.get_index() and lattice.mouse_filter == Control.MOUSE_FILTER_IGNORE
 			and enemies.size() == 2 and enemies[0].formation_size == Vector2i(5,5)
 			and enemies[1].key == "warden","最終AIの背景は敵の全マスを覆い、5×5の占有と護衛は維持する")
+		var flow := lattice.get_node_or_null("CircuitPulse") as Control if lattice != null else null
+		_expect(flow != null and flow.get_global_rect().is_equal_approx(grid.get_global_rect())
+			and not board.has_node("CircuitPulse"),"継承システムの光だけは護衛を含む敵側の全盤面を流れる")
 		_expect(fixture.game.combat._best_strip(enemies,"row").size() == 2
 			and fixture.game.combat._best_strip(enemies,"column").is_empty(),"横一列は両者を含め、縦一列には同時に含めない")
 		enemies[0].hp = 0
@@ -921,7 +949,7 @@ func _check_final_ai_layers() -> void:
 			and fixture.game.combat.result.is_empty(),"最終AIが倒れると背景回路だけは消え、生存中の護衛との戦闘は続く")
 	fixture.queue_free()
 
-# REQ-024-S11
+# REQ-024-S11, REQ-024-S12
 func _check_guard_limit_glyph() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
@@ -961,6 +989,9 @@ func _check_guard_limit_glyph() -> void:
 			and fixture.find_child("InheritanceBoardLattice",true,false) == null,"背景回路は占有枠に一致し護衛と盤面には出ない")
 		_expect(board.ai_board_detail.has("inner") and board.polygons == heading.polygons
 			and heading.ai_board_detail.is_empty() and not escort.ai_board_detail.has("inner"),"多層の内装は解除個体の盤面だけに描く")
+		var flow := lattice.get_node_or_null("CircuitPulse") as Control
+		_expect(flow != null and frame.get_global_rect().is_equal_approx(flow.get_global_rect())
+			and not escort.has_node("CircuitPulse"),"解除個体の光は護衛には流れず、本人の占有枠に収まる")
 	fixture.game.combat.enemies[0].hp = 0
 	fixture._render()
 	await _frames()

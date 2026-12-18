@@ -5150,7 +5150,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 		mark.enable_capstone_form(key)
 	if kind == Crest.Kind.ENEMY and not actor.is_empty():
 		if ai_form:
-			mark.enable_ai_board(key,local_limit)
+			mark.enable_ai_board(key,local_limit,int(actor.get("hp",0)) > 0 and not local_limit and actor.key != "inheritance")
 		elif bool(actor.get("machine",false)):
 			mark.enable_machine_board()
 		_apply_enemy_identity(mark,actor)

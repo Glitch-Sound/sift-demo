@@ -1,5 +1,8 @@
 extends Control
+
 ## 線と面で識別記号を描く。基本形と戦闘中の補助形を別の層に置く。
+
+const Pulse := preload("res://game/circuit_pulse.gd")
 
 enum Kind { UNIT, ENEMY }
 
@@ -190,7 +193,7 @@ func apply_enemy_state(armored: bool, actions: int, firmware: bool, statuses: Di
 	queue_redraw()
 
 ## 盤面のAIにだけ、識別子から決まる回路と装甲を加える。
-func enable_ai_board(key: String, limit_released := false) -> void:
+func enable_ai_board(key: String, limit_released := false, local_flow := false) -> void:
 	var token := ("SIFT/ai-board/v1\n"+key).sha256_buffer()
 	var profile: int = AI_PROFILE.get(key,int(token[0])%AI_PLATES.size())
 	var hue: int = profile if AI_PROFILE.has(key) else int(token[1])%AI_SIGNAL.size()
@@ -206,7 +209,27 @@ func enable_ai_board(key: String, limit_released := false) -> void:
 			"ink":LIMIT_INNER_INK}
 	elif key in ["site_2_47","inheritance"]:
 		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES)}
+	if local_flow:
+		var flow := Pulse.new()
+		flow.show_behind_parent = true
+		add_child(flow)
+		flow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var update := _arrange_pulse.bind(flow,float(token[3])/255.0)
+		resized.connect(update)
+		update.call()
 	queue_redraw()
+
+func _arrange_pulse(flow: Pulse, phase: float) -> void:
+	var center := size*0.5
+	var radius := minf(center.x,center.y)-1.5
+	if radius <= 0.0:
+		return
+	var paths := []
+	var inks := []
+	for i in mini(2,ai_board_detail.traces.size()):
+		paths.append(_at_radius(ai_board_detail.traces[i],center,radius))
+		inks.append(ai_board_detail.ink.lightened(0.48))
+	flow.set_geometry(paths,inks,6.4,phase)
 
 ## 基本記号を核に残し、半透明の外殻と継承システムと同じ構造の内層を組む。
 func enable_capstone_form(key: String) -> void:
