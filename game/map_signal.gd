@@ -5,24 +5,12 @@ const DURATION := 1.75
 const WEAK_DURATION := 0.92
 const WEAK_COLOR := Color("#ff8a8f")
 const WEAK_GLOW := Color("#f44e5c")
-const FALLBACK_HINT_POINTS := 10
 const COLOR := Color("#65b9ec")
 const CORE := Color("#baf5fe")
 var route: Array[Vector2i] = []
 var age := 0.0
 var echo_routes: Array[Array] = []
 var project_point: Callable
-
-## 表示枠の外に初めて出るマスを含め、受信演出に使う経路を返す。
-## 経路全体が枠内なら、近くの短い手がかりだけにする。
-func path_for_view(path: Array[Vector2i], view_size: Vector2) -> Array[Vector2i]:
-	var frame := Rect2(Vector2.ZERO,view_size)
-	if not project_point.is_valid() or path.is_empty() or not frame.has_point(project_point.call(path.front())):
-		return path.slice(0,FALLBACK_HINT_POINTS)
-	for i in range(1,path.size()):
-		if not frame.has_point(project_point.call(path[i])):
-			return path.slice(0,i+1)
-	return path.slice(0,FALLBACK_HINT_POINTS)
 
 func _draw() -> void:
 	if not project_point.is_valid():
@@ -37,9 +25,14 @@ func _draw() -> void:
 	var t := clampf(age/DURATION,0.0,1.0)
 	var head := _travelled_segments(t,steps)
 	var fade := smoothstep(0.0,0.055,t)*(1.0-smoothstep(0.59,1.0,t))
+	var frame := Rect2(Vector2.ZERO,size).grow(5.0)
 	for i in mini(steps,ceili(head)):
 		var a: Vector2 = project_point.call(incoming[i])
 		var b: Vector2 = project_point.call(incoming[i+1])
+		# 画面外を進んだ距離は時間に含め、現在の表示枠に重なる区間だけ描く。
+		if maxf(a.x,b.x) < frame.position.x or minf(a.x,b.x) >= frame.end.x \
+				or maxf(a.y,b.y) < frame.position.y or minf(a.y,b.y) >= frame.end.y:
+			continue
 		for part in 8:
 			var from := float(part)/8.0
 			var to := minf(float(part+1)/8.0,head-float(i))

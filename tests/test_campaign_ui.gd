@@ -33,6 +33,10 @@ func _run() -> void:
 		await _check_module_node_guide()
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-max-zoom-compact"):
+		await _check_max_zoom_compact()
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-ally-info-alignment"):
 		await _check_ally_info_alignment()
 		print("味方情報の縦位置: " + ("成功" if failures == 0 else "失敗"))
@@ -117,6 +121,7 @@ func _run() -> void:
 	await _check_guard_limit_glyph()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
+	await _check_max_zoom_compact()
 	await _capture("block-1")
 	await _check_field_log_ui()
 	await _check_collection_menu()
@@ -494,9 +499,9 @@ func _check_inheritance_marker() -> void:
 	screen._pan_map(Vector2(20,0))
 	await _frames()
 	_expect(marker.position.is_equal_approx(start + Vector2(20,0)),"専用の図柄をスクロールに追従させる")
-	screen._zoom_map(0.4)
+	screen._zoom_map(0.22)
 	await create_timer(0.30,true,false,true).timeout
-	screen._zoom_map(0.67)
+	screen._zoom_map(0.80)
 	await _frames()
 	_expect(not screen._map_grid.visible and marker.is_visible_in_tree() and marker.size.x < pitch * 2.0,
 		"縮小時も専用の図柄を地図に重ねる")
@@ -1907,14 +1912,14 @@ func _check_map_pan_and_zoom() -> void:
 	var detent_waited := false
 	for i in 18:
 		screen._zoom_map(0.8)
-		if not detent_waited and screen._map_zoom <= screen.MAP_COMPACT_BELOW:
+		if not detent_waited and screen._map_zoom <= screen.MAP_COMPACT_DETENT:
 			detent_waited = true
 			# Wait on the same monotonic clock as the zoom detent.
 			while Time.get_ticks_msec() <= screen._map_compact_pause_until:
 				await process_frame
 	var compact := screen.find_child("CompactMap",true,false) as TextureRect
 	var grid := screen.find_child("MapGrid",true,false) as GridContainer
-	_expect(grid.scale.x <= 0.3 and compact != null and compact.visible and compact.texture != null and not grid.visible,
+	_expect(is_equal_approx(grid.scale.x,screen.MAP_ZOOM_MIN) and compact != null and compact.visible and compact.texture != null and not grid.visible,
 		"低倍率でも地図全体を軽量に描画する")
 	var zoom := grid.scale.x
 	recenter.pressed.emit()
@@ -1925,6 +1930,30 @@ func _check_map_pan_and_zoom() -> void:
 	screen._place_map()
 	await _frames()
 	_check_center(game.position)
+
+# REQ-022-S09
+func _check_max_zoom_compact() -> void:
+	var original := screen._map_zoom
+	screen._map_zoom = (1.0+screen.MAP_ZOOM_MIN)*0.5
+	screen._place_map()
+	var grid := screen.find_child("MapGrid",true,false) as GridContainer
+	var compact := screen.find_child("CompactMap",true,false) as TextureRect
+	_expect(grid.visible and not compact.visible,"中間の広域倍率では記号を使う")
+	screen._map_zoom = screen.MAP_ZOOM_MIN+0.01
+	screen._place_map()
+	_expect(grid.visible and not compact.visible,"最大広域の直前まで記号を使う")
+	await _capture("map-before-widest")
+	screen._map_zoom = screen.MAP_ZOOM_MIN
+	screen._place_map()
+	_expect(compact.visible and not grid.visible,"最大広域でだけ簡易表示に切り替える")
+	await _capture("map-at-widest")
+	screen._zoom_map(1.04)
+	_expect(grid.visible and not compact.visible,"最大広域から1回拡大すると記号が戻る")
+	screen._zoom_map(0.94)
+	_expect(compact.visible and not grid.visible,"停止位置より下で再度縮小しても最大広域へ進む")
+	screen._map_zoom = original
+	screen._place_map()
+	await _frames()
 
 # REQ-056-S02
 func _check_freight_advice() -> void:
@@ -2945,12 +2974,15 @@ func _check_signal_pulse() -> void:
 			"探索地図だけに、移動を妨げない信号の線を重ねる")
 		if overlay != null and not overlay.route.is_empty():
 			var received := overlay.arrival_points()
-			_expect(received.front() == overlay.route.back() and received.back() == position,
-				"光は発信源の方向から現在地で受信する")
 			var frame := Rect2(Vector2.ZERO,screen._map_area.size)
-			_expect(not frame.has_point(overlay.project_point.call(received.front()))
-				and frame.has_point(overlay.project_point.call(received[1])),
-				"受信の光は表示範囲を出た最初のマスから入る")
+			_expect(received.front() == route.back() and received.back() == position
+				and not frame.has_point(overlay.project_point.call(received.front()))
+				and frame.has_point(overlay.project_point.call(received.back())),
+				"画面外の本当の発信源から現在地までの経路を保持する")
+			var contiguous := true
+			for index in range(1,received.size()):
+				contiguous = contiguous and received[index].distance_squared_to(received[index-1]) == 1
+			_expect(contiguous,"表示範囲の外から入るときも隣接マスに沿って受信する")
 		var echoes := session.nearby_ai_signal_routes(route.back())
 		_expect(echoes.size() > 1 and overlay != null and overlay.echo_routes.is_empty(),"本信号の最中には赤い信号が重ならない")
 		screen._update_map_signal(2.0)
@@ -2986,6 +3018,42 @@ func _check_signal_pulse() -> void:
 		screen._update_map_signal(1.0)
 		_expect(follow.echo_routes.is_empty(),"移動後の赤い信号も一度受信したら消える")
 	_check_red_signal_branch_geometry()
+	await _check_primary_signal_origin()
+
+# REQ-075-S02
+func _check_primary_signal_origin() -> void:
+	var session := Session.new(screen.game.data,7457)
+	session.campaign_stage = 4
+	for block in range(1,5):
+		session._read_block_intros[block] = true
+	var source := Vector2i(2,47)
+	var archive := Vector2i(32,1)
+	session.discovered[archive] = true
+	var fixtures := [{"receiver":Vector2i(24,2),"zoom":0.25}, {"receiver":Vector2i(22,11),"zoom":1.21}]
+	for fixture: Dictionary in fixtures:
+		var receiver: Vector2i = fixture.receiver
+		session.position = receiver
+		screen._start(session)
+		screen._map_zoom = float(fixture.zoom)
+		screen._place_map()
+		await _frames()
+		session._signal_pending = true
+		screen._update_map_signal(0.15)
+		var overlay := screen._signal_overlay
+		var full_path := overlay.arrival_points()
+		if not _expect(full_path.size() > 1,"継承システムの受信を表示する"):
+			continue
+		_expect(session.tile_at(archive) == "P" and archive in full_path
+			and full_path.front() == source and full_path.back() == receiver,
+			"途中の破損アーカイブを通っても、青い光の始点は継承システム")
+		if receiver == Vector2i(22,11):
+			screen._pan_map(Vector2(-130,0))
+		else:
+			screen._zoom_map(1.3)
+		var frame := Rect2(Vector2.ZERO,screen._map_area.size)
+		_expect(frame.has_point(overlay.project_point.call(archive)) and overlay.arrival_points() == full_path
+			and overlay.arrival_points().front() == source,
+			"受信中にパンやズームで破損アーカイブが見えても、途中のマスを始点にしない")
 
 # REQ-075-S03
 func _check_red_signal_branch_geometry() -> void:

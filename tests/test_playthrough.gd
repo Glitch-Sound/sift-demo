@@ -2295,15 +2295,15 @@ func _check_map_zoom() -> void:
 	area = screen.find_child("MapArea",true,false) as Control
 	_expect(area.get_global_rect().grow(0.1).encloses(neighbor.get_global_rect())
 		and tile.get_global_rect().get_center().distance_to(center) < 1.0,"拡大上限でも隣接セルが地図に収まる")
-	screen._map_zoom = screen.MAP_COMPACT_BELOW * 1.02
+	screen._map_zoom = screen.MAP_COMPACT_DETENT * 1.02
 	screen._place_map()
 	_map_wheel(center,MOUSE_BUTTON_WHEEL_DOWN)
-	_expect(inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_COMPACT_BELOW),
+	_expect(inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_COMPACT_DETENT),
 		"ホイールは簡易表示の直前で止まる")
 	_map_wheel(center,MOUSE_BUTTON_WHEEL_DOWN)
 	_expect(inspected.visible,"すぐ続けた縮小では簡易表示に変えない")
 	_map_wheel(center,MOUSE_BUTTON_WHEEL_UP)
-	_expect(inspected.visible and inspected.scale.x > screen.MAP_COMPACT_BELOW,"停止中も拡大はすぐ反映する")
+	_expect(inspected.visible and inspected.scale.x > screen.MAP_COMPACT_DETENT,"停止中も拡大はすぐ反映する")
 	var pinch_left := center - Vector2(35,0)
 	var pinch_right := center + Vector2(35,0)
 	_map_touch(0,pinch_left,true)
@@ -2312,14 +2312,14 @@ func _check_map_zoom() -> void:
 	inward.index = 1
 	inward.position = center + Vector2(10,0)
 	root.push_input(inward,true)
-	_expect(inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_COMPACT_BELOW),
+	_expect(inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_COMPACT_DETENT),
 		"ピンチでも簡易表示の手前で止まる")
 	await create_timer(0.30,true,false,true).timeout
 	_expect(inspected.visible,"待つだけでは簡易表示に変えない")
 	inward = inward.duplicate() as InputEventScreenDrag
 	inward.position = center
 	root.push_input(inward,true)
-	_expect(not inspected.visible,"間をおいた後の縮小では簡易表示へ切り替わる")
+	_expect(not inspected.visible and is_equal_approx(inspected.scale.x,screen.MAP_ZOOM_MIN),"間をおいて最も広域まで縮小すると簡易表示へ切り替わる")
 	_map_touch(1,inward.position,false)
 	_map_touch(0,pinch_left,false)
 	# 以後の既存テストは初期倍率で続ける。

@@ -90,32 +90,49 @@ func _draw_burn(center: Vector2, r: float, t: float) -> void:
 		draw_circle(p,edge * 0.62,Color(EMBER.lightened(0.38),opacity * 0.81),true,-1.0,true)
 
 func _draw_shock(center: Vector2, r: float, t: float) -> void:
-	# 紋を横切る大きな稲妻ではなく、輪郭の短い放電が断続的に走る。
-	for i in range(2):
-		var flow := t * (2.25 + float(i)*0.31) + float(i)*0.48
+	# 記号の外側に短い放電をずらして流し、中央の形を光で塗りつぶさない。
+	var core := SPARK.lightened(0.88)
+	var rim := SPARK.lerp(Color("#706efa"),0.48)
+	var scale := clampf(r/30.0,0.80,2.05)
+	for i in range(3):
+		var flow := t * (1.86 + float(i)*0.23) + float(i)*0.31
 		var age := fposmod(flow,1.0)
-		if age >= 0.53:
+		if age >= 0.74:
 			continue
 		var pulse := floori(flow)
-		var energy := smoothstep(0.0,0.09,age) * (1.0 - smoothstep(0.23,0.53,age))
-		var angle := float(pulse)*2.39996 + float(i)*2.32 + age*0.55
+		var energy := smoothstep(0.0,0.10,age) * (1.0 - smoothstep(0.30,0.74,age))
+		var angle := float(pulse)*2.39996 + float(i)*2.09 + age*0.92
 		var direction := Vector2.from_angle(angle)
 		var tangent := direction.orthogonal()
-		var anchor := center + direction*r*(0.61 + float(i)*0.12)
+		var edge := 0.75 + float(i%2)*0.12
+		var anchor := center + direction*r*edge
 		var joints := PackedVector2Array([
-			anchor - tangent*r*0.17 + direction*r*0.045,
-			anchor - tangent*r*0.065,
-			anchor + tangent*r*0.055 + direction*r*0.035,
-			anchor + tangent*r*0.19,
+			anchor - tangent*r*0.23 - direction*r*0.07,
+			anchor - tangent*r*0.13 + direction*r*0.04,
+			anchor - tangent*r*0.04 - direction*r*0.018,
+			anchor + tangent*r*0.075 + direction*r*0.10,
+			anchor + tangent*r*0.125 + direction*r*0.04,
+			anchor + tangent*r*0.25 + direction*r*0.075,
 		])
-		draw_polyline(joints,Color(SPARK,energy*0.19),2.7,true)
-		draw_polyline(joints,Color(SPARK.lightened(0.78),energy*0.84),0.95,true)
-		_glow(anchor,r*0.16,SPARK,energy*0.28)
-		for j in range(2):
-			var drift := maxf(0.0,age-0.08)*r*(0.22 + float(j)*0.26)
-			var point := joints[0] if j == 0 else joints[-1]
-			point += direction*drift + tangent*drift*(-0.25 if j == 0 else 0.6)
-			draw_circle(point,lerpf(0.92,0.45,age),Color(SPARK.lightened(0.68),energy*0.64),true,-1.0,true)
+		var branch := PackedVector2Array([joints[3],joints[3] + direction*r*0.08 - tangent*r*0.025,
+			joints[3] + direction*r*0.16 + tangent*r*0.035])
+		draw_polyline(joints,Color(rim,energy*0.15),7.0*scale,true)
+		draw_polyline(joints,Color(SPARK,energy*0.36),3.3*scale,true)
+		draw_polyline(branch,Color(SPARK,energy*0.38),2.4*scale,true)
+		draw_polyline(joints,Color(core,energy*0.96),1.2*scale,true)
+		draw_polyline(branch,Color(core,energy*0.81),0.80*scale,true)
+		_glow(joints[0],r*0.17,SPARK,energy*0.33)
+		_glow(joints[3],r*0.23,rim,energy*0.43)
+		_glow(joints[-1],r*0.18,SPARK,energy*0.31)
+		for j in range(4):
+			var life := clampf((age - float(j)*0.025)/0.72,0.0,1.0)
+			var strength := sin(PI*life) * (0.95 - float(j)*0.12)
+			var drift := life*r*(0.07 + float(j)*0.026)
+			var point := joints[0] if j%2 == 0 else joints[-1]
+			point += direction*drift + tangent*drift*(-0.68 if j%2 == 0 else 0.47)
+			var width := lerpf(1.2,0.42,life)*scale
+			_glow(point,width*4.1,SPARK,strength*0.36)
+			draw_circle(point,width,Color(core,strength*0.91),true,-1.0,true)
 
 func _draw_infection(center: Vector2, r: float, t: float) -> void:
 	var fumes := Color("#717232")

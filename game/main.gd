@@ -187,7 +187,7 @@ const TILE_GAP := 2
 const MAP_ZOOM_STEP := 1.1025
 const MAP_ZOOM_SENSITIVITY := 0.5
 const MAP_ZOOM_MIN := 0.25
-const MAP_COMPACT_BELOW := 0.60
+const MAP_COMPACT_DETENT := 0.275
 const MAP_COMPACT_PAUSE_MS := 200
 const MAP_CACHE_PADDING := Vector2i(4,4)
 const MAP_ZOOM_MAX := 2.5
@@ -416,7 +416,8 @@ func _update_map_signal(delta: float) -> void:
 	var next := game.take_signal_route()
 	if not next.is_empty():
 		_signal_echo_routes.clear()
-		_signal_route.assign(_signal_overlay.path_for_view(next,_map_area.size))
+		# 発信元は固定し、画面外の線だけ描画時に隠す。
+		_signal_route.assign(next)
 		_signal_age = 0.0
 		_signal_cycle = game.cycles
 		_signal_source = next.back()
@@ -2678,7 +2679,7 @@ func _place_map() -> void:
 	var zoom := minf(_map_zoom,_map_zoom_limit())
 	var pitch := float(_map_edge+TILE_GAP)*zoom
 	_map_grid.scale = Vector2.ONE*zoom
-	_map_grid.visible = zoom >= MAP_COMPACT_BELOW
+	_map_grid.visible = zoom > MAP_ZOOM_MIN
 	_map_compact.visible = not _map_grid.visible
 	_map_cursor.visible = _map_compact.visible
 	if _map_grid.visible:
@@ -2739,15 +2740,15 @@ func _zoom_map(factor: float) -> void:
 	var next := clampf(current*factor,MAP_ZOOM_MIN,_map_zoom_limit())
 	if factor > 1.0:
 		_map_compact_pause_until = 0
-	elif factor < 1.0 and next < MAP_COMPACT_BELOW:
+	elif factor < 1.0 and next < MAP_COMPACT_DETENT:
 		var now := Time.get_ticks_msec()
 		if _map_compact_pause_until != 0:
 			if now < _map_compact_pause_until:
 				return
 			_map_compact_pause_until = 0
-		elif _map_zoom >= MAP_COMPACT_BELOW:
-			# 記号を読める最後の倍率で止め、操作を止めた場合は表示を切り替えない。
-			next = MAP_COMPACT_BELOW
+		elif _map_zoom >= MAP_COMPACT_DETENT:
+			# 最も広域の手前でいったん止め、縮小を続けた場合だけ簡易表示へ進む。
+			next = MAP_COMPACT_DETENT
 			_map_compact_pause_until = now + MAP_COMPACT_PAUSE_MS
 	_map_zoom = next
 	_place_map()
