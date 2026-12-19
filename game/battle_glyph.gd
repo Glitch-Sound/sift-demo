@@ -4,7 +4,7 @@ extends RefCounted
 const PATHS := {
 	"frame":"",
 	"cut":"M4 20L19 5l1-1-1 6-9 9M4 15l5 5",
-	"impact":"M5 20l9-9M11 5l4-3 7 7-4 4z",
+	"impact":"M12 7l4 5-4 5-4-5zM5 7l-2 5 2 5m14-10 2 5-2 5",
 	"bullet":"M3 12h16m-5-5 5 5-5 5M6 7l4 5-4 5",
 	"cyber":"M6 6h12v12H6zM9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3",
 	"armor":"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z",

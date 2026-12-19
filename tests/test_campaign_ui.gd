@@ -35,6 +35,12 @@ func _run() -> void:
 		print("背景の色調: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	_check_shock_bolt()
+	_check_impact_symbol()
+	if OS.get_cmdline_user_args().has("--probe-shock-bolt"):
+		print("枝分かれする感電: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-ai-retry-readout"):
 		await _check_ai_retry_readout()
 		await _check_guard_retry_after_escape()
@@ -473,6 +479,43 @@ func _check_map_background() -> void:
 	tile_style = current.get_theme_stylebox("normal") as StyleBoxFlat
 	_expect(tile_style.bg_color == Color("#d9ef9e"),"現在地の配色は維持する")
 	tiles.free()
+
+# REQ-092-S01
+func _check_shock_bolt() -> void:
+	const Fx := preload("res://game/battle_status_fx.gd")
+	var front := Fx.new({"shock":[{"turns":5},{"turns":5}]},0,true,false)
+	var back := Fx.new({"shock":[{"turns":5}]},0,true,true)
+	_expect(front.active_statuses == ["shock"] and back.active_statuses.is_empty(),
+		"感電は重複しても紋の前面に一つだけ描く")
+	var root_point := Vector2(3,4)
+	var end_point := Vector2(43,4)
+	var bolt := front._electric_path(root_point,end_point,89.0,21,8.0)
+	_expect(bolt.size() == 21 and bolt[0].is_equal_approx(root_point)
+		and bolt[-1].is_equal_approx(end_point), "雷は中心寄りの起点から外側まで伸びる")
+	var turns := 0
+	for i in range(1,bolt.size()-1):
+		if (bolt[i].y-bolt[i-1].y)*(bolt[i+1].y-bolt[i].y) < 0.0:
+			turns += 1
+	_expect(turns >= 3,"直線や滑らかな円弧ではなく、複数回折れる稲妻を描く")
+	var branch := front._electric_path(bolt[9],bolt[9]+Vector2(4,15),118.5,12,4.0)
+	_expect(branch[0].is_equal_approx(bolt[9]) and not branch[-1].is_equal_approx(bolt[-1]),
+		"枝は幹の中ほどから分かれる")
+	front.free()
+	back.free()
+
+# REQ-093-S01
+func _check_impact_symbol() -> void:
+	const Glyphs := preload("res://game/battle_glyph.gd")
+	var row := HBoxContainer.new()
+	var basic := Glyphs.add(row,"impact","衝撃")
+	var framed := Glyphs.add(row,"impact","衝撃",true)
+	var shock := Glyphs.add(row,"shock","感電")
+	_expect(Glyphs.PATHS.impact == "M12 7l4 5-4 5-4-5zM5 7l-2 5 2 5m14-10 2 5-2 5",
+		"衝撃の図柄はひし形の芯と左右の衝撃波を描く")
+	_expect(basic.texture != null and framed.texture != null and basic.texture != shock.texture
+		and basic.accessibility_name == "衝撃" and basic.self_modulate == Color("#acb6be")
+		and shock.self_modulate == Color("#d8c57a"),"小さい衝撃の図柄・枠あり図柄と、感電の色を区別する")
+	row.free()
 
 # REQ-048-S05
 func _check_ai_retry_readout() -> void:

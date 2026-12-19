@@ -6,7 +6,7 @@ const FRONT_KINDS := ["burn","shock","virus"]
 const FIRE_SHADER := preload("res://game/status_fire.gdshader")
 const EMBER := Color("#ee9b59")
 const FLAME := Color("#d96a48")
-const SPARK := Color("#8ec0dc")
+const SPARK := Color("#70c9ff")
 const BUBBLE := Color("#a7d758")
 const RING := Color("#b1bbdc")
 const FRAME_MS := 33
@@ -90,49 +90,47 @@ func _draw_burn(center: Vector2, r: float, t: float) -> void:
 		draw_circle(p,edge * 0.62,Color(EMBER.lightened(0.38),opacity * 0.81),true,-1.0,true)
 
 func _draw_shock(center: Vector2, r: float, t: float) -> void:
-	# 記号の外側に短い放電をずらして流し、中央の形を光で塗りつぶさない。
-	var core := SPARK.lightened(0.88)
-	var rim := SPARK.lerp(Color("#706efa"),0.48)
-	var scale := clampf(r/30.0,0.80,2.05)
-	for i in range(3):
-		var flow := t * (1.86 + float(i)*0.23) + float(i)*0.31
+	_glow(center,r * 1.08,SPARK,0.14)
+	for i in range(2):
+		var flow := t * (2.8 + float(i) * 0.39) + float(i) * 0.318
 		var age := fposmod(flow,1.0)
-		if age >= 0.74:
+		if age >= 0.69:
 			continue
 		var pulse := floori(flow)
-		var energy := smoothstep(0.0,0.10,age) * (1.0 - smoothstep(0.30,0.74,age))
-		var angle := float(pulse)*2.39996 + float(i)*2.09 + age*0.92
+		var nonce := float(pulse * 89 + i * 31)
+		var angle := float(pulse) * 2.39996 + float(i) * 2.12
 		var direction := Vector2.from_angle(angle)
-		var tangent := direction.orthogonal()
-		var edge := 0.75 + float(i%2)*0.12
-		var anchor := center + direction*r*edge
-		var joints := PackedVector2Array([
-			anchor - tangent*r*0.23 - direction*r*0.07,
-			anchor - tangent*r*0.13 + direction*r*0.04,
-			anchor - tangent*r*0.04 - direction*r*0.018,
-			anchor + tangent*r*0.075 + direction*r*0.10,
-			anchor + tangent*r*0.125 + direction*r*0.04,
-			anchor + tangent*r*0.25 + direction*r*0.075,
-		])
-		var branch := PackedVector2Array([joints[3],joints[3] + direction*r*0.08 - tangent*r*0.025,
-			joints[3] + direction*r*0.16 + tangent*r*0.035])
-		draw_polyline(joints,Color(rim,energy*0.15),7.0*scale,true)
-		draw_polyline(joints,Color(SPARK,energy*0.36),3.3*scale,true)
-		draw_polyline(branch,Color(SPARK,energy*0.38),2.4*scale,true)
-		draw_polyline(joints,Color(core,energy*0.96),1.2*scale,true)
-		draw_polyline(branch,Color(core,energy*0.81),0.80*scale,true)
-		_glow(joints[0],r*0.17,SPARK,energy*0.33)
-		_glow(joints[3],r*0.23,rim,energy*0.43)
-		_glow(joints[-1],r*0.18,SPARK,energy*0.31)
-		for j in range(4):
-			var life := clampf((age - float(j)*0.025)/0.72,0.0,1.0)
-			var strength := sin(PI*life) * (0.95 - float(j)*0.12)
-			var drift := life*r*(0.07 + float(j)*0.026)
-			var point := joints[0] if j%2 == 0 else joints[-1]
-			point += direction*drift + tangent*drift*(-0.68 if j%2 == 0 else 0.47)
-			var width := lerpf(1.2,0.42,life)*scale
-			_glow(point,width*4.1,SPARK,strength*0.36)
-			draw_circle(point,width,Color(core,strength*0.91),true,-1.0,true)
+		var root := center + direction.rotated(0.65) * r * (0.12 if i == 0 else 0.30)
+		var end := center + direction * r * (1.04 if i == 0 else 0.94)
+		var power := smoothstep(0.0,0.06,age) * (1.0 - smoothstep(0.34,0.69,age))
+		if age > 0.25 and age < 0.33:
+			power *= 0.40
+		var bolt := _electric_path(root,end,nonce,21,r * 0.25)
+		_draw_arc_spark(bolt,power,1.0 if i == 0 else 0.84)
+		var split := 9 if i == 0 else 13
+		var base := bolt[split]
+		var side := -1.0 if pulse % 2 == 0 else 1.0
+		var tip := base + direction.rotated(side * 1.17) * r * 0.38
+		var branch := _electric_path(base,tip,nonce + 29.5,12,r * 0.13)
+		_draw_arc_spark(branch,power * 0.65,0.53)
+		_glow(bolt[8],r * 0.40,SPARK,power * 0.37)
+		_glow(bolt[16],r * 0.25,SPARK,power * 0.27)
+
+func _electric_path(start: Vector2, end: Vector2, seed: float, count: int, wobble: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var normal := (end - start).normalized().orthogonal()
+	for i in range(count):
+		var step := float(i) / float(count - 1)
+		var envelope := sin(PI * step)
+		var bend := sin(seed * 0.71 + step * 9.3) * 0.58 + sin(seed * 1.17 - step * 22.0) * 0.27
+		var grain := sin(seed * 13.06 + float(i) * 44.67) * 0.19
+		points.append(start.lerp(end,step) + normal * (bend + grain) * envelope * wobble)
+	return points
+
+func _draw_arc_spark(points: PackedVector2Array, energy: float, width: float) -> void:
+	draw_polyline(points,Color(SPARK,energy * 0.19),width * 8.7,true)
+	draw_polyline(points,Color(SPARK,energy * 0.52),width * 3.75,true)
+	draw_polyline(points,Color(SPARK.lightened(0.96),energy),width * 1.30,true)
 
 func _draw_infection(center: Vector2, r: float, t: float) -> void:
 	var fumes := Color("#717232")
