@@ -1387,6 +1387,12 @@ func _show_prologue() -> void:
 	fit.call()
 	next.grab_focus()
 
+func _node_transfer_guide() -> String:
+	if not game.data.has("campaign"):
+		return ""
+	return "\n"+DemoLocale.text("接続済みノード間は「転送」で移動できる" if game.feature_unlocked("travel") \
+		else "居住認証AI撃破後は接続済みノード間を「転送」できる")
+
 func _show_coach() -> void:
 	if _compute_intake_pending():
 		return
@@ -1405,7 +1411,7 @@ func _show_coach() -> void:
 		restore = "CloseResources"
 	elif _facilities_open:
 		key = "nodes"
-		message = DemoLocale.text("確保済みノードの現地でネットワーク容量を使い接続\nノード上で他のノードの接続を解除\n帰還先は現在地の接続済みノードに変更できる")
+		message = DemoLocale.text("確保済みノードの現地でネットワーク容量を使い接続\nノード上で他のノードの接続を解除\n帰還先は現在地の接続済みノードに変更できる")+_node_transfer_guide()
 		target_names = ["FacilityStatus_%d_%d" % [game.position.x,game.position.y]]
 		restore = "CloseFacilities"
 	elif _editor and not (_organize or _formation_open or _fusion_open):

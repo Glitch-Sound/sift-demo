@@ -66,7 +66,7 @@ func _check_protection(config: Dictionary) -> void:
 	var weapon := int(str(game.protocols.sift[0].action).trim_prefix(Combat.GEAR_PREFIX))
 	var key: String = game.module_instance(weapon).key
 	var other := game.grant(key)
-	game.campaign_stage = 1
+	game.campaign_stage = 2
 	_expect(game.switch_cluster(1) and game.unequip(weapon),"予備品に戻す")
 	_expect(game.cluster_uses_module(weapon) and not game.discard_reserve(weapon),"別枠で使用中の予備品を捨てない")
 	_expect(not game.fusion_materials(game.module_instance(other)).has(game.module_instance(weapon))

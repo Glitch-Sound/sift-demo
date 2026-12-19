@@ -604,6 +604,12 @@ func _check_unlock_controls() -> void:
 	game.owned_facilities[other] = true
 	game.connected_facilities[other] = true
 	game.owned_facilities[Vector2i(2,13)] = true
+	game.campaign_stage = 0
+	screen._open_facilities()
+	await _frames()
+	_expect(screen.find_child("FastTravel_20_2",true,false) == null,"居住認証AIの撃破前は転送ボタンを表示しない")
+	screen._close_facilities()
+	game.campaign_stage = 1
 	screen._open_facilities()
 	await _frames()
 	var status_home := screen.find_child("FacilityStatus_1_1",true,false) as Label
@@ -623,7 +629,7 @@ func _check_unlock_controls() -> void:
 			var gap := status_home.global_position.x-title.global_position.x-widest
 			_expect(gap >= 6 and gap <= 10,"最長のノード名のすぐ隣に接続状態を揃える")
 	var travel := screen.find_child("FastTravel_20_2",true,false) as Button
-	if _expect(travel != null and not travel.disabled,"接続済みノードの転送ボタンを表示する"):
+	if _expect(travel != null and not travel.disabled,"生産配分AIの撃破前でも、居住認証AI撃破後に転送ボタンを表示する"):
 		await _capture("fast-travel")
 		travel.pressed.emit()
 		await _frames()
@@ -1524,7 +1530,7 @@ func _check_node_arrival() -> void:
 	await _frames()
 
 
-# REQ-033-S05, REQ-022-S08
+# REQ-033-S03, REQ-033-S05, REQ-022-S08
 func _check_node_arrival_coach() -> void:
 	var original := screen.game
 	var seen := screen._coach_seen.duplicate()
@@ -1579,7 +1585,7 @@ func _check_node_arrival_coach() -> void:
 		_expect(rect.is_equal_approx(overlay.call("highlight_rect")) and not rect.intersects(panel.get_global_rect())
 			and message.text == "確保したノードでは、左のネットワークから接続できる\n接続済みの現地ノードを帰還先に設定できる"
 			and message.get_line_count() == 2 and root.gui_get_focus_owner() == done,
-			"左メニューのネットワークだけを強調し、接続と帰還先を2行で案内する")
+			"初回到達は接続と帰還先だけを2行で案内する")
 		await _capture("first-node-network-guide")
 		done.pressed.emit()
 		await _frames()
@@ -1608,8 +1614,10 @@ func _check_node_arrival_coach() -> void:
 		menu.pressed.emit()
 		await _frames()
 		var detail := screen.find_child("CoachOverlay",true,false) as Control
-		_expect(detail != null and detail.get_meta("screen","") == "nodes",
-			"ネットワークを開いたときは従来のノード管理案内を別に表示する")
+		var detail_text := detail.find_child("CoachText",true,false) as Label if detail != null else null
+		_expect(detail != null and detail.get_meta("screen","") == "nodes" and detail_text != null
+			and detail_text.text.ends_with("居住認証AI撃破後は接続済みノード間を「転送」できる"),
+			"ノード管理の個別案内にも転送の解放条件を表示する")
 		var detail_done := screen.find_child("CoachDone",true,false) as Button
 		if detail_done != null:
 			detail_done.pressed.emit()

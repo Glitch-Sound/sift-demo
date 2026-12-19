@@ -188,7 +188,7 @@ func encounter_site(point: Vector2i) -> Dictionary:
 func feature_unlocked(feature: String) -> bool:
 	if not data.has("campaign"):
 		return feature == "fusion"
-	return campaign_stage >= int({"fusion":1,"travel":2,"restore":3,"admin_key":4}.get(feature,99))
+	return campaign_stage >= int({"travel":1,"fusion":2,"restore":3,"admin_key":4}.get(feature,99))
 
 ## 管理者キーで開く本編外への入口かを返す。
 func admin_gate(point: Vector2i) -> bool:
@@ -203,7 +203,7 @@ func admin_link(point: Vector2i) -> Variant:
 ## 現在地から指定ノードへ転送できない理由を返す。
 func travel_issue(point: Vector2i) -> String:
 	if not feature_unlocked("travel"):
-		return Locale.text("第2ブロックの必須ボス撃破で解放")
+		return Locale.text("第1ブロックの必須ボス撃破で解放")
 	if not _can_explore() or point == position or not connected_facilities.has(position) or not connected_facilities.has(point):
 		return Locale.text("別の接続済みノードを選ぶ")
 	return ""
@@ -336,7 +336,7 @@ func _commit_campaign_site() -> void:
 			if int(gate.stage) == stage:
 				detail += "　%02d,%02d" % [int(gate.at[0]),int(gate.at[1])]
 				break
-		story_notice = {"title":Locale.text("ブロック間ゲート開通"),"detail":detail+"\n"+[Locale.text("モジュール合成を解放"),Locale.text("ファストトラベルを解放"),Locale.text("アーカイブ復元を解放")][stage-1]}
+		story_notice = {"title":Locale.text("ブロック間ゲート開通"),"detail":detail+"\n"+[Locale.text("ファストトラベルを解放"),Locale.text("モジュール合成を解放"),Locale.text("アーカイブ復元を解放")][stage-1]}
 	elif stage == 4:
 		story_notice = {"title":Locale.text("リミッター解除"),"detail":Locale.text("文明維持AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n各ブロックの管理AIと高出力警備AIが再起動\nだが、廃墟の奥からの信号はまだ続いている")}
 	else:
@@ -888,7 +888,7 @@ func fusion_cost(parent: Dictionary) -> int:
 ## 合成を確定できない理由を返す。可能な場合は空文字を返す。
 func fusion_issue(parent: Dictionary, material: Dictionary) -> String:
 	if not feature_unlocked("fusion"):
-		return Locale.text("第1ブロックの必須ボス撃破で合成を解放")
+		return Locale.text("第2ブロックの必須ボス撃破で合成を解放")
 	if not _can_explore() or not connected_facilities.has(position) or compute_pending != 0:
 		return Locale.text("接続済みのノードで合成する")
 	if parent.is_empty() or fusion_cost(parent) == 0:

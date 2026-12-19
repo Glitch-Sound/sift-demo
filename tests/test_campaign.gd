@@ -263,7 +263,7 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 					"逃走を精算してもリレーの認証は進まず再挑戦できる"):
 				return
 		if stage == 1:
-			_expect(not game.feature_unlocked("fusion"),"逃走の精算では合成が解放されない")
+			_expect(not game.feature_unlocked("travel") and not game.feature_unlocked("fusion"),"逃走の精算では転送も合成も解放されない")
 			if not _check_wipe(game,goal,gate) or not _walk(game,goal):
 				return
 		if not _expect(game.interact(),"専用戦闘を開始できる: %d" % stage):
@@ -271,7 +271,7 @@ func _check_route(game: Session, required: Array, gates: Array, optional: Array)
 		if not _resolve(game,goal,stage):
 			return
 		if stage < 5:
-			_expect(game.feature_unlocked(["fusion","travel","restore","admin_key"][stage-1]),"必須ボスの勝利精算で機能が解放される: %d" % stage)
+			_expect(game.feature_unlocked(["travel","fusion","restore","admin_key"][stage-1]),"必須ボスの勝利精算で機能が解放される: %d" % stage)
 		if stage == 4:
 			if not _check_release(game,locked_optional,old_chest,old_node,first_passage,released_archive,old_loot):
 				return
@@ -402,6 +402,9 @@ func _resolve(game: Session, site: Vector2i, next_stage: int, guaranteed_rewards
 		"必須の進行または任意AIの初回撃破を精算後に通知する")
 	if next_stage > before and next_stage < 5:
 		_expect(game.story_notice.get("question") == game.data.campaign.blocks[next_stage-1].question,"必須ボスの勝利精算で対応する問いを出す: %d" % next_stage)
+		if next_stage <= 2:
+			var feature := "ファストトラベルを解放" if next_stage == 1 else "モジュール合成を解放"
+			_expect(String(game.story_notice.detail).ends_with("\n"+feature),"勝利通知にはそのブロックで開いた機能だけを表示する: %d" % next_stage)
 	else:
 		_expect(not game.story_notice.has("question"),"任意の戦闘と結末では問いを再表示しない")
 	if not game.story_notice.is_empty():
@@ -605,17 +608,29 @@ func _check_progression_features(config: Dictionary) -> void:
 	var home := game.position
 	var other := Vector2i(20,2)
 	game.owned_facilities[other] = true
-	_expect(not game.feature_unlocked("fusion") and not game.fast_travel(other),"初期状態の合成と転送は未解放")
-	game.campaign_stage = 2
-	_expect(game.feature_unlocked("fusion") and game.feature_unlocked("travel") and not game.feature_unlocked("restore")
-		and not game.fast_travel(other),"第2リレー後も未接続ノードには転送できない")
-	game.connected_facilities[other] = true
+	game.position = other
+	_expect(game.connect_facility(other) and not game.fast_travel(home) and not game.feature_unlocked("fusion"),
+		"両端が接続済みでも、居住の必須AI撃破前は転送も合成もできない")
+	game.campaign_stage = 1
+	var material := game.grant("cutter")
+	_expect(game.feature_unlocked("travel") and not game.feature_unlocked("fusion") and not game.feature_unlocked("restore")
+		and game.fusion_issue(game.module_instance(1),game.module_instance(material)) == "第2ブロックの必須ボス撃破で合成を解放",
+		"居住の必須AI撃破後は転送だけが解放され、合成は生産の必須AI撃破まで使えない")
+	_expect(not game.fast_travel(Vector2i(2,13)) and game.position == other,"転送解放後も未接続ノードには転送できない")
+	game.position = Vector2i(2,13)
+	_expect(not game.fast_travel(home),"接続していない出発地からの転送もできない")
+	game.position = home
 	game.maintenance -= 10
 	game.compute_held = 45
 	var energy := game.maintenance
 	_expect(not game.analysis_ready(),"BURSTが未加入なら敵解析は使えない")
 	_expect(game.fast_travel(other) and game.position == other and game.maintenance == energy and game.cycles == 0
-		and game.compute_held == 45 and game.registered_base == home,"転送は無料で帰還、資源、周期を変えない")
+		and game.compute_held == 45 and game.registered_base == home and game.campaign_stage == 1,
+		"居住撃破後の転送は無料で帰還先、資源、周期を変えない")
+	game.campaign_stage = 2
+	_expect(game.feature_unlocked("fusion") and game.fusion_issue(game.module_instance(1),game.module_instance(material)).is_empty()
+		and game.feature_unlocked("travel") and not game.feature_unlocked("restore"),
+		"生産の必須AI撃破後に、接続済みノードで合成できる")
 	game.position = Vector2i(5,15)
 	_expect(not game.restore_archive() and game.maintenance == energy,"破損アーカイブは解放前に復元できない")
 	game.campaign_stage = 3
@@ -1290,8 +1305,8 @@ func _check_developer_rules(config: Dictionary) -> void:
 	_expect(game.interact() and game.combat == null and game.summary.get("developer_skip",false)
 		and game.summary.get("result") == "win" and game.summary.get("defeated",[]).size() == boss.group.size()
 		and game.campaign_stage == 0,"ボス戦を勝利でスキップしても報酬の確定は省略しない")
-	_expect(_confirm(game) and game.feature_unlocked("fusion") and not game.story_notice.get("question","").is_empty(),
-		"通常の精算で合成を解放し、問いを表示する")
+	_expect(_confirm(game) and game.feature_unlocked("travel") and not game.feature_unlocked("fusion") and not game.story_notice.get("question","").is_empty(),
+		"居住の通常の精算で転送を解放し、問いを表示する")
 	game.dismiss_story()
 	options.protect_reserves = true
 	game.grant(String(game.inventory[0].key),"")
@@ -2041,7 +2056,7 @@ func _check_weapon_scope_and_fusion(config: Dictionary) -> void:
 	battle = Combat.new(config,[shooter],[far,paired,separate],10)
 	_expect(battle.step().target == "far" and battle.enemies[1].hp == 80,"射程なしでも単体武器は相手を1体だけ選ぶ")
 	var game := Session.new(config,7419)
-	game.campaign_stage = 1
+	game.campaign_stage = 2
 	game.maintenance = 100
 	var parent := game.module_instance(1)
 	for count in 3:
