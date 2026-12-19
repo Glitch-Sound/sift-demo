@@ -2276,8 +2276,8 @@ func _check_armor_support_catalog() -> void:
 	(screen.find_child("ModuleCategory_interference",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_spd_uplink")
-	_expect(row.find_child("CatalogModuleNote",true,false).text == "味方1体のSPDを一時的に上げる · 味方のSPD上昇 · 2ラウンド"
-		and row.find_child("CatalogEffect",true,false).text == "効果量 +7","SPD補助の対象、量と期間を確認できる")
+	_expect(row.find_child("CatalogModuleNote",true,false).text == "味方1体のSPDを一時的に上げる · 味方のSPD上昇"
+		and row.find_child("CatalogEffect",true,false).text == "効果量 +7","SPD補助の対象と量を確認できる")
 	(screen.find_child("ModuleCategory_cleanse",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_purge_virus")

@@ -3552,7 +3552,7 @@ func _module_fixed_note(item: Dictionary, color_values := false) -> String:
 	elif item.has("armor_attribute"):
 		fields = {"対属性":Modules.ATTRIBUTES[item.armor_attribute]}
 	elif item.has("support"):
-		return DemoLocale.text("%s · %dラウンド") % [DemoLocale.text(item.support.label),item.support.duration]
+		return DemoLocale.text(item.support.label)
 	var parts := PackedStringArray()
 	for label: String in fields:
 		var value := DemoLocale.text(String(fields[label]))

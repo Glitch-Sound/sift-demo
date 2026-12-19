@@ -150,10 +150,10 @@ func _check_module_catalog_locales() -> void:
 	var japanese := RegEx.create_from_string("[ぁ-ゟァ-ヿ一-龯]")
 	var english_prose := RegEx.create_from_string("[A-Za-z]+(?:[ -]+[A-Za-z]+){2,}")
 	var hate_notes := {
-		"hate_beacon":["味方1体が通常の単体攻撃で狙われやすくなる · 味方のヘイト上昇 · 2ラウンド","Draws normal single-target attacks more often · Raise ally threat · 2 rounds"],
-		"hate_beacon_hunger":["味方1体が通常の単体攻撃でさらに狙われやすくなる · 味方のヘイト上昇 · 2ラウンド","Draws normal single-target attacks much more often · Raise ally threat · 2 rounds"],
-		"hate_veil":["味方1体が通常の単体攻撃で狙われにくくなる · 味方のヘイト低下 · 2ラウンド","Draws normal single-target attacks less often · Lower ally threat · 2 rounds"],
-		"hate_veil_hunger":["味方1体が通常の単体攻撃でさらに狙われにくくなる · 味方のヘイト低下 · 2ラウンド","Draws normal single-target attacks much less often · Lower ally threat · 2 rounds"],
+		"hate_beacon":["味方1体が通常の単体攻撃で狙われやすくなる · 味方のヘイト上昇","Draws normal single-target attacks more often · Raise ally threat"],
+		"hate_beacon_hunger":["味方1体が通常の単体攻撃でさらに狙われやすくなる · 味方のヘイト上昇","Draws normal single-target attacks much more often · Raise ally threat"],
+		"hate_veil":["味方1体が通常の単体攻撃で狙われにくくなる · 味方のヘイト低下","Draws normal single-target attacks less often · Lower ally threat"],
+		"hate_veil_hunger":["味方1体が通常の単体攻撃でさらに狙われにくくなる · 味方のヘイト低下","Draws normal single-target attacks much less often · Lower ally threat"],
 	}
 	for lang in ["ja","en"]:
 		locale.apply(lang)
@@ -163,9 +163,12 @@ func _check_module_catalog_locales() -> void:
 			var item: Dictionary = screen.game.data.items[row.key]
 			var entry := screen._module_comparison_entry(pool,row,item.has("weapon"),item.has("armor_attribute")).get_parent()
 			var note := entry.get_node_or_null("CatalogModuleNote") as Label
+			if item.has("support") and note != null:
+				_expect(not note.text.ends_with(" · 2ラウンド") and not note.text.ends_with(" · 2 rounds"),
+					"干渉器の説明に持続ラウンドの定型句を付けない: %s %s" % [lang,row.key])
 			if hate_notes.has(row.key):
 				_expect(note != null and note.text == hate_notes[row.key][0 if lang == "ja" else 1],
-					"誘導符と隠蔽符は名称と期間を指定言語で示す: %s %s" % [lang,row.key])
+					"誘導符と隠蔽符は効果を期間の併記なしで指定言語で示す: %s %s" % [lang,row.key])
 			for cell: Label in entry.find_children("*","Label",true,false):
 				var mismatch: bool = japanese.search(cell.text) != null if lang == "en" else cell == note and english_prose.search(cell.text) != null
 				_expect(not mismatch,"モジュール図鑑の行に別言語が混ざらない: %s %s %s" % [lang,row.key,cell.text])
