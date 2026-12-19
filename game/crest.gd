@@ -13,7 +13,7 @@ const UNIT_COLORS := {
 	"patch":Color("#cea774"),
 	"pulse":Color("#b2a0db"),
 	"prism":Color("#d6a671"),
-	"bulwark":Color("#8eae79"),
+	"bulwark":Color("#a4cca3"),
 	"relay":Color("#b9829f"),
 	"echo":Color("#7a9cc7"),
 	"drift":Color("#bcae85"),

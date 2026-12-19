@@ -5227,7 +5227,8 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 			mark.enable_machine_board()
 		_apply_enemy_identity(mark,actor)
 	if not alive:
-		mark.modulate.a = 0.32
+		# VAULTの細い記号は、戦闘不能でも背景から判別できる明るさを残す。
+		mark.modulate.a = 0.52 if kind == Crest.Kind.UNIT and key == "bulwark" else 0.32
 	return frame
 
 func _fighters(parent: Control, actors: Array, hp_width: float, allied := false, hate := {}) -> void:
