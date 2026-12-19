@@ -4,6 +4,7 @@ extends SceneTree
 const Main := preload("res://game/main.gd")
 const Scene := preload("res://game/main.tscn")
 const Saves := preload("res://game/save_slot.gd")
+const Session := preload("res://game/session.gd")
 var screen: Main
 var failed := 0
 var save_path := "user://settings-check-%d-%d.dat" % [OS.get_process_id(),Time.get_ticks_usec()]
@@ -60,12 +61,17 @@ func _run() -> void:
 		_check_module_catalog_locales()
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--probe-node-tab-visibility"):
+		await _check_node_block_visibility()
+		_finish()
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-tabs"):
 		await _check_node_block_tabs()
 		_finish()
 		return
 	_check_module_catalog_locales()
 	await _check_japanese_resource_descriptions()
+	await _check_node_block_visibility()
 	await _check_node_block_tabs()
 	await _check_list_dialogs()
 	await _check_backdrop_input()
@@ -218,6 +224,49 @@ func _check_restored_guides() -> void:
 		"未確認のタクティカルだけを案内する")
 
 # REQ-029-S03
+func _check_node_block_visibility() -> void:
+	var original := screen.game
+	var game := Session.new(original.data.duplicate(true),7419)
+	game._read_block_intros[1] = true
+	screen.game = game
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	_expect(_button("FacilityBlock_1") != null and _button("FacilityBlock_2") == null
+		and _button("FacilityBlock_3") == null and _button("FacilityBlock_4") == null,
+		"未到達のブロック名を最初のノード管理に表示しない")
+	await _click("CloseFacilities")
+	game.campaign_stage = 1
+	await _click("Facilities")
+	_expect(_button("FacilityBlock_2") == null,"ゲートを開いただけでは未到達のブロック名を表示しない")
+	await _click("CloseFacilities")
+	game.position = Vector2i(24,2)
+	game.data.campaign.blocks[1].normal.chance = 0.0
+	game.data.campaign.blocks[1].normal.patrol_chance = 0.0
+	_expect(game.move(Vector2i.RIGHT) and game.sector_number(game.position) == 2 and game.return_to_base(),
+		"次のブロックへ歩いて入り、ノードを確保せず帰還する")
+	var path := save_path + ".visited"
+	var saved := Saves.write(game,path)
+	var restored: Dictionary = Saves.read(game.data,path) if saved == OK else {}
+	if _expect(restored.get("game") != null,"帰還後の到達済み状態をロードする"):
+		screen.game = restored.game
+	DirAccess.remove_absolute(path)
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	_expect(_button("FacilityBlock_1") != null and _button("FacilityBlock_1").button_pressed
+		and _button("FacilityBlock_2") != null and _button("FacilityBlock_3") == null and _button("FacilityBlock_4") == null,
+		"ロード後は到達済みのブロックを保持し、現在地を選択する")
+	if _button("FacilityBlock_2") != null:
+		await _click("FacilityBlock_2")
+		_expect(screen.find_child("FacilityBlockEmpty",true,false) != null,
+			"到達済みならノードを確保していなくても空の案内を確認できる")
+	await _click("CloseFacilities")
+	screen.game = original
+	screen._render()
+	await _frames()
+
+# REQ-029-S03
 func _check_node_block_tabs() -> void:
 	var game := screen.game
 	var saved := game.owned_facilities.duplicate()
@@ -225,6 +274,8 @@ func _check_node_block_tabs() -> void:
 	var home := game.registered_base
 	var local := Vector2i(29,5)
 	var seen := game._read_block_intros.duplicate()
+	var reached := game._furthest_block
+	game._furthest_block = 3
 	game._read_block_intros[2] = true
 	var remote := Vector2i(20,2)
 	var home_id := "%d_%d" % [home.x,home.y]
@@ -263,6 +314,7 @@ func _check_node_block_tabs() -> void:
 	game.owned_facilities = saved
 	game.position = before
 	game._read_block_intros = seen
+	game._furthest_block = reached
 	await _click("CloseFacilities")
 
 # REQ-069-S01 / REQ-069-S02
@@ -275,6 +327,8 @@ func _check_list_dialogs() -> void:
 		"ノード1件のときは一覧の下に余分な高さを取らない")
 	await _click("CloseFacilities")
 	var saved: Dictionary = screen.game.owned_facilities.duplicate()
+	var reached := screen.game._furthest_block
+	screen.game._furthest_block = 2
 	for key: String in screen.game.data.facilities:
 		var point := Vector2i(int(key.get_slice(",",0)),int(key.get_slice(",",1)))
 		screen.game.owned_facilities[point] = true
@@ -296,6 +350,7 @@ func _check_list_dialogs() -> void:
 		and _button("FacilityBlock_2").get_global_rect().end.y <= scroll.global_position.y,
 		"高さが足りない画面で一覧の末尾までスクロールしてもタブと閉じるボタンを表示する")
 	screen.game.owned_facilities = saved
+	screen.game._furthest_block = reached
 	await _click("CloseFacilities")
 	root.content_scale_size = previous_scale
 	root.size = previous_size

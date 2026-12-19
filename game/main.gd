@@ -3032,7 +3032,7 @@ func _facility_panel() -> void:
 	if game.data.has("campaign"):
 		var tabs := _row(panel,5)
 		tabs.name = "FacilityBlocks"
-		for index: int in game.data.campaign.blocks.size():
+		for index: int in mini(game.furthest_block_reached(),game.data.campaign.blocks.size()):
 			var block := index + 1
 			var block_name := String(game.data.campaign.blocks[index].name)
 			var caption := DemoLocale.display(block_name).trim_suffix(_settings_text("ブロック"," Block"))
@@ -3394,7 +3394,14 @@ func _campaign_notice() -> void:
 		_story_copy(body,question,25,43,TEXT).name = "BlockQuestion"
 		var progress := _column(body,7)
 		_story_copy(progress,String(game.story_notice.title),16,33,ACCENT)
-		_story_copy(progress,String(game.story_notice.detail),16,31,MUTED)
+		_story_copy(progress,String(game.story_notice.get("gate_detail",game.story_notice.detail)),16,31,MUTED).name = "CampaignProgressDetail"
+		var unlock := String(game.story_notice.get("unlock",""))
+		if not unlock.is_empty():
+			var receipt := _column(body,5)
+			var analysis := String(game.story_notice.get("unlock_analysis",""))
+			if not analysis.is_empty():
+				_story_copy(receipt,analysis,16,31,MUTED).name = "CampaignUnlockAnalysis"
+			_story_copy(receipt,unlock,18,33,LIME).name = "CampaignUnlockDetail"
 		_story_continue(body,func(): _act(game.dismiss_story),"CloseCampaignNotice").grab_focus()
 		return
 	var panel := _overlay(560,0)

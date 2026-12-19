@@ -77,6 +77,11 @@ func _run() -> void:
 		print("AIの盤面記号: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-progression-unlocks"):
+		await _check_progression_unlock_notice()
+		print("必須AIの解放通知: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-node-arrival-coach"):
 		await _check_node_arrival_coach()
 		print("最初の追加ノード案内: " + ("成功" if failures == 0 else "失敗"))
@@ -203,6 +208,7 @@ func _run() -> void:
 		done.pressed.emit()
 		await _frames()
 		_expect(game.story_notice.is_empty(),"確認後は探索へ戻る")
+	await _check_progression_unlock_notice()
 	await _check_unlock_controls()
 	await _check_rematch_screen()
 	await _check_ai_defeat_presentation()
@@ -586,6 +592,54 @@ func _check_locked_archive() -> void:
 		screen._close_archive_restore()
 		await _frames()
 	TestLocale.apply(language)
+
+# REQ-050-S01
+func _check_progression_unlock_notice() -> void:
+	var original := screen.game
+	var language := TestLocale.language()
+	var expected := {
+		"ja":["ノード間の転送を解放","モジュール合成を解放","アーカイブ復元を解放"],
+		"en":["Node Transfer Unlocked","Module Fusion Unlocked","Archive Restoration Unlocked"],
+	}
+	var coordinate := RegEx.create_from_string("[0-9]+,[0-9]+")
+	for lang: String in expected:
+		TestLocale.apply(lang)
+		var fixture := preload("res://game/session.gd").new(original.data,7419)
+		fixture._read_block_intros[1] = true
+		screen.game = fixture
+		for stage in range(1,4):
+			fixture._pending_site = {"stage":stage}
+			fixture._commit_campaign_site()
+			screen._render()
+			await _frames()
+			var question := screen.find_child("BlockQuestion",true,false) as Label
+			var gate := screen.find_child("CampaignProgressDetail",true,false) as Label
+			var analysis := screen.find_child("CampaignUnlockAnalysis",true,false) as Label
+			var unlock := screen.find_child("CampaignUnlockDetail",true,false) as Label
+			var done := screen.find_child("CloseCampaignNotice",true,false) as Button
+			if _expect(question != null and gate != null and unlock != null and done != null,
+				"問い、通路、独立した解放行、確認を同じ通知に出す: %s %d" % [lang,stage]):
+				var text: String = expected[lang][stage-1]
+				_expect(unlock.text == text and not gate.text.contains(text) and coordinate.search(gate.text) == null
+					and gate.get_global_rect().end.y <= unlock.get_global_rect().position.y
+					and unlock.get_global_rect().end.y <= done.get_global_rect().position.y,
+					"座標を表示せず、解放を確認操作の直前に一度だけ置く: %s %d" % [lang,stage])
+				if stage == 1:
+					var copy := "GLITCHがプロトコル解析" if lang == "ja" else "GLITCH analyzed the protocol"
+					_expect(analysis != null and analysis.text == copy
+						and gate.get_global_rect().end.y <= analysis.get_global_rect().position.y
+						and analysis.get_global_rect().end.y <= unlock.get_global_rect().position.y,
+						"居住の通知では通路の案内と転送解放の間に解析の行を示す: " + lang)
+					if lang == "ja":
+						_expect(question.text == "便利な仕組みを自分たちで直せなくなったとき\n誰が暮らしを守るのか"
+							and gate.text == "生産ブロックへの通路が開いた","居住の問いを変えず、通路名の後に座標を出さない")
+				else:
+					_expect(analysis == null,"他のブロックでは解析の行を追加しない")
+			fixture.dismiss_story()
+	TestLocale.apply(language)
+	screen.game = original
+	screen._render()
+	await _frames()
 
 # REQ-050-S01 / REQ-050-S02 / REQ-050-S04
 func _check_unlock_controls() -> void:

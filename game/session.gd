@@ -165,6 +165,10 @@ func tile_at(point: Vector2i) -> String:
 func sector_number(point: Vector2i) -> int:
 	return int(data.campaign.exterior_tiles.get(point,Campaign.block_number(point))) if data.has("campaign") else 1
 
+## 到達済みの最も先のブロック番号を返す。開始地点は1とする。
+func furthest_block_reached() -> int:
+	return _furthest_block
+
 ## 進行で開くゲートが、現在の段階では閉じているかを返す。
 func gate_locked(point: Vector2i) -> bool:
 	return (admin_gate(point) and not feature_unlocked("admin_key")) or int(data.get("campaign",{}).get("gate_index",{}).get(_key(point),0)) > campaign_stage
@@ -331,12 +335,13 @@ func _commit_campaign_site() -> void:
 	campaign_stage = maxi(campaign_stage,stage)
 	if stage < 4:
 		var next: String = data.campaign.blocks[stage].name
-		var detail := Locale.text("%sへの通路が開いた") % next
-		for gate in data.campaign.gates:
-			if int(gate.stage) == stage:
-				detail += "　%02d,%02d" % [int(gate.at[0]),int(gate.at[1])]
-				break
-		story_notice = {"title":Locale.text("ブロック間ゲート開通"),"detail":detail+"\n"+[Locale.text("ファストトラベルを解放"),Locale.text("モジュール合成を解放"),Locale.text("アーカイブ復元を解放")][stage-1]}
+		var gate_detail := Locale.text("%sへの通路が開いた") % Locale.text(next)
+		var feature: String = [Locale.text("ファストトラベルを解放"),Locale.text("モジュール合成を解放"),Locale.text("アーカイブ復元を解放")][stage-1]
+		story_notice = {"title":Locale.text("ブロック間ゲート開通"),"detail":gate_detail+"\n"+feature,
+			"gate_detail":gate_detail,"unlock":feature}
+		if stage == 1:
+			story_notice.unlock_analysis = Locale.text("GLITCHがプロトコル解析")
+			story_notice.unlock = Locale.text("ノード間の転送を解放")
 	elif stage == 4:
 		story_notice = {"title":Locale.text("リミッター解除"),"detail":Locale.text("文明維持AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n各ブロックの管理AIと高出力警備AIが再起動\nだが、廃墟の奥からの信号はまだ続いている")}
 	else:

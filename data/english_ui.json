@@ -446,6 +446,8 @@
   "ブロック間ゲート開通": "Interblock Gate Open",
   "モジュール合成を解放": "Module Fusion Unlocked",
   "ファストトラベルを解放": "Fast Travel Unlocked",
+  "GLITCHがプロトコル解析": "GLITCH analyzed the protocol",
+  "ノード間の転送を解放": "Node Transfer Unlocked",
   "アーカイブ復元を解放": "Archive Restoration Unlocked",
   "リミッター解除": "Limiters Released",
   "文明維持AIは停止し、管理者キーを取得した\n第1〜3ブロックの外縁にある管理者ゲートが開通\n配下の制限が外れ、旧ブロックに強化個体と新たなアーカイブが出現\n各ブロックの管理AIと高出力警備AIが再起動\nだが、廃墟の奥からの信号はまだ続いている": "The Maintenance AI has shut down and you acquired the Admin Key\nThe Admin Gates at the edges of Blocks 1–3 are now open\nOld blocks now have stronger enemies and new archives\nEach block's Admin AI and High-Output Guard AI restarted\nBut the signal still echoes from deeper in the ruins",
