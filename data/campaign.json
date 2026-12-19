@@ -204,10 +204,10 @@
     "shield_shock": {"name":"遮断符 - 感電 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_shock","description":"味方1体への感電の付与を、このラウンドだけ防ぐ"},
     "shield_virus": {"name":"遮断符 - 感染 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_virus","description":"味方1体への感染の付与を、このラウンドだけ防ぐ"},
     "shield_delay": {"name":"遮断符 - 遅延 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_delay","description":"味方1体への遅延の付与を、このラウンドだけ防ぐ"},
-    "hate_beacon": {"name":"誘導符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト上昇"},"amount":42,"description":"Makes one ally more likely to draw normal attacks"},
-    "hate_beacon_hunger": {"name":"誘導符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト上昇"},"amount":65,"description":"Makes one ally much more likely to draw normal attacks","catalog_base":"hate_beacon"},
-    "hate_veil": {"name":"隠蔽符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト低下"},"amount":-22,"description":"Makes one ally less likely to draw normal attacks"},
-    "hate_veil_hunger": {"name":"隠蔽符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト低下"},"amount":-35,"description":"Makes one ally much less likely to draw normal attacks","catalog_base":"hate_veil"}
+    "hate_beacon": {"name":"誘導符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト上昇"},"amount":42,"description":"味方1体が通常の単体攻撃で狙われやすくなる"},
+    "hate_beacon_hunger": {"name":"誘導符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト上昇"},"amount":65,"description":"味方1体が通常の単体攻撃でさらに狙われやすくなる","catalog_base":"hate_beacon"},
+    "hate_veil": {"name":"隠蔽符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト低下"},"amount":-22,"description":"味方1体が通常の単体攻撃で狙われにくくなる"},
+    "hate_veil_hunger": {"name":"隠蔽符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト低下"},"amount":-35,"description":"味方1体が通常の単体攻撃でさらに狙われにくくなる","catalog_base":"hate_veil"}
   },
   "new_skills": {
     "purge_burn": {"name":"延焼解除","effect":"cleanse","power":1,"cost":1,"status":"burn"},

@@ -2042,7 +2042,7 @@ func _module_comparison_entry(list: Control, row: Dictionary, weapon: bool, armo
 		effect = Modules.STATUS_NAMES.get(item.get("resistance",""),DemoLocale.text("なし"))
 	_module_comparison_cell(line,"CatalogEffect",effect,116 if weapon or armor else 255,TEXT)
 	_module_comparison_cell(line,"CatalogCost",str(int(item.cost)),98,TEXT)
-	var note: String = item.get("description","")
+	var note := DemoLocale.text(item.get("description",""))
 	if item.has("support"):
 		var fixed := _module_fixed_note(item)
 		note = fixed if note.is_empty() else note + " · " + fixed
@@ -3018,7 +3018,9 @@ func _close_facilities() -> void:
 	_render()
 
 func _facility_panel() -> void:
-	var panel := _overlay(680,0,false,_close_facilities)
+	const WIDTH := 740.0
+	const COMPACT_WIDTH := 590.0
+	var panel := _overlay(WIDTH,0,false,_close_facilities)
 	panel.get_parent().name = "FacilityPanel"
 	var title := _label(panel,DemoLocale.text("ノード管理"),26,TEXT)
 	_facility_network_usage(title)
@@ -3092,7 +3094,7 @@ func _facility_panel() -> void:
 	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_facilities,"CloseFacilities")
 	var fit := func():
 		var compact := _screen.size.x >= _screen.size.y and game.owned_facilities.size() <= 3
-		_fit_list_dialog(panel,list,Vector2(530 if compact else 680,420))
+		_fit_list_dialog(panel,list,Vector2(COMPACT_WIDTH if compact else WIDTH,420))
 	_screen.resized.connect(fit)
 	list.minimum_size_changed.connect(fit)
 	fit.call()
@@ -3550,7 +3552,7 @@ func _module_fixed_note(item: Dictionary, color_values := false) -> String:
 	elif item.has("armor_attribute"):
 		fields = {"対属性":Modules.ATTRIBUTES[item.armor_attribute]}
 	elif item.has("support"):
-		return DemoLocale.text("%s · %dラウンド") % [item.support.label,item.support.duration]
+		return DemoLocale.text("%s · %dラウンド") % [DemoLocale.text(item.support.label),item.support.duration]
 	var parts := PackedStringArray()
 	for label: String in fields:
 		var value := DemoLocale.text(String(fields[label]))
