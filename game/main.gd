@@ -101,6 +101,8 @@ const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
 const INK := Color("#010203")
 const PANEL := Color("#040608")
+const MAP_BACKDROP := Color("#020304")
+const MAP_FOG_FILL := Color("#020407")
 const ROSTER_SELECTED_BG := Color("#1a1a1a")
 const ROSTER_SELECTED_MARK := Color("#979797")
 const ROSTER_TAP_SLOP := 12.0
@@ -1581,7 +1583,7 @@ func _field(parent: Control) -> void:
 	var field := _row(parent,10)
 	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_field_tools(field)
-	var map := _card(field,PANEL,EDGE,10)
+	var map := _card(field,MAP_BACKDROP,EDGE,10)
 	var map_panel := map.get_parent() as PanelContainer
 	map_panel.name = "MapPanel"
 	map_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2515,7 +2517,7 @@ func _map(parent: VBoxContainer, resources: Control) -> void:
 		for y in _map_rows:
 			for x in grid.columns:
 				_draw_cell(grid,Vector2i(x,y))
-	var outside := _style(PANEL,Color("#182128"),3)
+	var outside := _style(MAP_BACKDROP,Color("#182128"),3)
 	area.draw.connect(_draw_map_outside.bind(area,grid,outside))
 	grid.resized.connect(area.queue_redraw)
 	area.resized.connect(_fit_map.bind(resources))
@@ -3355,7 +3357,7 @@ func _draw_cell(parent: Control, point: Vector2i) -> void:
 	if warp:
 		description += DemoLocale.text(" / 任意移動")
 	var appearance: Dictionary = MapMarkers.STYLE[kind]
-	var fill: Color = appearance.fill
+	var fill: Color = MAP_FOG_FILL if kind == "unknown" else appearance.fill
 	var color: Color = appearance.ink
 	var cell := Button.new()
 	cell.name = "Tile_%d_%d" % [point.x,point.y]

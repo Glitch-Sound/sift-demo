@@ -30,6 +30,7 @@ func _run() -> void:
 		quit(1)
 		return
 	_check_dark_surfaces()
+	_check_map_background()
 	if OS.get_cmdline_user_args().has("--probe-dark-surfaces"):
 		print("背景の色調: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
@@ -453,6 +454,25 @@ func _check_dark_surfaces() -> void:
 		_expect(markers.STYLE[key].fill == expected,"通常の地形背景だけ暗くする: " + key)
 	_expect(markers.STYLE.current.fill == Color("#d9ef9e") and markers.STYLE.ai.ink == Color("#ff9b91")
 		and markers.STYLE.wall.ink == Color("#a6b2b9"),"現在地、AI、壁の図柄の色は維持する")
+
+# REQ-091-S01
+func _check_map_background() -> void:
+	var map_panel := screen.find_child("MapPanel",true,false) as PanelContainer
+	if _expect(map_panel != null,"探索マップの背景がある"):
+		var surface := map_panel.get_theme_stylebox("panel") as StyleBoxFlat
+		_expect(surface.bg_color == Color("#020304") and surface.border_color == Color("#313943"),
+			"マップの地色を暗くし、外枠は同じ色とする")
+	var tiles := Control.new()
+	screen._draw_cell(tiles,Vector2i(49,49))
+	var unknown := tiles.get_child(0) as Button
+	var tile_style := unknown.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(unknown.accessibility_name == "未踏" and tile_style.bg_color == Color("#020407"),
+		"未踏マスの塗りだけを暗くする")
+	screen._draw_cell(tiles,screen.game.position)
+	var current := tiles.get_child(1) as Button
+	tile_style = current.get_theme_stylebox("normal") as StyleBoxFlat
+	_expect(tile_style.bg_color == Color("#d9ef9e"),"現在地の配色は維持する")
+	tiles.free()
 
 # REQ-048-S05
 func _check_ai_retry_readout() -> void:
