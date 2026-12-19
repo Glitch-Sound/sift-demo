@@ -2210,11 +2210,10 @@ func _catalog_portrait(parent: Control, row: Dictionary, identifier: String, edg
 		mark.enable_machine_board()
 	elif row.family == "ai":
 		mark.enable_ai_board(key,limit,false)
-	if not form.is_empty():
-		var statuses := {}
-		for status: String in form.active:
-			statuses[status] = [{"turns":1}]
-		mark.apply_enemy_state(form.armored,form.actions,form.firmware,statuses,true)
+	if not ally:
+		var silhouette: Dictionary = form if not form.is_empty() else row.get("catalog_form",{})
+		if not silhouette.is_empty():
+			mark.apply_enemy_form(silhouette)
 	return mark
 
 func _catalog_defeated_forms(detail: Control, row: Dictionary) -> void:
@@ -2232,22 +2231,6 @@ func _catalog_defeated_forms(detail: Control, row: Dictionary) -> void:
 		var art := CenterContainer.new()
 		card.add_child(art)
 		_catalog_portrait(art,row,"CatalogDefeatedCrest_%d" % index,64,form)
-		_catalog_form_glyphs(card,form.offense,"CatalogOffense_%d" % index,false)
-		_catalog_form_glyphs(card,form.defense,"CatalogDefense_%d" % index,true)
-
-func _catalog_form_glyphs(card: Control, keys: Array, identifier: String, defense: bool) -> void:
-	var icons := HFlowContainer.new()
-	icons.name = identifier
-	icons.alignment = FlowContainer.ALIGNMENT_CENTER
-	icons.custom_minimum_size.y = 17
-	icons.add_theme_constant_override("h_separation",2)
-	icons.add_theme_constant_override("v_separation",2)
-	card.add_child(icons)
-	for key: String in keys:
-		var attribute := Modules.ATTRIBUTES.has(key)
-		var hint := "対属性 " if attribute and defense else ("耐性" if defense else ("攻撃属性" if attribute else "付与効果"))
-		var name: String = Modules.ATTRIBUTES[key] if attribute else Modules.STATUS_NAMES[key]
-		BattleGlyph.add(icons,key,DemoLocale.text(hint)+" "+DemoLocale.text(name),defense,true)
 
 func _unit_collection_text(parent: Control, content: String, heading: bool) -> Label:
 	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)
@@ -5464,11 +5447,8 @@ func _align_ally_fighter(unit: VBoxContainer, cell: Vector2i, footprint: Vector2
 	fit.call()
 
 func _apply_enemy_identity(mark: Crest, actor: Dictionary) -> void:
-	var armored := float(actor.get("field_protection",1.0)) < 1.0 or bool(actor.get("guard",false))
-	var tactics: Dictionary = actor.get("tactics",{})
-	var special: Dictionary = tactics.get("firmware",{})
-	mark.apply_enemy_state(armored,Combat.actions_per_round(actor),not special.is_empty(),
-		actor.get("statuses",{}),int(actor.hp) > 0)
+	mark.apply_enemy_form(Combat.enemy_identity_form(actor))
+
 
 func _fighter_active_statuses(parent: Control, actor: Dictionary, suffix: String) -> void:
 	var statuses: Dictionary = actor.get("statuses",{})

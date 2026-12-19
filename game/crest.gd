@@ -72,6 +72,14 @@ const TERMINALS := [
 	"0,0 7,0 5,5 2,5",
 	"0,1 7,1 7,4 4,4 4,6 1,6",
 ]
+# 攻撃属性は辺、付与できる状態異常は角に置く。色がなくても形で区別する。
+const ATTRIBUTE_FORMS := {
+	"cut":"0.8,9.1 5.0,7.5 5.4,8.8 1.2,10.4",
+	"impact":"9,0.1 11.6,0.1 11.6,1.4 9,1.4|12.4,0.1 15,0.1 15,1.4 12.4,1.4",
+	"bullet":"1,14.2 5.0,14.2 5.7,14.9 5.0,15.6 1,15.6 2.1,14.9",
+	"cyber":"8.4,23.4 10.8,23.4 10.8,22.8 13.2,22.8 13.2,23.4 15.6,23.4 15.6,24 8.4,24",
+}
+const DEFENSE_KEYS := ["cut","impact","bullet","cyber","burn","shock","virus","delay"]
 const STATUS_FORMS := {
 	"burn":"2,5.2 5.1,1 6.2,1.9 4.5,4.6 7.2,3.5 7.7,4.8 4.4,6.3",
 	"shock":"18.6,2.1 22.5,2.1 22.5,3.5 19.4,3.5 18,4.7 17.2,3.6|19.7,5.4 22.0,5.4 22.0,6.8 19.7,6.8",
@@ -173,8 +181,11 @@ static func shape_for(key: String, kind: Kind) -> Array:
 		_shapes[id] = _read_grid(forms[key]) if forms.has(key) else _generated_form(id)
 	return _shapes[id].duplicate()
 
-## 敵の実際の特性と現在の状態を、基本形とは別の層に反映する。
-func apply_enemy_state(armored: bool, actions: int, firmware: bool, statuses: Dictionary, alive: bool) -> void:
+## 基本形には重ねず、敵自身の攻撃・防御と特性を外周の形で表す。
+func apply_enemy_form(form: Dictionary) -> void:
+	var armored: bool = form.armored
+	var actions: int = form.actions
+	var firmware: bool = form.firmware
 	accents = {}
 	if armored:
 		_add_accent("armor",TRAIT_FORMS.armor,TRAIT_INK)
@@ -185,11 +196,17 @@ func apply_enemy_state(armored: bool, actions: int, firmware: bool, statuses: Di
 		_add_accent("actions",bars,TRAIT_INK)
 	if firmware:
 		_add_accent("firmware",TRAIT_FORMS.firmware,TRAIT_INK)
-	if alive:
-		for key: String in STATUS_FORMS:
-			var layers: Array = statuses.get(key,[])
-			if layers.any(func(layer: Dictionary) -> bool: return int(layer.get("turns",0)) > 0):
-				_add_accent(key,STATUS_FORMS[key],BattleGlyph.INK[key])
+	for key: String in form.offense:
+		if ATTRIBUTE_FORMS.has(key):
+			_add_accent(key,ATTRIBUTE_FORMS[key],Color("#d1dbe5"))
+		elif STATUS_FORMS.has(key):
+			_add_accent(key,STATUS_FORMS[key],BattleGlyph.INK[key])
+	for index in DEFENSE_KEYS.size():
+		var key: String = DEFENSE_KEYS[index]
+		if key in form.defense:
+			# 耐性は左端の短い切り欠き。攻撃の長い線・角の形とは混同しない。
+			var y := 10.6 + float(index % 4)*0.78 + (5.45 if index >= 4 else 0.0)
+			_add_accent("resist_" + key,"0.25,%f 1.28,%f 1.28,%f 0.25,%f" % [y,y,y+0.58,y+0.58],TRAIT_INK)
 	queue_redraw()
 
 ## 盤面のAIにだけ、識別子から決まる回路と装甲を加える。

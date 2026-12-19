@@ -386,15 +386,18 @@ static func _restore_defeated_forms(raw: Variant, defeated: Dictionary) -> Dicti
 			continue
 		var forms: Array = []
 		for form in raw[key]:
-			if not form is Dictionary or not _exact_keys(form,["offense","defense","active","armored","actions","firmware","limit"]):
+			if not form is Dictionary:
+				continue
+			var shape: Dictionary = form.duplicate()
+			shape.erase("active") # 旧版で保存した被付与状態は形の識別には使わない。
+			if not _exact_keys(shape,["offense","defense","armored","actions","firmware","limit"]):
 				continue
 			if not form.armored is bool or not form.firmware is bool or not form.limit is bool or not _range(form.actions,1,3):
 				continue
-			if not _ordered_form_glyphs(form.offense,attributes) or not _ordered_form_glyphs(form.defense,attributes) \
-					or not _ordered_form_glyphs(form.active,Modules.STATUS_NAMES.keys()):
+			if not _ordered_form_glyphs(form.offense,attributes) or not _ordered_form_glyphs(form.defense,attributes):
 				continue
-			if not forms.has(form):
-				forms.append(form)
+			if not forms.has(shape):
+				forms.append(shape)
 		if not forms.is_empty():
 			records[key] = forms
 	return records

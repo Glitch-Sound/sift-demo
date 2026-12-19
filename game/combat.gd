@@ -519,37 +519,56 @@ func _effect(actor: Dictionary, action: String) -> Dictionary:
 
 ## actor が使える攻撃属性と状態付与の識別子を、表示順に重複なく返す。
 func offensive_glyphs(actor: Dictionary) -> Array[String]:
-	var available := {}
 	if actor.team == "enemy":
-		var attack := _effect(actor,ENEMY_ATTACK)
-		available[str(attack.attribute)] = true
-		var plan: Dictionary = actor.get("tactics",{})
-		available[str(plan.get("firmware",{}).get("attribute",""))] = true
-		if plan.is_empty() or plan.get("effects",[]).is_empty():
-			available[str(attack.status)] = true
-		if not plan.is_empty():
-			var extras: Array = plan.get("extras",[])
-			var modes: Array = plan.get("moves",[]) + extras.slice(0,actions_per_round(actor)-1)
-			for mode: String in modes:
-				var action := {}
-				_field_attack(action,{"mode":mode,"effects":plan.get("effects",[]),"chance":plan.get("chance",0),"extra":false})
-				for status: String in action.get("field_effects",[]):
-					available[status] = true
-	else:
-		var actions: Array = actor.get("gear_attacks",{}).keys()
-		for key: String in actor.get("skills",[]):
-			actions.append("skill:" + key)
-		for action: String in actions:
-			var effect := _effect(actor,action)
-			if effect.get("effect","") == "attack":
-				available[str(effect.get("attribute",""))] = true
-				available[str(effect.get("status",""))] = true
+		return enemy_offensive_glyphs(actor)
+	var available := {}
+	var actions: Array = actor.get("gear_attacks",{}).keys()
+	for key: String in actor.get("skills",[]):
+		actions.append("skill:" + key)
+	for action: String in actions:
+		var effect := _effect(actor,action)
+		if effect.get("effect","") == "attack":
+			available[str(effect.get("attribute",""))] = true
+			available[str(effect.get("status",""))] = true
+	return _ordered_glyphs(available)
+
+## 撃破時・図鑑も戦闘と同じ攻撃手段を使い、被弾中の状態は含めない。
+static func enemy_offensive_glyphs(actor: Dictionary) -> Array[String]:
+	var available := {}
+	available[str(actor.get("attack_attribute",""))] = true
+	var plan: Dictionary = actor.get("tactics",{})
+	available[str(plan.get("firmware",{}).get("attribute",""))] = true
+	if plan.is_empty() or plan.get("effects",[]).is_empty():
+		available[str(actor.get("attack_status",""))] = true
+	if not plan.is_empty():
+		var extras: Array = plan.get("extras",[])
+		var modes: Array = plan.get("moves",[]) + extras.slice(0,actions_per_round(actor)-1)
+		for mode: String in modes:
+			var action := {}
+			_field_attack(action,{"mode":mode,"effects":plan.get("effects",[]),"chance":plan.get("chance",0),"extra":false})
+			for status: String in action.get("field_effects",[]):
+				available[status] = true
+	return _ordered_glyphs(available)
+
+static func _ordered_glyphs(available: Dictionary) -> Array[String]:
 	var glyphs: Array[String] = []
 	for key: String in Modules.ATTRIBUTES.keys() + Modules.STATUS_NAMES.keys():
 		if available.has(key):
 			glyphs.append(key)
 	return glyphs
 
+static func enemy_identity_form(actor: Dictionary) -> Dictionary:
+	var defense: Array = []
+	var armor: String = actor.get("armor_attribute","")
+	if Modules.ATTRIBUTES.has(armor):
+		defense.append(armor)
+	for kind: String in Modules.STATUS_NAMES:
+		if kind in actor.get("resistances",[]):
+			defense.append(kind)
+	return {"offense":enemy_offensive_glyphs(actor),"defense":defense,
+		"armored":float(actor.get("field_protection",1.0)) < 1.0 or bool(actor.get("guard",false)),
+		"actions":actions_per_round(actor),"firmware":not actor.get("tactics",{}).get("firmware",{}).is_empty(),
+		"limit":bool(actor.get("guard_limit_visual",false))}
 
 func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, action: String, effect: Dictionary) -> String:
 	if target.is_empty():
@@ -649,7 +668,7 @@ func _enemy_tactic(actor: Dictionary) -> Dictionary:
 	return {"mode":mode,"lines":list,"effects":plan.effects,"chance":int(plan.chance),"extra":extra,"signature":signature,
 		"phase_entered":phase_entered,"firmware_warning":warning}
 
-func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
+static func _field_attack(effect: Dictionary, tactic: Dictionary) -> void:
 	var mode: String = tactic.mode
 	var effects: Array = tactic.effects
 	effect.status = ""
@@ -1361,22 +1380,9 @@ func _damage(actor: Dictionary, target: Dictionary, amount: int, event: Dictiona
 	var previous_hp: int = target.hp
 	var damage := mini(previous_hp,amount)
 	event.damage = damage
-	# 状態の期限処理や消滅演出で輪郭が消える前に、撃破された姿を控える。
+	# 撃破した個体の輪郭だけを残し、その戦闘で受けた状態は記録しない。
 	if target.team == "enemy" and previous_hp > 0 and damage == previous_hp:
-		var status_keys: Array = []
-		var defense: Array = []
-		var armor: String = target.get("armor_attribute","")
-		if Modules.ATTRIBUTES.has(armor):
-			defense.append(armor)
-		for kind: String in Modules.STATUS_NAMES:
-			var layers: Array = target.statuses.get(kind,[])
-			if layers.any(func(layer): return int(layer.get("turns",0)) > 0):
-				status_keys.append(kind)
-			if kind in target.get("resistances",[]):
-				defense.append(kind)
-		target.defeated_form = {"offense":offensive_glyphs(target),"defense":defense,"active":status_keys,
-			"armored":float(target.get("field_protection",1.0)) < 1.0 or bool(target.guard),"actions":actions_per_round(target),
-			"firmware":not target.get("tactics",{}).get("firmware",{}).is_empty(),"limit":bool(target.get("guard_limit_visual",false))}
+		target.defeated_form = enemy_identity_form(target)
 	target.hp -= damage
 	_queue_hp_trigger(target,previous_hp)
 	event.defeated = target.hp == 0

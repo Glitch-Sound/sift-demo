@@ -70,7 +70,7 @@ func _defeated_forms_round_trip(config: Dictionary) -> void:
 		var enemy: Dictionary = battle.enemies[index]
 		enemy.attack_attribute = "cut" if index < 2 else "impact"
 		enemy.armor_attribute = "cyber"
-		enemy.statuses = {"shock":[{"turns":4-index}],"burn":[{"turns":0}]}
+		enemy.statuses = {"shock":[{"turns":4-index}]} if index == 0 else {"burn":[{"turns":3}]}
 		battle._damage(battle.allies[0],enemy,enemy.hp,{})
 		enemy.statuses.clear()
 	battle.result = "retreat"
@@ -83,8 +83,8 @@ func _defeated_forms_round_trip(config: Dictionary) -> void:
 	var forms: Array = row.get("forms",[])
 	if _expect(forms.size() == 2,"未撃破を除き、属性違いだけが別の姿として記録される"):
 		_expect(forms[0].offense.has("cut") and forms[1].offense.has("impact") and forms[0].defense.has("cyber")
-			and forms[0].active == ["shock"] and forms[1].active == ["shock"],
-			"撃破時点の属性と残っていた異常だけを記録する")
+			and not forms[0].has("active") and not forms[1].has("active"),
+			"撃破時の攻防属性だけを記録し、受けた異常は持ち込まない")
 	_expect(Save.write(game,path) == OK,"撃破した姿を含むセーブを書ける")
 	var result := Save.read(config,path)
 	if _expect(result.error == OK,"撃破した姿を含むセーブを読める"):
@@ -93,6 +93,14 @@ func _defeated_forms_round_trip(config: Dictionary) -> void:
 	var file := FileAccess.open(path,FileAccess.READ)
 	var envelope: Dictionary = file.get_var(false)
 	file.close()
+	var legacy_poses: Array = envelope.payload.optional._defeated_forms.enemy_drone
+	legacy_poses.append(legacy_poses[0].merged({"active":["shock"]}))
+	legacy_poses.append(legacy_poses[0].merged({"active":["delay"]}))
+	_write_envelope({"payload":envelope.payload,"checksum":Save._digest(envelope.payload)})
+	var old_poses := Save.read(config,path)
+	if _expect(old_poses.error == OK,"状態付きの旧セーブを読める"):
+		var old_row: Dictionary = old_poses.game.collection_entries("units").filter(func(r): return r.key == "enemy_drone").front()
+		_expect(old_row.forms == forms,"状態だけが違っていた旧記録を同じ形にまとめ、攻撃属性の違いは残す")
 	envelope.payload.optional.erase("_defeated_forms")
 	_write_envelope({"payload":envelope.payload,"checksum":Save._digest(envelope.payload)})
 	var legacy := Save.read(config,path)
@@ -138,8 +146,8 @@ func _guard_form_round_trip(config: Dictionary) -> void:
 	if _expect(loaded.error == OK,"再戦の姿を含むセーブを読める"):
 		var id := "rematch_" + point.replace(",","_")
 		var row: Dictionary = loaded.game.collection_entries("units").filter(func(r): return r.key == id).front()
-		_expect(row.collected and row.forms.size() == 1 and row.forms[0].limit and row.forms[0].active == ["burn","delay"],
-			"撃破後に消えた異常と解除後の外周も、撃破時の姿に残る")
+		_expect(row.collected and row.forms.size() == 1 and row.forms[0].limit and not row.forms[0].has("active"),
+			"撃破時の付着状態を記録せず、解除形態の外周は維持する")
 
 # REQ-062-S02
 func _archive_round_trip(game: Session, config: Dictionary) -> void:

@@ -819,47 +819,42 @@ func _check_enemy_identity_glyphs() -> void:
 	fixture._paused = true
 	fixture.game.start_battle(["runner"],false)
 	var foe: Dictionary = fixture.game.combat.enemies[0]
+	foe.attack_attribute = "cut"
+	foe.attack_status = ""
 	foe.tactics = {}
 	foe.field_protection = 1.0
 	foe.armor_attribute = ""
+	foe.resistances = []
 	fixture._render()
 	await _frames()
 	var plain := fixture.find_child("EnemyCrest_0",true,false) as Crest
-	if not _expect(plain != null and "accents" in plain,"敵名の横に特性と状態の表示を反映する記号を置く"):
+	if not _expect(plain != null,"敵名の横に攻撃手段を反映した記号を置く"):
 		fixture.queue_free()
 		return
 	var base: Array = plain.polygons.duplicate()
-	_expect(plain.get("accents").is_empty(),"特性も状態もない敵では飾りを追加しない")
-	foe.tactics = {"actions":2,"firmware":{"mode":"burst"}}
+	_expect(plain.accents.keys() == ["cut"],"最初は所持する切断だけ形に出る")
+	foe.tactics = {"actions":2,"firmware":{"mode":"burst","attribute":"impact"},"moves":["dual"],"effects":["burn","virus"],"chance":100}
 	foe.field_protection = 0.8
-	foe.statuses = {"burn":[{"turns":3},{"turns":1}],"shock":[{"turns":0}],"delay":[{"turns":2}]}
+	foe.statuses = {"delay":[{"turns":2}]}
 	fixture._render()
 	await _frames()
 	var info := fixture.find_child("EnemyCrest_0",true,false) as Crest
 	var board := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
-	var accents: Dictionary = info.get("accents")
-	_expect(info.polygons == base and board.polygons == base and board.get("accents") == accents
-		and accents.keys() == ["armor","actions","firmware","burn","delay"],"盤面と敵名は基本を残し、特性と有効な異常だけ同じ形を重ねる")
-	_expect(accents.burn.ink == Color("#dfa784") and accents.delay.ink == Color("#b1bbdc")
-		and accents.armor.ink == accents.actions.ink and accents.armor.ink != accents.burn.ink
-		and accents.burn.polygons != accents.delay.polygons,"状態は既存アイコンと同じ色で、形も種類ごとに区別する")
-	foe.statuses.erase("burn")
+	var accents: Dictionary = info.accents.duplicate(true)
+	var received := fixture.find_child("FighterActiveStatuses_enemy_0",true,false)
+	_expect(info.polygons == base and board.polygons == base and board.accents == accents
+		and accents.keys() == ["armor","actions","firmware","cut","impact","burn","virus"],
+		"多彩な攻撃手段だけ記号の形を増やし、盤面と敵名で同じ輪郭を使う")
+	_expect(accents.get("burn",{}).get("ink") == Color("#dfa784")
+		and accents.get("burn",{}).get("polygons") != accents.get("virus",{}).get("polygons")
+		and received != null,"付与できる状態は効果色で示し、受けた遅延は既存バッジで示す")
+	foe.statuses.clear()
 	fixture._render()
 	await _frames()
 	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
-	_expect(info.polygons == base and info.get("accents").keys() == ["armor","actions","firmware","delay"],
-		"延焼を解除しても遅延の形と特性は残す")
-	foe.statuses.delay[0].turns = 0
-	fixture._render()
-	await _frames()
-	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
-	_expect(info.polygons == base and info.get("accents").keys() == ["armor","actions","firmware"],"解除と期限切れでは状態の形だけ消す")
-	foe.statuses.virus = [{"turns":3}]
-	foe.hp = 0
-	fixture._render()
-	await _frames()
-	info = fixture.find_child("EnemyCrest_0",true,false) as Crest
-	_expect(info.modulate.a == 0.0 and not info.get("accents").has("virus"),"戦闘不能では状態の形を残さない")
+	_expect(info.accents == accents and fixture.find_child("FighterActiveStatuses_enemy_0",true,false) == null,
+		"解除しても所持する攻撃手段を示す輪郭は変わらない")
+	await _capture("enemy-repertoire-battle")
 	fixture.queue_free()
 
 # REQ-024-S07, REQ-024-S12
@@ -2784,7 +2779,7 @@ func _check_battle_allies_coach() -> void:
 func _check_catalog_forms() -> void:
 	var game := screen.game
 	var fixture := Session.new(game.data,8742)
-	fixture._collected_enemies = {"enemy_drone":true,"site_2_9":true,"site_2_47":true}
+	fixture._collected_enemies = {"enemy_drone":true,"site_2_9":true,"site_2_47":true,"site_28_26":true}
 	var records: Variant = fixture.get("_defeated_forms")
 	if _expect(records is Dictionary,"撃破時の姿を図鑑に渡せる"):
 		records["enemy_drone"] = [{"offense":["cut","virus"],"defense":["impact"],"active":["shock"],"armored":true,
@@ -2793,7 +2788,7 @@ func _check_catalog_forms() -> void:
 	screen._collection_open = "units"
 	screen._render()
 	await _frames()
-	for sample: Array in [["machine","enemy_drone"],["ai","site_2_9"],["ai","site_2_47"]]:
+	for sample: Array in [["machine","enemy_drone"],["ai","site_2_9"],["ai","site_2_47"],["ai","site_28_26"]]:
 		var tab := screen.find_child("UnitCategory_"+sample[0],true,false) as Button
 		tab.button_pressed = true
 		tab.pressed.emit()
@@ -2805,12 +2800,15 @@ func _check_catalog_forms() -> void:
 		var mark := screen.find_child("UnitCatalogCrest",true,false) as Crest
 		_expect(mark != null and mark.custom_minimum_size.x > 76 and (not mark.machine_backplate.is_empty() if sample[0] == "machine"
 			else not mark.ai_board_detail.is_empty()),"拡大した図鑑の記号に種類ごとの背景を描く: "+sample[1])
+		if sample[1] == "site_28_26":
+			_expect(mark != null and mark.accents.has("virus") and mark.accents.has("shock") and not mark.accents.has("delay"),
+				"配給ブロックの敵は所属ブロックの攻撃手段を図鑑の基本形に描く")
 		var label := screen.find_child("CatalogDefeatedTitle",true,false) as Label
 		_expect(label == null if sample[0] == "ai" else label != null and label.text == "撃破パターン","撃破パターンの見出しに件数を表示しない")
 		var variant := screen.find_child("CatalogDefeatedCrest_0",true,false) as Crest
-		_expect((variant != null and variant.accents.keys() == ["armor","actions","shock"]
-			and screen.find_child("CatalogOffense_0",true,false).get_child_count() == 2
-			and screen.find_child("CatalogDefense_0",true,false).get_child_count() == 1) if sample[0] == "machine" and records is Dictionary
+		_expect((variant != null and variant.accents.has("cut") and variant.accents.has("virus") and not variant.accents.has("shock")
+			and screen.find_child("CatalogOffense_0",true,false) == null
+			and screen.find_child("CatalogDefense_0",true,false) == null) if sample[0] == "machine" and records is Dictionary
 			else variant == null,"撃破した姿だけに戦闘の輪郭と攻防の図形がある: "+sample[1])
 		await _capture("catalog-forms-"+sample[1])
 	screen.game = game

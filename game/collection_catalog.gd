@@ -5,6 +5,7 @@ const Locale := preload("res://game/localization.gd")
 const CombatModules := preload("res://game/combat_modules.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 const Combat := preload("res://game/combat.gd")
+const Campaign := preload("res://game/campaign.gd")
 
 const MODULE_FAMILIES := {
 	"blade":"切断刃",
@@ -240,7 +241,11 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),Locale.text("なし"))
 		row.defense = CombatModules.ATTRIBUTES.get(definition.get("armor_attribute",""),Locale.text("なし"))
 		row.trait = site.get("trait",NAMED_TRAITS.get(site.get("kind",""),definition.get("trait",Locale.text("標準個体"))))
-		var rules: Dictionary = definition.get("field_tactics",{}) if site.is_empty() else FieldEncounters.named(site,_site_block(site))
+		var rules: Dictionary = definition.get("field_tactics",{}) if site.is_empty() else FieldEncounters.named(site,_site_block(data,site))
+		row.catalog_form = Combat.enemy_identity_form({
+			"attack_attribute":site.get("attack_attribute",definition.get("attack_attribute","")),
+			"attack_status":site.get("attack_status",""),"armor_attribute":definition.get("armor_attribute",""),
+			"resistances":site.get("resistances",[]),"tactics":rules})
 		row.actions_per_round = Combat.actions_per_round({"tactics":rules})
 		var tactics := FieldEncounters.traits(rules)
 		if not tactics.is_empty():
@@ -248,10 +253,9 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 	return row
 
 
-static func _site_block(site: Dictionary) -> int:
-	var point: Array = site.get("at",[])
-	if point.size() != 2:
+static func _site_block(data: Dictionary, site: Dictionary) -> int:
+	var coordinate: Array = site.get("at",[])
+	if coordinate.size() != 2:
 		return 4
-	if int(point[1]) < 50:
-		return 1 if int(point[0]) < 50 else 2
-	return 4 if int(point[0]) < 50 else 3
+	var point := Vector2i(int(coordinate[0]),int(coordinate[1]))
+	return int(data.get("campaign",{}).get("exterior_tiles",{}).get(point,Campaign.block_number(point)))
