@@ -1686,7 +1686,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	_battle_site = site if data.has("campaign") else {}
 	_guard_battle = is_guard
 	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng,developer.free_energy)
-	if not _battle_site.is_empty():
+	if not _battle_site.is_empty() or (is_guard and data.has("campaign")):
+		# 警備戦の進行処理は変えず、再挑戦用の交戦履歴だけを残す。
 		_ai_attempts(site)[position] = true
 	_log(Locale.text("%sと交戦") % site.name if not _battle_site.is_empty() else (Locale.text("最終 AI と交戦。") if is_boss else Locale.text("%sで敵に遭遇。") % region_at(position).name))
 	if developer.skip_battle:

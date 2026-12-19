@@ -2920,6 +2920,7 @@ func _encounter_confirmation() -> void:
 	_label(panel,str(game.encounter_site(game.position).get("name",DemoLocale.text("最終AI"))) if boss else str(game.data.enemies[post.enemy].name),27,TEXT)
 	if not boss:
 		_wrap(panel,post.clue,17,AMBER)
+		_ai_retry_hint(panel,{"kind":"guard","group":[post.enemy]})
 	else:
 		var site := game.encounter_site(game.position)
 		if site.get("kind") == "relay":

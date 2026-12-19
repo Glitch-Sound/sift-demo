@@ -31,6 +31,7 @@ func _run() -> void:
 		return
 	if OS.get_cmdline_user_args().has("--probe-ai-retry-readout"):
 		await _check_ai_retry_readout()
+		await _check_guard_retry_after_escape()
 		print("専用AIの再戦解析: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
@@ -135,6 +136,7 @@ func _run() -> void:
 	await _check_capstone_glyph()
 	await _check_guard_limit_glyph()
 	await _check_ai_retry_readout()
+	await _check_guard_retry_after_escape()
 	await _check_affinity_diagram()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
@@ -487,6 +489,62 @@ func _check_ai_retry_readout() -> void:
 			and screen.find_child("AiRetryReadout",true,false) == null,"同地点の強化個体にも初戦の解析は出さない")
 	TestLocale.apply(old_mode)
 	screen.game = original
+	screen._encounter_confirm_open = false
+	screen._render()
+	await _frames()
+
+# REQ-089-S01
+func _check_guard_retry_after_escape() -> void:
+	var original := screen.game
+	var fixture := Session.new(original.data.duplicate(true),7419)
+	var old_mode := TestLocale.language()
+	var was_paused := screen._paused
+	TestLocale.apply("ja")
+	fixture.data["retreat"] = {"base_percent":100,"spd_percent_per_point":0}
+	fixture._read_block_intros[1] = true
+	var site := Vector2i(4,3)
+	fixture.position = site
+	screen.game = fixture
+	screen._paused = true
+	screen._interact()
+	await _frames()
+	var hint := screen.find_child("AiRetryReadout",true,false) as Label
+	var start := screen.find_child("ConfirmGuard",true,false) as Button
+	if _expect(start != null and hint == null,"高出力警備AIも最初は解析なし"):
+		start.pressed.emit()
+		screen._clear_battle_entry()
+		screen._render()
+		await _frames()
+		var retreat := screen.find_child("RetreatBattle",true,false) as Button
+		if _expect(retreat != null and not retreat.disabled,"戦闘画面の逃走ボタンを押せる"):
+			retreat.pressed.emit()
+			_expect(fixture.combat == null and fixture.summary.get("result") == "retreat","逃走を成功させて結果を表示する")
+			await _frames()
+			var confirm := screen.find_child("ContinueBattle",true,false) as Button
+			if _expect(confirm != null,"逃走結果を閉じられる"):
+				confirm.pressed.emit()
+			screen._interact()
+			await _frames()
+			hint = screen.find_child("AiRetryReadout",true,false) as Label
+			_expect(hint != null and hint.text.begins_with("GLITCH解析　弱点：")
+				and hint.get_line_count() == 1,"高出力警備AIへの再挑戦で解析が出る")
+			var path := "user://sift-test-guard-retreat.dat"
+			var saved := TestSaveSlot.write(fixture,path)
+			var loaded := TestSaveSlot.read(fixture.data,path)
+			DirAccess.remove_absolute(path)
+			if _expect(saved == OK and loaded.game != null,"警備AIの逃走後の履歴をセーブする"):
+				screen.game = loaded.game
+				screen._interact()
+				await _frames()
+				_expect(screen.find_child("AiRetryReadout",true,false) != null,"ロード後の再挑戦でも解析が出る")
+				screen.game.campaign_stage = 4
+				screen._interact()
+				await _frames()
+				_expect(screen.game.encounter_site(site).get("kind") == "rematch"
+					and screen.find_child("AiRetryReadout",true,false) == null,"同じ座標のリミット解除個体には履歴を流用しない")
+	TestLocale.apply(old_mode)
+	screen.game = original
+	screen._paused = was_paused
 	screen._encounter_confirm_open = false
 	screen._render()
 	await _frames()
