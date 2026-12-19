@@ -1397,7 +1397,63 @@ func _check_join_text(identifier: String, key: String) -> void:
 	print("加入ラベル %s / %s / %s / 論理幅 %.1fpx / 一行に必要 %.1fpx / 行 %d" % [key,identifier,root.size,label.size.x,natural.x,label.get_line_count()])
 	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入するユニットの名前と固有スキルを一行で表示する: " + key)
 
-# REQ-003-S04, REQ-003-S06, REQ-003-S07
+# REQ-003-S08
+func _check_reserve_categories(weapon: int, variant: int, armor: int) -> void:
+	var tabs := screen.find_child("ReserveFamilyTabs",true,false) as TabBar
+	if not _expect(tabs != null,"編成管理と同じ予備品の分類タブを出す"):
+		return
+	var families: Array[String] = []
+	for index in tabs.tab_count:
+		families.append(String(tabs.get_tab_metadata(index)))
+	_expect(families == ["blade","armor_cut","drive","control_memory"],"予備品がある分類だけを編成管理と同じ順で表示する")
+	await _select_reserve_category(weapon)
+	_expect(_label("PartPowerHeading_%d" % weapon) == "攻撃" and _label("PartPowerBase_%d" % weapon) == "5"
+		and _label("ReserveSuccess_%d" % weapon) == "成功率 98%","武器の攻撃値と成功率を補正なしで比較する")
+	var shared := _label("ReserveProfile_blade")
+	var standard := _label("ReserveVariant_%d" % weapon)
+	var dual := _label("ReserveVariant_%d" % variant)
+	_expect(shared == "属性: 切断・範囲: 単体" and not standard.contains("属性") and not dual.contains("範囲")
+		and standard.begins_with("回数: 1") and dual.begins_with("回数: 2"),
+		"共通する固定項目は先頭にだけ表示し、個体差のある回数は各行に表示する")
+	var attack := screen.find_child("ReserveAttack_%d" % weapon,true,false) as Control
+	var success := screen.find_child("ReserveSuccess_%d" % weapon,true,false) as Label
+	var overview := screen.find_child("ReserveOverview_%d" % weapon,true,false) as Label
+	_expect(attack != null and success != null and overview != null
+		and overview.text == "効果 なし  ·  容量 4" and overview.get_line_count() == 1
+		and attack.get_parent() == overview.get_parent() and success.get_parent() == overview.get_parent()
+		and attack.get_global_rect().position.x < success.get_global_rect().position.x
+		and success.get_global_rect().position.x < overview.get_global_rect().position.x,
+		"右側の同じ行に攻撃、成功率、効果、容量をこの順で表示する")
+	var variant_summary := screen.find_child("ReserveOverview_%d" % variant,true,false) as Control
+	var variant_switch := screen.find_child("Discard_%d" % variant,true,false) as Control
+	_expect(variant_summary != null and variant_switch != null
+		and is_equal_approx(variant_summary.get_global_rect().get_center().y,variant_switch.get_global_rect().get_center().y),
+		"個体差の説明が下にあってもスイッチの中心が性能の行と揃う")
+	var other := screen.find_child("Discard_%d" % armor,true,false) as Control
+	_expect(other == null or not other.is_visible_in_tree(),"別の分類の操作は表示しない")
+	await _select_reserve_category(armor)
+	_expect(_label("ReservePower_%d" % armor) == "防御 +2"
+		and _label("ReserveOverview_%d" % armor).contains("容量 4"),"防具の防御値と容量を表示する")
+	await _select_reserve_category(3)
+
+func _select_reserve_category(id: int) -> void:
+	var game = screen.game
+	var instance: Dictionary = {}
+	for item in game.inventory:
+		if int(item.id) == id:
+			instance = item
+			break
+	var tabs := screen.find_child("ReserveFamilyTabs",true,false) as TabBar
+	if instance.is_empty() or tabs == null:
+		return
+	var family := Main.Collections.module_family(game.data.items[instance.key],Main.Collections.module_family_names(game.data))
+	for index in tabs.tab_count:
+		if tabs.get_tab_metadata(index) == family and tabs.current_tab != index:
+			tabs.current_tab = index
+			await _frames()
+			return
+
+# REQ-003-S04, REQ-003-S06, REQ-003-S07, REQ-003-S08
 func _check_storage_switches() -> void:
 	screen._start()
 	await _frames()
@@ -1405,9 +1461,16 @@ func _check_storage_switches() -> void:
 		await _resize_for_probe(Vector2i(800,540))
 	var game = screen.game
 	game.grant("clock")
+	var weapon: int = game.grant("cutter")
+	var variant_item: Dictionary = game.data.items.cutter.duplicate(true)
+	variant_item.weapon.hits = 2
+	game.data.items["reserve_test_dual_cutter"] = variant_item
+	var variant: int = game.grant("reserve_test_dual_cutter")
+	var armor: int = game.grant("mesh")
 	var held: Array = game.inventory.duplicate(true)
 	await _click("Loadout")
 	await _click("PartsStorage")
+	await _check_reserve_categories(weapon,variant,armor)
 	var cell := screen.find_child("Discard_3",true,false) as CheckButton
 	var memory := screen.find_child("Discard_4",true,false) as CheckButton
 	var summary := screen.find_child("ReserveOverview_3",true,false) as Label
@@ -4994,6 +5057,8 @@ func _close_protocol_analysis() -> void:
 		and screen.find_child("ReportPanel",true,false) != null,"初回解析を閉じて戦闘結果の操作に戻る")
 
 func _click(identifier: String) -> void:
+	if identifier.begins_with("Discard_"):
+		await _select_reserve_category(identifier.trim_prefix("Discard_").to_int())
 	var control = screen.find_child(identifier,true,false)
 	if not _expect(control is Button and not control.disabled,"操作できるボタン " + identifier):
 		return

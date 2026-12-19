@@ -295,6 +295,7 @@ var _coach_modes := {}
 var _joined_member_after_return := ""
 var _organize := false
 var _discard_ids: Array[int] = []
+var _reserve_family := ""
 var _member := "sift"
 var _tab := "parts"
 var _editor_return: Dictionary[String,String] = {}
@@ -3552,6 +3553,7 @@ func _confirm_rewards(all := false) -> void:
 
 func _open_storage() -> void:
 	_organize = true
+	_reserve_family = _parts_family
 	_discard_ids.clear()
 	_render()
 
@@ -3563,10 +3565,38 @@ func _close_storage_step() -> void:
 	_render()
 
 func _storage() -> void:
-	var panel := _overlay(540,390,false,_close_storage_step,false)
-	panel.get_parent().name = "ReservePanel"
-	_label(panel,DemoLocale.text("予備品の整理"),24,TEXT)
-	_label(panel,DemoLocale.text("ストレージ %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
+	var panel := _overlay(800,0,false,_close_storage_step)
+	var box := panel.get_parent() as PanelContainer
+	box.name = "ReservePanel"
+	var fit := func():
+		var portrait := _screen.size.x < _screen.size.y
+		var preferred := Vector2(1040,760) if portrait else Vector2(800,500)
+		var available := _screen.size - Vector2(PAGE_MARGIN.x*2,OVERLAY_VERTICAL_INSET*2)
+		box.custom_minimum_size = preferred.min(available)
+	_screen.resized.connect(fit)
+	fit.call()
+	var title := _label(panel,DemoLocale.text("予備品の整理"),24,TEXT)
+	_fit_orientation_control(title,35,51,24,32)
+	var storage := _label(panel,DemoLocale.text("ストレージ %d / %d  ·  空き %d 枠") % [game.reserve_count(),game.reserve_limit(),game.reserve_free()],16,LIME)
+	_fit_orientation_control(storage,24,36,16,24)
+	var names := Collections.module_family_names(game.data)
+	var grouped := {}
+	for item: Dictionary in _ordered_module_instances(game.inventory):
+		if item.owner.is_empty():
+			var family := Collections.module_family(game.data.items[item.key],names)
+			var entries: Array = grouped.get_or_add(family,[])
+			entries.append(item)
+	var families: Array[String] = []
+	for family: String in names:
+		if grouped.has(family):
+			families.append(family)
+	var tabs: TabBar
+	if not families.is_empty():
+		if not grouped.has(_reserve_family):
+			_reserve_family = families[0]
+		tabs = _module_family_tab_bar(panel,names,families,"ReserveFamilyTabs")
+		_fit_orientation_control(tabs,38,55,15,24)
+		tabs.current_tab = families.find(_reserve_family)
 	var items := _scroll(panel)
 	var footer := _row(panel,8)
 	var target := _wrap(footer,"",15,AMBER)
@@ -3575,29 +3605,91 @@ func _storage() -> void:
 	target.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var confirm := _button(footer,DemoLocale.text("この個体を破棄"),_discard_confirm,"ConfirmDiscard",ButtonRole.DANGER)
 	var close := _button(footer,DemoLocale.text("閉じる"),_close_storage_step,"CloseStorage")
+	_fit_orientation_control(target,25,44,15,23)
+	_fit_orientation_control(confirm,38,58,15,23)
+	_fit_orientation_control(close,38,58,15,23)
 	var choices := {}
-	for item in _ordered_module_instances(game.inventory):
-		if not item.owner.is_empty():
-			continue
-		var title := _aligned_module_instance(item)
-		var row := _row(items,8)
-		var description := _column(row,1)
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_wrap(description,title,16,TEXT)
-		var values := game.module_values(item)
-		_wrap(description,DemoLocale.text("%s  ·  %s  ·  容量 %d") % [
-			DemoLocale.text(_module_kind(values)),_effect_note(values,"",true),values.cost],14,MUTED).name = "ReserveOverview_%d" % item.id
-		var choice := _item_switch(row,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),_discard_ids.has(item.id))
-		choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		if game.cluster_uses_module(item.id):
-			choice.disabled = true
-			choice.text = DemoLocale.text("別のClusterで使用中")
-			choice.tooltip_text = choice.text
-			choice.accessibility_name = title + "　" + choice.text
-			continue
-		choices[item.id] = {"button":choice,"title":game.module_name(item)}
-		choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
+	var lists := {}
+	for family: String in families:
+		var group := _column(items,7)
+		group.visible = family == _reserve_family
+		lists[family] = group
+		var entries: Array = grouped[family]
+		var widths := _part_parameter_widths(entries)
+		var common := _reserve_common_fields(entries)
+		if not common.is_empty():
+			var profile := _wrap(group,_format_module_fixed_fields(common),14,MUTED)
+			profile.name = "ReserveProfile_" + family
+			_fit_orientation_control(profile,21,31,14,20)
+		for item: Dictionary in entries:
+			var choice := _reserve_row(group,item,widths,common)
+			if not choice.disabled:
+				choices[item.id] = {"button":choice,"title":game.module_name(item)}
+				choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
+	if tabs != null:
+		var scroll := items.get_parent() as ScrollContainer
+		tabs.tab_changed.connect(func(index: int):
+			lists[_reserve_family].hide()
+			_reserve_family = tabs.get_tab_metadata(index)
+			lists[_reserve_family].show()
+			scroll.scroll_vertical = 0)
+	else:
+		_label(items,DemoLocale.text("なし"),14,MUTED)
 	_review_discard(choices,target,confirm,close)
+
+func _reserve_common_fields(entries: Array) -> Dictionary:
+	var common := _module_fixed_fields(game.module_values(entries[0]))
+	for index in range(1,entries.size()):
+		var fields := _module_fixed_fields(game.module_values(entries[index]))
+		for key: String in common.keys():
+			if common[key] != fields.get(key):
+				common.erase(key)
+	return common
+
+func _reserve_row(parent: Control, item: Dictionary, widths: Dictionary, common: Dictionary) -> CheckButton:
+	var description := _column(parent,2)
+	var heading := _row(description,PART_COLUMN_GAP)
+	var title := _aligned_module_instance(item)
+	var name_label := _wrap(heading,title,16,TEXT)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fit_orientation_control(name_label,24,36,16,24)
+	var module := game.module_values(item)
+	var values := _part_parameters(module)
+	if values.has("PowerBase"):
+		var attack := _part_weapon_power_cell(heading,item.id,values,widths,TEXT)
+		attack.name = "ReserveAttack_%d" % item.id
+		for cell in attack.get_children():
+			_fit_orientation_control(cell,24,36,13,22)
+		var success := _part_cell(heading,"Success",item.id,values.Success,widths.Success,TEXT)
+		success.name = "ReserveSuccess_%d" % item.id
+		success.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_fit_orientation_control(success,24,36,13,22)
+	elif values.has("Power"):
+		var defense := _part_cell(heading,"Power",item.id,values.Power,widths.Power,TEXT)
+		defense.name = "ReservePower_%d" % item.id
+		defense.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_fit_orientation_control(defense,24,36,13,22)
+	var summary := _label(heading,"%s  ·  %s" % [values.Effect,values.Capacity],14,MUTED)
+	summary.name = "ReserveOverview_%d" % item.id
+	summary.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_fit_orientation_control(summary,24,36,14,20)
+	var fields := _module_fixed_fields(module)
+	for key: String in common:
+		fields.erase(key)
+	if not fields.is_empty():
+		var detail := _wrap(description,_format_module_fixed_fields(fields),14,MUTED)
+		detail.name = "ReserveVariant_%d" % item.id
+		_fit_orientation_control(detail,21,31,14,20)
+	var choice := _item_switch(heading,"Discard_%d" % item.id,title,DemoLocale.text("破棄"),_discard_ids.has(item.id))
+	choice.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fit_orientation_control(choice,38,58,15,22)
+	if game.cluster_uses_module(item.id):
+		choice.disabled = true
+		choice.text = DemoLocale.text("別のClusterで使用中")
+		choice.tooltip_text = choice.text
+		choice.accessibility_name = title + "　" + choice.text
+	return choice
 
 func _choose_discard(selected: bool, id: int, choices: Dictionary, target: Label, confirm: Button, close: Button) -> void:
 	if selected:
@@ -3629,15 +3721,22 @@ func _effect_value(value: String, field: String, highlighted: String) -> String:
 	return "[color=#%s]%s[/color]" % [LIME.to_html(false),value] if field == highlighted else value
 
 func _module_fixed_note(item: Dictionary, color_values := false) -> String:
-	var fields := {}
+	if item.has("support"):
+		return DemoLocale.text(item.support.label)
+	return _format_module_fixed_fields(_module_fixed_fields(item),color_values)
+
+func _module_fixed_fields(item: Dictionary) -> Dictionary:
 	if item.has("weapon"):
 		var weapon: Dictionary = item.weapon
 		var scope: String = {"row":DemoLocale.text("横一列"),"column":DemoLocale.text("縦一列")}.get(weapon.get("pattern",""),DemoLocale.text("単体"))
-		fields = {"属性":Modules.ATTRIBUTES[weapon.attribute],"範囲":scope,"回数":str(int(weapon.hits))}
-	elif item.has("armor_attribute"):
-		fields = {"対属性":Modules.ATTRIBUTES[item.armor_attribute]}
-	elif item.has("support"):
-		return DemoLocale.text(item.support.label)
+		return {"属性":Modules.ATTRIBUTES[weapon.attribute],"範囲":scope,"回数":str(int(weapon.hits))}
+	if item.has("armor_attribute"):
+		return {"対属性":Modules.ATTRIBUTES[item.armor_attribute]}
+	if item.has("support"):
+		return {"効果":item.support.label}
+	return {}
+
+func _format_module_fixed_fields(fields: Dictionary, color_values := false) -> String:
 	var parts := PackedStringArray()
 	for label: String in fields:
 		var value := DemoLocale.text(String(fields[label]))
@@ -4614,7 +4713,7 @@ func _parts(parent: VBoxContainer) -> void:
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
-func _parts_family_tabs(parent: Control, names: Dictionary, families: Array[String]) -> void:
+func _module_family_tab_bar(parent: Control, names: Dictionary, families: Array[String], identifier: String) -> TabBar:
 	var strip := PanelContainer.new()
 	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var baseline := _style(Color.TRANSPARENT,DIALOG_EDGE,0,0)
@@ -4623,7 +4722,7 @@ func _parts_family_tabs(parent: Control, names: Dictionary, families: Array[Stri
 	strip.add_theme_stylebox_override("panel",baseline)
 	parent.add_child(strip)
 	var tabs := TabBar.new()
-	tabs.name = "PartFamilyTabs"
+	tabs.name = identifier
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.clip_tabs = true
 	tabs.scrolling_enabled = true
@@ -4640,6 +4739,10 @@ func _parts_family_tabs(parent: Control, names: Dictionary, families: Array[Stri
 		tabs.add_tab(DemoLocale.display(names[family]))
 		tabs.set_tab_metadata(index,family)
 	strip.add_child(tabs)
+	return tabs
+
+func _parts_family_tabs(parent: Control, names: Dictionary, families: Array[String]) -> void:
+	var tabs := _module_family_tab_bar(parent,names,families,"PartFamilyTabs")
 	tabs.current_tab = families.find(_parts_family)
 	tabs.tab_changed.connect(func(index: int):
 		var keyboard_focus := tabs.has_focus() and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
