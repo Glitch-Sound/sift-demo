@@ -62,35 +62,95 @@ func _run() -> void:
 # REQ-048-S04
 func _check_optional_ai(config: Dictionary) -> int:
 	var failures := 0
-	var mixed_wins := {}
+	var matched_wins := {}
 	for site: Dictionary in config.campaign.sites:
 		if site.kind != "optional" or Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1]))) != 1:
 			continue
-		var results := {}
-		_wins(config,site,6,true,false,results)
-		print(JSON.stringify({"optional":site.name,"level":6,"outcomes":results}))
-		if int(results.median_rounds) < 3 or int(results.wins) < TRIALS / 2 or int(results.clean) > TRIALS / 3 or int(results.before_enemy_turn) > TRIALS / 10:
-			push_error("居住ブロックの任意AIはLv6の対策で攻略でき、先制だけでは終わらない: " + str(site.name))
+		var base := _optional_outcomes(config,site,6,true,true)
+		var fit := _optional_outcomes(config,site,7,true,true)
+		var poor := _optional_outcomes(config,site,10,false,false)
+		matched_wins[site.name] = fit.wins
+		print(JSON.stringify({"optional":site.name,"avg6":base,"avg7":fit,"poor_lv10":poor}))
+		if base.wins >= TRIALS / 2 or fit.wins < TRIALS / 5 or poor.wins > TRIALS / 10:
+			push_error("居住ブロックの任意AIは平均Lv7の対策に勝機を置き、不利なLv10では押し切れない: " + str(site.name))
 			failures += 1
-		var avg_five := _wins(config,site,5,true,false,{},true)
-		var avg_six := _wins(config,site,6,true,false,{},true)
-		mixed_wins[site.name] = avg_six
-		print(JSON.stringify({"optional":site.name,"mixed_avg5":avg_five,"mixed_avg6":avg_six}))
-		if avg_five >= TRIALS / 2:
-			push_error("居住ブロックでは平均Lv5の対策編成でも任意AIの勝利が多数派にならない: " + str(site.name))
+		if fit.first_hit_ko != 0 or fit.before_primary_turn * 10 > fit.wins or fit.clean > TRIALS / 3 or fit.median_primary_round < 3:
+			push_error("護衛に関係なく任意AI本体に反撃の機会を残す: " + str(site.name))
 			failures += 1
-		if site.name == "住民排除AI":
-			var unprepared := {}
-			_wins(config,site,6,false,false,unprepared)
-			print(JSON.stringify({"optional":site.name,"level":6,"unprepared":unprepared}))
-			if int(results.wins) < 2 * TRIALS / 3 or int(unprepared.wins) > 3 * TRIALS / 4:
-				push_error("住民排除AIではLv6の対策編成が初期武器寄りより有利になる")
-				failures += 1
-	var entry := int(mixed_wins.get("生活電力監視AI",0))
-	if entry < TRIALS / 2 or mixed_wins.values().any(func(wins): return int(wins) > entry):
-		push_error("生活電力監視AIは平均Lv6の対策混成が攻略を始める際の目安となる")
+	var entry: int = matched_wins.get("生活電力監視AI",0)
+	if entry < TRIALS / 3 or entry > TRIALS * 2 / 3 or matched_wins.values().any(func(wins): return int(wins) > entry):
+		push_error("生活電力監視AIは平均Lv7の対策混成で挑む最初の目安となる")
 		failures += 1
 	return failures
+
+func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matched: bool, mixed: bool) -> Dictionary:
+	# 不利側も同等の武器、ステータス強化、回復を使い、初期装備との比較にしない。
+	var gear_by_armor := {
+		"bullet":[["intruder_7","intruder_2"],["striker_9","striker_4"],"armor_cyber_light","armor_impact_light"],
+		"impact":[["projector_7","projector_2"],["blade_9","blade_4"],"armor_cut_light","armor_bullet_light"],
+		"cut":[["striker_7","striker_2"],["intruder_9","intruder_4"],"armor_impact_light","armor_cyber_light"],
+	}
+	var gear: Array = gear_by_armor[config.enemies[site.group[0]].armor_attribute]
+	var weapons: Array = gear[0 if matched else 1]
+	var rounds: Array[int] = []
+	var first_hit_ko := 0
+	var before_primary_turn := 0
+	var clean := 0
+	for trial in TRIALS:
+		var game := Session.new(config,7419+trial)
+		game.inventory.clear()
+		for member in ["patch","pulse"]:
+			game.recruited.append(member)
+			game._init_character(member)
+		game.active.assign(MEMBERS)
+		game._ally_layout = {"sift":Vector2i(0,2),"patch":Vector2i(1,0),"pulse":Vector2i(0,4)}
+		for index in MEMBERS.size():
+			var member: String = MEMBERS[index]
+			game._levels[member] = level + (1-index if mixed else 0)
+			var weapon := game.grant(weapons[0 if index == 0 else 1],member)
+			game.protocols[member] = [{"target":"enemy","action":"gear:%d" % weapon}]
+			if index == 1:
+				game.grant(gear[2 if matched else 3],member)
+				game.grant("repair_cache",member)
+				game.protocols[member].push_front({"target":"low:65","action":"skill:restore"})
+			else:
+				game.grant("force",member)
+				game.grant("focus_lens",member)
+			if index == 0:
+				game.grant("actions",member)
+				game.triggers[member] = [{"condition":"ally_hp_cross_below","action":"heal"}]
+			game.hp[member] = int(game.stats(member).hp)
+		var budget := game.budget_minimum()
+		budget.maintenance += game.total_capacity() - int(budget.maintenance) - int(budget.storage) - int(budget.facility)
+		if not game.apply_capacity_plan(budget):
+			push_error("任意AI検証編成の予算が成立しない")
+			break
+		game.maintenance = mini(START_ENERGY,game.maintenance_limit())
+		game.position = Vector2i(int(site.at[0]),int(site.at[1]))
+		if not game.start_battle(site.group,false,site):
+			push_error("任意AI検証で戦闘を開始できない")
+			break
+		var battle := game.combat
+		var primary: Dictionary = battle.enemies[0]
+		var seen_hit := false
+		var defeat_round := 0
+		for _step in 2400:
+			if not battle.result.is_empty():
+				break
+			var before: int = primary.hp
+			battle.step()
+			if primary.hp < before and not seen_hit:
+				first_hit_ko += int(primary.hp == 0)
+				seen_hit = true
+			if before > 0 and primary.hp == 0:
+				defeat_round = battle.round_number
+		if battle.result == "win":
+			rounds.append(defeat_round)
+			clean += int(MEMBERS.all(func(member): return int(battle.metrics[member].taken) == 0))
+			before_primary_turn += int(primary.enemy_turn == 0)
+	rounds.sort()
+	return {"wins":rounds.size(),"clean":clean,"first_hit_ko":first_hit_ko,
+		"before_primary_turn":before_primary_turn,"median_primary_round":0 if rounds.is_empty() else rounds[rounds.size()/2]}
 
 # REQ-051-S02
 func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false, optional := {}, mixed_levels := false) -> int:
