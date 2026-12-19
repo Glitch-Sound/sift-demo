@@ -4,9 +4,9 @@ extends RefCounted
 const Lucide := preload("res://game/lucide.gd")
 const STYLE := {
 	"current": {"name":"現在地","icon":"circle-dot","fill":Color("#d9ef9e"),"ink":Color("#030405")},
-	"unknown": {"name":"未踏","fill":Color("#07090c"),"ink":Color("#839ba7")},
-	"trail": {"name":"通路","glyph":"·","fill":Color("#111b22"),"ink":Color("#839ba7")},
-	"wall": {"name":"壁","icon":"brick-wall","fill":Color("#2d353d"),"ink":Color("#a6b2b9")},
+	"unknown": {"name":"未踏","fill":Color("#040609"),"ink":Color("#839ba7")},
+	"trail": {"name":"通路","glyph":"·","fill":Color("#0b1217"),"ink":Color("#839ba7")},
+	"wall": {"name":"壁","icon":"brick-wall","fill":Color("#1d2329"),"ink":Color("#a6b2b9")},
 	"barrier": {"name":"障害物","icon":"construction","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"door": {"name":"扉","icon":"door-closed","fill":Color("#292017"),"ink":Color("#ffc782")},
 	"locked_passage": {"name":"未開通","glyph":"×","fill":Color("#1b2025"),"ink":Color("#8798a4")},

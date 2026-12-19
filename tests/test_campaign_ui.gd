@@ -29,6 +29,11 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	_check_dark_surfaces()
+	if OS.get_cmdline_user_args().has("--probe-dark-surfaces"):
+		print("背景の色調: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-ai-retry-readout"):
 		await _check_ai_retry_readout()
 		await _check_guard_retry_after_escape()
@@ -425,6 +430,29 @@ func _picker_touch_event(point: Vector2, pressed: bool) -> void:
 	touch.position = point
 	touch.pressed = pressed
 	root.push_input(touch,true)
+
+# REQ-090-S01
+func _check_dark_surfaces() -> void:
+	var theme_sample := screen._game_theme()
+	var normal := theme_sample.get_stylebox("normal","Button") as StyleBoxFlat
+	var pressed := theme_sample.get_stylebox("pressed","Button") as StyleBoxFlat
+	var popup := theme_sample.get_stylebox("panel","PopupMenu") as StyleBoxFlat
+	_expect(pressed.bg_color == Color("#010203") and normal.bg_color == Color("#060606")
+		and popup.bg_color == Color("#030405"),"背景と操作面を黒に寄せ、表示の階層は保つ")
+	_expect(theme_sample.get_color("font_color","Button") == Color("#e9f2f0")
+		and theme_sample.get_color("font_disabled_color","Button") == Color("#839ba7")
+		and popup.border_color == Color("#4b4b4b"),"本文・非活性文字や枠線の色は維持する")
+	var modal := screen._overlay(200,0)
+	var surface := (modal.get_parent() as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
+	_expect(surface.bg_color == Color("#030405") and surface.border_color == Color("#4b4b4b"),
+		"ダイアログの内側を一段黒くし、枠線は維持する")
+	modal.get_parent().get_parent().get_parent().free()
+	var markers := preload("res://game/map_markers.gd")
+	for key: String in ["unknown","trail","wall"]:
+		var expected: Color = {"unknown":Color("#040609"),"trail":Color("#0b1217"),"wall":Color("#1d2329")}[key]
+		_expect(markers.STYLE[key].fill == expected,"通常の地形背景だけ暗くする: " + key)
+	_expect(markers.STYLE.current.fill == Color("#d9ef9e") and markers.STYLE.ai.ink == Color("#ff9b91")
+		and markers.STYLE.wall.ink == Color("#a6b2b9"),"現在地、AI、壁の図柄の色は維持する")
 
 # REQ-048-S05
 func _check_ai_retry_readout() -> void:

@@ -96,18 +96,19 @@ const STORY_FADE_IN_SECONDS := 0.95
 const PROTOCOL_REPORT_LEAD := 0.38
 const STORY_FADE_OUT_SECONDS := 0.85
 const STORY_BLACK_HOLD_SECONDS := 0.20
-const PROLOGUE_BACKDROP := Color("#2d343b")
+const PROLOGUE_BACKDROP := Color("#16191d")
 const PROLOGUE_LOGO_HEIGHT := 48.0
 const PORTRAIT_LOGO_HEIGHT := 78.0
-const INK := Color("#030405")
-const PANEL := Color("#080a0d")
+const INK := Color("#010203")
+const PANEL := Color("#040608")
 const ROSTER_SELECTED_BG := Color("#1a1a1a")
 const ROSTER_SELECTED_MARK := Color("#979797")
 const ROSTER_TAP_SLOP := 12.0
-const LIFT := Color("#0d1116")
+const LIFT := Color("#080b0f")
+const DIALOG_FILL := Color("#030405")
 const EDGE := Color("#313943")
 const DIALOG_EDGE := Color("#4b4b4b")
-const BUTTON_FILL := Color("#0a0a0a")
+const BUTTON_FILL := Color("#060606")
 const BUTTON_EDGE := Color("#292929")
 const BUTTON_FOCUS := Color("#5e5e5e")
 const TEXT := Color("#e9f2f0")
@@ -1512,7 +1513,7 @@ func _show_coach() -> void:
 	overlay.set_meta("restore",restore)
 	_screen.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var card := _card(overlay,LIFT,DIALOG_EDGE,16)
+	var card := _card(overlay,DIALOG_FILL,DIALOG_EDGE,16)
 	card.get_parent().name = "CoachCard"
 	_wrap(card,message,17,TEXT).name = "CoachText"
 	var action_parent: Control = card
@@ -1739,7 +1740,7 @@ func _open_cluster_picker(opener: Button) -> void:
 	popup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_protocol_picker = popup
 	_protocol_picker_opener = opener
-	var options := _card(popup,LIFT,DIALOG_EDGE,7)
+	var options := _card(popup,DIALOG_FILL,DIALOG_EDGE,7)
 	var box := options.get_parent() as PanelContainer
 	box.custom_minimum_size.x = 192.0
 	popup.set_meta(DialogBackdrop.PANEL,box)
@@ -4013,7 +4014,7 @@ func _unit_formation() -> void:
 	shell.name = "UnitFormationPanel"
 	if portrait:
 		shell.custom_minimum_size = Vector2(1040,1080)
-		shell.add_theme_stylebox_override("panel",_style(LIFT,DIALOG_EDGE,14,1,48))
+		shell.add_theme_stylebox_override("panel",_style(DIALOG_FILL,DIALOG_EDGE,14,1,48))
 		panel.add_theme_constant_override("separation",28)
 	_screen.resized.connect(_refresh_formation_orientation.bind(portrait))
 	_label(panel,DemoLocale.text("ユニット配置"),20 * zoom if portrait else 26,TEXT)
@@ -6284,7 +6285,7 @@ func _overlay(width: float, height: float, compact := false, dismiss := Callable
 	var center := CenterContainer.new()
 	shade.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := _card(center,LIFT,DIALOG_EDGE,18)
+	var panel := _card(center,DIALOG_FILL,DIALOG_EDGE,18)
 	var box := panel.get_parent() as PanelContainer
 	if dismiss.is_valid():
 		shade.set_meta(DialogBackdrop.PANEL,box)
@@ -6496,7 +6497,7 @@ func _game_theme() -> Theme:
 	_theme_button_role(palette,ButtonRole.PRIMARY,Color("#171717"),Color("#383838"))
 	_theme_button_role(palette,ButtonRole.SELECTED,BUTTON_FILL,Color("#494949"))
 	_theme_button_role(palette,ButtonRole.DANGER,Color("#28191b"),Color("#5b393b"))
-	palette.set_stylebox("panel","PopupMenu",_style(LIFT,DIALOG_EDGE,5,1,7))
+	palette.set_stylebox("panel","PopupMenu",_style(DIALOG_FILL,DIALOG_EDGE,5,1,7))
 	palette.set_stylebox("hover","PopupMenu",_style(EDGE,EDGE,3))
 	palette.set_color("font_color","PopupMenu",TEXT)
 	palette.set_color("font_hover_color","PopupMenu",LIME)
