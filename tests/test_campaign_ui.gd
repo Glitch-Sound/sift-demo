@@ -29,6 +29,13 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-hate-alignment"):
+		screen._paused = true
+		screen.game.start_battle(["scout"],false)
+		await _check_hate_alignment(screen)
+		print("ヘイトの桁: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-damaged-archive"):
 		await _check_locked_archive()
 		print("破損表示: " + ("成功" if failures == 0 else "失敗"))
@@ -1078,6 +1085,7 @@ func _active_status_number(fixture: Main, suffix: String, key: String) -> String
 
 # REQ-033-S04
 # REQ-067-S01, REQ-067-S02, REQ-037-S01
+# REQ-084-S03
 func _check_offensive_badges() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
@@ -1117,6 +1125,12 @@ func _check_offensive_badges() -> void:
 			"未使用の攻撃を含め実際に使える属性と付与効果だけを並べる")
 		for badge in offense.get_children():
 			_expect(not badge.tooltip_text.is_empty(),"攻撃アイコンの意味を確認できる")
+	var hate := fixture.find_child("FighterHate_ally_0",true,false) as Label
+	var ally_name := fixture.find_child("FighterName_ally_0",true,false) as Label
+	_expect(hate != null and ally_name != null and hate.text == "100%" and not hate.tooltip_text.is_empty()
+		and hate.global_position.y >= ally_name.get_global_rect().end.y
+		and fixture.find_child("FighterHate_enemy_0",true,false) == null,"ヘイトを味方名の下だけに出す")
+	await _check_hate_alignment(fixture)
 	var defense := fixture.find_child("FighterIcons_enemy_0",true,false) as Control
 	_expect(defense != null and defense.get_node_or_null("bullet") != null
 		and defense.get_node_or_null("Resistance_virus") != null and defense.get_child_count() == 2,
@@ -2261,12 +2275,35 @@ func _check_armor_support_catalog() -> void:
 	(screen.find_child("ModuleCategory_interference",true,false) as Button).pressed.emit()
 	await _frames()
 	row = list.get_node("CollectionItem_focus_core")
-	_expect(list.get_child_count() == 15 and screen.find_child("ModuleCategory_stabilizer",true,false) == null
+	_expect(list.get_child_count() == 19 and screen.find_child("ModuleCategory_stabilizer",true,false) == null
 		and screen.find_child("ModuleCategory_amplifier",true,false) == null and list.has_node("CollectionItem_defense_disruptor")
 		and row.find_child("CatalogEffect",true,false).text == "武器成功率 +15pt"
 		and row.find_child("CatalogCost",true,false).text == "9",
 		"干渉器で強化、照準補正と弱体の性能をまとめて比較できる")
+	_check_hate_catalog(list)
 	await _capture("catalog-stabilizer")
+
+# REQ-084-S02
+func _check_hate_catalog(list: Control) -> void:
+	var base_count := list.get_child_count()
+	for prefix in ["hate_beacon","hate_veil"]:
+		var standard := list.get_node_or_null("CollectionItem_"+prefix)
+		var hunger := list.get_node_or_null("CollectionItem_"+prefix+"_hunger")
+		if not _expect(standard != null and hunger != null,"ヘイト制御の標準と喰を表示する"):
+			continue
+		base_count -= 2
+		var description: String = standard.find_child("CatalogModuleNote",true,false).text
+		var effect: String = standard.find_child("CatalogEffect",true,false).text
+		var stronger: String = hunger.find_child("CatalogEffect",true,false).text
+		var lowers: bool = prefix == "hate_veil"
+		var sign_text := "-" if lowers else "+"
+		_expect(hunger.get_index() == standard.get_index()+1 and standard.find_child("CatalogCost",true,false).text == "4"
+			and hunger.find_child("CatalogCost",true,false).text == "6","喰は対応する標準の直後に高い容量で並ぶ")
+		_expect(description.contains("味方のヘイト低下" if lowers else "味方のヘイト上昇")
+			and effect.contains(sign_text) and stronger.contains(sign_text)
+			and absi(int(stronger.get_slice(sign_text,1))) > absi(int(effect.get_slice(sign_text,1))),
+			"ヘイトの方向と喰の強化量を図鑑で比較できる")
+	_expect(base_count == 15,"既存15件の干渉器を維持する")
 
 
 # REQ-058-S03
@@ -2757,3 +2794,27 @@ func _check_tactical_warning() -> void:
 	tab = screen.find_child("LinesTab",true,false) as Button
 	_expect((tab.get_theme_stylebox("normal") as StyleBoxFlat).border_color != red and tab.tooltip_text.is_empty(),
 		"使えない行動がなくなったら枠と補助情報を戻す")
+
+# REQ-084-S03
+func _check_hate_alignment(fixture: Main) -> void:
+	var container := HBoxContainer.new()
+	fixture.add_child(container)
+	var actors := []
+	for index in 3:
+		var key: String = ["sift","patch","pulse"][index]
+		actors.append({"key":key,"name":key,"team":"ally","row":index,"hp":10,"max_hp":10,
+			"statuses":{},"modifiers":{},"skills":[]})
+	fixture._fighters(container,actors,15.0,true,{"sift":5,"patch":95,"pulse":100})
+	await _frames()
+	var end_x := 0.0
+	for index in 3:
+		var label := container.find_child("FighterHate_ally_"+str(index),true,false) as Label
+		if not _expect(label != null,"桁を揃えるヘイト表示を取得する"):
+			continue
+		_expect(label.text == ["5%","95%","100%"][index] and label.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT,
+			"1桁、2桁と3桁のヘイトを右揃えで表示する")
+		var edge := label.get_global_rect().end.x
+		if index == 0:
+			end_x = edge
+		_expect(absf(edge-end_x) < 0.5,"百分率記号の右端はすべて同じ位置")
+	container.queue_free()

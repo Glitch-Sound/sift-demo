@@ -123,7 +123,7 @@
       "scout": {"hp":15,"attack":10,"armor":3,"speed":14,"cyb":16},
       "runner": {"hp":17,"attack":13,"armor":4,"speed":21,"cyb":10},
       "drone": {"hp":18,"attack":17,"armor":6,"speed":10,"cyb":17},
-      "guard": {"hp":28,"attack":24,"armor":22,"speed":19,"cyb":7},
+      "guard": {"hp":32,"attack":24,"armor":22,"speed":19,"cyb":7},
       "patrol": {"hp":31,"attack":19,"armor":19,"speed":9,"cyb":8},
       "ai": {"hp":25,"attack":20,"armor":18,"speed":29,"cyb":25},
       "inheritance": {"hp":29,"attack":25,"armor":30,"speed":22,"cyb":20},
@@ -203,7 +203,11 @@
     "shield_burn": {"name":"遮断符 - 延焼 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_burn","description":"味方1体への延焼の付与を、このラウンドだけ防ぐ"},
     "shield_shock": {"name":"遮断符 - 感電 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_shock","description":"味方1体への感電の付与を、このラウンドだけ防ぐ"},
     "shield_virus": {"name":"遮断符 - 感染 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_virus","description":"味方1体への感染の付与を、このラウンドだけ防ぐ"},
-    "shield_delay": {"name":"遮断符 - 遅延 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_delay","description":"味方1体への遅延の付与を、このラウンドだけ防ぐ"}
+    "shield_delay": {"name":"遮断符 - 遅延 -","catalog_family":"shield","kind":"skill","cost":4,"stat":"skill","value":"shield_delay","description":"味方1体への遅延の付与を、このラウンドだけ防ぐ"},
+    "hate_beacon": {"name":"誘導符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト上昇"},"amount":42,"description":"Makes one ally more likely to draw normal attacks"},
+    "hate_beacon_hunger": {"name":"誘導符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト上昇"},"amount":65,"description":"Makes one ally much more likely to draw normal attacks","catalog_base":"hate_beacon"},
+    "hate_veil": {"name":"隠蔽符","catalog_family":"interference","kind":"skill","cost":4,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト低下"},"amount":-22,"description":"Makes one ally less likely to draw normal attacks"},
+    "hate_veil_hunger": {"name":"隠蔽符 - 喰 -","catalog_family":"interference","kind":"skill","cost":6,"stat":"skill","support":{"stat":"hate","duration":2,"label":"味方のヘイト低下"},"amount":-35,"description":"Makes one ally much less likely to draw normal attacks","catalog_base":"hate_veil"}
   },
   "new_skills": {
     "purge_burn": {"name":"延焼解除","effect":"cleanse","power":1,"cost":1,"status":"burn"},
@@ -405,7 +409,8 @@
       },
       "archives": {
         "2,7": [
-          "clock"
+          "clock",
+          "hate_beacon"
         ],
         "23,13": [
           "reinforced_mesh"
@@ -559,7 +564,8 @@
           "defense_disruptor"
         ],
         "30,17": [
-          "patch_kit"
+          "patch_kit",
+          "hate_veil"
         ],
         "42,19": [
           "reinforced_mesh",
@@ -851,8 +857,8 @@
   ],
   "sites": [
     {"at":[24,2],"name":"居住認証AI","firmware":{"name":"認証切替","mode":"retarget","attribute":"impact","below":50,"start":3,"every":3},"kind":"relay","intro":"身元が確認できない者を生活圏から締め出す","stage":1,"group":["ai","warden"],"enemy_scale":1,"min_party":3,"primary":{"hp":196,"attack":43,"armor":47,"speed":49,"cyb":23},"xp_bonus":18},
-    {"at":[38,24],"name":"生産配分AI","firmware":{"name":"工程再配分","mode":"burst","attribute":"impact","below":50,"start":3,"power":39,"every":5},"resistances":["shock"],"kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":107,"attack":59,"armor":66,"speed":47,"cyb":67},"xp_bonus":32},
-    {"at":[25,38],"name":"配給統制AI","firmware":{"name":"配給遮断","mode":"pressure","below":50,"start":4,"power":84,"every":3},"kind":"relay","attack_attribute":"cut","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"resistances":["shock"],"primary":{"hp":175,"attack":72,"armor":75,"speed":40,"cyb":26},"xp_bonus":40},
+    {"at":[38,24],"name":"生産配分AI","firmware":{"name":"工程再配分","mode":"burst","attribute":"impact","below":50,"start":3,"power":39,"every":5},"resistances":["shock"],"kind":"relay","intro":"生産を止めないため労働と役割を割り振る","stage":2,"group":["ai","warden"],"enemy_scale":1.55,"min_party":3,"primary":{"hp":154,"attack":61,"armor":62,"speed":47,"cyb":67},"xp_bonus":32},
+    {"at":[25,38],"name":"配給統制AI","firmware":{"name":"配給遮断","mode":"pressure","below":50,"start":4,"power":84,"every":3},"kind":"relay","attack_attribute":"cut","intro":"残存する物資を地区ごとの優先順で配る","stage":3,"group":["ai","warden"],"enemy_scale":2.1,"min_party":3,"resistances":["shock"],"primary":{"hp":171,"attack":73,"armor":74,"speed":40,"cyb":26},"xp_bonus":40},
     {"at":[12,37],"name":"文明維持AI","firmware":{"name":"維持優先","mode":"shield","below":45,"start":4,"every":3},"kind":"probe","attack_attribute":"bullet","intro":"文明の維持を最優先に判断し続ける","stage":4,"group":["ai","warden"],"enemy_scale":2.3,"min_party":3,"primary":{"hp":93,"attack":71,"armor":64,"speed":67,"cyb":77},"xp_bonus":620},
     {"at":[2,47],"name":"継承システム","firmware":{"name":"継承分岐","mode":"burst","attribute":"cyber","below":40,"start":3,"power":94,"every":3},"kind":"final","stage":5,"group":["inheritance","warden"],"enemy_scale":2.65,"min_party":3,"resistances":["shock"],"primary":{"hp":146,"attack":74,"armor":85,"speed":47,"cyb":86},"xp_bonus":0},
     {"at":[2,9],"name":"生活電力監視AI","firmware":{"name":"停電処理","mode":"retarget","attribute":"cyber","start":2,"every":3},"kind":"optional","intro":"居住区に残る電力の利用を監視する","stage":0,"primary":{"hp":49,"attack":20,"armor":24,"speed":20,"cyb":10},"group":["sentinel"],"enemy_scale":1.18,"reward":["mesh","focus_lens"],"xp_bonus":23},

@@ -17,6 +17,14 @@ const TRIGGER_STATUS_NAMES := Modules.STATUS_NAMES
 const ENEMY_ATTACK := "enemy_attack"
 const RESULTS := {"win":"勝利", "escape":"敵逃走", "wipe":"全滅", "retreat":"逃走"}
 const ACTION_RANK_LIMIT := 5
+const HATE_FRONT := 55
+const HATE_REAR := 8
+const HATE_OPENING := 30
+const HATE_OPENING_DECAY := 10
+const HATE_ACTION_DECAY := 4
+const HATE_ATTACK := 7
+const HATE_HEAL := 5
+const HATE_ACTION_CAP := 60
 const UNIT_STAT_MAX := 100
 const WEAPON_ACCURACY_BONUS_MAX := 15
 const ENEMY_STATUS_CHANCE_FACTOR := 0.50
@@ -51,6 +59,7 @@ var _round_changed := false
 var _retryable_stall := false
 var _dry_rounds := 0
 var _rng: RandomNumberGenerator
+var _hate_rng := RandomNumberGenerator.new()
 var _free_energy: bool
 var _opening_pending := true
 
@@ -60,6 +69,7 @@ func _init(config: Dictionary, players: Array, opponents: Array, reserve: int, g
 	_rng = rng if rng != null else RandomNumberGenerator.new()
 	if rng == null:
 		_rng.seed = int(data.get("seed",0))
+	_hate_rng.seed = _rng.state ^ 0x4A7E
 	_gear_names = gear_names.duplicate()
 	allies = players.duplicate(true)
 	enemies = opponents.duplicate(true)
@@ -261,9 +271,12 @@ func _prepare_side(side: Array, team: String) -> void:
 		actor.statuses = {}
 		actor.modifiers = {}
 		actor.passive_state = {}
+		actor.hate_heat = 0
 
 func _start_round() -> void:
 	_action_wave = 0
+	for actor: Dictionary in allies:
+		actor.hate_heat = maxi(0,int(actor.hate_heat)-HATE_ACTION_DECAY)
 	_order = _living(allies) + _living(enemies)
 	_order.sort_custom(_acts_before)
 	for actor in _order:
@@ -359,13 +372,73 @@ func _choose_targets(actor: Dictionary, rule: String, effect: Dictionary, action
 		var left := _rank_target(actor,a,info)
 		var right := _rank_target(actor,b,info)
 		return left < right if left != right else a.seat < b.seat)
-	var selected: Dictionary = candidates[0]
+	var selected: Dictionary = _hate_pick(candidates) if effect.get("hate_lottery",false) else candidates[0]
 	var pattern: String = effect.get("pattern","")
 	if data.has("weapon_families") and pattern in ["row","column"]:
 		var strip := _best_strip(_living(side),pattern,selected)
 		if not strip.is_empty():
 			return {"targets":strip,"reason":""}
 	return {"targets":[selected],"reason":""}
+
+## 通常の単体攻撃での標的確率。表示と抽選で同じ整数配分を使う。
+func hate_percentages() -> Dictionary:
+	var shares := _hate_shares(_living(allies))
+	for actor: Dictionary in allies:
+		if not shares.has(actor.key):
+			shares[actor.key] = 0
+	return shares
+
+func _hate_weight(actor: Dictionary) -> int:
+	var front: bool = actor.has("formation_cell") and Formation.ally_is_front(actor.formation_cell)
+	var base := HATE_FRONT + maxi(0,HATE_OPENING-HATE_OPENING_DECAY*(round_number-1)) if front else HATE_REAR
+	var modifier_total := 0
+	for modifier: Dictionary in actor.modifiers.values():
+		if modifier.stat == "hate" and int(modifier.expires) > round_number:
+			modifier_total += int(modifier.amount)
+	return maxi(1,base+int(actor.hate_heat)+modifier_total)
+
+func _hate_shares(candidates: Array) -> Dictionary:
+	if candidates.is_empty():
+		return {}
+	var total := 0
+	var weights := {}
+	var shares := {}
+	var residues: Array[Dictionary] = []
+	for actor: Dictionary in candidates:
+		var weight := _hate_weight(actor)
+		weights[actor.key] = weight
+		total += weight
+	var assigned := 0
+	for actor: Dictionary in candidates:
+		var scaled := int(weights[actor.key])*100
+		var share := floori(float(scaled)/float(total))
+		shares[actor.key] = share
+		assigned += share
+		residues.append({"key":actor.key,"remainder":scaled % total,"seat":actor.seat})
+	residues.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		return a.remainder > b.remainder if a.remainder != b.remainder else a.seat < b.seat)
+	for index in 100-assigned:
+		shares[residues[index].key] += 1
+	return shares
+
+func _hate_pick(candidates: Array) -> Dictionary:
+	if candidates.size() == 1:
+		return candidates[0]
+	var shares := _hate_shares(candidates)
+	var roll := _hate_rng.randi_range(1,100)
+	for actor: Dictionary in candidates:
+		roll -= int(shares[actor.key])
+		if roll <= 0:
+			return actor
+	return candidates.back()
+
+func _record_hate(actor: Dictionary, event: Dictionary) -> void:
+	if actor.team != "ally":
+		return
+	var gain := HATE_ATTACK if event.kind == "attack" and int(event.get("damage",0)) > 0 else 0
+	if int(event.get("heal",0)) > 0:
+		gain += HATE_HEAL
+	actor.hate_heat = mini(HATE_ACTION_CAP,int(actor.hate_heat)+gain)
 
 func _matches_target(actor: Dictionary, target: Dictionary, rule: String, info: Dictionary, effect: Dictionary) -> bool:
 	match info.op:
@@ -492,7 +565,8 @@ func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, act
 			if not data.has("weapon_families") and int(effect.get("reach",0)) > 0 and _distance(actor,target) > int(effect.reach):
 				return Locale.text("範囲内に敵なし")
 		"support":
-			if (int(effect.amount) > 0) != (actor.team == target.team):
+			var targets_ally: bool = effect.stat == "hate" or int(effect.amount) > 0
+			if targets_ally != (actor.team == target.team):
 				return Locale.text("サポートの対象外")
 			var current: Dictionary = target.modifiers.get(_modifier_key(effect),{})
 			if not current.is_empty() and absi(int(current.amount)) >= absi(int(effect.amount)):
@@ -624,6 +698,11 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 		if not effect.is_empty():
 			effect.protocol_turn = not opening
 			effect.rush_opening = opening
+		if data.has("campaign") and actor.team == "enemy" and line.action == ENEMY_ATTACK and line.target == "enemy" \
+				and effect.get("pattern","").is_empty() and int(effect.get("hits",1)) == 1 \
+				and effect.get("status","").is_empty() and effect.get("field_effects",[]).is_empty() \
+				and not tactic.get("extra",false) and signature.is_empty() and tactic.get("mode","strike") == "strike":
+			effect.hate_lottery = true
 		var selection := _choose_targets(actor,line.target,effect,line.action)
 		if not selection.reason.is_empty():
 			_add_skip(event, index + 1, {}, line.target, line.action, selection.reason)
@@ -659,6 +738,7 @@ func _attempt(actor: Dictionary, opening := false) -> Dictionary:
 		else:
 			var target: Dictionary = targets[0]
 			_apply(actor, target, effect, event)
+		_record_hate(actor,event)
 		if not opening and actor.team == "ally":
 			if _has_passive(actor,"glitch_switch"):
 				if _switch_bonus(actor,effect):
@@ -753,6 +833,7 @@ func _next_trigger() -> Dictionary:
 			if _has_passive(actor,"sync_chance"):
 				_mark_passive(event,"sync_chance")
 			_sync_repeat(actor,target,rule.condition,effect,event)
+			_record_hate(actor,event)
 			_triggered_this_round[actor.key] = true
 			triggered[actor.key] += 1
 			return event
@@ -770,6 +851,7 @@ func _triage_rescue(target: Dictionary) -> Dictionary:
 		var event := {"kind":"revive","source":"passive","actor":actor.name,"actor_key":actor.key,"team":actor.team,
 			"round":round_number,"target":target.name,"line":0,"action":Locale.text("救命介入"),"damage":0,"heal":amount,"spend":0,"skips":[]}
 		_mark_passive(event,"triage_revive")
+		_record_hate(actor,event)
 		return event
 	return {}
 
@@ -803,6 +885,7 @@ func _restore_life(target: Dictionary, hp: int) -> void:
 	target.statuses.clear()
 	target.erase("delay_lock_round")
 	target.modifiers.clear()
+	target.hate_heat = 0
 	target.guard = false
 	target.hp = hp
 

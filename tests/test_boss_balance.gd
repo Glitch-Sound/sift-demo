@@ -7,6 +7,7 @@ const Campaign := preload("res://game/campaign.gd")
 const TRIALS := 120
 const START_ENERGY := 120
 const MEMBERS := ["sift","patch","pulse"]
+const FRONTLINE_ARMOR := {1:"reinforced_mesh",2:"armor_cut_hunger_shock",3:"armor_impact_hunger_burn",5:"armor_cut_hunger_shock"}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -94,9 +95,11 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 			var member: String = MEMBERS[index]
 			game._levels[member] = level
 			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 or opening_optional else ["phase_lance","coil","phase_lance"]
+			if int(site.stage) == 3:
+				weapons[2] = "coil"
 			# 生産配分AIには衝撃を合わせ、味方の対電脳防具も見直す。
 			if int(site.stage) == 2 and index == 0:
-				weapons[0] = "coil"
+				weapons[0] = "striker_6"
 			var weapon := game.grant(weapons[index] if matched else "cutter",member)
 			var second := "reinforced_mesh" if matched else ("clock" if int(site.stage) == 5 and member == "sift" else "mesh")
 			if matched and index == 2:
@@ -121,6 +124,8 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 			if member == "patch":
 				game.protocols[member].push_front({"target":"low","action":"skill:restore"})
 			game.hp[member] = int(game.stats(member).hp)
+		if matched and not opening_optional:
+			_fit_frontline(game,int(site.stage))
 		# 所持容量を越えた架空の編成やエネルギーを使わない。
 		var budget := game.budget_minimum()
 		budget.maintenance += game.total_capacity() - int(budget.maintenance) - int(budget.storage) - int(budget.facility)
@@ -140,6 +145,26 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 	if opening_optional:
 		optional.merge({"wins":wins,"clean":clean,"before_enemy_turn":before_enemy_turn},true)
 	return wins
+
+## 防御を前衛に寄せ、後衛に武器と最低限の対属性防具を割り当てる。
+func _fit_frontline(game: Session, stage: int) -> void:
+	game._ally_layout = {"sift":Vector2i(0,2),"patch":Vector2i(1,0),"pulse":Vector2i(0,4)}
+	if FRONTLINE_ARMOR.has(stage):
+		game.grant(FRONTLINE_ARMOR[stage],"patch")
+	game.grant("cells_hunger","patch")
+	game.hp.patch = int(game.stats("patch").hp)
+	game.grant("armor_impact_light" if stage in [1,3,5] else "armor_cut_shock","pulse")
+	if stage == 1:
+		game.grant("clock_hunger","patch")
+		game.protocols.patch[0].target = "low:70"
+	elif stage == 4:
+		# 支援役が後衛の低DEFユニットを隠蔽し、残りの手番で攻撃する。
+		game.grant("clock_hunger","patch")
+		game.protocols.patch[0].target = "low:80"
+		var veil := game.grant("hate_veil","sift")
+		game.grant("clock_hunger","sift")
+		game._collected_protocols["ally_armor_min"] = true
+		game.protocols.sift.push_front({"target":"ally_armor_min","action":"support:%d" % veil})
 
 # REQ-045-S03 : 本編設定でも初期メンバーと取得可能な初期モジュールを使う。
 func _guard_wins(config: Dictionary, level: int, fitted: bool) -> int:

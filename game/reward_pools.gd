@@ -21,6 +21,8 @@ static func build(items: Dictionary, skills: Dictionary, low_cost: int) -> Dicti
 		elif item.has("support"):
 			broad = "skill"
 			narrow = "support"
+			if item.support.stat == "hate":
+				narrow = "support:hate_up" if int(item.amount) > 0 else "support:hate_down"
 		elif item.kind == "skill":
 			narrow = "skill:"+str(skills.get(item.get("value",""),{}).get("effect",""))
 		var labels: Array = [broad,"all"] if narrow == broad else [narrow,broad,"all"]

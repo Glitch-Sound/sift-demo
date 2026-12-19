@@ -1,4 +1,6 @@
 {
+  "ヘイト": "Threat",
+  "通常の単体攻撃で狙われる確率": "Chance to draw normal single-target attacks",
   "感染で回復不可": "Cannot heal: Infection",
   "%s：感染で回復不可": "%s: Cannot heal (Infection)",
   "遅延で行動不能": "Cannot act: Delay",

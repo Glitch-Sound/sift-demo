@@ -52,6 +52,7 @@ func _run() -> void:
 	_check_repeatable_archives(config)
 	_check_revisit_compute(config)
 	_check_reward_sampling(config)
+	_check_hate_archives(config)
 	_check_weapon_scope_and_fusion(config)
 	_check_board_distance(config)
 	_check_ally_ranks(config)
@@ -1904,8 +1905,8 @@ func _check_module_series_order(config: Dictionary) -> void:
 	_expect(ids.armor_bullet == ["armor_bullet_light","armor_bullet_heavy","armor_bullet_burn","armor_bullet_hunger_burn","armor_bullet_shock","armor_bullet_hunger_shock","armor_bullet_virus","armor_bullet_hunger_virus","armor_bullet_delay","armor_bullet_hunger_delay"],
 		"貫通防具は各系列の標準に喰が続く")
 	_expect(not ids.has("amplifier") and not ids.has("stabilizer")
-		and ids.interference == ["attack_uplink","attack_uplink_hunger","spd_uplink","spd_uplink_hunger","cyb_uplink","cyb_uplink_hunger","focus_lens","focus_core","defense_disruptor","defense_disruptor_hunger","spd_disruptor","spd_disruptor_hunger","cyb_disruptor","cyb_disruptor_hunger"],
-		"増幅、照準補正と弱体を干渉器1分類にまとめる")
+		and ids.interference == ["attack_uplink","attack_uplink_hunger","spd_uplink","spd_uplink_hunger","cyb_uplink","cyb_uplink_hunger","focus_lens","focus_core","defense_disruptor","defense_disruptor_hunger","spd_disruptor","spd_disruptor_hunger","cyb_disruptor","cyb_disruptor_hunger","hate_beacon","hate_beacon_hunger","hate_veil","hate_veil_hunger"],
+		"増幅、照準補正、弱体とヘイト操作を干渉器1分類にまとめる")
 	_expect(ids.cleanse == ["purge_burn","purge_burn_hunger","purge_shock","purge_shock_hunger","purge_virus","purge_virus_hunger","purge_delay","purge_delay_hunger"],
 		"状態解除は専用品だけを残華、紫紋、蝕痕、琥珀の順で並べる")
 	_expect(ids.blade.slice(0,6) == ["cutter","blade_wild_plain","blade_6","blade_2","blade_wild_burn","blade_7"],
@@ -1918,7 +1919,7 @@ func _check_support_pairs(config: Dictionary) -> void:
 	var pairs := {"force":"flux_core","clock":"clock_hunger","cells":"cells_hunger","focus_lens":"focus_core",
 		"patch_kit":"repair_cache","restart_code":"restart_code_hunger","attack_uplink":"attack_uplink_hunger",
 		"defense_disruptor":"defense_disruptor_hunger","spd_uplink":"spd_uplink_hunger","spd_disruptor":"spd_disruptor_hunger",
-		"cyb_uplink":"cyb_uplink_hunger","cyb_disruptor":"cyb_disruptor_hunger",
+		"cyb_uplink":"cyb_uplink_hunger","cyb_disruptor":"cyb_disruptor_hunger","hate_beacon":"hate_beacon_hunger","hate_veil":"hate_veil_hunger",
 		"purge_burn":"purge_burn_hunger","purge_shock":"purge_shock_hunger","purge_virus":"purge_virus_hunger","purge_delay":"purge_delay_hunger"}
 	for base: String in pairs:
 		var variant: String = pairs[base]
@@ -2465,3 +2466,21 @@ func _check_ai_rear_positions(config: Dictionary) -> void:
 		_expect(game.start_battle(["runner","drone"],false)
 			and game.combat.enemies.map(func(enemy: Dictionary): return enemy.formation_cell) == expected
 			and game._formation_rng.state == snapshot.state,"通常遭遇は従来と同じ配置と抽選を使う")
+
+# REQ-084-S04
+func _check_hate_archives(config: Dictionary) -> void:
+	for seed in [1,42,7419,7420]:
+		var game := Session.new(_deterministic_config(config),seed)
+		for index in 2:
+			var at: Vector2i = [Vector2i(2,7),Vector2i(30,17)][index]
+			var expected: String = ["hate_beacon","hate_veil"][index]
+			game.campaign_stage = index
+			game.position = at
+			var tile := game.tile_at(at)
+			_expect(tile == "C","既存のアーカイブを利用する")
+			game._arrive(at,tile,false)
+			var symbols := game.loot.filter(func(key): return String(key).begins_with("hate_"))
+			_expect(game.loot.size() == 2 and symbols.size() == 1 and symbols[0] in [expected,expected+"_hunger"],
+				"序盤の既存報酬を維持して対応するヘイト符を1件追加する")
+			game.loot.clear()
+			game.compute_pending = 0

@@ -4928,7 +4928,7 @@ func _battle() -> void:
 		digits = maxi(digits,str(actor.max_hp).length())
 	var hp_font := get_theme_default_font()
 	var hp_width := ceilf(hp_font.get_string_size("0".repeat(digits),HORIZONTAL_ALIGNMENT_LEFT,-1,BATTLE_INFO_FONT).x)
-	_fighters(formation,battle.allies,hp_width,true)
+	_fighters(formation,battle.allies,hp_width,true,battle.hate_percentages() if game.data.has("campaign") else {})
 	_formation_board(formation,battle.allies,true)
 	_formation_board(formation,battle.enemies,false)
 	_battle_attack_effects.clear()
@@ -5158,7 +5158,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 		mark.modulate.a = 0.32
 	return frame
 
-func _fighters(parent: Control, actors: Array, hp_width: float, allied := false) -> void:
+func _fighters(parent: Control, actors: Array, hp_width: float, allied := false, hate := {}) -> void:
 	var card := _card(parent,PANEL,EDGE,8)
 	card.get_parent().custom_minimum_size.x = BATTLE_INFO_WIDTH
 	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5194,7 +5194,20 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false)
 		offense_lane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_fighter_offense(offense_lane,actor,suffix)
 		_fighter_active_statuses(offense_lane,actor,suffix)
-		rows.add_child(Control.new())
+		if allied and hate.has(actor.key):
+			var focus_lane := _row(rows,0)
+			var indent := Control.new()
+			indent.custom_minimum_size.x = BATTLE_INFO_CREST_EDGE+identity.get_theme_constant("separation")
+			focus_lane.add_child(indent)
+			var share := _label(focus_lane,"%d%%" % int(hate[actor.key]),12,MUTED)
+			share.name = "FighterHate_" + suffix
+			share.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			share.custom_minimum_size.x = ceilf(share.get_theme_font("font").get_string_size("100%",HORIZONTAL_ALIGNMENT_LEFT,-1,12).x)
+			share.tooltip_text = DemoLocale.text("通常の単体攻撃で狙われる確率")
+			share.mouse_filter = Control.MOUSE_FILTER_PASS
+			share.accessibility_name = "%s %s" % [share.tooltip_text,share.text]
+		else:
+			rows.add_child(Control.new())
 		var defense_lane := _row(rows,0)
 		defense_lane.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var defense := _fighter_icons(defense_lane,actor,suffix)
@@ -5332,7 +5345,7 @@ func _battle_event(parent: Control, event: Dictionary, latest: bool, actor_width
 			extra = DemoLocale.text("撃破") if event.get("defeated",false) else ""
 		"support":
 			if not event.get("failed",false):
-				outcome = {"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB"}[event.stat]
+				outcome = {"attack":"ATK","armor":"DEF","speed":"SPD","cyb":"CYB","hate":DemoLocale.text("ヘイト")}[event.stat]
 				amount = "%+d" % event.amount
 		"shield":
 			outcome = DemoLocale.text("シールド")

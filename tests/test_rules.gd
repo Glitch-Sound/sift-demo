@@ -63,6 +63,8 @@ func _run() -> void:
 	_test_encounters()
 	_test_module_drops()
 	_test_battle_formation()
+	_test_hate_opening()
+	_test_hate_modules()
 	_test_early_patrol()
 	_test_guard_rechallenge()
 	_test_guard_builds()
@@ -2927,3 +2929,93 @@ func _test_protocol_preview_mode() -> void:
 	game.start_battle(["scout"],false)
 	_expect(game.combat.step().kind == "pass" and game.protocols.sift[0].target == "enemy_far",
 		"全件表示を止めると未取得の行を飛ばすが試験設定は残す")
+
+# REQ-084-S01
+func _test_hate_opening() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	var front := _fighter("front",100,3,4,2)
+	front.formation_cell = Vector2i(1,2)
+	var rear := _fighter("rear",100,2,4,2,1)
+	rear.formation_cell = Vector2i(0,0)
+	var support := _fighter("support",100,5,4,2,2)
+	support.formation_cell = Vector2i(0,4)
+	var foe := _fighter("ai",100,1,4,1,0,true)
+	foe.named_ai = true
+	foe.enemy_turn = 0
+	foe.formation_cell = Vector2i(6,2)
+	var setup = combat_script.new(config,[front,rear,support],[foe],20)
+	if not setup.has_method("hate_percentages"):
+		_expect(false,"開幕時に前衛と後衛のヘイトを配分する")
+		return
+	var shares: Dictionary = setup.hate_percentages()
+	_expect(shares.front > shares.rear and absi(shares.rear-shares.support) <= 1 and shares.front+shares.rear+shares.support == 100,
+		"前衛に開幕優先度、同じ状態の後衛は均等で合計100%")
+	var front_picks := 0
+	for seed in 240:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed
+		var battle = combat_script.new(config,[front,rear,support],[foe],20,{},rng)
+		front_picks += int(battle._attempt(battle.enemies[0]).target == "front")
+		battle.allies[0].hp = 90
+		battle.allies[1].hp = 1
+		battle.allies[2].hp = 100
+		battle.enemies[0].tactics = {"moves":["pressure"],"effects":[],"chance":0}
+		_expect(battle._attempt(battle.enemies[0]).target == "rear","AIの追い打ちは既存の低HP優先")
+		battle.allies[0].hp = 0
+		battle.allies[1].hp = 60
+		_expect(battle.hate_percentages().front == 0,"戦闘不能で抽選から外れる")
+	var sample := roundi(float(front_picks)*100.0/240.0)
+	_expect(absi(sample-int(shares.front)) <= 10 and sample < 100,"専用AIの通常単体攻撃も表示確率で抽選する")
+	var firmware = combat_script.new(config,[front,rear,support],[foe],20)
+	firmware.enemies[0].tactics = {"moves":["strike"],"effects":[],"chance":0,
+		"firmware":{"start":1,"every":1,"mode":"burst","name":"固有の多段"}}
+	var old_rng: int = firmware._hate_rng.state
+	_expect(firmware._attempt(firmware.enemies[0]).firmware == "burst" and firmware._hate_rng.state == old_rng,
+		"固有行動は通常の対象条件を再利用してもヘイト抽選しない")
+
+
+# REQ-084-S02
+func _test_hate_modules() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	if not config.items.has("hate_beacon") or not config.items.has("hate_veil"):
+		_expect(false,"誘導と隠蔽の符を用意する")
+		return
+	var front := _fighter("front",100,3,4,2)
+	front.formation_cell = Vector2i(1,2)
+	var rear := _fighter("rear",100,5,4,2,1)
+	rear.formation_cell = Vector2i(0,0)
+	var battle = combat_script.new(config,[front,rear],[_fighter("foe",100,1,4,1,0,true)],20)
+	var a: Dictionary = battle.allies[0]
+	var b: Dictionary = battle.allies[1]
+	var before: Dictionary = battle.hate_percentages()
+	battle._record_hate(b,{"kind":"attack","damage":6})
+	var fired: Dictionary = battle.hate_percentages()
+	battle._record_hate(b,{"kind":"heal","heal":6})
+	_expect(fired.rear > before.rear and battle.hate_percentages().rear > fired.rear,"後衛で攻撃や回復をすればヘイトが上がる")
+	var healing: Dictionary = battle.hate_percentages()
+	battle._record_hate(b,{"kind":"attack","damage":0,"failed":true})
+	_expect(healing == battle.hate_percentages(),"攻撃が外れたらヘイトを増やさない")
+	var beacon: Dictionary = config.items.hate_beacon.support.duplicate()
+	beacon.merge({"effect":"support","amount":config.items.hate_beacon.amount},true)
+	_expect(battle._cannot_act(b,a,"ally","support:9",beacon).is_empty(),"誘導符は生存中の味方が対象")
+	battle._apply(b,a,beacon,{},true)
+	_expect(battle.hate_percentages().front > healing.front,"誘導符で前衛へヘイトを寄せる")
+	var veil: Dictionary = config.items.hate_veil.support.duplicate()
+	veil.merge({"effect":"support","amount":config.items.hate_veil.amount},true)
+	_expect(battle._cannot_act(b,b,"self","support:10",veil).is_empty(),"隠蔽符は自分を含む生存中の味方が対象")
+	var revealed: Dictionary = battle.hate_percentages()
+	battle._apply(b,b,veil,{},true)
+	_expect(battle.hate_percentages().rear < revealed.rear,"隠蔽符で後衛のヘイトを下げる")
+	battle.round_number += int(veil.duration)
+	battle._start_round()
+	_expect(b.modifiers.is_empty() and a.modifiers.is_empty(),"符のヘイト補正は期限で解除する")
+	# 速い支援役は、同じラウンドの敵の通常攻撃より先に符を使える。
+	config.cyb_rules.support_base = 100
+	rear.support_actions = {"support:10":{"stat":"hate","amount":config.items.hate_veil.amount,"duration":2}}
+	rear.lines = [{"target":"self","action":"support:10"}]
+	var ordered = combat_script.new(config,[front,rear],[_fighter("foe",100,4,4,1,0,true)],20)
+	var opening: Dictionary = ordered.hate_percentages()
+	var cover: Dictionary = ordered.step()
+	var strike: Dictionary = ordered.step()
+	_expect(cover.kind == "support" and cover.actor_key == "rear" and not cover.failed and strike.actor_key == "foe"
+		and ordered.hate_percentages().rear < opening.rear,"SPDの高い支援役の補正を、初撃の抽選より先に反映する")

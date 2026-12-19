@@ -307,7 +307,7 @@ static func _validate(data: Dictionary) -> String:
 				return Locale.text("防具の対属性と耐性を確認する")
 		if item.has("support"):
 			var action: Variant = item.support
-			if kind != "skill" or not action is Dictionary or action.get("stat") not in ["attack","armor","speed","cyb"] \
+			if kind != "skill" or not action is Dictionary or action.get("stat") not in ["attack","armor","speed","cyb","hate"] \
 					or not _integer(action.get("duration"),1) or not action.get("label") is String \
 					or not _integer(item.get("amount"),-100) or item.amount == 0 or item.amount > 100:
 				return Locale.text("サポートの対象能力、期間と効果量を確認する")
