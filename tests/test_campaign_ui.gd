@@ -29,6 +29,15 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-module-node-guide"):
+		await _check_module_node_guide()
+		quit(int(failures > 0))
+		return
+	if OS.get_cmdline_user_args().has("--probe-ally-info-alignment"):
+		await _check_ally_info_alignment()
+		print("味方情報の縦位置: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-battle-allies-coach"):
 		await _check_battle_allies_coach()
 		quit(int(failures > 0))
@@ -98,6 +107,7 @@ func _run() -> void:
 	await _check_battle_result_tap()
 	await _check_enemy_exit()
 	await _check_offensive_badges()
+	await _check_ally_info_alignment()
 	await _check_live_status_badges()
 	await _check_enemy_identity_glyphs()
 	await _check_ai_board_glyphs()
@@ -118,6 +128,7 @@ func _run() -> void:
 	await _check_catalog_forms()
 	await _check_collection_history()
 	await _check_module_catalog()
+	await _check_module_node_guide()
 	await _check_admin_key_marker()
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -1096,6 +1107,40 @@ func _active_status_number(fixture: Main, suffix: String, key: String) -> String
 	var badge := badges.find_child("Active_"+key,true,false) if badges != null else null
 	var label := badge.find_child("StatusStacks",true,false) as Label if badge != null else null
 	return label.text if label != null else ""
+
+
+# REQ-037-S05
+func _check_ally_info_alignment() -> void:
+	var fixture := Scene.instantiate() as Main
+	root.add_child(fixture)
+	fixture._coach_enabled = false
+	fixture._start()
+	fixture._block_intro.clear()
+	fixture.game.take_block_intro()
+	fixture._paused = true
+	fixture.game.recruited.append("patch")
+	fixture.game._init_character("patch")
+	fixture.game.active.append("patch")
+	fixture.game._ally_layout = {"sift":Vector2i(1,4),"patch":Vector2i(0,1)}
+	if not _expect(fixture.game.start_battle(["scout"],false),"上下に空きがある配置で戦闘を始める"):
+		fixture.queue_free()
+		return
+	fixture.game.combat.allies[1].hp = 0
+	fixture._render()
+	await _frames()
+	for index in 2:
+		var bar := fixture.find_child("FighterBar_ally_%d" % index,true,false) as ProgressBar
+		var crest := fixture.find_child("FormationCrest_ally_%d" % index,true,false) as Control
+		if _expect(bar != null and crest != null,"戦闘不能も含め、味方の情報と配置を保持する"):
+			var info := (bar.get_parent() as Control).get_global_rect()
+			var footprint := (crest.get_parent().get_parent() as Control).get_global_rect()
+			_expect(absf(info.get_center().y - footprint.get_center().y) <= 1.0 and
+				info.position.y >= footprint.position.y and info.end.y <= footprint.end.y,
+				"編成順でなく空きのある占有枠と同じ高さに味方情報を置く: %d" % index)
+	var enemy := fixture.find_child("FighterBar_enemy_0",true,false) as ProgressBar
+	_expect(enemy != null and enemy.get_parent().get_parent() is VBoxContainer,"敵情報は従来の一覧を維持する")
+	await _capture("battle-ally-info-alignment")
+	fixture.queue_free()
 
 
 # REQ-033-S04
@@ -2162,6 +2207,69 @@ func _check_module_prefix_alignment() -> void:
 		"英語には和文用の余白を加えない")
 	TestLocale.apply(language)
 
+
+# REQ-002-S05
+func _check_module_node_guide() -> void:
+	var current := screen.game
+	var previous := TestLocale.language()
+	var coach := screen._coach_enabled
+	var fixture := Session.new(current.data,171)
+	var spare := fixture.grant(fixture.module_instance(1).key)
+	screen.game = fixture
+	screen._coach_enabled = false
+	screen._member = "sift"
+	screen._parts_family = str(fixture.data.items[fixture.module_instance(1).key].catalog_family)
+	screen._tab = "parts"
+	screen._editor = true
+	fixture.position = fixture.registered_base + Vector2i.RIGHT
+	for lang in ["ja","en"]:
+		TestLocale.apply(lang)
+		screen._render()
+		await _frames()
+		var signature := TestSaveSlot.signature(fixture)
+		for test in [["Remove_1","切断","Disconnect"],["Equip_%d" % spare,"接続","Connect"]]:
+			var button := screen.find_child(test[0],true,false) as Button
+			if not _expect(button != null and button.disabled and button.text == (test[1] if lang == "ja" else test[2]),
+					"ノード外で灰色の接続・切断を表示する: %s %s" % [lang,test[0]]):
+				continue
+			var guide_button := button.get_node_or_null("PartNodeHelp") as Button
+			if not _expect(guide_button != null and not guide_button.disabled,"無効操作の上で案内だけを選べる"):
+				continue
+			var tap := InputEventMouseButton.new()
+			tap.button_index = MOUSE_BUTTON_LEFT
+			tap.position = guide_button.get_global_rect().get_center()
+			tap.global_position = tap.position
+			tap.pressed = true
+			root.push_input(tap,true)
+			tap = tap.duplicate()
+			tap.pressed = false
+			root.push_input(tap,true)
+			await _frames()
+			var panel := screen.find_child("PartNodeGuidePanel",true,false) as Control
+			if _expect(panel != null and TestSaveSlot.signature(fixture) == signature,"案内を開いても装備と所持品は変わらない"):
+				var label := panel.find_child("PartNodeGuideText",true,false) as Label
+				_expect(label != null and label.text.contains("接続済みのノード上" if lang == "ja" else "stand on a connected node"),
+					"接続済みノードの現地が必要だと案内する")
+				await _capture("module-node-guide-"+lang)
+				var escape := InputEventKey.new()
+				escape.pressed = true
+				escape.keycode = KEY_ESCAPE
+				root.push_input(escape,true)
+				await _frames()
+				_expect(screen.find_child("PartNodeGuidePanel",true,false) == null and screen._editor
+					and root.gui_get_focus_owner() == guide_button,"案内を閉じて同じ行に戻る")
+	fixture.position = fixture.registered_base
+	screen._render()
+	await _frames()
+	var available := screen.find_child("Equip_%d" % spare,true,false) as Button
+	_expect(available != null and not available.disabled and available.get_node_or_null("PartNodeHelp") == null,
+		"接続済みノードでは説明を挟まず接続できる")
+	TestLocale.apply(previous)
+	screen.game = current
+	screen._coach_enabled = coach
+	screen._editor = false
+	screen._render()
+	await _frames()
 
 # REQ-058-S03
 func _check_module_catalog() -> void:

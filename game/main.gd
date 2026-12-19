@@ -264,6 +264,7 @@ var _map_touch_is_tap := false
 var _map_touch_dragging := false
 var _map_touch_multi := false
 var _editor := false
+var _part_node_guide: Control
 var _formation_open := false
 var _fusion_open := false
 var _fusion_parent := -1
@@ -473,6 +474,12 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not event is InputEventKey or not event.pressed or event.echo or game == null:
+		return
+	if is_instance_valid(_part_node_guide):
+		if event.keycode == KEY_ESCAPE:
+			var dismiss: Callable = _part_node_guide.get_meta(DialogBackdrop.DISMISS)
+			dismiss.call()
+			get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(_coach_overlay) or is_instance_valid(_protocol_picker):
 		return
@@ -1090,6 +1097,7 @@ func _render_screen() -> void:
 	_map_rows = 0
 	_map_touches.clear()
 	_coach_overlay = null
+	_part_node_guide = null
 	_coach_modes.clear()
 	if is_instance_valid(_screen):
 		remove_child(_screen)
@@ -1403,7 +1411,7 @@ func _show_coach() -> void:
 		if _tab == "parts" or (joined and not _coach_seen.has("loadout")):
 			key = "loadout"
 			var entry_hint := DemoLocale.text("左のスイッチをオンにすると新ユニットが稼働する") if joined else DemoLocale.text("左でユニットを選ぶ")
-			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも採用・解除できる")
+			message = entry_hint + DemoLocale.text("\n稼働の開始と配置変更は探索中いつでもできる\n待機への切替とギアなどの変更は接続済みノードだけ\nスキルモジュールは探索中でも接続・切断できる")
 			target_names.append(("Active_" if joined else "RosterEntry_") + _member)
 			restore = target_names[0] if joined else "PartsTab"
 		else:
@@ -4628,23 +4636,64 @@ func _part_row(parent: Control, instance: Dictionary, fusion_ids: Dictionary, wi
 			fusion_cell = Control.new()
 			row.add_child(fusion_cell)
 		fusion_cell.custom_minimum_size.x = PART_FUSION_WIDTH
+	var can_edit := game.can_edit(item.kind)
+	var needs_node: bool = not can_edit and not game.connected_facilities.has(game.position) and game.can_edit("line")
 	if adopted:
-		var remove := _button(row,DemoLocale.text("外す"),_remove_part.bind(int(instance.id)),"Remove_%d" % instance.id)
+		var owned := _can_change_part(instance)
+		var remove := _button(row,_settings_text("切断","Disconnect"),_remove_part.bind(int(instance.id)),"Remove_%d" % instance.id)
 		_layout_part_action(remove)
-		remove.disabled = not _can_change_part(instance) or not game.can_edit(item.kind)
+		remove.disabled = not owned or not can_edit
+		if owned and needs_node:
+			_part_node_help(remove)
 	else:
 		var owner := _member
-		var adopt := _button(row,DemoLocale.text("採用"),func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
+		var adopt := _button(row,DemoLocale.text("接続"),func(): _act(game.equip.bind(instance.id,owner)),"Equip_%d" % instance.id)
 		_layout_part_action(adopt)
-		var can_edit := game.can_edit(item.kind)
 		var valid_owner := game.active.has(owner)
 		adopt.disabled = not can_edit or not valid_owner
-		if not can_edit:
-			adopt.tooltip_text = DemoLocale.text("このモジュールは接続済みのノードで採用する")
+		if valid_owner and needs_node:
+			_part_node_help(adopt)
 		elif not valid_owner:
 			adopt.tooltip_text = DemoLocale.text("稼働中のユニットを選ぶ")
 		elif not issue.is_empty():
 			adopt.tooltip_text = DemoLocale.display(issue)
+
+func _part_node_help(button: Button) -> void:
+	# 装備操作を有効にせず、同じ位置の案内だけをポインターとキーボードで選べるようにする。
+	var help := _button(button,"",Callable(),"PartNodeHelp")
+	help.accessibility_name = button.text
+	help.accessibility_description = DemoLocale.text("ノード接続が必要")
+	for state in ["normal","hover","pressed"]:
+		help.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	help.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	help.pressed.connect(_show_part_node_guide.bind(help))
+
+func _show_part_node_guide(opener: Button) -> void:
+	if is_instance_valid(_part_node_guide):
+		return
+	var beneath := _screen.get_child(-1) as Control
+	var process := beneath.process_mode
+	var close := func(): _close_part_node_guide(beneath,process,opener)
+	var panel := _overlay(520,0,false,close)
+	_part_node_guide = _screen.get_child(-1) as Control
+	beneath.process_mode = Node.PROCESS_MODE_DISABLED
+	panel.get_parent().name = "PartNodeGuidePanel"
+	_label(panel,DemoLocale.text("ノード接続が必要"),23,TEXT)
+	_wrap(panel,DemoLocale.text("接続済みのノード上でモジュールを接続・切断できる\n未接続のノードなら左メニューのネットワークから接続する"),17,MUTED).name = "PartNodeGuideText"
+	var done := _guide_confirm(_dialog_actions(panel),close,"ClosePartNodeGuide")
+	done.focus_next = NodePath(".")
+	done.focus_previous = NodePath(".")
+	done.grab_focus()
+
+func _close_part_node_guide(beneath: Control, process: Node.ProcessMode, opener: Button) -> void:
+	if not is_instance_valid(_part_node_guide):
+		return
+	_screen.remove_child(_part_node_guide)
+	_part_node_guide.queue_free()
+	_part_node_guide = null
+	beneath.process_mode = process
+	if is_instance_valid(opener):
+		opener.grab_focus()
 
 func _equipment_delta(amount: int, unit: String, colored: bool) -> String:
 	if amount == 0:
@@ -4726,7 +4775,10 @@ func _part_cell(row: Control, column: String, id: int, value: String, width: flo
 	return cell
 
 func _layout_part_action(button: Button) -> void:
-	button.custom_minimum_size.x = PART_ACTION_WIDTH
+	var end_label := _settings_text("切断","Disconnect")
+	var text_width := button.get_theme_font("font").get_string_size(end_label,HORIZONTAL_ALIGNMENT_LEFT,-1,button.get_theme_font_size("font_size")).x
+	var margins := button.get_theme_stylebox("normal").get_minimum_size().x
+	button.custom_minimum_size.x = maxf(PART_ACTION_WIDTH,ceilf(text_width+margins))
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 func _protocols(parent: VBoxContainer) -> void:
@@ -5238,9 +5290,21 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false,
 	card.get_parent().custom_minimum_size.x = BATTLE_INFO_WIDTH
 	card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.get_parent().name = "BattleAllies" if allied else "BattleEnemies"
-	var list := _scroll(card)
-	for actor: Dictionary in actors:
+	var list: Control
+	var display_actors := actors
+	if allied:
+		list = Control.new()
+		list.custom_minimum_size.y = Formation.ALLY_SIZE.y * (BATTLE_CELL_EDGE+BATTLE_CELL_GAP) - BATTLE_CELL_GAP
+		list.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
+		card.add_child(list)
+		display_actors = actors.duplicate()
+		display_actors.sort_custom(func(a: Dictionary,b: Dictionary): return _ally_fighter_cell(a).y < _ally_fighter_cell(b).y)
+	else:
+		list = _scroll(card)
+	for actor: Dictionary in display_actors:
 		var unit := _column(list,1)
+		if allied:
+			_align_ally_fighter(unit,_ally_fighter_cell(actor),actor.get("formation_size",Formation.UNIT_SIZE))
 		var suffix := "%s_%d" % [actor.team,actor.row]
 		var kind := Crest.Kind.UNIT if allied else Crest.Kind.ENEMY
 		var color := _identity_ink(actor.key,kind)
@@ -5301,6 +5365,20 @@ func _fighters(parent: Control, actors: Array, hp_width: float, allied := false,
 			label.custom_minimum_size.x = minf(ceilf(text_width)+1.0,maxf(0.0,floorf(available-fixed_width)))
 		unit.resized.connect(fit_name)
 		fit_name.call()
+
+func _ally_fighter_cell(actor: Dictionary) -> Vector2i:
+	return actor.get("formation_cell",Vector2i(0,int(actor.row)*Formation.UNIT_SIZE.y))
+
+func _align_ally_fighter(unit: VBoxContainer, cell: Vector2i, footprint: Vector2i) -> void:
+	var pitch := BATTLE_CELL_EDGE+BATTLE_CELL_GAP
+	var middle := cell.y*pitch + (footprint.y*pitch-BATTLE_CELL_GAP)*0.5
+	unit.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	var fit := func():
+		var half_height := unit.get_combined_minimum_size().y*0.5
+		unit.offset_top = middle-half_height
+		unit.offset_bottom = middle+half_height
+	unit.minimum_size_changed.connect(fit)
+	fit.call()
 
 func _apply_enemy_identity(mark: Crest, actor: Dictionary) -> void:
 	var armored := float(actor.get("field_protection",1.0)) < 1.0 or bool(actor.get("guard",false))
