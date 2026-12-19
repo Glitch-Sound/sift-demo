@@ -70,7 +70,7 @@ func _run() -> void:
 		return
 	if OS.get_cmdline_user_args().has("--probe-ai-board-glyphs"):
 		await _check_ai_board_glyphs()
-		await _check_machine_board_backplate()
+		await _check_machine_board_rotation()
 		await _check_final_ai_layers()
 		await _check_capstone_glyph()
 		await _check_guard_limit_glyph()
@@ -120,7 +120,7 @@ func _run() -> void:
 	await _check_live_status_badges()
 	await _check_enemy_identity_glyphs()
 	await _check_ai_board_glyphs()
-	await _check_machine_board_backplate()
+	await _check_machine_board_rotation()
 	await _check_final_ai_layers()
 	await _check_capstone_glyph()
 	await _check_guard_limit_glyph()
@@ -895,6 +895,8 @@ func _check_enemy_identity_glyphs() -> void:
 	_expect(plain.accents.keys() == ["cut"],"最初は所持する切断だけ形に出る")
 	foe.tactics = {"actions":2,"firmware":{"mode":"burst","attribute":"impact"},"moves":["dual"],"effects":["burn","virus"],"chance":100}
 	foe.field_protection = 0.8
+	foe.armor_attribute = "bullet"
+	foe.resistances = ["shock"]
 	foe.statuses = {"delay":[{"turns":2}]}
 	fixture._render()
 	await _frames()
@@ -903,11 +905,14 @@ func _check_enemy_identity_glyphs() -> void:
 	var accents: Dictionary = info.accents.duplicate(true)
 	var received := fixture.find_child("FighterActiveStatuses_enemy_0",true,false)
 	_expect(info.polygons == base and board.polygons == base and board.accents == accents
-		and accents.keys() == ["armor","actions","firmware","cut","impact","burn","virus"],
+		and accents.size() == 7 and accents.has_all(["actions","cut","impact","burn","virus","resist_bullet","resist_shock"]),
 		"多彩な攻撃手段だけ記号の形を増やし、盤面と敵名で同じ輪郭を使う")
-	_expect(accents.get("burn",{}).get("ink") == Color("#dfa784")
+	_expect(accents.get("burn",{}).get("ink") == Color("#d9dfe4")
 		and accents.get("burn",{}).get("polygons") != accents.get("virus",{}).get("polygons")
-		and received != null,"付与できる状態は効果色で示し、受けた遅延は既存バッジで示す")
+		and received != null,"所持する異常は白い幾何形状にし、受けた遅延は既存バッジで示す")
+	_expect(accents.cut.polygons[0][0].y < 0.0 and accents.burn.polygons[0][0].x > 0.0
+		and accents.resist_shock.polygons[0][0].y > 0.0 and accents.actions.polygons.size() == 2
+		and accents.actions.polygons[0][0].x < 0.0,"上が攻撃、右が付与、下が防御、左が行動回数になる")
 	foe.statuses.clear()
 	fixture._render()
 	await _frames()
@@ -943,6 +948,8 @@ func _check_ai_board_glyphs() -> void:
 		var detail: Dictionary = board.get("ai_board_detail")
 		var frame := board.get_parent().get_parent() as Control
 		_expect(not detail.is_empty() and frame.get_global_rect().encloses(board.get_global_rect())
+			and detail.get("role","") == "required" and detail.get("role_traces",[]).size() == 3
+			and detail.get("aux_traces",[]).size() > 2
 			and board.size.x >= minf(frame.size.x,frame.size.y)*0.80,"複雑な図形を大きくしても占有枠の内側に収める")
 		_expect(board.polygons == heading.polygons and heading.get("ai_board_detail").is_empty()
 			and ordinary.get("ai_board_detail").is_empty(),"AI以外の盤面と名前横は基本記号を維持する")
@@ -975,7 +982,7 @@ func _check_circuit_flow(flow: Control, core: Crest) -> void:
 	_expect(core.polygons == original_shape and core.get_global_rect().is_equal_approx(rect),"中央の記号は回転や移動をしない")
 
 # REQ-024-S08
-func _check_machine_board_backplate() -> void:
+func _check_machine_board_rotation() -> void:
 	var fixture := Scene.instantiate() as Main
 	root.add_child(fixture)
 	fixture._coach_enabled = false
@@ -992,13 +999,24 @@ func _check_machine_board_backplate() -> void:
 	var drone := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
 	var survivor := fixture.find_child("FormationCrest_enemy_1",true,false) as Crest
 	var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
-	if _expect(drone != null and survivor != null and heading != null and "machine_backplate" in drone,
-		"機械の背面の単一の面を検査する"):
-		var plate: PackedVector2Array = drone.get("machine_backplate")
-		_expect(not Geometry2D.triangulate_polygon(plate).is_empty()
-			and survivor.get("machine_backplate").is_empty() and heading.get("machine_backplate").is_empty()
+	if _expect(drone != null and survivor != null and heading != null and "rotating_part" in drone,
+		"機械の盤面で回転する部品を1つ持つ"):
+		var part: int = drone.get("rotating_part")
+		_expect(part >= 0 and part < drone.polygons.size()
+			and survivor.get("rotating_part") == -1 and heading.get("rotating_part") == -1
 			and drone.ai_board_detail.is_empty() and drone.polygons == heading.polygons,
-			"一般の機械だけ盤面に面を加え、基本形と名前横は変えない")
+			"機械の盤面だけ回転し、背景や基本形のデータは変えない")
+		if part >= 0:
+			_expect(drone.call("machine_polygon_at",part,0.0) != drone.call("machine_polygon_at",part,0.45)
+				and drone.call("machine_polygon_at",(part+1)%drone.polygons.size(),0.0)
+					== drone.call("machine_polygon_at",(part+1)%drone.polygons.size(),0.45),
+				"時間が進んでも選択した部品以外は動かない")
+			var old: PackedVector2Array = drone.call("machine_polygon_at",part,0.45)
+			fixture._render()
+			await _frames()
+			var next := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+			_expect(next != null and next.get("rotating_part") == part
+				and next.call("machine_polygon_at",part,0.45) == old,"再描画の前後で同一時刻の回転角を維持する")
 	fixture.queue_free()
 
 # REQ-024-S09, REQ-024-S12
@@ -1081,6 +1099,8 @@ func _check_guard_limit_glyph() -> void:
 			and not lattice.get_global_rect().intersects(escort_frame.get_global_rect())
 			and fixture.find_child("InheritanceBoardLattice",true,false) == null,"背景回路は占有枠に一致し護衛と盤面には出ない")
 		_expect(board.ai_board_detail.has("inner") and board.polygons == heading.polygons
+			and board.ai_board_detail.get("role","") == "optional"
+			and board.ai_board_detail.get("role_traces",[]).size() == 2
 			and heading.ai_board_detail.is_empty() and not escort.ai_board_detail.has("inner"),"多層の内装は解除個体の盤面だけに描く")
 		var flow := lattice.get_node_or_null("CircuitPulse") as Control
 		_expect(flow != null and frame.get_global_rect().is_equal_approx(flow.get_global_rect())
@@ -1090,6 +1110,17 @@ func _check_guard_limit_glyph() -> void:
 	await _frames()
 	_expect(fixture.find_child("GuardLimitLattice",true,false) == null
 		and fixture.find_child("FormationCrest_enemy_1",true,false) != null,"解除個体が倒れた後は護衛だけ表示する")
+	fixture.game.combat = null
+	fixture.game.position = Vector2i(24,2)
+	rematch = fixture.game.data.campaign.rematch_index["24,2"]
+	if _expect(fixture.game.start_battle(rematch.group,false,rematch),"必須AIの再戦を起動する"):
+		fixture._render()
+		await _frames()
+		board = fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+		lattice = fixture.find_child("GuardLimitLattice",true,false) as Control
+		_expect(board != null and lattice != null and board.ai_board_detail.has("inner")
+			and board.ai_board_detail.get("role","") == "required"
+			and board.ai_board_detail.get("role_traces",[]).size() == 3,"解除後の必須AIも本人の枠内に閉じた回路を持つ")
 	fixture.queue_free()
 
 
@@ -2860,8 +2891,8 @@ func _check_catalog_forms() -> void:
 		entry.pressed.emit()
 		await _frames()
 		var mark := screen.find_child("UnitCatalogCrest",true,false) as Crest
-		_expect(mark != null and mark.custom_minimum_size.x > 76 and (not mark.machine_backplate.is_empty() if sample[0] == "machine"
-			else not mark.ai_board_detail.is_empty()),"拡大した図鑑の記号に種類ごとの背景を描く: "+sample[1])
+		_expect(mark != null and mark.custom_minimum_size.x > 76 and (mark.ai_board_detail.is_empty() and mark.get("rotating_part") == -1 if sample[0] == "machine"
+			else not mark.ai_board_detail.is_empty()),"図鑑は機械の静止形とAIの背景を拡大する: "+sample[1])
 		if sample[1] == "site_28_26":
 			_expect(mark != null and mark.accents.has("virus") and mark.accents.has("shock") and not mark.accents.has("delay"),
 				"配給ブロックの敵は所属ブロックの攻撃手段を図鑑の基本形に描く")

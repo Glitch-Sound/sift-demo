@@ -234,7 +234,8 @@ static func _enemy_unit(data: Dictionary, id: String, key: String, family: Strin
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key if site.is_empty() else id
 		row.base_key = key
-		row.limit = site.get("kind","") == "rematch" and key == "guard"
+		row.limit = site.get("kind","") == "rematch"
+		row.required_ai_visual = int(site.get("stage",0)) in [1,2,3,4] or (row.limit and key != "guard")
 		row.forms = forms.get(id,[]).duplicate(true)
 		row.intro = site.get("intro",definition.get("intro",Locale.text("廃墟に残る自律戦力")))
 		row.variant_profile = site.is_empty() and definition.get("catalog_has_variants",false)

@@ -2201,7 +2201,7 @@ func _catalog_portrait(parent: Control, row: Dictionary, identifier: String, edg
 	frame.clip_contents = true
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(frame)
-	var limit: bool = form.get("limit",row.get("limit",false))
+	var limit := bool(form.get("limit",false)) or bool(row.get("limit",false))
 	if row.get("base_key","") == "inheritance" or limit:
 		var pitch := float(edge)/5.0
 		frame.add_child(InheritanceBoardLattice.new(Vector2i(5,5),pitch,pitch,limit))
@@ -2212,10 +2212,8 @@ func _catalog_portrait(parent: Control, row: Dictionary, identifier: String, edg
 	var mark := _crest(center,key,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,identifier,edge)
 	if ally and not game.capstone(key).is_empty():
 		mark.enable_capstone_form(key)
-	elif row.family == "machine":
-		mark.enable_machine_board()
 	elif row.family == "ai":
-		mark.enable_ai_board(key,limit,false)
+		mark.enable_ai_board(key,limit,false,_ai_crest_role(str(row.get("base_key","")),bool(row.get("required_ai_visual",false))))
 	if not ally:
 		var silhouette: Dictionary = form if not form.is_empty() else row.get("catalog_form",{})
 		if not silhouette.is_empty():
@@ -5332,6 +5330,12 @@ func _formation_grid(board: Control, dimensions: Vector2i, edge: int, identifier
 	field.add_child(grid)
 	return grid
 
+func _ai_crest_role(base_key: String, required: bool) -> String:
+	if base_key == "inheritance":
+		return ""
+	return "required" if required else "optional"
+
+
 func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, kind: Crest.Kind,
 		identifier: String, edge: int, alive: bool, selected := false, footprint := Formation.UNIT_SIZE, actor := {}, ai_form := false, advanced := false) -> Panel:
 	var color := _identity_ink(key,kind)
@@ -5343,7 +5347,7 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 	var fill := Color(color,0.20 if selected else (0.10 if alive else 0.03))
 	frame.add_theme_stylebox_override("panel",_style(fill,rim,3,2 if selected else 1))
 	field.add_child(frame)
-	var local_limit := ai_form and int(actor.get("hp",0)) > 0 and bool(actor.get("guard_limit_visual",false))
+	var local_limit := ai_form and int(actor.get("hp",0)) > 0 and bool(actor.get("rematch_limit_visual",actor.get("guard_limit_visual",false)))
 	if local_limit:
 		frame.add_child(InheritanceBoardLattice.new(footprint,pitch,pitch-BATTLE_CELL_GAP,true))
 	var center := CenterContainer.new()
@@ -5355,9 +5359,10 @@ func _formation_emblem(field: Control, cell: Vector2i, pitch: int, key: String, 
 		mark.enable_capstone_form(key)
 	if kind == Crest.Kind.ENEMY and not actor.is_empty():
 		if ai_form:
-			mark.enable_ai_board(key,local_limit,int(actor.get("hp",0)) > 0 and not local_limit and actor.key != "inheritance")
-		elif bool(actor.get("machine",false)):
-			mark.enable_machine_board()
+			mark.enable_ai_board(key,local_limit,int(actor.get("hp",0)) > 0 and not local_limit and actor.key != "inheritance",
+				_ai_crest_role(str(actor.key),bool(actor.get("required_ai_visual",false))))
+		elif bool(actor.get("machine",false)) and int(actor.get("hp",0)) > 0:
+			mark.enable_machine_rotation()
 		_apply_enemy_identity(mark,actor)
 	if not alive:
 		# VAULTの細い記号は、戦闘不能でも背景から判別できる明るさを残す。

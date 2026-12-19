@@ -1666,6 +1666,9 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"named_ai":index == 0 and (not site.is_empty() or is_guard or is_boss),
 			"guard_limit_visual":index == 0 and key == "guard" and site.get("kind") == "rematch",
+			"rematch_limit_visual":index == 0 and site.get("kind") == "rematch",
+			"required_ai_visual":index == 0 and (int(site.get("stage",0)) in [1,2,3,4]
+				or (site.get("kind") == "rematch" and key != "guard")),
 			"armor_attribute":def.get("armor_attribute",""),
 			"resistances":site.get("resistances",[]) if index == 0 else [],
 			"field_protection":float(protection.get(def.get("field_base",key),1.0)) if opening_enemy.is_empty() else 1.0,

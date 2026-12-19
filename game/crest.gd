@@ -6,7 +6,6 @@ const Pulse := preload("res://game/circuit_pulse.gd")
 
 enum Kind { UNIT, ENEMY }
 
-const BattleGlyph := preload("res://game/battle_glyph.gd")
 const TRAIT_INK := Color("#88a8bb")
 const UNIT_COLORS := {
 	"sift":Color("#b35f73"),
@@ -72,24 +71,26 @@ const TERMINALS := [
 	"0,0 7,0 5,5 2,5",
 	"0,1 7,1 7,4 4,4 4,6 1,6",
 ]
-# 攻撃属性は辺、付与できる状態異常は角に置く。色がなくても形で区別する。
-const ATTRIBUTE_FORMS := {
-	"cut":"0.8,9.1 5.0,7.5 5.4,8.8 1.2,10.4",
-	"impact":"9,0.1 11.6,0.1 11.6,1.4 9,1.4|12.4,0.1 15,0.1 15,1.4 12.4,1.4",
-	"bullet":"1,14.2 5.0,14.2 5.7,14.9 5.0,15.6 1,15.6 2.1,14.9",
-	"cyber":"8.4,23.4 10.8,23.4 10.8,22.8 13.2,22.8 13.2,23.4 15.6,23.4 15.6,24 8.4,24",
+# 意匠は属性の絵ではなく、位置と異なる幾何形状で区別する。
+const ATTRIBUTE_KEYS := ["cut","impact","bullet","cyber"]
+const STATUS_KEYS := ["burn","shock","virus","delay"]
+const TAG_FORMS := {
+	"cut":"-1.85,-0.9 1.85,-0.9 1.85,0.9 -1.85,0.9",
+	"impact":"-1.22,-1.15 1.22,-1.15 1.22,1.15 -1.22,1.15",
+	"bullet":"-1.9,-0.9 1.1,-0.9 1.9,0.9 -1.9,0.9",
+	"cyber":"-1.85,-0.9 1.85,-0.9 1.85,0.15 0.45,0.15 0.45,0.9 -1.85,0.9",
+	"burn":"-1.72,-0.94 1.72,-0.94 1.72,0.94 -1.72,0.94",
+	"shock":"-1.45,-1.02 1.45,-1.02 1.45,1.02 -0.64,1.02 -1.45,0.25",
+	"virus":"-1.22,-1.22 1.22,-1.22 1.22,1.22 -1.22,1.22",
+	"delay":"-1.95,-0.68 1.95,-0.68 1.95,0.68 -1.95,0.68",
 }
-const DEFENSE_KEYS := ["cut","impact","bullet","cyber","burn","shock","virus","delay"]
-const STATUS_FORMS := {
-	"burn":"2,5.2 5.1,1 6.2,1.9 4.5,4.6 7.2,3.5 7.7,4.8 4.4,6.3",
-	"shock":"18.6,2.1 22.5,2.1 22.5,3.5 19.4,3.5 18,4.7 17.2,3.6|19.7,5.4 22.0,5.4 22.0,6.8 19.7,6.8",
-	"virus":"2.1,18.5 4.1,16.5 6.1,18.5 4.1,20.5|5.7,20.5 7.1,19.1 8.5,20.5 7.1,21.9",
-	"delay":"17.3,17.3 22.2,17.3 22.2,18.8 17.3,18.8|18.7,20.3 22.2,20.3 22.2,21.8 18.7,21.8",
-}
-const TRAIT_FORMS := {
-	"armor":"8,20.8 16,20.8 17,22.2 7,22.2",
-	"firmware":"21,8.6 22.6,10.7 22.6,13.3 21,15.4 20.1,14.5 21.3,12.9 21.3,11.1 20.1,9.5",
-}
+const ROLE_OPEN := "1.7,12 1.7,6.5 4.2,3.3 8.4,3.3|15.6,20.7 19.8,20.7 22.3,17.5 22.3,12"
+const ROLE_CLOSED := "3.6,3.1 20.4,3.1 22.5,5.2 22.5,18.8 20.4,20.9 3.6,20.9 1.5,18.8 1.5,5.2 3.6,3.1|5.0,4.6 19,4.6|5.0,19.4 19,19.4"
+const ROLE_OPEN_PANEL := "2.1,9.1 2.1,6.5 6.3,2.8 9.9,2.8 8.6,4.8 6.9,4.8 4.0,7.4 4.0,12.0 2.1,13.2|21.9,14.9 21.9,17.5 17.7,21.2 14.1,21.2 15.4,19.2 17.1,19.2 20.0,16.6 20.0,12.0 21.9,10.8"
+const ROLE_CLOSED_PANEL := "4,6.3 6.5,4.0 17.5,4.0 20,6.3 18.5,7.7 16.5,5.9 7.5,5.9 5.5,7.7|20,17.7 17.5,20 6.5,20 4,17.7 5.5,16.3 7.5,18.1 16.5,18.1 18.5,16.3"
+const ROLE_OPEN_AUX := "1.7,9.8 4.8,9.8 6.2,11.2 8.2,11.2|3.7,16.4 6.7,16.4 8.0,14.7|22.3,14.2 19.2,14.2 17.8,12.8 15.8,12.8|20.3,7.6 17.3,7.6 16.0,9.3|6.8,1.6 9.2,1.6 10.0,2.4|17.2,22.4 14.8,22.4 14.0,21.6"
+const ROLE_CLOSED_AUX := "1.5,8.5 3.7,8.5 5,9.7 7.7,9.7|1.5,14.7 4.4,14.7 5.7,16 7.8,16|22.5,9.3 19.6,9.3 18.3,8 16.2,8|22.5,15.5 20.3,15.5 19,14.3 16.3,14.3|3.6,3.1 4.8,1.9 7,1.9|20.4,20.9 19.2,22.1 17,22.1"
+const MACHINE_PERIOD := 2.5
 # 大型盤面でだけ、主要AIの仕事に合わせた輪郭を使う。
 const AI_PROFILE := {
 	"guard":0,"site_24_2":1,"site_38_24":2,"site_25_38":3,"site_12_37":4,"site_2_47":5,
@@ -157,7 +158,11 @@ static var _shapes: Dictionary = {}
 var polygons: Array
 var accents: Dictionary = {}
 var ai_board_detail: Dictionary = {}
-var machine_backplate := PackedVector2Array()
+var rotating_part := -1
+var _rotor_center := Vector2.ZERO
+var _rotor_time := 0.0
+var _rotor_tick := 0.0
+var _rotor_axial := false
 var capstone_detail: Dictionary = {}
 var _ink: Color
 
@@ -168,6 +173,7 @@ func _init(key: String, kind: Kind, ink: Color, edge: int) -> void:
 	custom_minimum_size = Vector2(edge,edge)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
+	set_process(false)
 
 ## ユニットの識別子から、表示場所や稼働順に依存しない色を返す。
 static func unit_color(key: String) -> Color:
@@ -183,34 +189,51 @@ static func shape_for(key: String, kind: Kind) -> Array:
 
 ## 基本形には重ねず、敵自身の攻撃・防御と特性を外周の形で表す。
 func apply_enemy_form(form: Dictionary) -> void:
-	var armored: bool = form.armored
-	var actions: int = form.actions
-	var firmware: bool = form.firmware
 	accents = {}
-	if armored:
-		_add_accent("armor",TRAIT_FORMS.armor,TRAIT_INK)
-	if actions > 1:
-		var bars := "8,2.1 11,2.1 11,3.5 8,3.5|13,2.1 16,2.1 16,3.5 13,3.5"
-		if actions > 2:
-			bars = "7,2.1 9,2.1 9,3.5 7,3.5|11,2.1 13,2.1 13,3.5 11,3.5|15,2.1 17,2.1 17,3.5 15,3.5"
-		_add_accent("actions",bars,TRAIT_INK)
-	if firmware:
-		_add_accent("firmware",TRAIT_FORMS.firmware,TRAIT_INK)
+	var top: Array = []
+	var right: Array = []
+	var bottom: Array = []
 	for key: String in form.offense:
-		if ATTRIBUTE_FORMS.has(key):
-			_add_accent(key,ATTRIBUTE_FORMS[key],Color("#d1dbe5"))
-		elif STATUS_FORMS.has(key):
-			_add_accent(key,STATUS_FORMS[key],BattleGlyph.INK[key])
-	for index in DEFENSE_KEYS.size():
-		var key: String = DEFENSE_KEYS[index]
-		if key in form.defense:
-			# 耐性は左端の短い切り欠き。攻撃の長い線・角の形とは混同しない。
-			var y := 10.6 + float(index % 4)*0.78 + (5.45 if index >= 4 else 0.0)
-			_add_accent("resist_" + key,"0.25,%f 1.28,%f 1.28,%f 0.25,%f" % [y,y,y+0.58,y+0.58],TRAIT_INK)
+		if key in ATTRIBUTE_KEYS:
+			top.append(key)
+		elif key in STATUS_KEYS:
+			right.append(key)
+	for key: String in form.defense:
+		if TAG_FORMS.has(key):
+			bottom.append(key)
+	var actions: int = form.actions
+	if actions > 1:
+		var bars: Array = []
+		for i in actions:
+			var y := 12.0 + (float(i) - (actions-1)*0.5)*2.2
+			bars.append(_read_grid("0.85,%f 2.1,%f 2.1,%f 0.85,%f" % [y-0.66,y-0.66,y+0.66,y+0.66])[0])
+		accents.actions = {"ink":_ink,"polygons":bars}
+	_add_tag_row(top,"top")
+	_add_tag_row(right,"right")
+	_add_tag_row(bottom,"bottom")
 	queue_redraw()
 
+func _add_tag_row(keys: Array, side: String) -> void:
+	for i in keys.size():
+		var key: String = keys[i]
+		var along := (float(i) - (keys.size()-1)*0.5)*(2.25 if keys.size() > 4 else 4.25)
+		var scale := 0.58 if keys.size() > 4 else 0.82
+		var points := PackedVector2Array()
+		for pair: String in TAG_FORMS[key].split(" "):
+			var xy := pair.split(",")
+			var u := xy[0].to_float()*scale + along
+			var v := xy[1].to_float()
+			var at := Vector2(12.0+u,2.1+v)
+			if side == "right":
+				at = Vector2(21.9-v,12.0+u)
+			elif side == "bottom":
+				at.y = 21.9+v
+			points.append((at - Vector2(12,12))/12.0)
+		var id := "resist_"+key if side == "bottom" else key
+		accents[id] = {"ink":_ink,"polygons":[points]}
+
 ## 盤面のAIにだけ、識別子から決まる回路と装甲を加える。
-func enable_ai_board(key: String, limit_released := false, local_flow := false) -> void:
+func enable_ai_board(key: String, limit_released := false, local_flow := false, role := "") -> void:
 	var token := ("SIFT/ai-board/v1\n"+key).sha256_buffer()
 	var profile: int = AI_PROFILE.get(key,int(token[0])%AI_PLATES.size())
 	var hue: int = profile if AI_PROFILE.has(key) else int(token[1])%AI_SIGNAL.size()
@@ -226,6 +249,16 @@ func enable_ai_board(key: String, limit_released := false, local_flow := false) 
 			"ink":LIMIT_INNER_INK}
 	elif key in ["site_2_47","inheritance"]:
 		ai_board_detail.inner = {"traces":_read_grid(FINAL_INNER_TRACES),"plates":_read_grid(FINAL_INNER_PLATES)}
+	if role in ["optional","required"]:
+		var required := role == "required"
+		ai_board_detail.role = role
+		ai_board_detail.role_traces = _read_grid(ROLE_CLOSED if required else ROLE_OPEN)
+		if not limit_released:
+			ai_board_detail.role_panels = _read_grid(ROLE_CLOSED_PANEL if required else ROLE_OPEN_PANEL)
+			ai_board_detail.aux_traces = _read_grid(ROLE_CLOSED_AUX if required else ROLE_OPEN_AUX)
+	if key in ["site_2_47","inheritance"] and not limit_released:
+		ai_board_detail.inner.panel_scale = 0.99
+		ai_board_detail.inner.panel_alpha = 0.14
 	if local_flow:
 		var flow := Pulse.new()
 		flow.show_behind_parent = true
@@ -259,13 +292,86 @@ func enable_capstone_form(key: String) -> void:
 			"ink":Color("#e0e1e4"),"opacity":0.26}}
 	queue_redraw()
 
-## 機械の盤面記号の右下に、透けた面を一枚だけ置く。
-func enable_machine_board() -> void:
-	machine_backplate = _read_grid("12,5 20,5 23,8 23,17 19,22 9,22 7,19 7,10")[0]
+## 戦闘盤面の機械で、既存の中くらいの部品を1つだけ回す。
+func enable_machine_rotation() -> void:
+	var areas: Array[float] = []
+	var total := 0.0
+	for polygon: PackedVector2Array in polygons:
+		var sum := 0.0
+		for i in polygon.size():
+			sum += polygon[i].cross(polygon[(i+1)%polygon.size()])
+		var area := absf(sum)*0.5
+		areas.append(area)
+		total += area
+	var best := INF
+	var backup := INF
+	var backup_index := -1
+	var backup_center := Vector2.ZERO
+	for i in polygons.size():
+		var ratio := areas[i]/maxf(total,0.0001)
+		if ratio > 0.5 or ratio < 0.08:
+			continue
+		var part: PackedVector2Array = polygons[i]
+		var extent := Rect2(part[0],Vector2.ZERO)
+		for point: Vector2 in part:
+			extent = extent.expand(point)
+		var center := extent.get_center()
+		var radius := 0.0
+		for point: Vector2 in part:
+			radius = maxf(radius,point.distance_to(center))
+		var safe := true
+		for j in polygons.size():
+			if j == i:
+				continue
+			var other: PackedVector2Array = polygons[j]
+			if Geometry2D.is_point_in_polygon(center,other):
+				safe = false
+			for k in other.size():
+				var closest := Geometry2D.get_closest_point_to_segment(center,other[k],other[(k+1)%other.size()])
+				if closest.distance_to(center) < radius:
+					safe = false
+		var score := absf(ratio-0.22)
+		if score < backup:
+			backup = score
+			backup_index = i
+			backup_center = center
+		if safe and score < best:
+			best = score
+			rotating_part = i
+			_rotor_center = center
+	if rotating_part < 0:
+		rotating_part = backup_index
+		_rotor_center = backup_center
+		# 近接した部品は奥行き方向の軸で回し、隣の部品に重ねない。
+		_rotor_axial = true
+	_rotor_time = float(Time.get_ticks_msec())*0.001
+	set_process(rotating_part >= 0)
 	queue_redraw()
 
-func _add_accent(key: String, recipe: String, ink: Color) -> void:
-	accents[key] = {"polygons":_read_grid(recipe),"ink":ink}
+## 指定した表示時刻(秒)の図形を返す。選ばなかった部品は変形しない。
+func machine_polygon_at(index: int, seconds: float) -> PackedVector2Array:
+	var polygon: PackedVector2Array = polygons[index]
+	if index != rotating_part:
+		return polygon
+	var result := PackedVector2Array()
+	var angle := fposmod(seconds,MACHINE_PERIOD)*TAU/MACHINE_PERIOD
+	for point: Vector2 in polygon:
+		var local := point-_rotor_center
+		if _rotor_axial:
+			local.x *= cos(angle)
+		else:
+			local = local.rotated(angle)
+		result.append(_rotor_center+local)
+	return result
+
+func _process(delta: float) -> void:
+	if rotating_part < 0:
+		return
+	_rotor_tick += delta
+	if _rotor_tick >= Pulse.REDRAW_INTERVAL:
+		_rotor_tick = fposmod(_rotor_tick,Pulse.REDRAW_INTERVAL)
+		_rotor_time = float(Time.get_ticks_msec())*0.001
+		queue_redraw()
 
 static func _read_grid(recipe: String, offset := Vector2.ZERO) -> Array:
 	var result := []
@@ -299,8 +405,7 @@ func _draw() -> void:
 		_draw_structured_mark(ai_board_detail,center,radius)
 	elif not capstone_detail.is_empty():
 		_draw_structured_mark(capstone_detail,center,radius)
-	elif not machine_backplate.is_empty():
-		draw_colored_polygon(_at_radius(machine_backplate,center,radius),Color(0.46,0.65,0.74,0.32))
+
 	var core_radius := radius if accents.is_empty() else radius*0.75
 	if not ai_board_detail.is_empty():
 		core_radius = radius*0.57
@@ -310,19 +415,31 @@ func _draw() -> void:
 		var lift := clampf(radius*0.042,0.55,1.4)
 		_draw_shapes(polygons,Color(0.015,0.02,0.028,0.38),
 			center+Vector2(0.65,1.0)*lift,core_radius,0.5)
-	_draw_shapes(polygons,_ink,center,core_radius)
-	var depth := clampf(radius*0.027,0.24,0.72)
+	var base := polygons
+	if rotating_part >= 0:
+		base = polygons.duplicate()
+		base[rotating_part] = machine_polygon_at(rotating_part,_rotor_time)
+	_draw_shapes(base,_ink,center,core_radius)
 	for accent: Dictionary in accents.values():
-		# 輪郭にかからない補助形に、重なった場合だけ見える程度の浅い影を添える。
-		_draw_shapes(accent.polygons,Color(0.02,0.03,0.05,0.23),
-			center+Vector2(0.65,1.0)*depth,radius,0.28)
-		var accent_ink: Color = accent.ink.lerp(_ink,0.12)
-		_draw_shapes(accent.polygons,accent_ink,center,radius,0.33)
+		_draw_shapes(accent.polygons,accent.ink,center,radius,0.23)
 
 func _draw_structured_mark(detail: Dictionary, center: Vector2, radius: float) -> void:
 	var signal_ink: Color = detail.ink
 	var opacity: float = detail.get("opacity",1.0)
 	var plate_base: Color = detail.get("plate_base",Color("#203149"))
+	for panel: PackedVector2Array in detail.get("role_panels",[]):
+		var path := _at_radius(panel,center,radius)
+		draw_colored_polygon(path,Color(signal_ink,0.15))
+		path.append(path[0])
+		draw_polyline(path,Color(signal_ink,0.44),0.85,true)
+	for route: PackedVector2Array in detail.get("aux_traces",[]):
+		var path := _at_radius(route,center,radius)
+		draw_polyline(path,Color(signal_ink,0.34),0.74,true)
+		draw_circle(path[-1],0.9,Color(signal_ink,0.56),true,-1.0,true)
+	for route: PackedVector2Array in detail.get("role_traces",[]):
+		var path := _at_radius(route,center,radius)
+		draw_polyline(path,Color(signal_ink,0.12),2.5,true)
+		draw_polyline(path,Color(signal_ink,0.67),1.0,true)
 	for panel: PackedVector2Array in detail.get("frame",[]):
 		var path := _at_radius(panel,center,radius)
 		draw_colored_polygon(path,Color(signal_ink,0.24*opacity))
@@ -360,8 +477,8 @@ func _draw_final_layers(center: Vector2, radius: float, inner: Dictionary) -> vo
 	var ink: Color = inner.get("ink",FINAL_CORE_INK)
 	var alpha: float = inner.get("opacity",1.0)
 	for plate: PackedVector2Array in inner.plates:
-		var path := _at_radius(plate,center,radius*0.81)
-		draw_colored_polygon(path,Color(ink,0.18*alpha))
+		var path := _at_radius(plate,center,radius*float(inner.get("panel_scale",0.81)))
+		draw_colored_polygon(path,Color(ink,float(inner.get("panel_alpha",0.18))*alpha))
 		path.append(path[0])
 		draw_polyline(path,Color(ink,0.64*alpha),0.92,true)
 	for index in inner.traces.size():
@@ -388,6 +505,12 @@ func _at_radius(points: PackedVector2Array, center: Vector2, radius: float) -> P
 func _draw_shapes(shapes: Array, ink: Color, center: Vector2, radius: float, edge := 0.65) -> void:
 	for polygon: PackedVector2Array in shapes:
 		var path := _at_radius(polygon,center,radius)
-		draw_colored_polygon(path,ink)
+		var low := path[0].x
+		var high := low
+		for point: Vector2 in path:
+			low = minf(low,point.x)
+			high = maxf(high,point.x)
+		if high-low > 0.01:
+			draw_colored_polygon(path,ink)
 		path.append(path[0])
 		draw_polyline(path,ink,edge,true)
