@@ -880,6 +880,8 @@
   " 枠": " slots",
   "%s %d / %d%s\n容量投入 %d / 予算 %d": "%s %d / %d%s\nCapacity used %d / Budget %d",
   "未投入 %d": "Unused %d",
+  "属性相性": "Affinity",
+  "矢印の先に有利": "The arrow points to the attribute it beats",
   "切断": "Cut",
   "電脳": "Cyber",
   "貫通": "Piercing",

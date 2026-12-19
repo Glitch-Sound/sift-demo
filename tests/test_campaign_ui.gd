@@ -34,6 +34,11 @@ func _run() -> void:
 		print("専用AIの再戦解析: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-affinity-diagram"):
+		await _check_affinity_diagram()
+		print("属性の相性図: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-module-node-guide"):
 		await _check_module_node_guide()
 		quit(int(failures > 0))
@@ -130,6 +135,7 @@ func _run() -> void:
 	await _check_capstone_glyph()
 	await _check_guard_limit_glyph()
 	await _check_ai_retry_readout()
+	await _check_affinity_diagram()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _check_max_zoom_compact()
@@ -484,6 +490,80 @@ func _check_ai_retry_readout() -> void:
 	screen._encounter_confirm_open = false
 	screen._render()
 	await _frames()
+
+# REQ-086-S01
+func _check_affinity_diagram() -> void:
+	var original := screen.game
+	var tab := screen._tab
+	var selected := screen._member
+	var editing := screen._editor
+	var paused := screen._paused
+	var coach := screen._coach_enabled
+	screen._coach_enabled = false
+	var fixture := Session.new(original.data,7420)
+	fixture._read_block_intros[1] = true
+	screen.game = fixture
+	screen._member = "sift"
+	screen._editor = true
+	for editor_tab in ["parts","lines"]:
+		screen._tab = editor_tab
+		screen._render()
+		await _frames()
+		await _check_affinity_slot("LoadoutUsage",["PartsTab","LinesTab","OpenUnitFormation","CloseLoadout"],"LinesTab")
+	screen._editor = false
+	screen._paused = true
+	fixture.start_battle(["scout"],false)
+	screen._render()
+	await _frames()
+	await _check_affinity_slot("BattleGlyphLegend",["BattleSpeed","RetreatBattle","BattleFormation","BattleLogScroll","PauseBattle"],"BattleRoundTitle")
+	screen._paused = paused
+	screen._coach_enabled = coach
+	screen._tab = tab
+	screen.game = original
+	screen._member = selected
+	screen._editor = editing
+	screen._render()
+	await _frames()
+
+func _check_affinity_slot(action_name: String, fixed: Array, left_name: String) -> void:
+	var diagram := screen.find_child("AttributeAffinityDiagram",true,false) as Control
+	if not _expect(diagram != null and diagram.is_visible_in_tree(),"空き領域に属性の相性図を出す: " + action_name):
+		return
+	var slot := diagram.get_parent() as Control
+	_expect(diagram.find_children("*","Label",true,false).is_empty(),"相性図は表示ラベルを付けずアイコンと矢印だけにする")
+	var controls: Array[Control] = []
+	for identifier: String in fixed + [action_name]:
+		var item := screen.find_child(identifier,true,false) as Control
+		if item != null:
+			controls.append(item)
+	var rectangles := {}
+	var bounds := diagram.get_global_rect()
+	var left := screen.find_child(left_name,true,false) as Control
+	var right := screen.find_child(action_name,true,false) as Control
+	if _expect(left != null and right != null,"図の左右に既存の見出しがある"):
+		var left_edge := left.get_global_rect().end.x
+		if left is Label:
+			left_edge = left.global_position.x + left.get_theme_font("font").get_string_size(left.text,HORIZONTAL_ALIGNMENT_LEFT,-1,left.get_theme_font_size("font_size")).x
+		_expect(bounds.position.x >= left_edge and bounds.end.x <= right.global_position.x
+			and is_equal_approx(bounds.get_center().y,right.get_global_rect().get_center().y),"既存見出しの間に相性図を表示する")
+	_expect(slot.get_global_rect().grow(0.1).encloses(bounds) and diagram.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"図は空き領域の内側にあり、入力を遮らない")
+	for item in controls:
+		rectangles[item] = item.get_global_rect()
+		_expect(not bounds.intersects(rectangles[item]),"既存要素に重ならない: " + String(item.name))
+	var arrows := []
+	for key in ["cut","cyber","bullet","impact"]:
+		var icon := diagram.find_child(key,true,false) as TextureRect
+		_expect(icon != null and icon.texture != null,"既存の属性図柄を表示する: " + key)
+		arrows.append([key,diagram.call("advantage_against",key)])
+	_expect(arrows == [["cut","cyber"],["cyber","bullet"],["bullet","impact"],["impact","cut"]],
+		"各矢印は有利な相手を向き、最後の属性から先頭に戻る")
+	var removed := diagram
+	removed.get_parent().remove_child(removed)
+	await _frames()
+	for item in controls:
+		_expect(rectangles[item].is_equal_approx(item.get_global_rect()),"図の有無で既存要素を動かさない: " + String(item.name))
+	removed.queue_free()
 
 # REQ-048-S02
 func _check_story() -> void:

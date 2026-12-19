@@ -25,6 +25,7 @@ const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const InheritanceBoardLattice := preload("res://game/inheritance_board_lattice.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
+const AttributeAffinityDiagram := preload("res://game/attribute_affinity_diagram.gd")
 const BattleAttackFx := preload("res://game/battle_attack_fx.gd")
 const BattleEnemyDissolve := preload("res://game/battle_enemy_dissolve.gdshader")
 const BattleStatusFx := preload("res://game/battle_status_fx.gd")
@@ -3897,6 +3898,7 @@ func _loadout_storage_bar(toolbar: HBoxContainer) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toolbar.add_child(spacer)
+	_add_affinity_diagram(spacer,true)
 
 	var reading := _row(toolbar,9)
 	reading.name = "LoadoutUsage"
@@ -5232,7 +5234,9 @@ func _battle() -> void:
 	panel.add_theme_constant_override("separation",6)
 	var heading := _row(panel,12)
 	var title := _label(heading,DemoLocale.text("交戦   /   ROUND %02d") % battle.round_number,25,TEXT)
+	title.name = "BattleRoundTitle"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_battle_affinity_space(title)
 	var indicators := _row(heading,32)
 	_battle_glyph_legend(indicators)
 	_label(indicators,DemoLocale.text("エネルギー %d") % game.maintenance,16,LIME)
@@ -5268,6 +5272,25 @@ func _battle() -> void:
 	_button(controls,DemoLocale.text("再開") if _paused else DemoLocale.text("一時停止"),func(): _paused = not _paused; _render(),"PauseBattle",
 		ButtonRole.PRIMARY if _paused else ButtonRole.STANDARD)
 	_button(controls,DemoLocale.text("1 行動進める"),_step_battle,"StepBattle").disabled = not _paused
+
+func _battle_affinity_space(title: Label) -> void:
+	var slot := Control.new()
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_child(slot)
+	var fit := func():
+		var text_width := title.get_theme_font("font").get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title.get_theme_font_size("font_size")).x
+		slot.position.x = ceilf(text_width) + 12.0
+		slot.size = Vector2(maxf(0.0,title.size.x-slot.position.x),title.size.y)
+	title.resized.connect(fit)
+	_add_affinity_diagram(slot,true)
+	fit.call()
+
+func _add_affinity_diagram(slot: Control, centered: bool) -> void:
+	var diagram := AttributeAffinityDiagram.new()
+	slot.add_child(diagram)
+	var fit := diagram.fit_to_slot.bind(slot,centered)
+	slot.resized.connect(fit)
+	fit.call()
 
 func _battle_glyph_legend(parent: HBoxContainer) -> void:
 	var legend := GridContainer.new()
