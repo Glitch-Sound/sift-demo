@@ -158,6 +158,7 @@ static var _shapes: Dictionary = {}
 var polygons: Array
 var accents: Dictionary = {}
 var ai_board_detail: Dictionary = {}
+var intrusion_visual := false
 var rotating_part := -1
 var _rotor_center := Vector2.ZERO
 var _rotor_time := 0.0
@@ -189,6 +190,7 @@ static func shape_for(key: String, kind: Kind) -> Array:
 
 ## 基本形には重ねず、敵自身の攻撃・防御と特性を外周の形で表す。
 func apply_enemy_form(form: Dictionary) -> void:
+	intrusion_visual = bool(form.get("intrusion",false))
 	accents = {}
 	var top: Array = []
 	var right: Array = []
@@ -405,6 +407,8 @@ func _draw() -> void:
 		_draw_structured_mark(ai_board_detail,center,radius)
 	elif not capstone_detail.is_empty():
 		_draw_structured_mark(capstone_detail,center,radius)
+	elif intrusion_visual:
+		_draw_intrusion(center,radius)
 
 	var core_radius := radius if accents.is_empty() else radius*0.75
 	if not ai_board_detail.is_empty():
@@ -422,6 +426,19 @@ func _draw() -> void:
 	_draw_shapes(base,_ink,center,core_radius)
 	for accent: Dictionary in accents.values():
 		_draw_shapes(accent.polygons,accent.ink,center,radius,0.23)
+
+## 元の紋・外周タグの後ろに、淡い板2枚と途切れた配線だけを置く。
+func _draw_intrusion(center: Vector2, radius: float) -> void:
+	var plates := _read_grid("2,8 8,4 16,4 20,8 20,17 16,21 6,21 2,17|5,5 16,2 22,5 22,15 17,19 7,19 5,16")
+	for i in plates.size():
+		var outline := _at_radius(plates[i],center,radius*0.93)
+		draw_colored_polygon(outline,Color(0.34,0.30,0.55,0.25) if i == 0 else Color(0.42,0.36,0.66,0.27))
+		outline.append(outline[0])
+		draw_polyline(outline,Color(0.58,0.55,0.78,0.50 if i == 0 else 0.62),0.72,true)
+	for run: PackedVector2Array in _read_grid("3,12 6,12 8,9 11,9|19,7 16,7 14,10|19,17 16,17 14,19 11,19"):
+		var trace := _at_radius(run,center,radius*0.93)
+		draw_polyline(trace,Color(0.67,0.62,0.92,0.66),0.80,true)
+		draw_circle(trace[0],0.90,Color(0.73,0.67,0.98,0.70),true,-1.0,true)
 
 func _draw_structured_mark(detail: Dictionary, center: Vector2, radius: float) -> void:
 	var signal_ink: Color = detail.ink

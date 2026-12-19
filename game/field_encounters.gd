@@ -4,6 +4,7 @@ extends RefCounted
 const Modules := preload("res://game/combat_modules.gd")
 const Locale := preload("res://game/localization.gd")
 const Formation := preload("res://game/battle_formation.gd")
+const INTRUSION_CHANCE := {2:10,3:15,4:20}
 const TIERS := ["weak","middle","strong","extreme"]
 const TITLES := {"weak":"弱","middle":"中","strong":"強","extreme":"極大"}
 const STATUS_RATES := {"weak":18,"middle":26,"strong":38,"extreme":52}
@@ -99,6 +100,21 @@ static func configure(data: Dictionary, options: Variant) -> bool:
 
 static func _integer(value: Variant, low: int, high: int) -> bool:
 	return (value is int or value is float) and float(value) == floorf(float(value)) and value >= low and value <= high
+
+## 通常戦の1個体だけを侵食。元の遭遇・戦闘抽選の乱数には触れない。
+static func intrusion_index(block: int, size: int, rng: RandomNumberGenerator) -> int:
+	var chance := int(INTRUSION_CHANCE.get(block,0))
+	if size <= 0 or chance == 0 or rng.randi_range(1,100) > chance:
+		return -1
+	return rng.randi_range(0,size-1)
+
+static func intrusion_stats(actor: Dictionary) -> void:
+	for key: String in ["hp","attack","armor","speed","cyb"]:
+		var percent: int = {"hp":25,"attack":15,"armor":10,"speed":10,"cyb":10}[key]
+		var value := int(actor[key])
+		actor[key] = value + maxi(1,roundi(value*percent/100.0))
+	actor.max_hp = actor.hp
+	actor.intrusion = true
 
 static func draw(index: Dictionary, rng: RandomNumberGenerator, weights := []) -> Dictionary:
 	var remaining := rng.randi_range(1,100)

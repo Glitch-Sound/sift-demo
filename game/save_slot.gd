@@ -24,7 +24,7 @@ const _OPTIONAL := ["position","registered_base","underway","maintenance","compu
 	"_walked_tiles","_released_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
 	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_signal_steps","_cluster_index","_cluster_slots","_protocol_battles","_defeated_forms","_attempted_ai_sites","_attempted_ai_rematches"]
 
-const _RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
+const _RNGS := ["_encounter_rng","_field_enemy_rng","_intrusion_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng","_protocol_event_rng"]
 
 ## 保存可能な探索中か返す。画面だけのモーダルは呼び出し元で扱う。
@@ -390,12 +390,16 @@ static func _restore_defeated_forms(raw: Variant, defeated: Dictionary) -> Dicti
 				continue
 			var shape: Dictionary = form.duplicate()
 			shape.erase("active") # 旧版で保存した被付与状態は形の識別には使わない。
-			if not _exact_keys(shape,["offense","defense","armored","actions","firmware","limit"]):
+			var intrusion: Variant = shape.get("intrusion",false)
+			shape.erase("intrusion")
+			if not intrusion is bool or not _exact_keys(shape,["offense","defense","armored","actions","firmware","limit"]):
 				continue
 			if not form.armored is bool or not form.firmware is bool or not form.limit is bool or not _range(form.actions,1,3):
 				continue
 			if not _ordered_form_glyphs(form.offense,attributes) or not _ordered_form_glyphs(form.defense,attributes):
 				continue
+			if intrusion:
+				shape.intrusion = true
 			if not forms.has(shape):
 				forms.append(shape)
 		if not forms.is_empty():

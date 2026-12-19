@@ -565,10 +565,13 @@ static func enemy_identity_form(actor: Dictionary) -> Dictionary:
 	for kind: String in Modules.STATUS_NAMES:
 		if kind in actor.get("resistances",[]):
 			defense.append(kind)
-	return {"offense":enemy_offensive_glyphs(actor),"defense":defense,
+	var form := {"offense":enemy_offensive_glyphs(actor),"defense":defense,
 		"armored":float(actor.get("field_protection",1.0)) < 1.0 or bool(actor.get("guard",false)),
 		"actions":actions_per_round(actor),"firmware":not actor.get("tactics",{}).get("firmware",{}).is_empty(),
 		"limit":bool(actor.get("guard_limit_visual",false))}
+	if actor.get("intrusion",false):
+		form.intrusion = true
+	return form
 
 func _cannot_act(actor: Dictionary, target: Dictionary, target_rule: String, action: String, effect: Dictionary) -> String:
 	if target.is_empty():

@@ -41,6 +41,11 @@ func _run() -> void:
 		print("枝分かれする感電: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	_check_intrusion_forms()
+	if OS.get_cmdline_user_args().has("--probe-ai-intrusion"):
+		print("侵食個体: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-ai-retry-readout"):
 		await _check_ai_retry_readout()
 		await _check_guard_retry_after_escape()
@@ -516,6 +521,57 @@ func _check_impact_symbol() -> void:
 		and basic.accessibility_name == "衝撃" and basic.self_modulate == Color("#acb6be")
 		and shock.self_modulate == Color("#d8c57a"),"小さい衝撃の図柄・枠あり図柄と、感電の色を区別する")
 	row.free()
+
+# REQ-094-S01
+func _check_intrusion_forms() -> void:
+	const Field := preload("res://game/field_encounters.gd")
+	const Battle := preload("res://game/combat.gd")
+	var config := screen.game.data
+	var old := Session.new(config,7419)
+	var new := Session.new(config,7419)
+	old.position = Vector2i(28,2)
+	new.position = old.position
+	var group: Array = ["scout","drone"]
+	if not _expect(old.sector_number(old.position) == 2 and old.start_battle(group,false)
+		and new.start_battle(group,false,{},false,1),"ブロック2で同じ編成の通常体と侵食体を作る"):
+		return
+	for field: String in ["max_hp","attack","armor","speed","cyb"]:
+		_expect(new.combat.enemies[1][field] > old.combat.enemies[1][field],"侵食個体の基礎値が上がる: " + field)
+		_expect(new.combat.enemies[0][field] == old.combat.enemies[0][field],"ほかの敵の基礎値は同じ: " + field)
+	var old_form := Battle.enemy_identity_form(old.combat.enemies[1])
+	var new_form := Battle.enemy_identity_form(new.combat.enemies[1])
+	_expect(new_form.get("intrusion",false),"侵食の形状を持つ")
+	new_form.erase("intrusion")
+	_expect(new_form == old_form,"元の属性、状態異常、攻撃回数や特性を変えない")
+	for scenarios in [[Vector2i(4,3),false,{}],[Vector2i(28,2),true,{}]]:
+		var protected := Session.new(config,7419)
+		protected.position = scenarios[0]
+		if _expect(protected.start_battle(group,scenarios[1],scenarios[2],false,1),"対象外の戦闘を構築する"):
+			_expect(not protected.combat.enemies[1].get("intrusion",false),"ブロック1とボスは強化しない")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7419
+	var populations := []
+	for block in [1,2,3,4]:
+		var hits := 0
+		for index in 1000:
+			var chosen := Field.intrusion_index(block,2,rng)
+			if chosen in [0,1]:
+				hits += 1
+		populations.append(hits)
+	_expect(populations[0] == 0 and populations[1] in range(75,135) and populations[2] in range(115,190)
+		and populations[3] in range(150,245),"侵食はブロック2以降で徐々に増える")
+	var portrait := Crest.new("drone",Crest.Kind.ENEMY,Color.WHITE,64)
+	var canonical := portrait.polygons.duplicate(true)
+	portrait.apply_enemy_form(Battle.enemy_identity_form(new.combat.enemies[1]))
+	_expect(portrait.intrusion_visual and portrait.polygons == canonical,"図鑑の基本図柄は変えずに背面を重ねる")
+	portrait.enable_machine_rotation()
+	_expect(portrait.rotating_part >= 0,"侵食された機械も部品が回る")
+	portrait.free()
+	var key := "enemy_drone"
+	var saved := TestSaveSlot._restore_defeated_forms({key:[old_form,Battle.enemy_identity_form(new.combat.enemies[1])]}, {key:true})
+	_expect(saved.has(key) and saved[key].size() == 2 and saved[key][1].get("intrusion",false),
+		"セーブの通常体と侵食体を別の撃破パターンとして復元する")
+	print("侵食個体の1000戦換算: ",populations)
 
 # REQ-048-S05
 func _check_ai_retry_readout() -> void:

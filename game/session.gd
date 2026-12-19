@@ -94,6 +94,7 @@ var _battle_pool := 0
 var _finish_pending := false
 var _encounter_rng := RandomNumberGenerator.new()
 var _field_enemy_rng := RandomNumberGenerator.new()
+var _intrusion_rng := RandomNumberGenerator.new()
 var _patrol_rng := RandomNumberGenerator.new()
 var _retreat_rng := RandomNumberGenerator.new()
 var _formation_rng := RandomNumberGenerator.new()
@@ -114,6 +115,7 @@ func _init(config: Dictionary, run_seed: int) -> void:
 	seed = run_seed
 	_encounter_rng.seed = seed
 	_field_enemy_rng.seed = seed ^ 0xE13D
+	_intrusion_rng.seed = seed ^ 0x1A71
 	_patrol_rng.seed = seed ^ 0x7061
 	_retreat_rng.seed = seed ^ 0x3E71
 	_formation_rng.seed = seed ^ 0xF04D
@@ -1591,7 +1593,7 @@ func return_to_base() -> bool:
 	return true
 
 ## 敵の種別リストを現在地での戦闘に変える。is_boss は走破の決着戦を示す。
-func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) -> bool:
+func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, intrusion_index := -1) -> bool:
 	if not _can_explore() or group.is_empty() or group.size() > Formation.ENEMY_LIMIT:
 		return false
 	var sizes: Array[Vector2i] = []
@@ -1679,6 +1681,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
+		if field_encounter and not is_boss and index == intrusion_index and sector_number(position) in FieldEncounters.INTRUSION_CHANCE:
+			FieldEncounters.intrusion_stats(opponents.back())
 		if index == 0 and not site.is_empty() and data.has("campaign"):
 			opponents.back()["crest_key"] = Collections.site_unit_key(_key(position),str(site.get("kind","")))
 	_battle_pool = maintenance
@@ -1798,7 +1802,8 @@ func _start_field_battle(fallback: Array, region: Dictionary, patrol: bool, boun
 	# 加入前に極大との逃走を強制しない。3体揃うと基準の分布へ移る。
 	var starter_weights := [50,45,5,0] if campaign_stage == 0 and active.size() < 3 else []
 	var sampled := FieldEncounters.draw(variants,_field_enemy_rng,starter_weights)
-	if start_battle(sampled.group,false):
+	var intrusion := FieldEncounters.intrusion_index(sector_number(position),sampled.group.size(),_intrusion_rng) if sampled.tier != "extreme" else -1
+	if start_battle(sampled.group,false,{},false,intrusion):
 		_battle_revisit_compute = bounty
 		if sampled.tier in ["strong","extreme"]:
 			combat.opening_seconds = float(data.get("patrol_opening_seconds",4.0))
