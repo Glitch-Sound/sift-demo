@@ -3,6 +3,7 @@ extends RefCounted
 
 const Session := preload("res://game/session.gd")
 const Formation := preload("res://game/battle_formation.gd")
+const Modules := preload("res://game/combat_modules.gd")
 const Capacity := preload("res://game/capacity.gd")
 const Targets := preload("res://game/protocol_targets.gd")
 
@@ -10,7 +11,7 @@ const PATH := "user://sift-save-v5.dat"
 const _FORMAT := "SIFT"
 const _VERSION := 5
 const _MAX_BYTES := 1024 * 1024 * 4
-const _COACH_KEYS := ["map","compute","capacity","resources","nodes","node_arrival","loadout","tactical","battle","retreat"]
+const _COACH_KEYS := ["map","compute","capacity","resources","nodes","node_arrival","loadout","tactical","battle_allies","battle","retreat"]
 const _COUNTERS := ["cycles","maintenance","compute_held","campaign_stage","_fork_steps",
 	"_fork_reward_cycle","_protocol_battles","_protocol_wins","_furthest_block","_id","_signal_steps"]
 const _TILES := ["_walked_tiles","_released_walked_tiles","_read_field_logs","_cleared_sites","_cleared_rematches","owned_facilities",
@@ -18,10 +19,10 @@ const _TILES := ["_walked_tiles","_released_walked_tiles","_read_field_logs","_c
 const _COLLECTIONS := ["unlocked_capstones","_collected_modules","_collected_enemies",
 	"_collected_protocols","_collected_triggers","_read_block_intros"]
 const _FIELDS := _COUNTERS + _TILES + _COLLECTIONS + ["seed","position","registered_base","underway",
-	"compute_intake","_compute_window","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_cluster_index","_cluster_slots"]
+	"compute_intake","_compute_window","inventory","_budgets","recruited","active","_ally_layout","hp","_levels","_experience","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_cluster_index","_cluster_slots","_defeated_forms"]
 const _OPTIONAL := ["position","registered_base","underway","maintenance","compute_held","compute_intake","_compute_window",
 	"_walked_tiles","_released_walked_tiles","discovered","opened","emptied_chests","_archive_compute_rolls","_read_block_intros",
-	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_signal_steps","_cluster_index","_cluster_slots","_protocol_battles"]
+	"_budgets","active","_ally_layout","hp","protocols","triggers","_metrics_assisted","_maintenance_refill_locked","_signal_steps","_cluster_index","_cluster_slots","_protocol_battles","_defeated_forms"]
 
 const _RNGS := ["_encounter_rng","_field_enemy_rng","_patrol_rng","_retreat_rng","_formation_rng","_loot_rng","_archive_reward_rng",
 	"_battle_reward_rng","_combat_rng","_compute_drop_rng","_compute_loss_rng","_fusion_rng","_protocol_event_rng"]
@@ -107,6 +108,7 @@ static func read(config: Dictionary, path := PATH) -> Dictionary:
 	if not _valid_state(config,state):
 		return _result(ERR_FILE_CORRUPT)
 	_normalize_clusters(config,state)
+	state._defeated_forms = _restore_defeated_forms(state._defeated_forms,state._collected_enemies)
 	for key in _FIELDS:
 		game.set(key,state[key])
 	for unit in game.recruited:
@@ -372,6 +374,40 @@ static func _valid_state(config: Dictionary, state: Dictionary) -> bool:
 		return false
 	if not _valid_inventory(config,state) or not _valid_intake(state.compute_intake,state.cycles):
 		return false
+	return true
+
+static func _restore_defeated_forms(raw: Variant, defeated: Dictionary) -> Dictionary:
+	var records := {}
+	if not raw is Dictionary:
+		return records
+	var attributes: Array = Modules.ATTRIBUTES.keys() + Modules.STATUS_NAMES.keys()
+	for key in raw:
+		if not defeated.has(key) or not raw[key] is Array:
+			continue
+		var forms: Array = []
+		for form in raw[key]:
+			if not form is Dictionary or not _exact_keys(form,["offense","defense","active","armored","actions","firmware","limit"]):
+				continue
+			if not form.armored is bool or not form.firmware is bool or not form.limit is bool or not _range(form.actions,1,3):
+				continue
+			if not _ordered_form_glyphs(form.offense,attributes) or not _ordered_form_glyphs(form.defense,attributes) \
+					or not _ordered_form_glyphs(form.active,Modules.STATUS_NAMES.keys()):
+				continue
+			if not forms.has(form):
+				forms.append(form)
+		if not forms.is_empty():
+			records[key] = forms
+	return records
+
+static func _ordered_form_glyphs(glyphs: Variant, allowed: Array) -> bool:
+	if not glyphs is Array or glyphs.size() > allowed.size():
+		return false
+	var previous := -1
+	for glyph in glyphs:
+		var index := allowed.find(glyph)
+		if index <= previous:
+			return false
+		previous = index
 	return true
 
 static func _normalize_clusters(config: Dictionary, state: Dictionary) -> void:

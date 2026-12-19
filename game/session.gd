@@ -45,6 +45,7 @@ var story_notice := {}
 var _read_field_logs := {}
 var _collected_modules := {}
 var _collected_enemies := {}
+var _defeated_forms := {}
 var _collected_protocols := {}
 const PROTOCOL_OPENING_BATTLES := 5
 var _protocol_battles := 0
@@ -1466,7 +1467,7 @@ func collection_entries(category: String, preview := false) -> Array[Dictionary]
 		"modules":
 			return Collections.modules(data,_collected_modules,preview)
 		"units":
-			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones,preview,_levels)
+			return Collections.units(data,recruited,_collected_enemies,unlocked_capstones,preview,_levels,_defeated_forms)
 		"protocols":
 			return Collections.protocols(data,_collected_protocols,preview)
 		"triggers":
@@ -1977,6 +1978,10 @@ func _settle_battle() -> void:
 				if int(enemy.row) == 0 and not site.is_empty():
 					key = Collections.site_unit_key(_key(position),str(site.kind))
 				_collected_enemies[key] = true
+				if enemy.has("defeated_form"):
+					var forms: Array = _defeated_forms.get_or_add(key,[])
+					if enemy.defeated_form not in forms:
+						forms.append(enemy.defeated_form)
 	var unlocked := ""
 	var analyzed: Array[String] = []
 	var special: Array[String] = []

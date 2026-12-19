@@ -29,6 +29,14 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-battle-allies-coach"):
+		await _check_battle_allies_coach()
+		quit(int(failures > 0))
+		return
+	if OS.get_cmdline_user_args().has("--probe-catalog-forms"):
+		await _check_catalog_forms()
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-hate-alignment"):
 		screen._paused = true
 		screen.game.start_battle(["scout"],false)
@@ -82,6 +90,7 @@ func _run() -> void:
 	await _check_node_arrival()
 	await _check_story_fade()
 	await _check_battle_entry()
+	await _check_battle_allies_coach()
 	await _check_battle_result_tap()
 	await _check_enemy_exit()
 	await _check_offensive_badges()
@@ -102,6 +111,7 @@ func _run() -> void:
 	await _check_ally_trigger_options()
 	_check_crest_families()
 	await _check_unit_catalog()
+	await _check_catalog_forms()
 	await _check_collection_history()
 	await _check_module_catalog()
 	await _check_admin_key_marker()
@@ -193,7 +203,7 @@ func _check_field_armor_screen() -> void:
 	screen.game = Session.new(original.data,7419)
 	screen.game.position = Vector2i(7,1)
 	screen.game.start_battle(["drone"],false)
-	screen._coach_seen.merge({"battle":true,"retreat":true},true)
+	screen._coach_seen.merge({"battle_allies":true,"battle":true,"retreat":true},true)
 	screen._paused = true
 	screen._render()
 	await _frames()
@@ -2581,6 +2591,90 @@ func _check_unit_catalog() -> void:
 	screen._render()
 	await _frames()
 
+
+# REQ-033-S07
+func _check_battle_allies_coach() -> void:
+	var game := screen.game
+	var enabled := screen._coach_enabled
+	var seen := screen._coach_seen
+	var paused := screen._paused
+	screen._coach_enabled = true
+	screen._paused = false
+	for prior in [{},{"battle":true,"retreat":true}]:
+		var fixture := Session.new(game.data,712)
+		screen.game = fixture
+		screen._coach_seen = prior.duplicate()
+		_expect(fixture.start_battle(["scout"],false),"本編の戦闘に入る")
+		screen._render()
+		await _frames()
+		var overlay := screen.find_child("CoachOverlay",true,false) as Control
+		var allies := screen.find_child("BattleAllies",true,false) as Control
+		if _expect(overlay != null and overlay.get_meta("screen","") == "battle_allies","未確認の味方欄の案内から表示する"):
+			var copy := overlay.find_child("CoachText",true,false) as Label
+			_expect(overlay.call("highlight_rect").is_equal_approx(allies.get_global_rect().grow(7.0))
+				and not overlay.call("highlight_rect").intersects(overlay.get_node("CoachCard").get_global_rect()),
+				"左上の味方欄を強調し、案内カードでは隠さない")
+			_expect(copy.text == "HPが0になると戦闘不能\nアイコンで効果と状態異常を確認\n名前の下のヘイトは通常の単体攻撃で狙われる確率\n攻撃や回復などで割合が変わる"
+				and copy.get_line_count() == 4,"HP、アイコン、狙われる確率と行動での変化を案内する")
+			screen._process(float(fixture.data.normal_battle_seconds)+0.1)
+			_expect(fixture.combat.history.is_empty(),"味方欄の案内中は自動戦闘を進めない")
+			await _capture("coach-battle-allies")
+			screen._finish_coach()
+			if prior.is_empty():
+				var next := screen.find_child("CoachOverlay",true,false) as Control
+				_expect(next != null and next.get_meta("screen","") == "battle","次に従来の自動戦闘の案内を表示する")
+				screen._finish_coach()
+				next = screen.find_child("CoachOverlay",true,false) as Control
+				_expect(next != null and next.get_meta("screen","") == "retreat","最後に従来の逃走の案内を表示する")
+				screen._finish_coach()
+			_expect(screen.find_child("CoachOverlay",true,false) == null,"確認済みの案内は表示しない")
+			screen._render()
+			await _frames()
+			_expect(screen.find_child("CoachOverlay",true,false) == null,"味方欄の案内を再表示しない")
+	screen.game = game
+	screen._coach_enabled = enabled
+	screen._coach_seen = seen
+	screen._paused = paused
+	screen._render()
+	await _frames()
+
+# REQ-085-S01, REQ-085-S02
+func _check_catalog_forms() -> void:
+	var game := screen.game
+	var fixture := Session.new(game.data,8742)
+	fixture._collected_enemies = {"enemy_drone":true,"site_2_9":true,"site_2_47":true}
+	var records: Variant = fixture.get("_defeated_forms")
+	if _expect(records is Dictionary,"撃破時の姿を図鑑に渡せる"):
+		records["enemy_drone"] = [{"offense":["cut","virus"],"defense":["impact"],"active":["shock"],"armored":true,
+			"actions":2,"firmware":false,"limit":false}]
+	screen.game = fixture
+	screen._collection_open = "units"
+	screen._render()
+	await _frames()
+	for sample: Array in [["machine","enemy_drone"],["ai","site_2_9"],["ai","site_2_47"]]:
+		var tab := screen.find_child("UnitCategory_"+sample[0],true,false) as Button
+		tab.button_pressed = true
+		tab.pressed.emit()
+		await _frames()
+		var entry := screen.find_child("CollectionItem_"+sample[1],true,false) as Button
+		entry.button_pressed = true
+		entry.pressed.emit()
+		await _frames()
+		var mark := screen.find_child("UnitCatalogCrest",true,false) as Crest
+		_expect(mark != null and mark.custom_minimum_size.x > 76 and (not mark.machine_backplate.is_empty() if sample[0] == "machine"
+			else not mark.ai_board_detail.is_empty()),"拡大した図鑑の記号に種類ごとの背景を描く: "+sample[1])
+		var label := screen.find_child("CatalogDefeatedTitle",true,false) as Label
+		_expect(label == null if sample[0] == "ai" else label != null and label.text == "撃破パターン","撃破パターンの見出しに件数を表示しない")
+		var variant := screen.find_child("CatalogDefeatedCrest_0",true,false) as Crest
+		_expect((variant != null and variant.accents.keys() == ["armor","actions","shock"]
+			and screen.find_child("CatalogOffense_0",true,false).get_child_count() == 2
+			and screen.find_child("CatalogDefense_0",true,false).get_child_count() == 1) if sample[0] == "machine" and records is Dictionary
+			else variant == null,"撃破した姿だけに戦闘の輪郭と攻防の図形がある: "+sample[1])
+		await _capture("catalog-forms-"+sample[1])
+	screen.game = game
+	screen._collection_open = ""
+	screen._render()
+	await _frames()
 
 # REQ-058-S06
 func _check_enemy_catalog_intro(unit_name: String, copy: String) -> void:

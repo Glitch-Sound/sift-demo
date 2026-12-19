@@ -170,7 +170,7 @@ static func site_unit_key(coordinate: String, kind: String) -> String:
 	return ("rematch_" if kind == "rematch" else "site_") + coordinate.replace(",","_")
 
 ## 味方の加入と敵の撃破を、分類ごとの図鑑にまとめる。
-static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary, preview := false, levels := {}) -> Array[Dictionary]:
+static func units(data: Dictionary, recruited: Array, defeated: Dictionary, capstones: Dictionary, preview := false, levels := {}, defeated_forms := {}) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var missing := {}
 	for key: String in data.characters:
@@ -201,13 +201,13 @@ static func units(data: Dictionary, recruited: Array, defeated: Dictionary, caps
 		if definition.has("catalog_parent"):
 			continue
 		var family: String = definition.get("catalog_family","machine" if definition.get("machine",true) else "faction")
-		var row := _enemy_unit(data,"enemy_" + key,key,family,definition.name,{},defeated,missing,preview)
+		var row := _enemy_unit(data,"enemy_" + key,key,family,definition.name,{},defeated,missing,preview,defeated_forms)
 		rows.append(row)
 	for area in ["site_index","exterior_bosses","rematch_index"]:
 		var sites: Dictionary = campaign.get(area,{})
 		for point: String in sites:
 			var site: Dictionary = sites[point]
-			var row := _enemy_unit(data,site_unit_key(point,str(site.kind)),site.group[0],"ai",site.name,site,defeated,missing,preview)
+			var row := _enemy_unit(data,site_unit_key(point,str(site.kind)),site.group[0],"ai",site.name,site,defeated,missing,preview,defeated_forms)
 			rows.append(row)
 	return rows
 
@@ -227,11 +227,14 @@ static func _unit_entry(key: String, family: String, title: String, known: bool,
 	return row
 
 static func _enemy_unit(data: Dictionary, id: String, key: String, family: String, title: String,
-		site: Dictionary, defeated: Dictionary, missing: Dictionary, preview: bool) -> Dictionary:
+		site: Dictionary, defeated: Dictionary, missing: Dictionary, preview: bool, forms: Dictionary) -> Dictionary:
 	var row := _unit_entry(id,family,title,preview or defeated.has(id),missing)
 	if row.collected:
 		var definition: Dictionary = data.enemies[key]
 		row.crest = key if site.is_empty() else id
+		row.base_key = key
+		row.limit = site.get("kind","") == "rematch" and key == "guard"
+		row.forms = forms.get(id,[]).duplicate(true)
 		row.intro = site.get("intro",definition.get("intro",Locale.text("廃墟に残る自律戦力")))
 		row.variant_profile = site.is_empty() and definition.get("catalog_has_variants",false)
 		row.attack = CombatModules.ATTRIBUTES.get(site.get("attack_attribute",definition.get("attack_attribute","")),Locale.text("なし"))

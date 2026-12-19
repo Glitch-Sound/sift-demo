@@ -38,6 +38,9 @@ func _run() -> void:
 	_compute_round_trip(config)
 	_check_resource_round_trip(config)
 	_check_signal_round_trip(config)
+	_defeated_forms_round_trip(config)
+	_guard_form_round_trip(config)
+	_battle_guide_round_trip(config)
 	_check_legacy_protocol_counter(config)
 	_check_resize_refill_round_trip(config)
 	_update_compatibility(config)
@@ -48,6 +51,95 @@ func _run() -> void:
 	DirAccess.remove_absolute(path)
 	print("セーブ検証: %d 件、失敗 %d 件" % [checks,failures])
 	quit(0 if failures == 0 else 1)
+
+# REQ-033-S07
+func _battle_guide_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,8614)
+	_expect(Save.write(game,path,{"battle_allies":true,"battle":true}) == OK,"確認済みの初戦ガイドを保存する")
+	var restored := Save.read(config,path)
+	_expect(restored.error == OK and restored.coach_seen == {"battle_allies":true,"battle":true},
+		"味方欄と自動戦闘の案内を表示済みとして再開する")
+
+# REQ-085-S02, REQ-085-S03
+func _defeated_forms_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,745)
+	if not _expect(game.start_battle(["drone","drone","drone","drone"],false),"同じ機械の4個体と交戦する"):
+		return
+	var battle := game.combat
+	for index in 3:
+		var enemy: Dictionary = battle.enemies[index]
+		enemy.attack_attribute = "cut" if index < 2 else "impact"
+		enemy.armor_attribute = "cyber"
+		enemy.statuses = {"shock":[{"turns":4-index}],"burn":[{"turns":0}]}
+		battle._damage(battle.allies[0],enemy,enemy.hp,{})
+		enemy.statuses.clear()
+	battle.result = "retreat"
+	game._settle_battle()
+	var decline: Array = []
+	decline.resize(game.loot.size())
+	decline.fill(false)
+	_expect(game.confirm_loot(decline),"戦闘を精算する")
+	var row: Dictionary = game.collection_entries("units").filter(func(r): return r.key == "enemy_drone").front()
+	var forms: Array = row.get("forms",[])
+	if _expect(forms.size() == 2,"未撃破を除き、属性違いだけが別の姿として記録される"):
+		_expect(forms[0].offense.has("cut") and forms[1].offense.has("impact") and forms[0].defense.has("cyber")
+			and forms[0].active == ["shock"] and forms[1].active == ["shock"],
+			"撃破時点の属性と残っていた異常だけを記録する")
+	_expect(Save.write(game,path) == OK,"撃破した姿を含むセーブを書ける")
+	var result := Save.read(config,path)
+	if _expect(result.error == OK,"撃破した姿を含むセーブを読める"):
+		var loaded: Dictionary = result.game.collection_entries("units").filter(func(r): return r.key == "enemy_drone").front()
+		_expect(loaded.get("forms",[]).size() == 2 and loaded.get("forms") == forms,"姿の属性と輪郭を再起動後も維持する")
+	var file := FileAccess.open(path,FileAccess.READ)
+	var envelope: Dictionary = file.get_var(false)
+	file.close()
+	envelope.payload.optional.erase("_defeated_forms")
+	_write_envelope({"payload":envelope.payload,"checksum":Save._digest(envelope.payload)})
+	var legacy := Save.read(config,path)
+	if _expect(legacy.error == OK,"姿を含まないセーブも読める"):
+		var legacy_row: Dictionary = legacy.game.collection_entries("units").filter(func(r): return r.key == "enemy_drone").front()
+		_expect(legacy_row.collected and legacy_row.get("forms",[]).is_empty(),"従来の撃破済みだけ維持し、姿を作らない")
+	var skipped := Session.new(config,746)
+	skipped.developer.skip_battle = true
+	_expect(skipped.start_battle(["drone"],false),"検証用スキップを実行できる")
+	var preview: Dictionary = skipped.collection_entries("units",true).filter(func(r): return r.key == "enemy_drone").front()
+	_expect(preview.get("forms",[]).is_empty(),"スキップと全件表示では撃破した姿を追加しない")
+
+# REQ-085-S02, REQ-085-S03
+func _guard_form_round_trip(config: Dictionary) -> void:
+	var game := Session.new(config,747)
+	var guard_site: Dictionary = {}
+	var point := ""
+	for key: String in config.campaign.rematch_index:
+		if config.campaign.rematch_index[key].group[0] == "guard":
+			guard_site = config.campaign.rematch_index[key]
+			point = key
+			break
+	if not _expect(not guard_site.is_empty(),"高出力警備AIの再戦を選べる"):
+		return
+	var xy := point.split(",")
+	game.position = Vector2i(int(xy[0]),int(xy[1]))
+	if not _expect(game.start_battle(guard_site.group,false,guard_site),"再戦の編成で交戦する"):
+		return
+	var battle := game.combat
+	var enemy: Dictionary = battle.enemies[0]
+	enemy.hp = 1
+	enemy.statuses = {"burn":[{"turns":1,"amount":10,"source":battle.allies[0]}],"delay":[{"turns":3}]}
+	var event := battle._tick_damage(enemy)
+	_expect(event.get("defeated",false),"延焼の最後の継続ダメージで撃破する")
+	enemy.statuses.clear()
+	battle.result = "retreat"
+	game._settle_battle()
+	var decline: Array = []
+	decline.resize(game.loot.size())
+	decline.fill(false)
+	_expect(game.confirm_loot(decline) and Save.write(game,path) == OK,"撃破を精算して保存する")
+	var loaded := Save.read(config,path)
+	if _expect(loaded.error == OK,"再戦の姿を含むセーブを読める"):
+		var id := "rematch_" + point.replace(",","_")
+		var row: Dictionary = loaded.game.collection_entries("units").filter(func(r): return r.key == id).front()
+		_expect(row.collected and row.forms.size() == 1 and row.forms[0].limit and row.forms[0].active == ["burn","delay"],
+			"撃破後に消えた異常と解除後の外周も、撃破時の姿に残る")
 
 # REQ-062-S02
 func _archive_round_trip(game: Session, config: Dictionary) -> void:

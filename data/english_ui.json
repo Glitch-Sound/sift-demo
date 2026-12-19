@@ -1,4 +1,6 @@
 {
+  "撃破パターン": "Defeated variants",
+  "HPが0になると戦闘不能\nアイコンで効果と状態異常を確認\n名前の下のヘイトは通常の単体攻撃で狙われる確率\n攻撃や回復などで割合が変わる": "At 0 HP, a unit is knocked out\nIcons show effects and status conditions\nHate %: chance of drawing a normal single-target attack\nAttacking, healing and other actions shift the odds",
   "ヘイト": "Threat",
   "通常の単体攻撃で狙われる確率": "Chance to draw normal single-target attacks",
   "感染で回復不可": "Cannot heal: Infection",

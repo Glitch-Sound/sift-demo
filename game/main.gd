@@ -1413,7 +1413,11 @@ func _show_coach() -> void:
 				target_names = ["TargetCategory_0","Target_0","Action_0"]
 			restore = "LinesTab"
 	elif game.combat != null:
-		if _coach_seen.has("battle"):
+		if game.data.has("campaign") and not _coach_seen.has("battle_allies"):
+			key = "battle_allies"
+			message = DemoLocale.text("HPが0になると戦闘不能\nアイコンで効果と状態異常を確認\n名前の下のヘイトは通常の単体攻撃で狙われる確率\n攻撃や回復などで割合が変わる")
+			target_names = ["BattleAllies"]
+		elif _coach_seen.has("battle"):
 			key = "retreat"
 			message = DemoLocale.text("不利なときは「逃走」を試せる")
 			target_names = ["RetreatBattle"]
@@ -1523,7 +1527,7 @@ func _finish_coach() -> void:
 	for child: Node in _coach_modes:
 		child.process_mode = _coach_modes[child]
 	_coach_modes.clear()
-	if key in ["map","compute","compute_shortfall","battle"]:
+	if key in ["map","compute","compute_shortfall","battle_allies","battle"]:
 		_show_coach()
 		return
 	if key == "loadout" and _tab == "lines" and _editor_return.get("entry","") == "recruit":
@@ -2138,14 +2142,14 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 	_clear_unit_collection(detail)
 	var ally: bool = row.family == "unit"
 	var heading := _row(detail,14)
-	var mark := _crest(heading,row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,"UnitCatalogCrest",76)
-	if ally and not game.capstone(row.crest).is_empty():
-		mark.enable_capstone_form(row.crest)
+	_catalog_portrait(heading,row,"UnitCatalogCrest",100)
 	var title := _wrap(heading,row.title,19,_identity_name_ink(row.crest,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fit_orientation_control(title,38,56,19,28)
 	_unit_collection_text(detail,row.intro,false).name = "UnitCatalogIntro"
+	if not ally and not row.forms.is_empty():
+		_catalog_defeated_forms(detail,row)
 	if ally:
 		_unit_collection_text(detail,DemoLocale.text("初期ステータス  Lv.%d") % row.level,true)
 		_unit_stat_bars(detail,row.stats,true)
@@ -2166,6 +2170,69 @@ func _show_unit_collection(detail: Control, row: Dictionary) -> void:
 			skill_name.name = "CatalogSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
 			_unit_collection_text(detail,passive.detail,false).name = "CatalogSkillDetail_" + String(passive.id)
+
+func _catalog_portrait(parent: Control, row: Dictionary, identifier: String, edge: int, form := {}) -> Crest:
+	var ally: bool = row.family == "unit"
+	var key: String = row.crest
+	var frame := Control.new()
+	frame.custom_minimum_size = Vector2.ONE * edge
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.clip_contents = true
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(frame)
+	var limit: bool = form.get("limit",row.get("limit",false))
+	if row.get("base_key","") == "inheritance" or limit:
+		var pitch := float(edge)/5.0
+		frame.add_child(InheritanceBoardLattice.new(Vector2i(5,5),pitch,pitch,limit))
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mark := _crest(center,key,Crest.Kind.UNIT if ally else Crest.Kind.ENEMY,identifier,edge)
+	if ally and not game.capstone(key).is_empty():
+		mark.enable_capstone_form(key)
+	elif row.family == "machine":
+		mark.enable_machine_board()
+	elif row.family == "ai":
+		mark.enable_ai_board(key,limit,false)
+	if not form.is_empty():
+		var statuses := {}
+		for status: String in form.active:
+			statuses[status] = [{"turns":1}]
+		mark.apply_enemy_state(form.armored,form.actions,form.firmware,statuses,true)
+	return mark
+
+func _catalog_defeated_forms(detail: Control, row: Dictionary) -> void:
+	var label := _unit_collection_text(detail,DemoLocale.text("撃破パターン"),true)
+	label.name = "CatalogDefeatedTitle"
+	var grid := HFlowContainer.new()
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation",8)
+	grid.add_theme_constant_override("v_separation",8)
+	detail.add_child(grid)
+	for index in row.forms.size():
+		var form: Dictionary = row.forms[index]
+		var card := _card(grid,INK,EDGE,6)
+		card.get_parent().custom_minimum_size.x = 90
+		var art := CenterContainer.new()
+		card.add_child(art)
+		_catalog_portrait(art,row,"CatalogDefeatedCrest_%d" % index,64,form)
+		_catalog_form_glyphs(card,form.offense,"CatalogOffense_%d" % index,false)
+		_catalog_form_glyphs(card,form.defense,"CatalogDefense_%d" % index,true)
+
+func _catalog_form_glyphs(card: Control, keys: Array, identifier: String, defense: bool) -> void:
+	var icons := HFlowContainer.new()
+	icons.name = identifier
+	icons.alignment = FlowContainer.ALIGNMENT_CENTER
+	icons.custom_minimum_size.y = 17
+	icons.add_theme_constant_override("h_separation",2)
+	icons.add_theme_constant_override("v_separation",2)
+	card.add_child(icons)
+	for key: String in keys:
+		var attribute := Modules.ATTRIBUTES.has(key)
+		var hint := "対属性 " if attribute and defense else ("耐性" if defense else ("攻撃属性" if attribute else "付与効果"))
+		var name: String = Modules.ATTRIBUTES[key] if attribute else Modules.STATUS_NAMES[key]
+		BattleGlyph.add(icons,key,DemoLocale.text(hint)+" "+DemoLocale.text(name),defense,true)
 
 func _unit_collection_text(parent: Control, content: String, heading: bool) -> Label:
 	var text := _wrap(parent,content,16,ACCENT if heading else TEXT)

@@ -1361,6 +1361,22 @@ func _damage(actor: Dictionary, target: Dictionary, amount: int, event: Dictiona
 	var previous_hp: int = target.hp
 	var damage := mini(previous_hp,amount)
 	event.damage = damage
+	# 状態の期限処理や消滅演出で輪郭が消える前に、撃破された姿を控える。
+	if target.team == "enemy" and previous_hp > 0 and damage == previous_hp:
+		var status_keys: Array = []
+		var defense: Array = []
+		var armor: String = target.get("armor_attribute","")
+		if Modules.ATTRIBUTES.has(armor):
+			defense.append(armor)
+		for kind: String in Modules.STATUS_NAMES:
+			var layers: Array = target.statuses.get(kind,[])
+			if layers.any(func(layer): return int(layer.get("turns",0)) > 0):
+				status_keys.append(kind)
+			if kind in target.get("resistances",[]):
+				defense.append(kind)
+		target.defeated_form = {"offense":offensive_glyphs(target),"defense":defense,"active":status_keys,
+			"armored":float(target.get("field_protection",1.0)) < 1.0 or bool(target.guard),"actions":actions_per_round(target),
+			"firmware":not target.get("tactics",{}).get("firmware",{}).is_empty(),"limit":bool(target.get("guard_limit_visual",false))}
 	target.hp -= damage
 	_queue_hp_trigger(target,previous_hp)
 	event.defeated = target.hp == 0
