@@ -273,6 +273,7 @@ var _fusion_highlight := {}
 var _formation_draft := {}
 var _formation_selected := ""
 var _facilities_open := false
+var _facility_block := 1
 var _encounter_confirm_open := false
 var _archive_restore_open := false
 var _seen_compute_intake_cycle := 0
@@ -3019,6 +3020,7 @@ func _confirm_encounter() -> void:
 func _open_facilities() -> void:
 	if not _can_open_editor() or not game.owned_facilities.has(game.position):
 		return
+	_facility_block = game.sector_number(game.position)
 	_facilities_open = true
 	_render()
 
@@ -3035,44 +3037,98 @@ func _facility_panel() -> void:
 	_facility_network_usage(title)
 	var gap := Control.new()
 	gap.name = "FacilityHeaderGap"
-	gap.custom_minimum_size.y = 14
+	gap.custom_minimum_size.y = 4
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(gap)
+	if game.data.has("campaign"):
+		var tabs := _row(panel,5)
+		tabs.name = "FacilityBlocks"
+		for index: int in game.data.campaign.blocks.size():
+			var block := index + 1
+			var block_name := String(game.data.campaign.blocks[index].name)
+			var caption := DemoLocale.display(block_name).trim_suffix(_settings_text("ブロック"," Block"))
+			var selected := block == _facility_block
+			var tab := _button(tabs,caption,_select_facility_block.bind(block),
+				"FacilityBlock_%d" % block,ButtonRole.SELECTED if selected else ButtonRole.STANDARD)
+			tab.toggle_mode = true
+			tab.set_pressed_no_signal(selected)
+			tab.accessibility_name = DemoLocale.display(block_name)
+			tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_compact_facility_button(tab)
 	var list := _scroll(panel)
+	var list_scroll := list.get_parent() as ScrollContainer
+	list_scroll.name = "FacilityList"
 	var table := GridContainer.new()
-	table.columns = 5
-	table.add_theme_constant_override("h_separation",8)
-	table.add_theme_constant_override("v_separation",7)
+	table.name = "FacilityRows"
+	table.columns = 6
+	table.add_theme_constant_override("h_separation",6)
+	table.add_theme_constant_override("v_separation",3)
 	list.add_child(table)
+	var shown := 0
+	var status_cells: Array[Label] = []
+	var node_names: Array[Label] = []
+	var name_width := 0.0
+	var current_marker: Label
 	for point: Vector2i in game.owned_facilities:
+		if game.sector_number(point) != _facility_block:
+			continue
+		shown += 1
 		var connected := game.connected_facilities.has(point)
 		var is_return := point == game.registered_base
 		var color := LIME if connected else TEXT
-		var item := _column(table,3)
-		_label(item,game.base_name(point),16,color).name = "FacilityName_%d_%d" % [point.x,point.y]
-		_label(item,DemoLocale.text("容量 %d") % game.facility_cost(point),14,MUTED).name = "FacilityCost_%d_%d" % [point.x,point.y]
-		var status_column := _column(table,3)
-		_label(status_column,DemoLocale.text("接続済み") if connected else DemoLocale.text("未接続"),16,color).name = "FacilityStatus_%d_%d" % [point.x,point.y]
+		var node_name := _label(table,game.base_name(point),15,color)
+		node_name.name = "FacilityName_%d_%d" % [point.x,point.y]
+		node_name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		node_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		node_name.mouse_filter = Control.MOUSE_FILTER_PASS
+		node_name.tooltip_text = node_name.text
+		node_names.append(node_name)
+		var font := node_name.get_theme_font("font")
+		name_width = maxf(name_width,font.get_string_size(node_name.text,HORIZONTAL_ALIGNMENT_LEFT,-1,
+			node_name.get_theme_font_size("font_size")).x)
+		var status_row := _row(table,8)
+		var status := _label(status_row,DemoLocale.text("接続済み") if connected else DemoLocale.text("未接続"),14,color)
+		status.name = "FacilityStatus_%d_%d" % [point.x,point.y]
+		status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		status.accessibility_name = status.text
+		status.mouse_filter = Control.MOUSE_FILTER_PASS
+		status.tooltip_text = status.text
+		status_cells.append(status)
 		if point == game.position:
-			_label(status_column,DemoLocale.text("現在地"),14,MUTED)
+			var here := _label(status_row,DemoLocale.text("現在地"),12,MUTED)
+			current_marker = here
+			here.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			here.mouse_filter = Control.MOUSE_FILTER_PASS
+			here.tooltip_text = DemoLocale.text("現在地")
+			here.accessibility_name = here.tooltip_text
+			node_name.tooltip_text += " / " + here.tooltip_text
 		var spacer := Control.new()
 		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		table.add_child(spacer)
-		var row := _row(table,8)
+		var row := _row(table,5)
+		var cost := _label(row,DemoLocale.text("容量 %d") % game.facility_cost(point),13,MUTED)
+		cost.name = "FacilityCost_%d_%d" % [point.x,point.y]
+		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cost.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var reason := game.disconnection_issue(point) if connected else game.connection_issue(point)
 		var verb := "Disconnect" if connected else "Connect"
 		var action := game.disconnect_facility if connected else game.connect_facility
-		var button := _button(row,DemoLocale.text("解除") if connected else DemoLocale.text("接続"),_act.bind(action.bind(point)),
+		var button := _button(row,_settings_text("切断","Disconnect") if connected else DemoLocale.text("接続"),_act.bind(action.bind(point)),
 			"Facility%s_%d_%d" % [verb,point.x,point.y])
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_compact_facility_button(button)
+		button.custom_minimum_size.x = 78 if DemoLocale.language() == "en" else 42
 		button.disabled = not reason.is_empty()
 		button.tooltip_text = DemoLocale.display(reason)
+		var transfer := _row(table,0)
 		if game.feature_unlocked("travel") and connected and point != game.position:
-			var travel := _button(row,DemoLocale.text("転送"),func():
+			var travel := _button(transfer,DemoLocale.text("転送"),func():
 				if game.fast_travel(point):
 					_facilities_open = false
 				_render(),"FastTravel_%d_%d" % [point.x,point.y])
+			_compact_facility_button(travel)
 			travel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			travel.tooltip_text = DemoLocale.display(game.travel_issue(point))
 			travel.disabled = not travel.tooltip_text.is_empty()
@@ -3080,8 +3136,8 @@ func _facility_panel() -> void:
 		var register := _item_switch(destination,"FacilityRegister_%d_%d" % [point.x,point.y],
 			game.base_name(point),DemoLocale.text("帰還先"),is_return)
 		register.text = ""
-		register.custom_minimum_size.x = 40
-		var caption := _label(destination,DemoLocale.text("帰還先") if is_return else "",14,ACCENT)
+		register.custom_minimum_size = Vector2(38,28)
+		var caption := _label(destination,_settings_text("帰還先","Return") if is_return else "",13,ACCENT)
 		caption.name = "FacilityReturnLabel_%d_%d" % [point.x,point.y]
 		caption.custom_minimum_size.x = 48
 		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -3092,7 +3148,7 @@ func _facility_panel() -> void:
 		register.add_theme_icon_override("unchecked_disabled",register.get_theme_icon("unchecked"))
 		var plain := StyleBoxEmpty.new()
 		for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
-			plain.set_content_margin(side,4 if side in [SIDE_LEFT,SIDE_RIGHT] else 9)
+			plain.set_content_margin(side,3 if side in [SIDE_LEFT,SIDE_RIGHT] else 5)
 		for state in ["normal","hover","pressed","hover_pressed","disabled"]:
 			register.add_theme_stylebox_override(state,plain)
 		register.add_theme_color_override("font_disabled_color",ACCENT)
@@ -3100,13 +3156,39 @@ func _facility_panel() -> void:
 		register.toggled.connect(func(selected: bool):
 			if selected:
 				_act(game.register_base))
-	_button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_facilities,"CloseFacilities")
+	if shown == 0:
+		_label(list,_settings_text("確保済みノードなし","No secured nodes"),15,MUTED).name = "FacilityBlockEmpty"
+	var close := _button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_facilities,"CloseFacilities")
+	_compact_facility_button(close)
 	var fit := func():
-		var compact := _screen.size.x >= _screen.size.y and game.owned_facilities.size() <= 3
-		_fit_list_dialog(panel,list,Vector2(COMPACT_WIDTH if compact else WIDTH,420))
+		var compact := _screen.size.x >= _screen.size.y and shown <= 3
+		if current_marker != null:
+			current_marker.text = current_marker.tooltip_text if _screen.size.x >= 500.0 else "◆"
+		for node_name: Label in node_names:
+			node_name.custom_minimum_size.x = minf(ceilf(name_width),maxf(42.0,_screen.size.x-325.0))
+		for status: Label in status_cells:
+			status.text = status.tooltip_text if _screen.size.x >= 500.0 else ("●" if status.get_theme_color("font_color") == LIME else "○")
+		_fit_list_dialog(panel,list,Vector2(COMPACT_WIDTH if compact else WIDTH,540),Vector2(12,18))
 	_screen.resized.connect(fit)
 	list.minimum_size_changed.connect(fit)
 	fit.call()
+
+func _select_facility_block(block: int) -> void:
+	_facility_block = block
+	_render()
+	var tab := _screen.find_child("FacilityBlock_%d" % block,true,false) as Button
+	if tab != null:
+		tab.grab_focus()
+
+func _compact_facility_button(button: Button) -> void:
+	button.add_theme_font_size_override("font_size",13)
+	for state: String in ["normal","hover","pressed"]:
+		var style := button.get_theme_stylebox(state).duplicate() as StyleBox
+		style.set_content_margin(SIDE_LEFT,6)
+		style.set_content_margin(SIDE_RIGHT,6)
+		style.set_content_margin(SIDE_TOP,5)
+		style.set_content_margin(SIDE_BOTTOM,5)
+		button.add_theme_stylebox_override(state,style)
 
 func _facility_network_usage(title: Label) -> void:
 	var used := game.connection_capacity()
@@ -6040,10 +6122,11 @@ func _fit_overlay(box: PanelContainer, minimum: Vector2, compact: bool, expand_w
 		preferred.x = minimum.x
 	box.custom_minimum_size = preferred.min(available).max(Vector2.ZERO)
 
-func _fit_list_dialog(panel: VBoxContainer, rows: VBoxContainer, preferred: Vector2) -> void:
+func _fit_list_dialog(panel: VBoxContainer, rows: VBoxContainer, preferred: Vector2,
+	inset := Vector2(PAGE_MARGIN.x,OVERLAY_VERTICAL_INSET)) -> void:
 	var box := panel.get_parent() as PanelContainer
 	var scroll := rows.get_parent() as ScrollContainer
-	var available := _screen.size - Vector2(PAGE_MARGIN.x*2,OVERLAY_VERTICAL_INSET*2)
+	var available := _screen.size - inset*2
 	var margins := box.get_theme_stylebox("panel").get_minimum_size()
 	var fixed_height := margins.y + panel.get_theme_constant("separation") * (panel.get_child_count()-1)
 	for child: Control in panel.get_children():

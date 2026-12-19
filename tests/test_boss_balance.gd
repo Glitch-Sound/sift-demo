@@ -19,6 +19,9 @@ func _run() -> void:
 		quit(1)
 		return
 	var config: Dictionary = setup.data
+	if OS.get_cmdline_user_args().has("--endurance-only"):
+		quit(int(_check_optional_ai(config) > 0))
+		return
 	var sites: Array = config.campaign.sites.filter(func(site): return int(site.stage) > 0)
 	var failures := 0
 	var scan := OS.get_cmdline_user_args().has("--scan")
@@ -59,14 +62,22 @@ func _run() -> void:
 # REQ-048-S04
 func _check_optional_ai(config: Dictionary) -> int:
 	var failures := 0
+	var mixed_wins := {}
 	for site: Dictionary in config.campaign.sites:
 		if site.kind != "optional" or Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1]))) != 1:
 			continue
 		var results := {}
 		_wins(config,site,6,true,false,results)
 		print(JSON.stringify({"optional":site.name,"level":6,"outcomes":results}))
-		if int(results.wins) < TRIALS / 2 or int(results.clean) > TRIALS / 3 or int(results.before_enemy_turn) > TRIALS / 10:
+		if int(results.median_rounds) < 3 or int(results.wins) < TRIALS / 2 or int(results.clean) > TRIALS / 3 or int(results.before_enemy_turn) > TRIALS / 10:
 			push_error("居住ブロックの任意AIはLv6の対策で攻略でき、先制だけでは終わらない: " + str(site.name))
+			failures += 1
+		var avg_five := _wins(config,site,5,true,false,{},true)
+		var avg_six := _wins(config,site,6,true,false,{},true)
+		mixed_wins[site.name] = avg_six
+		print(JSON.stringify({"optional":site.name,"mixed_avg5":avg_five,"mixed_avg6":avg_six}))
+		if avg_five >= TRIALS / 2:
+			push_error("居住ブロックでは平均Lv5の対策編成でも任意AIの勝利が多数派にならない: " + str(site.name))
 			failures += 1
 		if site.name == "住民排除AI":
 			var unprepared := {}
@@ -75,13 +86,18 @@ func _check_optional_ai(config: Dictionary) -> int:
 			if int(results.wins) < 2 * TRIALS / 3 or int(unprepared.wins) > 3 * TRIALS / 4:
 				push_error("住民排除AIではLv6の対策編成が初期武器寄りより有利になる")
 				failures += 1
+	var entry := int(mixed_wins.get("生活電力監視AI",0))
+	if entry < TRIALS / 2 or mixed_wins.values().any(func(wins): return int(wins) > entry):
+		push_error("生活電力監視AIは平均Lv6の対策混成が攻略を始める際の目安となる")
+		failures += 1
 	return failures
 
 # REQ-051-S02
-func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false, optional := {}) -> int:
+func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false, optional := {}, mixed_levels := false) -> int:
 	var wins := 0
 	var clean := 0
 	var before_enemy_turn := 0
+	var rounds: Array[int] = []
 	var opening_optional: bool = site.kind == "optional"
 	for trial in TRIALS:
 		var game := Session.new(config,7419+trial)
@@ -93,7 +109,7 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 		game.active.assign(MEMBERS)
 		for index in MEMBERS.size():
 			var member: String = MEMBERS[index]
-			game._levels[member] = level
+			game._levels[member] = level + (1-index if mixed_levels else 0)
 			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 or opening_optional else ["phase_lance","coil","phase_lance"]
 			if int(site.stage) == 3:
 				weapons[2] = "coil"
@@ -140,10 +156,12 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 		var victory := _victory(battle)
 		wins += int(victory)
 		if opening_optional and victory:
+			rounds.append(battle.round_number)
 			clean += int(MEMBERS.all(func(member): return int(battle.metrics[member].taken) == 0))
 			before_enemy_turn += int(not battle.history.any(func(event): return event.get("team") == "enemy"))
 	if opening_optional:
-		optional.merge({"wins":wins,"clean":clean,"before_enemy_turn":before_enemy_turn},true)
+		rounds.sort()
+		optional.merge({"wins":wins,"clean":clean,"before_enemy_turn":before_enemy_turn,"median_rounds":0 if rounds.is_empty() else rounds[rounds.size()/2]},true)
 	return wins
 
 ## 防御を前衛に寄せ、後衛に武器と最低限の対属性防具を割り当てる。

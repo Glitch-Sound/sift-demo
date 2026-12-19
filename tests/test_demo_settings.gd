@@ -60,8 +60,13 @@ func _run() -> void:
 		_check_module_catalog_locales()
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--probe-node-tabs"):
+		await _check_node_block_tabs()
+		_finish()
+		return
 	_check_module_catalog_locales()
 	await _check_japanese_resource_descriptions()
+	await _check_node_block_tabs()
 	await _check_list_dialogs()
 	await _check_backdrop_input()
 	# REQ-064-S02
@@ -212,6 +217,54 @@ func _check_restored_guides() -> void:
 	_expect(screen._coach_overlay != null and screen._coach_overlay.get_meta("screen") == "tactical",
 		"未確認のタクティカルだけを案内する")
 
+# REQ-029-S03
+func _check_node_block_tabs() -> void:
+	var game := screen.game
+	var saved := game.owned_facilities.duplicate()
+	var before := game.position
+	var home := game.registered_base
+	var local := Vector2i(29,5)
+	var seen := game._read_block_intros.duplicate()
+	game._read_block_intros[2] = true
+	var remote := Vector2i(20,2)
+	var home_id := "%d_%d" % [home.x,home.y]
+	game.owned_facilities[local] = true
+	game.owned_facilities[remote] = true
+	game.position = remote
+	_expect(game.connect_facility(remote),"別ブロックの試験用ノードを接続する")
+	game.position = local
+	screen._render()
+	await _frames()
+	await _click("Facilities")
+	if _expect(_button("FacilityBlock_2") != null,"ブロック別のタブを表示する"):
+		_expect(_button("FacilityBlock_2").button_pressed and _button("FacilityConnect_29_5") != null
+			and _button("FacilityDisconnect_" + home_id) == null,"現在地のブロックだけを最初に表示する")
+		var cost := screen.find_child("FacilityCost_29_5",true,false) as Label
+		var action := _button("FacilityConnect_29_5")
+		var node_name := screen.find_child("FacilityName_29_5",true,false) as Label
+		_expect(cost != null and action != null and node_name != null and cost.get_parent() == action.get_parent()
+			and cost.get_index() + 1 == action.get_index()
+			and is_equal_approx(cost.get_global_rect().get_center().y,action.get_global_rect().get_center().y)
+			and absf(node_name.get_global_rect().get_center().y-action.get_global_rect().get_center().y) <= 1.0,
+			"容量を接続のすぐ左に置き、名前と同じ行に揃える")
+		await _click("FacilityBlock_3")
+		_expect(screen.find_child("FacilityBlockEmpty",true,false) != null and _button("FacilityConnect_29_5") == null,
+			"確保済みノードがないブロックは空の案内を表示する")
+		await _click("FacilityBlock_1")
+		_expect(_button("FacilityDisconnect_" + home_id) != null and _button("FacilityConnect_29_5") == null,
+			"別ブロックの確保済みノードだけに切り替える")
+		await _click("FacilityDisconnect_20_2")
+		_expect(_button("FacilityBlock_1").button_pressed and _button("FacilityConnect_20_2") != null
+			and not game.connected_facilities.has(remote) and game.registered_base == home,
+			"遠隔切断で一覧と容量を更新し、選択中のタブと帰還先は維持する")
+	else:
+		game.position = local
+		game.disconnect_facility(remote)
+	game.owned_facilities = saved
+	game.position = before
+	game._read_block_intros = seen
+	await _click("CloseFacilities")
+
 # REQ-069-S01 / REQ-069-S02
 func _check_list_dialogs() -> void:
 	await _click("Facilities")
@@ -226,15 +279,27 @@ func _check_list_dialogs() -> void:
 		var point := Vector2i(int(key.get_slice(",",0)),int(key.get_slice(",",1)))
 		screen.game.owned_facilities[point] = true
 	await _click("Facilities")
+	await _click("FacilityBlock_2")
+	var previous_size := root.size
+	var previous_scale := root.content_scale_size
 	facility = screen.find_child("FacilityPanel",true,false) as PanelContainer
 	scroll = facility.find_children("*","ScrollContainer",true,false)[0] as ScrollContainer
 	rows = scroll.get_child(0) as VBoxContainer
+	_expect(not scroll.get_v_scroll_bar().visible and absf(scroll.size.y - rows.get_combined_minimum_size().y) < 2.0,
+		"最も件数が多いブロックでも通常の画面で全件を表示する")
+	root.content_scale_size = Vector2i(844,235)
+	root.size = Vector2i(844,235)
+	await _frames()
 	scroll.scroll_vertical = int(rows.size.y)
 	await _frames()
-	_expect(_dialog_list_at_end(scroll,_button("CloseFacilities")),
-		"長いノード一覧の末尾までスクロールしても閉じるボタンを表示する")
+	_expect(_dialog_list_at_end(scroll,_button("CloseFacilities"))
+		and _button("FacilityBlock_2").get_global_rect().end.y <= scroll.global_position.y,
+		"高さが足りない画面で一覧の末尾までスクロールしてもタブと閉じるボタンを表示する")
 	screen.game.owned_facilities = saved
 	await _click("CloseFacilities")
+	root.content_scale_size = previous_scale
+	root.size = previous_size
+	await _frames()
 
 	var options: Array[String] = ["1","2"]
 	screen._open_protocol_picker("選択",options,options,"",func(_key): pass,null)
