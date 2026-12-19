@@ -25,6 +25,7 @@ const BattleReportRing := preload("res://game/battle_report_ring.gd")
 const Crest := preload("res://game/crest.gd")
 const InheritanceBoardLattice := preload("res://game/inheritance_board_lattice.gd")
 const BattleGlyph := preload("res://game/battle_glyph.gd")
+const ModuleFamilyNavigator := preload("res://game/module_family_navigator.gd")
 const AttributeAffinityDiagram := preload("res://game/attribute_affinity_diagram.gd")
 const BattleAttackFx := preload("res://game/battle_attack_fx.gd")
 const BattleEnemyDissolve := preload("res://game/battle_enemy_dissolve.gdshader")
@@ -297,6 +298,7 @@ var _joined_member_after_return := ""
 var _organize := false
 var _discard_ids: Array[int] = []
 var _reserve_family := ""
+var _reserve_family_memory := {}
 var _member := "sift"
 var _tab := "parts"
 var _editor_return: Dictionary[String,String] = {}
@@ -329,6 +331,7 @@ var _metrics := preload("res://game/demo_metrics.gd").new()
 var _metrics_enabled := true
 var _editor_scroll := 0
 var _parts_family := ""
+var _parts_family_memory := {}
 var _protocol_picker: Control
 var _protocol_picker_scroll: ScrollContainer
 var _protocol_picker_rows: VBoxContainer
@@ -470,7 +473,8 @@ func _input(event: InputEvent) -> void:
 	if _node_arrival_holds_notice or is_instance_valid(_battle_entry_cover) or is_instance_valid(_story_cover) or _story_fading_out:
 		get_viewport().set_input_as_handled()
 		return
-	if _handle_dialog_backdrop(event) or _handle_battle_result_tap(event) or _handle_protocol_picker(event) or _handle_list_touch(event):
+	if _handle_dialog_backdrop(event) or _handle_battle_result_tap(event) or _handle_protocol_picker(event) \
+			or _handle_module_tabs_touch(event) or _handle_list_touch(event):
 		get_viewport().set_input_as_handled()
 		return
 	var map_handled := _handle_map_input(event)
@@ -821,6 +825,9 @@ func _start(restored: Session = null) -> void:
 	_drag_budget.clear()
 	_editor_scroll = 0
 	_parts_family = ""
+	_parts_family_memory.clear()
+	_reserve_family = ""
+	_reserve_family_memory.clear()
 	if _startup_error.is_empty():
 		var config: Dictionary = loaded.data
 		var chosen_seed := int(config.seed)
@@ -3568,7 +3575,8 @@ func _confirm_rewards(all := false) -> void:
 
 func _open_storage() -> void:
 	_organize = true
-	_reserve_family = _parts_family
+	if _reserve_family.is_empty():
+		_reserve_family = _parts_family
 	_discard_ids.clear()
 	_render()
 
@@ -3605,13 +3613,11 @@ func _storage() -> void:
 	for family: String in names:
 		if grouped.has(family):
 			families.append(family)
-	var tabs: TabBar
+	var navigation_host: HBoxContainer
 	if not families.is_empty():
 		if not grouped.has(_reserve_family):
 			_reserve_family = families[0]
-		tabs = _module_family_tab_bar(panel,names,families,"ReserveFamilyTabs")
-		_fit_orientation_control(tabs,38,55,15,24)
-		tabs.current_tab = families.find(_reserve_family)
+		navigation_host = _row(panel,0)
 	var items := _scroll(panel)
 	var footer := _row(panel,8)
 	var target := _wrap(footer,"",15,AMBER)
@@ -3641,11 +3647,12 @@ func _storage() -> void:
 			if not choice.disabled:
 				choices[item.id] = {"button":choice,"title":game.module_name(item)}
 				choice.toggled.connect(_choose_discard.bind(item.id,choices,target,confirm,close))
-	if tabs != null:
+	if navigation_host != null:
 		var scroll := items.get_parent() as ScrollContainer
-		tabs.tab_changed.connect(func(index: int):
+		var nav := _module_navigation(navigation_host,names,grouped,_reserve_family,_reserve_family_memory,"Reserve")
+		nav.family_changed.connect(func(family: String):
 			lists[_reserve_family].hide()
-			_reserve_family = tabs.get_tab_metadata(index)
+			_reserve_family = family
 			lists[_reserve_family].show()
 			scroll.scroll_vertical = 0)
 	else:
@@ -4679,7 +4686,7 @@ func _parts(parent: VBoxContainer) -> void:
 		_parts_family = families[0] if not families.is_empty() else ""
 	var toolbar := _row(parent,8)
 	if not families.is_empty():
-		_parts_family_tabs(toolbar,names,families)
+		_parts_family_tabs(toolbar,names,grouped)
 	else:
 		var gap := Control.new()
 		gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4726,7 +4733,7 @@ func _parts(parent: VBoxContainer) -> void:
 	var scroll: ScrollContainer = list.get_parent()
 	scroll.get_v_scroll_bar().value_changed.connect(func(value: float): _editor_scroll = int(value))
 
-func _module_family_tab_bar(parent: Control, names: Dictionary, families: Array[String], identifier: String) -> TabBar:
+func _module_family_tab_bar(parent: Control, identifier: String) -> TabBar:
 	var strip := PanelContainer.new()
 	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var baseline := _style(Color.TRANSPARENT,DIALOG_EDGE,0,0)
@@ -4738,7 +4745,7 @@ func _module_family_tab_bar(parent: Control, names: Dictionary, families: Array[
 	tabs.name = identifier
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.clip_tabs = true
-	tabs.scrolling_enabled = true
+	tabs.scrolling_enabled = false
 	tabs.add_theme_font_size_override("font_size",15)
 	tabs.add_theme_color_override("font_selected_color",TEXT)
 	tabs.add_theme_color_override("font_unselected_color",MUTED)
@@ -4747,24 +4754,50 @@ func _module_family_tab_bar(parent: Control, names: Dictionary, families: Array[
 	tabs.add_theme_stylebox_override("tab_selected",active)
 	tabs.add_theme_stylebox_override("tab_unselected",_style(Color.TRANSPARENT,Color.TRANSPARENT,0,0,8))
 	tabs.add_theme_stylebox_override("tab_hovered",_style(Color("#191919"),Color.TRANSPARENT,0,0,8))
-	for family in families:
-		var index := tabs.tab_count
-		tabs.add_tab(DemoLocale.display(names[family]))
-		tabs.set_tab_metadata(index,family)
 	strip.add_child(tabs)
 	return tabs
 
-func _parts_family_tabs(parent: Control, names: Dictionary, families: Array[String]) -> void:
-	var tabs := _module_family_tab_bar(parent,names,families,"PartFamilyTabs")
-	tabs.current_tab = families.find(_parts_family)
-	tabs.tab_changed.connect(func(index: int):
-		var keyboard_focus := tabs.has_focus() and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-		_parts_family = tabs.get_tab_metadata(index)
+func _module_navigation(parent: Control, names: Dictionary, entries: Dictionary, current: String,
+		memory: Dictionary, prefix: String) -> ModuleFamilyNavigator:
+	var navigation := ModuleFamilyNavigator.new()
+	navigation.name = prefix + "FamilyNavigation"
+	navigation.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_theme_constant_override("separation",8)
+	parent.add_child(navigation)
+	var group := _button(navigation,"",Callable(),prefix + "FamilyGroup")
+	group.icon = group.get_theme_icon("arrow","OptionButton")
+	group.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var divider := ColorRect.new()
+	divider.color = DIALOG_EDGE
+	divider.custom_minimum_size = Vector2(1,20)
+	divider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	navigation.add_child(divider)
+	var tabs := _module_family_tab_bar(navigation,prefix + "FamilyTabs")
+	var more := _button(navigation,DemoLocale.text("ほか"),Callable(),prefix + "FamilyOverflow")
+	more.icon = more.get_theme_icon("arrow","OptionButton")
+	more.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	more.hide()
+	if prefix == "Reserve":
+		_fit_orientation_control(tabs,38,55,15,24)
+		_fit_orientation_control(group,38,55,15,24)
+		_fit_orientation_control(more,38,55,15,24)
+	navigation.configure(names,ModuleFamilyNavigator.grouped_families(game.data,names,entries),
+		current,memory,group,tabs,more,_open_protocol_picker)
+	return navigation
+
+func _parts_family_tabs(parent: Control, names: Dictionary, grouped: Dictionary) -> void:
+	var nav := _module_navigation(parent,names,grouped,_parts_family,_parts_family_memory,"Part")
+	nav.family_changed.connect(func(family: String):
+		var focus := get_viewport().gui_get_focus_owner()
+		var focus_name := String(focus.name) if focus != null else ""
+		_parts_family = family
 		_editor_scroll = 0
 		_render()
-		var current_tabs := _screen.find_child("PartFamilyTabs",true,false) as TabBar
-		if keyboard_focus and current_tabs != null:
-			current_tabs.grab_focus())
+		if focus_name.begins_with("PartFamily") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			var replacement := _screen.find_child(focus_name,true,false) as Control
+			if replacement != null and replacement.is_visible_in_tree():
+				replacement.grab_focus())
 
 func _parts_common_profile(entries: Array) -> String:
 	var profile := _module_fixed_note(game.data.items[entries[0].key])
@@ -5155,9 +5188,10 @@ func _open_protocol_picker(title: String, keys: Array, names: Array, selected: S
 	_protocol_picker = panel.get_parent().get_parent().get_parent()
 	_protocol_picker.name = "ProtocolPicker"
 	_protocol_picker_opener = opener
-	var heading := _label(panel,title,21,TEXT)
-	heading.name = "ProtocolPickerTitle"
-	_fit_protocol_picker_control(heading,38,90,21,44)
+	if not title.is_empty():
+		var heading := _label(panel,title,21,TEXT)
+		heading.name = "ProtocolPickerTitle"
+		_fit_protocol_picker_control(heading,38,90,21,44)
 	_protocol_picker_rows = _scroll(panel)
 	_protocol_picker_scroll = _protocol_picker_rows.get_parent() as ScrollContainer
 	_protocol_picker_scroll.name = "ProtocolPickerScroll"
@@ -5217,6 +5251,17 @@ func _handle_dialog_backdrop(event: InputEvent) -> bool:
 		layer = _screen.get_child(-1) as Control
 	var hole := _coach_overlay.highlight_rect() if is_instance_valid(_coach_overlay) else Rect2()
 	return _dialog_backdrop.handle(event,layer,_active_touches.size(),hole)
+
+func _handle_module_tabs_touch(event: InputEvent) -> bool:
+	if not (event is InputEventScreenTouch or event is InputEventScreenDrag
+			or (event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION)):
+		return false
+	if not (_organize or (_editor and _tab == "parts")) or is_instance_valid(_coach_overlay) \
+			or is_instance_valid(_protocol_picker) or not is_instance_valid(_screen):
+		return false
+	var navigation := _screen.find_child("ReserveFamilyNavigation" if _organize else "PartFamilyNavigation",
+		true,false) as ModuleFamilyNavigator
+	return navigation != null and navigation.handle_tabs_touch(event)
 
 func _handle_list_touch(event: InputEvent) -> bool:
 	if not (event is InputEventScreenTouch or event is InputEventScreenDrag

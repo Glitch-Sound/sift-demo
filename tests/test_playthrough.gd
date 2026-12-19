@@ -5,6 +5,7 @@ const Expedition := preload("res://tests/expedition_route.gd")
 const Crest := preload("res://game/crest.gd")
 const Combat := preload("res://game/combat.gd")
 const Main := preload("res://game/main.gd")
+const ModuleFamilyNavigator := preload("res://game/module_family_navigator.gd")
 const Capacity := preload("res://game/capacity.gd")
 const CapacityRing := preload("res://game/capacity_ring.gd")
 
@@ -62,6 +63,12 @@ func _play() -> void:
 		await _click("Facilities")
 		await _verify_coach("nodes","coach-nodes")
 		print("ノードの案内: " + ("失敗" if failed else "成功"))
+		quit(int(failed))
+		return
+	if OS.get_cmdline_user_args().has("--probe-part-family-navigation"):
+		await _click("Loadout")
+		await _check_part_family_tabs()
+		print("編成の大分類: " + ("失敗" if failed else "成功"))
 		quit(int(failed))
 		return
 	if OS.get_cmdline_user_args().has("--probe-reserve-multi"):
@@ -1397,16 +1404,24 @@ func _check_join_text(identifier: String, key: String) -> void:
 	print("加入ラベル %s / %s / %s / 論理幅 %.1fpx / 一行に必要 %.1fpx / 行 %d" % [key,identifier,root.size,label.size.x,natural.x,label.get_line_count()])
 	_expect(label.size.x >= natural.x and label.get_line_count() == 1 and label.get_visible_line_count() == 1,"加入するユニットの名前と固有スキルを一行で表示する: " + key)
 
-# REQ-003-S08
+# REQ-003-S08, REQ-087-S01, REQ-087-S02
 func _check_reserve_categories(weapon: int, variant: int, armor: int) -> void:
 	var tabs := screen.find_child("ReserveFamilyTabs",true,false) as TabBar
+	_expect(screen.find_child("ReserveFamilyGroup",true,false) is Button,"予備品に大分類ボタンを表示する")
 	if not _expect(tabs != null,"編成管理と同じ予備品の分類タブを出す"):
 		return
-	var families: Array[String] = []
-	for index in tabs.tab_count:
-		families.append(String(tabs.get_tab_metadata(index)))
-	_expect(families == ["blade","armor_cut","drive","control_memory"],"予備品がある分類だけを編成管理と同じ順で表示する")
+	var navigation := screen.find_child("ReserveFamilyNavigation",true,false) as ModuleFamilyNavigator
+	if not _expect(navigation != null and navigation.groups == {"cut":["blade"],"armor":["armor_cut"],
+			"support":["drive"],"expansion":["control_memory"]},"予備品がある種類だけを大分類に分ける"):
+		return
+	var all := ["a","b","c","d"]
+	var widths := {"a":50,"b":50,"c":50,"d":50}
+	_expect(ModuleFamilyNavigator.fit_tabs(all,widths,"d",150,40) == ["a","d"]
+		and ModuleFamilyNavigator.fit_tabs(all,widths,"d",200,40) == all,
+		"狭いときは選択中を残してあふれる種類だけ省き、広いときは全部のタブを出す")
 	await _select_reserve_category(weapon)
+	_expect(navigation.selected_family == "blade" and not tabs.scrolling_enabled,
+		"選択した大分類の種類を、横移動なしのタブとして表示する")
 	_expect(_label("PartPowerHeading_%d" % weapon) == "攻撃" and _label("PartPowerBase_%d" % weapon) == "5"
 		and _label("ReserveSuccess_%d" % weapon) == "成功率 98%","武器の攻撃値と成功率を補正なしで比較する")
 	var shared := _label("ReserveProfile_blade")
@@ -1443,15 +1458,43 @@ func _select_reserve_category(id: int) -> void:
 		if int(item.id) == id:
 			instance = item
 			break
-	var tabs := screen.find_child("ReserveFamilyTabs",true,false) as TabBar
-	if instance.is_empty() or tabs == null:
+	if instance.is_empty():
 		return
 	var family := Main.Collections.module_family(game.data.items[instance.key],Main.Collections.module_family_names(game.data))
+	await _select_nav_family("Reserve",family)
+
+func _select_nav_family(prefix: String, family: String) -> void:
+	var nav := screen.find_child(prefix+"FamilyNavigation",true,false) as ModuleFamilyNavigator
+	if not _expect(nav != null,"分類ナビゲーションがある: " + prefix):
+		return
+	var group := nav.category_for_family(family)
+	if not _expect(not group.is_empty(),"種類の所属がある: " + family):
+		return
+	if nav.selected_group != group:
+		await _click(prefix+"FamilyGroup")
+		_expect(screen.find_child("ProtocolPickerTitle",true,false) == null,"大分類のメニューには見出しを出さない")
+		await _choose_navigation_option(group)
+		nav = screen.find_child(prefix+"FamilyNavigation",true,false) as ModuleFamilyNavigator
+	if nav == null or nav.selected_family == family:
+		return
+	var tabs := screen.find_child(prefix+"FamilyTabs",true,false) as TabBar
 	for index in tabs.tab_count:
-		if tabs.get_tab_metadata(index) == family and tabs.current_tab != index:
+		if tabs.get_tab_metadata(index) == family:
 			tabs.current_tab = index
 			await _frames()
 			return
+	await _click(prefix+"FamilyOverflow")
+	await _choose_navigation_option(family)
+
+func _choose_navigation_option(value: String) -> void:
+	var picker := screen.find_child("ProtocolPickerScroll",true,false) as ScrollContainer
+	if not _expect(picker != null,"分類一覧を開く"):
+		return
+	for option in picker.find_children("*","Button",true,false):
+		if option.get_meta("picker_value","") == value:
+			await _click(String(option.name))
+			return
+	_expect(false,"一覧から種類を選べる: " + value)
 
 # REQ-003-S04, REQ-003-S06, REQ-003-S07, REQ-003-S08
 func _check_storage_switches() -> void:
@@ -2989,18 +3032,18 @@ func _check_loadout_switch_colors(parts: Button, tactical: Button, is_storage: b
 		"切替ボタンの文字は同じ色にする")
 
 
-# REQ-018-S03
+# REQ-018-S03, REQ-087-S01
 func _check_part_family_tabs() -> void:
 	var tabs := screen.find_child("PartFamilyTabs",true,false) as TabBar
 	var main_tab := screen.find_child("PartsTab",true,false) as Button
 	_expect(main_tab != null and main_tab.text == "モジュール","編成管理のタブ名はモジュール")
-	if not _expect(tabs != null and tabs.tab_count >= 3,"手持ちの分類をタブで切り替える"):
+	var nav := screen.find_child("PartFamilyNavigation",true,false) as ModuleFamilyNavigator
+	if not _expect(tabs != null and nav != null,"手持ちの大分類と種類タブを切り替える"):
 		return
 	_expect(tabs.current_tab == 0 and tabs.get_tab_metadata(0) == "blade","初回は先頭の分類を選ぶ")
-	var families: Array = []
-	for index in tabs.tab_count:
-		families.append(tabs.get_tab_metadata(index))
-	_expect(families == ["blade","armor_cut","drive","control_memory"],"所持中の分類だけを定義順で表示する")
+	_expect(nav.groups == {"cut":["blade"],"armor":["armor_cut"],"support":["drive"],
+		"expansion":["control_memory"]} and tabs.tab_count == 1 and not tabs.scrolling_enabled,
+		"所持中の大分類だけを表示し、現在の大分類内の種類だけをタブに出す")
 	var common := screen.find_child("PartFamilyProfile",true,false) as Label
 	var features := screen.find_child("PartFamilyIntro",true,false) as Label
 	_expect(features != null and not features.text.is_empty() and common != null and common.text.contains("回数: 1"),
@@ -3019,14 +3062,7 @@ func _choose_part_family_for_item(id: int) -> void:
 	await _choose_part_family(screen.game.data.items[instance.key].catalog_family)
 
 func _choose_part_family(family: String) -> void:
-	var tabs := screen.find_child("PartFamilyTabs",true,false) as TabBar
-	if tabs != null:
-		for index in tabs.tab_count:
-			if tabs.get_tab_metadata(index) == family:
-				tabs.current_tab = index
-				await _frames()
-				return
-	_expect(false,"分類タブを選べる: " + family)
+	await _select_nav_family("Part",family)
 
 # REQ-042-S02
 func _check_roster_selection(selected: String, other: String, unit_name: String) -> void:
