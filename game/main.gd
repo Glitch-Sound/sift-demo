@@ -230,6 +230,7 @@ var _signal_route: Array[Vector2i] = []
 var _signal_age := 0.0
 var _signal_cycle := -1
 var _signal_echo_pending := false
+var _opening_signal_armed := false
 var _signal_echo_routes: Array[Array] = []
 var _signal_source := Vector2i.ZERO
 var _signal_receiver := Vector2i.ZERO
@@ -763,6 +764,7 @@ func _refresh_controller_budget_hint() -> void:
 
 
 func _start(restored: Session = null) -> void:
+	_opening_signal_armed = restored == null and _campaign_enabled and not _coach_seen.has("capacity")
 	_signal_route.clear()
 	_signal_echo_pending = false
 	_signal_echo_routes.clear()
@@ -1527,6 +1529,9 @@ func _finish_coach() -> void:
 	for child: Node in _coach_modes:
 		child.process_mode = _coach_modes[child]
 	_coach_modes.clear()
+	if key == "capacity" and _opening_signal_armed:
+		_opening_signal_armed = false
+		game.queue_signal_reception()
 	if key in ["map","compute","compute_shortfall","battle_allies","battle"]:
 		_show_coach()
 		return

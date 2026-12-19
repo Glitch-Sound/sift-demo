@@ -69,6 +69,10 @@ func _run() -> void:
 		print("最初の追加ノード案内: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-opening-signal"):
+		await _check_opening_signal()
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-ai-signal"):
 		await _check_signal_pulse()
 		print("AIの弱い信号: " + ("成功" if failures == 0 else "失敗"))
@@ -191,6 +195,7 @@ func _run() -> void:
 	await _check_inheritance_choices()
 	await _check_field_armor_screen()
 	await _check_signal_pulse()
+	await _check_opening_signal()
 	await _check_tactical_warning()
 	print("4ブロック画面: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
@@ -2756,6 +2761,58 @@ func _check_collection_preview() -> void:
 	var missing_unit := screen.find_child("CollectionItem_enemy_scout",true,false) as Button
 	_expect(missing_unit != null and missing_unit.disabled and missing_unit.text.begins_with("未撃破"),"オフに戻すと未取得の表示に戻る")
 	(screen.find_child("CloseCollection",true,false) as Button).pressed.emit()
+	await _frames()
+
+# REQ-075-S04
+func _check_opening_signal() -> void:
+	var game := screen.game
+	var seen := screen._coach_seen
+	var enabled := screen._coach_enabled
+	screen._coach_enabled = true
+	screen._coach_seen = {}
+	screen._start()
+	var fresh := screen.game
+	fresh.take_block_intro()
+	screen._block_intro.clear()
+	screen._render()
+	await _frames()
+	for key in ["map","compute","capacity"]:
+		var guide := screen.find_child("CoachOverlay",true,false) as Control
+		_expect(guide != null and guide.get_meta("screen","") == key and screen._signal_route.is_empty()
+			and not fresh._signal_pending,"ガイドの確認中は受信を始めない: "+key)
+		screen._finish_coach()
+		await _frames()
+	var here: Vector2i = fresh.position
+	var route: Array[Vector2i] = fresh.signal_route()
+	_expect(screen._signal_route.size() > 1 and screen._signal_route.front() == here
+		and screen._signal_echo_routes.is_empty() and fresh._signal_steps == 0,
+		"総容量ガイドの直後、移動せずに青い本信号だけを受信する")
+	screen._update_map_signal(2.1)
+	var echoes: Array[Array] = fresh.nearby_ai_signal_routes(route.back())
+	_expect(screen._signal_route.is_empty() and screen._signal_echo_routes == echoes and not echoes.is_empty()
+		and echoes.all(func(path: Array): return path.front() == here),
+		"青い本信号の後に同じブロックの任意AIから赤い信号を受信する")
+	screen._update_map_signal(1.0)
+	_expect(screen._signal_echo_routes.is_empty() and fresh._signal_steps == 0,"赤い信号が消え、初回の受信は歩数を進めない")
+	screen._start()
+	screen.game.take_block_intro()
+	screen._block_intro.clear()
+	screen._render()
+	await _frames()
+	_expect(screen._signal_route.is_empty() and not screen.game._signal_pending,"確認済みの再開始で初回受信を繰り返さない")
+	screen._coach_seen = {"map":true,"compute":true}
+	fresh._read_block_intros[1] = true
+	screen._start(fresh)
+	await _frames()
+	var guide := screen.find_child("CoachOverlay",true,false) as Control
+	_expect(guide != null and guide.get_meta("screen","") == "capacity","古いセーブでも未確認の総容量ガイドは見られる")
+	screen._finish_coach()
+	await _frames()
+	_expect(screen._signal_route.is_empty() and not fresh._signal_pending,"ロードした走破には初回受信を追加しない")
+	screen.game = game
+	screen._coach_seen = seen
+	screen._coach_enabled = enabled
+	screen._render()
 	await _frames()
 
 # REQ-075-S02

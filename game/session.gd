@@ -1245,7 +1245,11 @@ func _count_signal_walk() -> void:
 		return
 	_signal_steps = (_signal_steps+1) % SIGNAL_WALK_INTERVAL
 	if _signal_steps == 0:
-		_signal_pending = true
+		queue_signal_reception()
+
+## 次に探索を操作できる状態になった時点で受信する。歩数は変えない。
+func queue_signal_reception() -> void:
+	_signal_pending = true
 
 ## 受信が予約されていれば、探索に戻ったときに案内を一度だけ返す。
 func take_signal_route() -> Array[Vector2i]:
