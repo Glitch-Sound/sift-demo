@@ -623,7 +623,6 @@ func _check_progression_features(config: Dictionary) -> void:
 	game.maintenance -= 10
 	game.compute_held = 45
 	var energy := game.maintenance
-	_expect(not game.analysis_ready(),"BURSTが未加入なら敵解析は使えない")
 	_expect(game.fast_travel(other) and game.position == other and game.maintenance == energy and game.cycles == 0
 		and game.compute_held == 45 and game.registered_base == home and game.campaign_stage == 1,
 		"居住撃破後の転送は無料で帰還先、資源、周期を変えない")
@@ -661,9 +660,6 @@ func _check_progression_features(config: Dictionary) -> void:
 		game.recruited.append(unit)
 		game._init_character(unit)
 		game.active.append(unit)
-	_expect(not game.analysis_ready(),"BURSTが習得レベル未満なら敵解析は使えない")
-	game._levels.pulse = 7
-	_expect(game.analysis_ready(),"BURSTが習得後に稼働中なら敵解析を使える")
 	var saved_level: int = game._levels.sift
 	game._levels.sift = 19
 	_expect(not game.has_method("level_passive") or game.call("level_passive","sift").is_empty(),"Lv19では固有パッシブを習得しない")

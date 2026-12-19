@@ -55,6 +55,8 @@ var _read_block_intros := {}
 var _furthest_block := 1
 var _cleared_sites := {}
 var _cleared_rematches := {}
+var _attempted_ai_sites := {}
+var _attempted_ai_rematches := {}
 var _battle_site := {}
 var _battle_revisit_compute := 0
 var _pending_site := {}
@@ -251,11 +253,12 @@ func restore_archive() -> bool:
 	_log(Locale.text("破損アーカイブを復元"))
 	return true
 
-## 稼働中かつ生存の解析ユニットが必要レベルに達しているかを返す。
-func analysis_ready() -> bool:
-	var rule: Dictionary = data.get("campaign",{}).get("analysis",{})
-	var unit: String = rule.get("unit","")
-	return active.has(unit) and int(hp.get(unit,0)) > 0 and int(_levels.get(unit,0)) >= int(rule.get("level",99))
+## 現在の専用AIへ以前に挑戦したかを返す。通常と強化個体の履歴は分ける。
+func has_ai_attempt(point: Vector2i, site: Dictionary) -> bool:
+	return data.has("campaign") and not site.is_empty() and _ai_attempts(site).has(point)
+
+func _ai_attempts(site: Dictionary) -> Dictionary:
+	return _attempted_ai_rematches if site.get("kind") == "rematch" else _attempted_ai_sites
 
 ## Lv20に到達した加入ユニットの技を返す。
 func level_passive(character: String) -> Dictionary:
@@ -1683,6 +1686,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false) ->
 	_battle_site = site if data.has("campaign") else {}
 	_guard_battle = is_guard
 	combat = Combat.new(data,allies,opponents,maintenance,gear_names,_combat_rng,developer.free_energy)
+	if not _battle_site.is_empty():
+		_ai_attempts(site)[position] = true
 	_log(Locale.text("%sと交戦") % site.name if not _battle_site.is_empty() else (Locale.text("最終 AI と交戦。") if is_boss else Locale.text("%sで敵に遭遇。") % region_at(position).name))
 	if developer.skip_battle:
 		combat.skip_as_victory()

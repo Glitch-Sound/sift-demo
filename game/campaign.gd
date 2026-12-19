@@ -466,9 +466,6 @@ static func _build_extensions(config: Dictionary, data: Dictionary, world: Array
 		return Locale.text("各ブロックに1〜9ノード、加入は2、3、3、0体にする")
 	if not _int_between(config.get("extra_recruit_capacity"),1,int(data.recruit_capacity_bonus)):
 		return Locale.text("追加加入の容量を指定する")
-	var analysis: Variant = config.get("analysis")
-	if not analysis is Dictionary or not recruits.has(analysis.get("unit")) or not _int_between(analysis.get("level"),1,22):
-		return Locale.text("敵解析のユニットと習得レベルを指定する")
 	var passive_ids := {}
 	for section: String in ["level_passives","capstones"]:
 		var skills: Variant = config.get(section)

@@ -2918,8 +2918,7 @@ func _encounter_confirmation() -> void:
 			_wrap(panel,DemoLocale.text("このAIを倒すと次のブロックへ進める"),16,MUTED).name = "BlockGuardHint"
 		if site.get("kind") == "capstone":
 			_wrap(panel,DemoLocale.text("解放　%s / %s") % [game.data.characters[site.unit].name,_passive_text(game.data.campaign.capstones[site.unit])],15,ACCENT)
-		if game.analysis_ready():
-			_wrap(panel,_analysis_hint(site),15,MUTED)
+		_ai_retry_hint(panel,site)
 	var issue := game.boss_party_issue() if boss else ""
 	var detail := _wrap(panel,DemoLocale.text("交戦を開始するか") if issue.is_empty() else issue,17,TEXT if issue.is_empty() else AMBER)
 	detail.name = kind + "ConfirmationText"
@@ -2932,15 +2931,29 @@ func _encounter_confirmation() -> void:
 func _passive_text(passive: Dictionary) -> String:
 	return ("%s: %s" if DemoLocale.language() == "en" else "%s　%s") % [DemoLocale.text(passive.name),DemoLocale.text(passive.detail)]
 
-func _analysis_hint(site: Dictionary) -> String:
-	var strongest := 0
-	for index in site.group.size():
-		var enemy: Dictionary = game.data.enemies[site.group[index]]
-		var armor := roundi(float(enemy.armor)*float(site.get("enemy_scale",1.0)))
-		var primary: Dictionary = site.get("primary",{}) if index == 0 else {}
-		strongest = maxi(strongest,int(primary.get("armor",armor)))
-	var key: String = game.data.campaign.analysis.unit
-	return DemoLocale.text("%s解析　敵の最大DEF %d") % [game.data.characters[key].name,strongest]
+func _ai_retry_hint(panel: Control, site: Dictionary) -> void:
+	if not game.has_ai_attempt(game.position,site):
+		return
+	var primary: Dictionary = game.data.enemies[site.group[0]]
+	var defense: String = primary.get("armor_attribute","")
+	var tuning: Dictionary = game.data.get("combat_modules",{})
+	var weaknesses := PackedStringArray()
+	var resistances := PackedStringArray()
+	for attribute: String in Modules.ATTRIBUTES:
+		var ratio := Modules.multiplier(attribute,defense,tuning)
+		var label := DemoLocale.text(Modules.ATTRIBUTES[attribute])
+		if ratio > 1.0:
+			weaknesses.append(label)
+		elif ratio < 1.0:
+			resistances.append(label)
+	for status: String in Modules.STATUS_NAMES:
+		if status in site.get("resistances",[]):
+			resistances.append(DemoLocale.text(Modules.STATUS_NAMES[status]))
+	var none := DemoLocale.text("なし")
+	var line := DemoLocale.text("GLITCH解析　弱点：%s・耐性：%s") % [
+		none if weaknesses.is_empty() else " / ".join(weaknesses),
+		none if resistances.is_empty() else " / ".join(resistances)]
+	_label(panel,line,15,MUTED).name = "AiRetryReadout"
 
 func _close_archive_restore() -> void:
 	_archive_restore_open = false
@@ -2972,6 +2985,7 @@ func _inheritance_choice() -> void:
 	_label(panel,DemoLocale.text("継承システム"),26,TEXT)
 	var intro := _wrap(panel,String(game.data.campaign.narrative.inheritance)+DemoLocale.text("\nすでに次のAIの起動準備が始まっている"),16,TEXT)
 	intro.name = "InheritanceIntro"
+	_ai_retry_hint(panel,game.encounter_site(game.position))
 	var inset := MarginContainer.new()
 	inset.name = "InheritanceOptions"
 	inset.add_theme_constant_override("margin_top",18)
@@ -4235,9 +4249,6 @@ func _editor_character(parent: Control) -> void:
 			skill_name.name = "LoadoutSkillName_" + String(passive.id)
 			_emphasize_skill_name(skill_name)
 			_wrap(skill_row,passive.detail,14,MUTED if unlocked else unavailable).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if _member == game.data.get("campaign",{}).get("analysis",{}).get("unit",""):
-		var unlock := int(game.data.campaign.analysis.level)
-		_label(body,DemoLocale.text("敵解析") if int(stats.level) >= unlock else DemoLocale.text("敵解析　Lv.%dで習得") % unlock,14,MUTED)
 
 func _unit_stat_bars(parent: Control, stats: Dictionary, catalog := false) -> BoxContainer:
 	var chart: BoxContainer = _column(parent,5) if catalog else _row(parent,12)

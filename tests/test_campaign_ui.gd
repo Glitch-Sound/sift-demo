@@ -29,6 +29,11 @@ func _run() -> void:
 	if not _expect(screen.game != null and screen.game.data.has("campaign"),"通常起動で4ブロック版を読み込む: "+screen._startup_error):
 		quit(1)
 		return
+	if OS.get_cmdline_user_args().has("--probe-ai-retry-readout"):
+		await _check_ai_retry_readout()
+		print("専用AIの再戦解析: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-module-node-guide"):
 		await _check_module_node_guide()
 		quit(int(failures > 0))
@@ -124,6 +129,7 @@ func _run() -> void:
 	await _check_final_ai_layers()
 	await _check_capstone_glyph()
 	await _check_guard_limit_glyph()
+	await _check_ai_retry_readout()
 	await _check_developer_controls()
 	await _check_map_pan_and_zoom()
 	await _check_max_zoom_compact()
@@ -411,6 +417,73 @@ func _picker_touch_event(point: Vector2, pressed: bool) -> void:
 	touch.position = point
 	touch.pressed = pressed
 	root.push_input(touch,true)
+
+# REQ-048-S05
+func _check_ai_retry_readout() -> void:
+	var original := screen.game
+	var fixture := Session.new(original.data,7419)
+	var old_mode := TestLocale.language()
+	TestLocale.apply("ja")
+	fixture.campaign_stage = 1
+	fixture._read_block_intros[2] = true
+	for unit in ["patch","prism"]:
+		fixture.recruited.append(unit)
+		fixture._init_character(unit)
+		fixture.active.append(unit)
+	var site := Vector2i(38,24)
+	fixture.position = site
+	screen.game = fixture
+	screen._encounter_confirm_open = true
+	screen._render()
+	await _frames()
+	_expect(screen.find_child("BossConfirmation",true,false) != null
+		and screen.find_child("AiRetryReadout",true,false) == null,"初戦は解析を表示しない")
+	var decline := screen.find_child("DeclineBoss",true,false) as Button
+	if decline != null:
+		decline.pressed.emit()
+	screen._encounter_confirm_open = true
+	screen._render()
+	await _frames()
+	_expect(screen.find_child("BossConfirmation",true,false) != null
+		and screen.find_child("AiRetryReadout",true,false) == null,"見送っただけでは解析しない")
+	if _expect(fixture.interact(),"交戦を開始して履歴を作る"):
+		fixture.combat.result = "retreat"
+		fixture._settle_battle()
+		fixture.confirm_loot([])
+		fixture.position = site
+		var path := "user://sift-test-ai-retry-readout.dat"
+		var saved := TestSaveSlot.write(fixture,path)
+		var loaded := TestSaveSlot.read(fixture.data,path)
+		DirAccess.remove_absolute(path)
+		if _expect(saved == OK and loaded.game != null,"交戦履歴を保存できる"):
+			screen.game = loaded.game
+		screen._encounter_confirm_open = true
+		screen._render()
+		await _frames()
+		var hint := screen.find_child("AiRetryReadout",true,false) as Label
+		_expect(hint != null and hint.text == "GLITCH解析　弱点：衝撃・耐性：電脳 / 感電"
+			and hint.get_line_count() == 1,"BURSTなしの再戦で本体の属性と個別状態耐性を1行に出す")
+		TestLocale.apply("en")
+		screen._render()
+		await _frames()
+		hint = screen.find_child("AiRetryReadout",true,false) as Label
+		_expect(hint != null and hint.text == "GLITCH analysis  |  Weakness: Impact · Resistance: Cyber / Shock"
+			and hint.get_line_count() == 1,"英語でも再戦解析の1行を翻訳する")
+		screen.game.position = Vector2i(2,9)
+		screen._render()
+		await _frames()
+		_expect(screen.find_child("AiRetryReadout",true,false) == null,"別地点のAIには交戦履歴を流用しない")
+		screen.game.campaign_stage = 4
+		screen.game.position = site
+		screen._render()
+		await _frames()
+		_expect(screen.game.encounter_site(site).get("kind") == "rematch"
+			and screen.find_child("AiRetryReadout",true,false) == null,"同地点の強化個体にも初戦の解析は出さない")
+	TestLocale.apply(old_mode)
+	screen.game = original
+	screen._encounter_confirm_open = false
+	screen._render()
+	await _frames()
 
 # REQ-048-S02
 func _check_story() -> void:
