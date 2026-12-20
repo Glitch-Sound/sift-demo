@@ -5171,7 +5171,7 @@ func _option(parent: Control, keys: Array, names: Array, selected: String, actio
 	field.set_meta("option_labels",names)
 	field.set_meta("option_disabled",keys.find(unavailable))
 	var title := DemoLocale.text("HPの割合を選ぶ") if identifier.begins_with("Threshold_") else DemoLocale.text("行動を選ぶ")
-	field.pressed.connect(func(): _open_protocol_picker(title,keys,names,selected,action,field,[unavailable]))
+	field.pressed.connect(func(): _open_protocol_picker(title,keys,names,selected,action,field,[unavailable],identifier.begins_with("Action_")))
 
 func _picker_field(parent: Control, label: String, identifier: String, stretch: float) -> Button:
 	var field := _button(parent,label,Callable(),identifier)
@@ -5186,7 +5186,7 @@ func _picker_field(parent: Control, label: String, identifier: String, stretch: 
 	return field
 
 func _open_protocol_picker(title: String, keys: Array, names: Array, selected: String,
-		action: Callable, opener: Button, unavailable := []) -> void:
+		action: Callable, opener: Button, unavailable := [], weapon_profiles := false) -> void:
 	_close_protocol_picker(false)
 	var panel := _overlay(510,0,false,_close_protocol_picker)
 	_protocol_picker = panel.get_parent().get_parent().get_parent()
@@ -5211,6 +5211,10 @@ func _open_protocol_picker(title: String, keys: Array, names: Array, selected: S
 		item.clip_text = true
 		item.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		_fit_protocol_picker_control(item,44,122,16,37)
+		if weapon_profiles:
+			var profile := _weapon_choice_profile(key)
+			if not profile.is_empty():
+				_add_weapon_choice_profile(item,profile)
 		if not item.disabled and (focus == null or key == selected):
 			focus = item
 	var close := _button(_dialog_actions(panel),DemoLocale.text("閉じる"),_close_protocol_picker,"CloseProtocolPicker")
@@ -5223,6 +5227,47 @@ func _open_protocol_picker(title: String, keys: Array, names: Array, selected: S
 	rows.minimum_size_changed.connect(fit)
 	fit.call()
 	(focus if focus != null else close).grab_focus()
+
+func _weapon_choice_profile(key: String) -> String:
+	if key == Combat.GEAR_PREFIX or not key.begins_with(Combat.GEAR_PREFIX):
+		return ""
+	var instance := game.module_instance(int(key.trim_prefix(Combat.GEAR_PREFIX)))
+	if instance.is_empty():
+		return ""
+	var values := game.module_values(instance)
+	if not values.has("weapon"):
+		return ""
+	var attribute := DemoLocale.text(Modules.ATTRIBUTES[values.weapon.attribute])
+	return "%s · %s" % [attribute,_weapon_effect_value(values)]
+
+func _add_weapon_choice_profile(item: Button, profile: String) -> void:
+	# ボタンの名前と選択・フォーカス処理は残し、見た目だけを武器名と概要に分ける。
+	for color in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color","font_disabled_color"]:
+		item.add_theme_color_override(color,Color.TRANSPARENT)
+	var copy := _row(item,12)
+	copy.name = "WeaponChoiceCopy"
+	copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	copy.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var style := item.get_theme_stylebox("normal")
+	copy.offset_left = style.get_margin(SIDE_LEFT)
+	copy.offset_right = -style.get_margin(SIDE_RIGHT)
+	var name_label := _label(copy,item.text,16,MUTED if item.disabled else TEXT)
+	name_label.name = "WeaponChoiceName"
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var detail := _label(copy,profile,12,MUTED)
+	detail.name = "WeaponChoiceProfile"
+	detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	item.accessibility_description = profile
+	for label: Label in [name_label,detail]:
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var fit := func():
+		var portrait := _screen.size.x < _screen.size.y
+		name_label.add_theme_font_size_override("font_size",37 if portrait else 16)
+		detail.add_theme_font_size_override("font_size",27 if portrait else 12)
+	_protocol_picker.resized.connect(fit)
+	fit.call()
 
 func _fit_protocol_picker_control(control: Control, height: float, tall_height: float, font: int, tall_font: int) -> void:
 	var fit := func():

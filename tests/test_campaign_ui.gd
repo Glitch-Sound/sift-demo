@@ -57,6 +57,11 @@ func _run() -> void:
 		print("属性の相性図: " + ("成功" if failures == 0 else "失敗"))
 		quit(int(failures > 0))
 		return
+	if OS.get_cmdline_user_args().has("--probe-tactical-weapon-profiles"):
+		await _check_tactical_weapon_profiles()
+		print("武器概要の右揃え: " + ("成功" if failures == 0 else "失敗"))
+		quit(int(failures > 0))
+		return
 	if OS.get_cmdline_user_args().has("--probe-module-node-guide"):
 		await _check_module_node_guide()
 		quit(int(failures > 0))
@@ -170,6 +175,7 @@ func _run() -> void:
 	await _check_collection_history()
 	await _check_module_catalog()
 	await _check_module_node_guide()
+	await _check_tactical_weapon_profiles()
 	await _check_admin_key_marker()
 	var gate: Dictionary = game.data.campaign.gates[0]
 	var point := Vector2i(int(gate.at[0]),int(gate.at[1]))
@@ -2682,6 +2688,72 @@ func _check_module_prefix_alignment() -> void:
 		"英語には和文用の余白を加えない")
 	TestLocale.apply(language)
 
+
+# REQ-095-S01
+func _check_tactical_weapon_profiles() -> void:
+	var current := screen.game
+	var previous := TestLocale.language()
+	var coach := screen._coach_enabled
+	var tab := screen._tab
+	var fixture := Session.new(current.data,171)
+	var spare := fixture.grant("cutter","sift")
+	var sword := fixture.module_instance(spare)
+	sword.fusion_count = 1
+	sword.fusion_effect = "burn"
+	screen.game = fixture
+	screen._coach_enabled = false
+	screen._member = "sift"
+	screen._editor = true
+	screen._tab = "lines"
+	for lang in ["ja","en"]:
+		TestLocale.apply(lang)
+		screen._render()
+		await _frames()
+		var open := screen.find_child("Action_0",true,false) as Button
+		if not _expect(open != null,"タクティカルから行動候補を開ける"):
+			break
+		open.pressed.emit()
+		await _frames()
+		var picker := screen.find_child("ProtocolPicker",true,false)
+		var selected: Button
+		var original: Button
+		var guard: Button
+		if picker != null:
+			for choice in picker.find_children("PickerChoice_*","Button",true,false):
+				var key := String(choice.get_meta("picker_value",""))
+				if key == "gear:" + str(spare):
+					selected = choice
+				elif key == "gear:1":
+					original = choice
+				elif key == "guard":
+					guard = choice
+		var profile := selected.get_node_or_null("WeaponChoiceCopy/WeaponChoiceProfile") as Label if selected != null else null
+		var plain := original.get_node_or_null("WeaponChoiceCopy/WeaponChoiceProfile") as Label if original != null else null
+		var title := selected.get_node_or_null("WeaponChoiceCopy/WeaponChoiceName") as Label if selected != null else null
+		_expect(profile != null and title != null and title.get_global_rect().end.x < profile.global_position.x
+			and is_equal_approx(title.get_global_rect().get_center().y,profile.get_global_rect().get_center().y)
+			and plain != null and is_equal_approx(plain.get_global_rect().end.x,profile.get_global_rect().end.x)
+			and profile.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT,
+			"武器名と同じ行に概要を置き、右端を揃える: "+lang)
+		_expect(profile != null and profile.text == ("切断 · 延焼" if lang == "ja" else "Cut · Burn")
+			and profile.get_theme_color("font_color") == screen.MUTED
+			and plain != null and plain.text == ("切断 · なし" if lang == "ja" else "Cut · None")
+			and guard != null and guard.get_node_or_null("WeaponChoiceCopy") == null,
+			"武器だけに灰色の属性と実際の追加効果を出す: "+lang)
+		if selected != null:
+			selected.pressed.emit()
+			await _frames()
+			_expect(fixture.protocols.sift[0].action == "gear:" + str(spare),
+				"補足のある行を選ぶと既存のプロトコルに反映する")
+		else:
+			screen._close_protocol_picker(false)
+	TestLocale.apply(previous)
+	screen.game = current
+	screen._coach_enabled = coach
+	screen._tab = tab
+	screen._editor = false
+	screen._render()
+	await _frames()
 
 # REQ-002-S05
 func _check_module_node_guide() -> void:
