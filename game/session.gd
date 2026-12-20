@@ -1609,20 +1609,30 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 	var gear_names := {}
 	var ally_positions := ally_formation()
 	var stage := int(site.get("stage",0))
-	var ai_balance: Dictionary = data.get("campaign",{}).get("required_ai_balance",{}) if stage in [1,2,3,4,5] else {}
+	var campaign: Dictionary = data.get("campaign",{})
+	var rules: Dictionary = campaign.get("required_ai_balance",{})
+	var ai_balance: Dictionary = rules if stage in [1,2,3,4,5] else {}
+	var balance_index := stage-1
+	var body_matchup: Array = [] if ai_balance.is_empty() else ai_balance.matchups[balance_index]
+	var optional_ai := false
+	if site.get("kind") == "optional" and site.has_all(["at","matchup"]) and not campaign.get("optional_ai_balance",{}).is_empty():
+		ai_balance = campaign.optional_ai_balance
+		optional_ai = true
+		balance_index = Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1])))-1
+		body_matchup = site.matchup
 	for index in active.size():
 		var character: String = active[index]
 		var values := stats(character)
 		var exploration_max := int(values.hp)
 		var exploration_hp := int(hp[character])
 		if not ai_balance.is_empty():
-			var reference := int(ai_balance.reference_levels[stage-1])
+			var reference := int(ai_balance.reference_levels[balance_index])
 			var definition: Dictionary = data.characters[character]
 			# Scale only the level-derived part. Module and protocol bonuses retain their full values.
 			for stat: String in Combat.UNIT_STAT_KEYS:
 				var actual := Combat.grown_unit_stat(definition,stat,int(values.level))
 				var center := Combat.grown_unit_stat(definition,stat,reference)
-				values[stat] += roundi(lerpf(float(center),float(actual),float(ai_balance.level_factors[stage-1])))-actual
+				values[stat] += roundi(lerpf(float(center),float(actual),float(ai_balance.level_factors[balance_index])))-actual
 		for action in values.gear_attacks:
 			gear_names[action] = action_name(action)
 		for action in values.support_actions:
@@ -1647,7 +1657,6 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 	var field_encounter := site.is_empty() and not is_guard
 	var attack_bonus := int(region.get("enemy_attack_bonus",0)) if field_encounter else 0
 	var hp_bonus := int(region.get("enemy_hp_bonus",0)) if field_encounter else 0
-	var campaign: Dictionary = data.get("campaign",{})
 	var pressure: Dictionary = campaign.get("enemy_attack_pressure",{})
 	var attack_percent := int(pressure.get("fixed_percent",0)) if int(site.get("stage",0)) == 0 else 0
 	if field_encounter:
@@ -1687,10 +1696,10 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"named_ai":index == 0 and (not site.is_empty() or is_guard or is_boss),
-			"disadvantage_damage_factor": float(ai_balance.disadvantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
-			"advantage_damage_factor": float(ai_balance.enemy_advantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
-			"required_ai_matchup": ai_balance.matchups[stage-1] if index == 0 and not ai_balance.is_empty() else [],
-			"status_effect_factors": ai_balance.status_effect_factors if index == 0 and not ai_balance.is_empty() else {},
+			"disadvantage_damage_factor": float(rules.disadvantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"advantage_damage_factor": float(rules.enemy_advantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"required_ai_matchup": body_matchup if index == 0 else [],
+			"status_effect_factors": rules.status_effect_factors if index == 0 and not body_matchup.is_empty() else {},
 			"guard_limit_visual":index == 0 and key == "guard" and site.get("kind") == "rematch",
 			"rematch_limit_visual":index == 0 and site.get("kind") == "rematch",
 			"required_ai_visual":index == 0 and (int(site.get("stage",0)) in [1,2,3,4]
@@ -1702,6 +1711,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
+		if optional_ai and index == 0:
+			opponents.back()["status_chance_factor"] = ai_balance.status_chance_factor
 		if field_encounter and not is_boss and index == intrusion_index and sector_number(position) in FieldEncounters.INTRUSION_CHANCE:
 			FieldEncounters.intrusion_stats(opponents.back())
 		if index == 0 and not site.is_empty() and data.has("campaign"):

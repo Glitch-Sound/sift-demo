@@ -1025,7 +1025,7 @@ func _status_chance(actor: Dictionary,target: Dictionary,kind: String,maximum :=
 	if target.team != "enemy":
 		return chance
 	var factor := AI_STATUS_CHANCE_FACTOR if target.get("named_ai",false) else ENEMY_STATUS_CHANCE_FACTOR
-	return roundi(chance * factor)
+	return roundi(chance * float(target.get("status_chance_factor",factor)))
 
 func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary, hit_confirmed := false) -> void:
 	if effect.effect == "heal" and _is_heal_locked(target):

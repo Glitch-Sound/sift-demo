@@ -78,6 +78,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var required_balance: Variant = config.get("required_ai_balance",{})
 	if not required_balance is Dictionary or (not required_balance.is_empty() and not _required_ai_balance_valid(required_balance)):
 		return _error("必須AIの基準レベルと戦闘補正が不正")
+	var optional_balance: Variant = config.get("optional_ai_balance",{})
+	if not optional_balance is Dictionary or (not optional_balance.is_empty() and (required_balance.is_empty() or not _ai_level_balance_valid(optional_balance,4) or not _decimal_between(optional_balance.get("status_chance_factor"),0.25,0.49))):
+		return _error("任意AIの基準レベルと戦闘補正が不正")
 	var protection: Variant = config.get("field_protection",{})
 	if not protection is Dictionary:
 		return _error(Locale.text("通常敵の装甲倍率の定義が不正"))
@@ -168,6 +171,8 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 	var sites := {}
 	var required := {}
 	for site in config.sites:
+		if site is Dictionary and site.get("kind") == "optional" and not optional_balance.is_empty() and not _ai_matchup_valid(site.get("matchup")):
+			return _error("任意AIの属性補正が不正: " + str(site.get("name","")))
 		if not site is Dictionary:
 			return _error(Locale.text("ボスの設定が不正"))
 		var point := _point(site.get("at"))
@@ -754,20 +759,25 @@ static func _group_fits(values: Variant, enemies: Dictionary, ai_rear := false) 
 		sizes.append(Formation.enemy_size(enemies[key]))
 	return not Formation.enemy_layout(sizes,null,ai_rear).is_empty()
 
-static func _required_ai_balance_valid(rules: Dictionary) -> bool:
+static func _ai_level_balance_valid(rules: Dictionary, count: int) -> bool:
 	var levels: Variant = rules.get("reference_levels")
 	var factors: Variant = rules.get("level_factors")
-	var matchups: Variant = rules.get("matchups")
-	var status_factors: Variant = rules.get("status_effect_factors")
-	return levels is Array and levels.size() == 5 \
+	return levels is Array and levels.size() == count \
 		and levels.all(func(level): return _int_between(level,1,50)) \
 		and factors is Array and factors.size() == levels.size() \
-		and factors.all(func(factor): return _decimal_between(factor,0.0,1.0)) \
+		and factors.all(func(factor): return _decimal_between(factor,0.0,1.0))
+
+static func _ai_matchup_valid(values: Variant) -> bool:
+	return values is Array and values.size() == 3 \
+		and _int_between(values[0],-30,50) and _int_between(values[1],-30,50) and _int_between(values[2],0,50)
+
+static func _required_ai_balance_valid(rules: Dictionary) -> bool:
+	var matchups: Variant = rules.get("matchups")
+	var status_factors: Variant = rules.get("status_effect_factors")
+	return _ai_level_balance_valid(rules,5) \
 		and _decimal_between(rules.get("disadvantage_damage_factor"),0.0,1.0) \
 		and _decimal_between(rules.get("enemy_advantage_damage_factor"),1.0,2.0) \
-		and matchups is Array and matchups.size() == levels.size() \
-		and matchups.all(func(values): return values is Array and values.size() == 3 \
-			and _int_between(values[0],-30,50) and _int_between(values[1],-30,50) and _int_between(values[2],0,50)) \
+		and matchups is Array and matchups.size() == 5 and matchups.all(_ai_matchup_valid) \
 		and status_factors is Dictionary and status_factors.size() == 2 \
 		and _decimal_between(status_factors.get("burn"),0.01,1.0) and _decimal_between(status_factors.get("shock"),0.01,1.0)
 
@@ -803,6 +813,11 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			or not _decimal_between(capacity.get("damage_per_capacity"),1,20) or not _decimal_between(capacity.get("strip_targets"),1,3) \
 			or not _int_between(capacity.get("effect"),1,10) \
 			or not _int_between(capacity.get("strip_surcharge"),0,10):
+		return Locale.text("武器の基礎容量の係数を確認する")
+	var effect_surcharges: Variant = capacity.get("effect_surcharges")
+	if not effect_surcharges is Dictionary or effect_surcharges.size() != Modules.EFFECTS.size() \
+			or not effect_surcharges.has_all(Modules.EFFECTS.keys()) \
+			or not effect_surcharges.values().all(func(value): return _int_between(value,0,10)):
 		return Locale.text("武器の基礎容量の係数を確認する")
 	var profiles := {}
 	var registered := {}
@@ -851,8 +866,8 @@ static func _compose_weapons(data: Dictionary, families: Variant, capacity: Vari
 			var target_count := float(capacity.strip_targets) if strip else 1.0
 			var damage := per_hit*int(entry.hits)*(float(Modules.weapon_rate(data,item))/100.0)*target_count
 			var cost := int(capacity.base)+ceili(damage/float(capacity.damage_per_capacity))
-			item.cost = cost + (int(capacity.effect) if not String(variant.effect).is_empty() else 0) \
-				+ (int(capacity.strip_surcharge) if strip else 0)
+			var effect_cost := 0 if String(variant.effect).is_empty() else int(capacity.effect)+int(effect_surcharges[variant.effect])
+			item.cost = cost + effect_cost + (int(capacity.strip_surcharge) if strip else 0)
 			data.items[variant.key] = item
 			grades[variant.model] = item
 		for effect: String in effects:

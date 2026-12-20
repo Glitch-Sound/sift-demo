@@ -37,6 +37,7 @@ func _run() -> void:
 	_gear_round_trip(config)
 	_compute_round_trip(config)
 	_check_resource_round_trip(config)
+	_check_weapon_reprice_round_trip(config)
 	_check_signal_round_trip(config)
 	_defeated_forms_round_trip(config)
 	_guard_form_round_trip(config)
@@ -256,6 +257,39 @@ func _check_resource_round_trip(config: Dictionary) -> void:
 			and result.game.maintenance_limit() == game.maintenance_limit() and result.game.reserve_limit() == game.reserve_limit(),
 			"保存した配分、採用品、エネルギーの残量と上限、保管枠を復元する")
 	_expect(FileAccess.get_file_as_bytes(path) == saved_bytes,"ロードでセーブデータを書き換えない")
+
+# REQ-062-S02
+func _check_weapon_reprice_round_trip(config: Dictionary) -> void:
+	var old_config := config.duplicate(true)
+	# 切替前の容量でストレージ予算を使い切っていた個体を復元する。
+	old_config.items.coil.cost = 6
+	var game := Session.new(old_config,88)
+	var weapon := game.grant("coil","sift")
+	var action := "gear:%d" % weapon
+	game.protocols.sift = [{"target":"enemy","action":action}]
+	var budget := game.budget_minimum()
+	budget.maintenance += game.total_capacity()-Capacity.total(budget)
+	if not _expect(game.apply_capacity_plan(budget),"再価格付け前のストレージ上限の編成を作る"):
+		return
+	game.maintenance = game.maintenance_limit()-3
+	_expect(game.switch_cluster(1) and game.switch_cluster(0),"移行前の同じ上限配分を別枠にも保存する")
+	if not _expect(Save.write(game,path) == OK,"旧価格で編成を保存する"):
+		return
+	var old_bytes := FileAccess.get_file_as_bytes(path)
+	var result := Save.read(config,path)
+	if not _expect(result.error == OK,"武器の容量更新後も現在のセーブを読める"):
+		return
+	var restored: Session = result.game
+	var revised := restored.capacity_budget()
+	_expect(result.adjusted and revised.storage == budget.storage+1 and revised.maintenance == budget.maintenance-1
+		and revised.facility == budget.facility and restored.maintenance == game.maintenance,
+		"空きのエネルギー予算1を装備の新価格へ配分し、残エネルギーは増やさない")
+	_expect(restored.module_instance(weapon).owner == "sift" and restored.protocols.sift[0].action == action
+		and restored.inventory == game.inventory and FileAccess.get_file_as_bytes(path) == old_bytes,
+		"採用品と設定とセーブファイルを保持する")
+	_expect(restored.cluster_saved(1) and not restored.switch_cluster(1)
+		and restored.cluster_index() == 0 and restored.capacity_budget() == revised,
+		"容量が足りなくなった保存枠は消さず、切替時も現行の編成を守る")
 
 # REQ-001-S02
 func _check_resize_refill_round_trip(config: Dictionary) -> void:

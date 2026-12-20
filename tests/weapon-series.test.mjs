@@ -18,8 +18,14 @@ const tuning = campaign.weapon_capacity_basis;
 const hpCost = (family,v) => {
   const perHit = Math.max(0,v.attack+tuning.attack_margin), rate=(v.rate??family.rate)/100;
   const targets=family.pattern?tuning.strip_targets:1;
-  return tuning.base+Math.ceil(perHit*family.hits*rate*targets/tuning.damage_per_capacity)+(v.effect?tuning.effect:0)+(family.pattern?tuning.strip_surcharge:0);
+  return tuning.base+Math.ceil(perHit*family.hits*rate*targets/tuning.damage_per_capacity)+(v.effect?tuning.effect+(tuning.effect_surcharges?.[v.effect]??0):0)+(family.pattern?tuning.strip_surcharge:0);
 };
+
+// REQ-061-S04: 効果の強みは攻撃時ではなく採用時の容量と釣り合わせる。
+test('延焼・感電・遅延だけの基礎容量に1を上乗せする', () => {
+  assert.equal(tuning.effect,1);
+  assert.deepEqual(tuning.effect_surcharges,{burn:1,shock:1,virus:0,delay:1});
+});
 
 // REQ-061-S04: 比較対象の効果と分類を固定し、明示されたトレードオフを検証する。
 test('全80組に標準、成功率を犠牲にする狂、容量を払う喰を用意する', () => {

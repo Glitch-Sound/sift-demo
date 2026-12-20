@@ -99,6 +99,7 @@ func _run() -> void:
 	_test_minimum_damage()
 	_test_required_ai_build_balance()
 	_test_required_ai_status_matchups()
+	_test_optional_ai_balance()
 	_test_ai_firmware()
 	_test_action_effect()
 	_test_protocol_expansion()
@@ -2219,6 +2220,38 @@ func _test_required_ai_status_matchups() -> void:
 	special._apply(attacker,primary,same_weapon,favored_hit,true)
 	_expect(int(neutral_hit.damage) > 1 and favored_hit.damage >= neutral_hit.damage,
 		"状態のない本体でも同じ武器の有利属性を等倍属性より弱くしない")
+
+
+# REQ-048-S04, REQ-051-S13
+func _test_optional_ai_balance() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	var session = session_script.new(config,7420)
+	session.position = Vector2i(2,9)
+	session._levels.sift = 4
+	session.hp.sift = 9
+	var optional: Dictionary = session.encounter_site(session.position)
+	if not session.start_battle(optional.group,false,optional):
+		_expect(false,"実際の任意AIと交戦する")
+		return
+	var battle = session.combat
+	var ally: Dictionary = battle.allies[0]
+	var ai: Dictionary = battle.enemies[0]
+	var knowledge: Dictionary = config.campaign.required_ai_balance
+	_expect(ally.max_hp > session.stats("sift").hp and ally.hp < ally.max_hp,"任意AI戦でも探索時の負傷割合を引き継ぐ")
+	_expect(ai.required_ai_matchup == optional.matchup and ai.status_effect_factors == knowledge.status_effect_factors
+		and ai.status_chance_factor == config.campaign.optional_ai_balance.status_chance_factor,"任意AI本体だけに指定した相性と状態補正を適用する")
+	session.maintenance = 0
+	battle.maintenance = 0
+	battle.result = "retreat"
+	session._settle_battle()
+	_expect(session.hp.sift == 9,"任意AI戦で減らなかったHPは探索側で変えない")
+	var ordinary = session_script.new(config,7420)
+	if ordinary.start_battle(["scout"],false):
+		var target: Dictionary = ordinary.combat.enemies[0]
+		_expect(target.required_ai_matchup.is_empty() and target.status_effect_factors.is_empty() and not target.has("status_chance_factor"),
+			"通常の敵は任意AIの補正を持たない")
+	else:
+		_expect(false,"検証用の通常戦を開始する")
 
 # REQ-081-S01, REQ-081-S02, REQ-081-S03, REQ-081-S04
 func _test_ai_firmware() -> void:

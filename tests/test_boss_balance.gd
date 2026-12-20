@@ -6,6 +6,7 @@ const Session := preload("res://game/session.gd")
 const Campaign := preload("res://game/campaign.gd")
 const TRIALS := 120
 const STATUS_EFFECTS := ["none","burn","shock","virus","delay"]
+const OPTIONAL_ATTRIBUTES := {"cut":{"favored":"impact","neutral":"cut","poor":"cyber"},"impact":{"favored":"bullet","neutral":"impact","poor":"cut"},"bullet":{"favored":"cyber","neutral":"bullet","poor":"impact"},"cyber":{"favored":"cut","neutral":"cyber","poor":"bullet"}}
 const START_ENERGY := 120
 const MEMBERS := ["sift","patch","pulse"]
 const FRONTLINE_ARMOR := {1:"reinforced_mesh",2:"armor_cut_hunger_shock",3:"armor_impact_hunger_burn",5:"armor_cut_hunger_shock"}
@@ -23,6 +24,9 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.has("--matrix"):
 		_run_matrix(config,args)
+		return
+	if args.has("--optional-matrix"):
+		_run_optional_matrix(config,args)
 		return
 	if args.has("--endurance-only"):
 		quit(int(_check_optional_ai(config) > 0))
@@ -77,31 +81,43 @@ func _run() -> void:
 	print("編成別ボス検証: %s" % ("成功" if failures == 0 else "失敗"))
 	quit(int(failures > 0))
 
+
 # REQ-048-S04
 func _check_optional_ai(config: Dictionary) -> int:
 	var failures := 0
-	var matched_wins := {}
-	for site: Dictionary in config.campaign.sites:
-		if site.kind != "optional" or Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1]))) != 1:
-			continue
-		var base := _optional_outcomes(config,site,6,true,true)
-		var fit := _optional_outcomes(config,site,7,true,true)
-		var poor := _optional_outcomes(config,site,10,false,false)
-		matched_wins[site.name] = fit.wins
-		print(JSON.stringify({"optional":site.name,"avg6":base,"avg7":fit,"poor_lv10":poor}))
-		if base.wins >= TRIALS / 2 or fit.wins < TRIALS / 5 or poor.wins > TRIALS / 10:
-			push_error("居住ブロックの任意AIは平均Lv7の対策に勝機を置き、不利なLv10では押し切れない: " + str(site.name))
+	var sites: Array = config.campaign.sites.filter(func(site): return site.kind == "optional")
+	for site: Dictionary in sites:
+		var block := Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1])))
+		var reference := int(config.campaign.optional_ai_balance.reference_levels[block-1])
+		var favored := _optional_outcomes(config,site,reference,"favored","none")
+		var neutral := _optional_outcomes(config,site,reference,"neutral","none")
+		var fit := _optional_outcomes(config,site,reference,"favored","virus")
+		var wrong := _optional_outcomes(config,site,reference+2,"poor","burn",true)
+		var low := _optional_outcomes(config,site,reference-4,"favored","virus") if block == 1 else {}
+		var middle := _optional_outcomes(config,site,reference-2,"favored","virus") if block == 1 else {}
+		print(JSON.stringify({"optional":site.name,"reference":reference,"favored":favored,"neutral":neutral.wins,
+			"fit":fit,"wrong_boosted":wrong.wins,"middle":middle,"low":low}))
+		if favored.wins < 72 or favored.wins > 113 \
+			or neutral.wins * 100 < favored.wins * 30 or neutral.wins * 100 > favored.wins * 72 \
+			or fit.wins < favored.wins or fit.wins < 105 or wrong.wins > 3:
+			push_error("任意AIの属性と状態による差を確認する: " + str(site.name))
 			failures += 1
-		if fit.first_hit_ko != 0 or fit.before_primary_turn * 10 > fit.wins or fit.clean > TRIALS / 3 or fit.median_primary_round < 3:
-			push_error("護衛に関係なく任意AI本体に反撃の機会を残す: " + str(site.name))
+		if fit.first_hit_ko != 0 or fit.before_primary_turn * 10 > fit.wins or fit.median_primary_round < 3:
+			push_error("任意AI本体が反撃する機会を残す: " + str(site.name))
 			failures += 1
-	var entry: int = matched_wins.get("生活電力監視AI",0)
-	if entry < TRIALS / 3 or entry > TRIALS * 2 / 3 or matched_wins.values().any(func(wins): return int(wins) > entry):
-		push_error("生活電力監視AIは平均Lv7の対策混成で挑む最初の目安となる")
-		failures += 1
+		if block == 1 and (middle.wins < 84 or low.wins < 75 or absi(int(fit.wins)-int(low.wins)) > 30):
+			push_error("居住のLv6・4でも対策が育成の差を補う: " + str(site.name))
+			failures += 1
 	return failures
 
-func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matched: bool, mixed: bool) -> Dictionary:
+func _run_optional_matrix(config: Dictionary,args: PackedStringArray) -> void:
+	var sites: Array = config.campaign.sites.filter(func(site): return site.kind == "optional")
+	var site: Dictionary = sites[int(args[1])]
+	var result := _optional_outcomes(config,site,int(args[2]),args[3],args[4],args.has("--boosted"))
+	print(JSON.stringify({"optional":site.name,"level":int(args[2]),"affinity":args[3],"effect":args[4],"result":result}))
+	quit(0)
+
+func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, affinity: String, status: String, boosted := false) -> Dictionary:
 	# 不利側も同等の武器、ステータス強化、回復を使い、初期装備との比較にしない。
 	var gear_by_armor := {
 		"bullet":[["intruder_7","intruder_2"],["striker_9","striker_4"],"armor_cyber_light","armor_impact_light"],
@@ -109,7 +125,15 @@ func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matche
 		"cut":[["striker_7","striker_2"],["intruder_9","intruder_4"],"armor_impact_light","armor_cyber_light"],
 	}
 	var gear: Array = gear_by_armor[config.enemies[site.group[0]].armor_attribute]
-	var weapons: Array = gear[0 if matched else 1]
+	config = config.duplicate(true)
+	var weapons: Array = gear[0].duplicate()
+	var attribute: String = OPTIONAL_ATTRIBUTES[config.enemies[site.group[0]].armor_attribute][affinity]
+	for index in 2:
+		var key := "optional_probe_%d" % index
+		config.items[key] = config.items[weapons[index]].duplicate(true)
+		config.items[key].weapon.attribute = attribute
+		config.items[key].effect = "" if index != 0 or status == "none" else status
+		weapons[index] = key
 	var rounds: Array[int] = []
 	var first_hit_ko := 0
 	var before_primary_turn := 0
@@ -124,11 +148,11 @@ func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matche
 		game._ally_layout = {"sift":Vector2i(0,2),"patch":Vector2i(1,0),"pulse":Vector2i(0,4)}
 		for index in MEMBERS.size():
 			var member: String = MEMBERS[index]
-			game._levels[member] = level + (1-index if mixed else 0)
+			game._levels[member] = level
 			var weapon := game.grant(weapons[0 if index == 0 else 1],member)
 			game.protocols[member] = [{"target":"enemy","action":"gear:%d" % weapon}]
 			if index == 1:
-				game.grant(gear[2 if matched else 3],member)
+				game.grant(gear[3 if affinity == "poor" else 2],member)
 				game.grant("repair_cache",member)
 				game.protocols[member].push_front({"target":"low:65","action":"skill:restore"})
 			else:
@@ -137,6 +161,9 @@ func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matche
 			if index == 0:
 				game.grant("actions",member)
 				game.triggers[member] = [{"condition":"ally_hp_cross_below","action":"heal"}]
+			if boosted:
+				game.grant("cells_hunger",member)
+				game.grant("focus_core",member)
 			game.hp[member] = int(game.stats(member).hp)
 		var budget := game.budget_minimum()
 		budget.maintenance += game.total_capacity() - int(budget.maintenance) - int(budget.storage) - int(budget.facility)
