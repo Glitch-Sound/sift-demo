@@ -31,8 +31,8 @@
 
   <article id="explore" class="chapter">
     <div class="section-head"><b>01</b><div><p class="kicker">EXPLORE</p><h2>まずは隣のマスへ</h2></div></div>
-    <p>本編マップは50×50、25×25の4ブロック構成。地図縮小前のセーブからは引き継がず、「はじめから」でプレイする。</p>
-    <p>必須地点へ向かう最短の通路では、遭遇する敵の攻撃が特に強い。難しければ寄り道で装備や仲間を揃える。</p>
+    <p>地図は50×50。居住、生産、配給、中枢の4ブロックを順に探索する。初めてなら「はじめから」を選ぶ。</p>
+    <p>青白い信号は次の必須地点、赤い信号は同じブロックの未撃破の任意AIから届く。信号は現在地までの最短経路を光でたどる。最短ルート上の敵は攻撃が強いので、難しければ寄り道で装備や仲間を揃える。</p>
     <ol class="flow" aria-label="最初の探索の流れ">
       <li><b>はじめから</b><span>プロローグと案内を読む</span></li>
       <li><b>探索</b><span>明るい枠のマスへ進む</span></li>
@@ -41,7 +41,7 @@
     </ol>
     <figure>
       <a class="map figure-link" href="media/explore.png" aria-label="探索の画面を原寸で見る">
-        <img src="media/explore.png" width="1200" height="800" alt="探索画面。左に操作メニュー、中央に地図、右に総容量と演算資源">
+        <img src="media/explore.png" width="1200" height="800" alt="探索画面。左に操作メニュー、中央に地図、右にリソース総量と演算資源">
         <span class="pin p-menu" aria-hidden="true">1</span><span class="pin p-map" aria-hidden="true">2</span>
         <span class="pin p-energy" aria-hidden="true">3</span><span class="pin p-compute" aria-hidden="true">4</span>
       </a>
@@ -51,7 +51,7 @@
       <div><dt><b>1</b> 左メニュー</dt><dd>配分、編成、ノード管理、帰還</dd></div>
       <div><dt><b>2</b> 現在地</dt><dd>上下左右へ1マスずつ移動</dd></div>
       <div><dt><b>3</b> 総容量とエネルギー</dt><dd>配分と、あとどれだけ動けるかを見る</dd></div>
-      <div><dt><b>4</b> 演算資源</dt><dd>保有／目標と取込までの残周期</dd></div>
+      <div><dt><b>4</b> 演算資源</dt><dd>円グラフの目標位置と、取込までの残周期</dd></div>
     </dl>
     <div class="controls"><div><b>移動</b><span>スマホ：タップ　PC：クリック／矢印キー</span></div><div><b>地図を見る</b><span>ドラッグで表示移動、ピンチ／ホイールで倍率変更</span></div></div>
     <p class="hint"><strong>Cluster 1〜3</strong><span>探索上部で、配分・編成・装備・戦闘設定をまとめて切り替える。空の枠は選択中の構成をコピーし、離れるときにその枠の設定を残す。HP・エネルギーや所持品は共通。別のClusterで使うモジュールは破棄や合成素材にできない。</span></p>
@@ -75,34 +75,48 @@
     <p class="hint"><strong>接続しただけでは帰還先は変わらない</strong><span>エネルギーが尽きると、登録した帰還先に自動で戻る</span></p>
     <p class="small">ノード管理は現在地のブロックを最初に表示する。
       タブには到達済みのブロックのみが並ぶ。各ノードの容量は接続・切断ボタンの左に表示する。</p>
+    <p class="small">仲間は第1ブロックではLv1、第2ブロック以降は直前のブロックのレベル上限で加入する（Lv10、20、30）。加入後のレベルアップで総容量が増える。</p>
     <p class="small">ノード管理のタイトル横にある「ネットワーク」バーは、接続に使っている容量 / 配分した容量を示す。色の付いていない部分が空き容量。</p>
     <p class="small">居住認証AIの撃破後、接続済みノードの現地で「ノード管理」を開き、別の接続済みノードに「転送」できる。エネルギーを消費せず、帰還先と周期も変わらない。</p>
-    <p class="small">生産配分AIの撃破後は、接続済みノードで同じ種類の予備モジュールを素材に合成できる。</p>
+    <p class="small">生産配分AIの撃破後は、接続済みノードで同じモジュールを素材に合成できる。別のClusterで使用中のモジュールは素材にできない。</p>
     <p class="small">確保済みのノード上なら、現在地が未接続でも「ノード管理」から他のノードの接続を解除できる。現在地と帰還先は解除できない。</p>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/nodes.png" aria-label="ノード管理の画面を原寸で見る"><img src="media/nodes.png" width="1200" height="800" loading="lazy" alt="ノード管理。到達済みブロックのタブ、ネットワーク使用量、接続状態と帰還先"></a>
+      <figcaption>ノード管理の画面 · タップで拡大</figcaption>
+    </figure>
     <div class="two">
       <section class="panel">
         <h3>総容量を分ける</h3>
         <div class="capacity" role="img" aria-label="初期配分。総容量100をエネルギー40、ストレージ50、ネットワーク10に配分"><span>40</span><span>50</span><span>10</span></div>
         <table><caption class="sr">総容量の用途</caption><tbody>
           <tr><th scope="row">エネルギー</th><td>探索、回復で使う最大量</td></tr>
-          <tr><th scope="row">ストレージ</th><td>採用したモジュールと予備品の共有枠</td></tr>
+          <tr><th scope="row">ストレージ</th><td>接続したモジュールと予備品の共有枠</td></tr>
           <tr><th scope="row">ネットワーク</th><td>起点を含め1ノードに4。初期の10では2か所まで接続</td></tr>
         </tbody></table>
-        <p class="small">内周は総容量、中周は3用途への配分、外周は用途別の状況。エネルギーは残量の割合を示す。満タンで100%、消費すると減る。他の用途は使用量で色が付き、空きは下地の色。ストレージはモジュールと予備品の共有枠。内訳の境界は自動で、片方の空きも使える。保管は基礎枠を超えた分が容量を使う。モジュールはプロトコル、トリガー、未配分、空きに分かれる。設定前の行動モジュールと常時有効な装備・ユニットの負担は未配分に入る。接続済みノードで中周の境界をドラッグし、サンキー図の左に総容量、中央に用途別の配分、右に用途の内訳と空きが並ぶ。右側は配分案を適用した後のエネルギーの残量・消費、保管の使用枠数、モジュールと接続の使用容量。帯は用途の配分内での割合を示す。空きの帯は右端の1か所にまとまる。エネルギーの消費は空きに含めない。満タンから上限を増やすと、拡張後も満タンになる。消費後は配分だけで補充できない。変更を「適用」で確定し、下の小円で各用途の割合を見る</p>
+        <p class="small">内周は総容量、中周は3用途への配分、外周は用途別の状況。エネルギーは残量の割合を示す。満タンで100%、消費すると減る。他の用途は使用量で色が付き、空きは下地の色。ストレージはモジュールと予備品の共有枠。内訳の境界は自動で、片方の空きも使える。保管は基礎枠を超えた分が容量を使う。ストレージバーでは、モジュールをプロトコル、トリガー、未配分に色分けし、保管と空きも続けて表示する。設定前の行動モジュールと常時有効な装備やユニットの負担は未配分に入る。エネルギーの消費は空きに含めない。</p>
+        <p class="small">配分図は左から総容量、用途別の配分、使用状況の順。空きの帯は右端の1か所にまとまる。満タンから上限を増やすと、拡張後も満タンになる。消費後は配分だけで補充できない</p>
         <p class="small">接続済みノードの「リソース管理」で中周の境界を動かし、「適用」で確定</p>
-        <p class="small">「予備品を整理」では、名前の下にある灰色の効果と容量を見て、不要な品を複数選べる。「選択した品を破棄」でまとめて確定。使用中の品は選べない。</p>
+        <p class="small">「予備品を整理」は、編成管理と同じ分類ボタンと種類タブで一覧を切り替える。武器なら「武器：切断」などを選ぶ。行の右に攻撃、成功率、効果、容量が並び、灰色の説明は名前の下に出る。不要な品はタブをまたいで複数選び、まとめて破棄できる。使用中の品は選べない。</p>
       </section>
       <section class="panel">
         <h3>演算資源を期限までに集める</h3>
         <div class="meter" role="img" aria-label="例：演算資源は目標100に対して80、残り3周期"><div><i></i></div><span><b>80 / 100</b><small>残周期 3 · 表示例</small></span></div>
         <table><caption class="sr">演算資源の扱い</caption><tbody>
           <tr><th scope="row">集める</th><td>敵の撃破やアーカイブの初回開封で取得</td></tr>
-          <tr><th scope="row">取込</th><td>期限の帰還で全量投入<br>不足すると、どのClusterでも使っていない予備品を失う</td></tr>
+          <tr><th scope="row">取込</th><td>期限の帰還で全量投入<br>未達なら、不足量に応じてどのClusterでも使っていない予備品を失うことがある</td></tr>
           <tr><th scope="row">全滅</th><td>保有していた演算資源は0に</td></tr>
         </tbody></table>
-        <p class="small">帰還するとアーカイブが復活し、モジュールは再抽選<br>今期の目標は固定。各周期で最も多くつないだノード数の平均で次回の目標が決まる</p>
+        <p class="small">帰還するとアーカイブが復活し、モジュールは再抽選<br>今期の目標は固定。各周期で最も多くつないだノード数の平均で次回の目標が決まる。残り1周期で未達ならガイドが出る。取込通知では不足と、代替に使われた予備品を確認できる</p>
       </section>
     </div>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/resources.png" aria-label="リソース管理の画面を原寸で見る"><img src="media/resources.png" width="1200" height="800" loading="lazy" alt="リソース管理画面。総容量の配分と、エネルギー、ストレージ、ネットワークの使用内訳"></a>
+      <figcaption>リソース管理の画面 · タップで拡大</figcaption>
+    </figure>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/reserve.png" aria-label="予備品の整理画面を原寸で見る"><img src="media/reserve.png" width="1200" height="800" loading="lazy" alt="予備品を整理する画面。分類と種類のタブ、選択トグル、モジュールの性能"></a>
+      <figcaption>予備品の整理画面 · タップで拡大</figcaption>
+    </figure>
     <p class="hint"><strong>遠いノードに届かないとき</strong><span>出発前にエネルギー配分を増やし、消費済みなら帰還して補充する</span></p>
   </article>
 
@@ -110,10 +124,15 @@
     <div class="section-head"><b>03</b><div><p class="kicker">LOADOUT &amp; COMBAT</p><h2>負けたら、編成を変える</h2></div></div>
     <ol class="flow">
       <li><b>稼働にする</b><span>使うユニットを選ぶ</span></li>
-      <li><b>モジュールを採用</b><span>武器、防具、サポート</span></li>
+      <li><b>モジュールを接続</b><span>武器、防具、サポート</span></li>
       <li><b>タクティカルを設定</b><span>誰に何をするか決める</span></li>
       <li><b>自動戦闘</b><span>ログを見て次の編成へ</span></li>
     </ol>
+    <p>武器の大分類は属性別。大分類を選んだら、隣の種類タブで切り替える。武器欄の攻撃と成功率では補正量も確認できる。接続済みノードでは「すべて切断」で、選択中のユニットの接続モジュールをまとめて外せる。</p>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/loadout.png" aria-label="編成管理の画面を原寸で見る"><img src="media/loadout.png" width="1200" height="800" loading="lazy" alt="編成管理。モジュールとタクティカルの切り替え、ストレージ、武器の分類と種類のタブ"></a>
+      <figcaption>編成管理の画面 · タップで拡大</figcaption>
+    </figure>
     <p class="small">ユニット配置：右寄せは前衛、左寄せは後衛<br>後衛は武器ダメージが5%下がり、前衛が生存中は単体攻撃で受けるダメージが15%下がる</p>
     <div class="two">
       <section class="panel">
@@ -125,36 +144,33 @@
       <section class="panel">
         <h3>トリガー <em>手番を待たない</em></h3>
         <div class="rule-card"><b>↯</b><span>設定した味方の条件</span><i>→</i><strong>対応行動</strong></div>
-        <p class="small">条件を満たすと即時発動<br>発動時は通常の行動よりエネルギーを1多く消費</p>
+        <p class="small">条件を満たすと即時発動<br>発動時は通常の行動よりエネルギーを1多く消費。武器候補では名前の右に属性と追加効果を表示する。「すべて解除」で選択中のユニットのプロトコルとトリガーだけを外せる。装備は残る</p>
       </section>
     </div>
-<figure class="battle-panel">
-  <div class="battle-head"><span>交戦 / ROUND 01</span><small>図解</small></div>
-  <div class="battle-field">
-    <div><b>味方情報</b><i style="--hp:76%"></i><small>残りHP</small></div>
-    <div class="battle-board allies" aria-hidden="true"><span>◈</span><span>◇</span></div>
-    <div class="battle-board foes" aria-hidden="true"><span>◫</span></div>
-    <div><b>敵情報</b><i style="--hp:58%"></i><small>残りHP</small></div>
-  </div>
-  <div class="battle-log"><span>戦闘ログ</span><span>行動者 <i>→</i> 対象 <i>·</i> 行動 <i>·</i> 結果</span></div>
-  <div class="battle-head battle-buttons"><b>逃走</b><span>高速　　一時停止　　1行動進める</span></div>
-  <figcaption>戦闘の図解 · 上はユニットと配置、下は何が起きたか</figcaption>
-</figure>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/tactical.png" aria-label="タクティカルの画面を原寸で見る"><img src="media/tactical.png" width="1200" height="800" loading="lazy" alt="タクティカルでプロトコルとトリガーを設定し、必要に応じて一括解除する"></a>
+      <figcaption>タクティカルの画面 · タップで拡大</figcaption>
+    </figure>
+    <p class="small">プロトコルの追加解放は実戦6戦目以降に抽選される。ユニットごとの固有スキルはLv20や対応する隠し区画の攻略で解放し、効果は図鑑で確認できる。</p>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/battle.png" aria-label="実際の戦闘画面を原寸で見る"><img src="media/battle.png" width="1200" height="800" loading="lazy" alt="戦闘画面。味方のHPとヘイト、敵味方の配置、戦闘ログと再生操作"></a>
+      <figcaption>実際の戦闘画面 · タップで拡大</figcaption>
+    </figure>
 <table class="where"><caption>どこで変えられる？</caption><tbody>
-      <tr><th scope="row">探索中も可</th><td>稼働開始、配置、スキルモジュールの採用・解除、プロトコル、稼働中ユニットのトリガー設定</td></tr>
-      <tr><th scope="row">接続済みノード</th><td>ギアと制御メモリの採用・解除、待機への切替、容量の再配分</td></tr>
+      <tr><th scope="row">探索中も可</th><td>稼働開始、配置、スキルモジュールの接続・切断、プロトコル、稼働中ユニットのトリガー設定</td></tr>
+      <tr><th scope="row">接続済みノード</th><td>ギアと制御メモリの接続・切断、待機への切替、容量の再配分</td></tr>
     </tbody></table>
-    <div class="hint"><strong>装甲持ちは相性を見て攻める</strong><span>有利属性の攻撃か、感電・遅延で装甲を無効にする</span></div>
-    <div class="hint"><strong>敵の識別記号</strong><span>中央の形は敵の種類。周囲の形は攻撃属性・付与できる状態異常・特性を示す。現在受けている状態異常と重なり数は、名前の横のバッジで確認する。</span></div>
+    <div class="hint"><strong>装甲持ちは相性を見て攻める</strong><span>相性図の矢印は有利な相手を示す（切断→電脳→貫通→衝撃→切断）。防具も相手の属性に合わせる。装甲持ちには有利属性の攻撃や感電・遅延も有効</span></div>
+    <div class="hint"><strong>敵の識別記号</strong><span>中央の形は敵の種類。周囲の形は攻撃属性、付与できる状態異常、耐性などを示す。現在受けている状態異常と重なり数は、名前の横のバッジで確認する。</span></div>
     <div class="hint"><strong>名前の下のヘイト</strong><span>味方の名前の下の%は通常単体攻撃で狙われる確率。開幕は前衛が狙われやすく、後衛も攻撃や回復で狙われやすくなる。探索で見つかる誘導符と隠蔽符でヘイトを調整できる。追い打ちや列攻撃、固有行動の標的は変わらない</span></div>
-    <div class="hint"><strong>同じ状態を重ねない</strong><span>状態は1つずつ本人の5手番で切れ、解除符は対応する状態をすぐに解除する。敵味方とも2つ目で同じ陣営の最も近い生存ユニット1体、3つ目でほかの生存ユニット全員に1つずつ波及する。波及は連鎖せず、耐性で弱まり、対応シールドで防げる。3つで延焼は最大HPの30%、感電は成功率84ポイント減。感染が3つある間は戦闘中のHP回復を受けられず、遅延が3つに達するとそのラウンドの残りの行動やトリガーが止まる。1つで延焼は手番開始時に最大HPの10%を消耗し、感電は行動成功率28ポイント減、感染は被回復量40%減、遅延はSPD35%減</span></div>
-    <div class="hint"><strong>容量を使って武器の成功率を上げる</strong><span>ギアの個数制限はない。武器、防具、照準補正はストレージ容量の範囲で採用する<br>増力芯はATKを上げ、攻撃の命中率を標準で4pt、喰で6pt下げる。増力符は効果中、標準で8pt、喰で12pt下げる。重ねると両方の効果が加算される</span></div>
-    <div class="hint"><strong>敵は強さによって行動が違う</strong><span>個体ごとに1ラウンド1〜3回行動する。強い個体は複数の状態効果を使い、AIは味方を修復することもある</span></div>
+    <div class="hint"><strong>同じ状態を重ねない</strong><span>状態は1つずつ本人の5手番で切れ、解除符は対応する状態をすぐに解除する。敵味方とも2つ目で同じ陣営の最も近い生存ユニット1体、3つ目でほかの生存ユニット全員に1つずつ波及する。波及は連鎖せず、耐性で弱まり、対応シールドで防げる。3つで延焼は最大HPの30%、感電は成功率84ポイント減が基本。AIには付与しづらく、効果も軽減される場合がある。感染が3つある間は戦闘中のHP回復を受けられず、遅延が3つに達するとそのラウンドの残りの行動やトリガーが止まる。1つで延焼は手番開始時に最大HPの10%を消耗し、感電は行動成功率28ポイント減、感染は被回復量40%減と他の状態の付与率上昇、遅延はSPD35%減と敵から受ける行動の成功率上昇</span></div>
+    <div class="hint"><strong>容量を使って武器の成功率を上げる</strong><span>ギアの個数制限はない。武器、防具、照準補正はストレージ容量の範囲で接続する<br>増力芯はATKを上げ、攻撃の命中率を標準で4pt、喰で6pt下げる。増力符は効果中、標準で8pt、喰で12pt下げる。重ねると両方の効果が加算される</span></div>
+    <div class="hint"><strong>敵は強さによって行動が違う</strong><span>個体ごとに1ラウンド1〜3回行動する。強い個体は複数の状態効果を使い、AIは味方を修復することもある。第2ブロック以降は背面にパネルと回路がある強化個体も出現する</span></div>
     <div class="hint"><strong>戦闘中は「逃走」も選べる</strong><span>逃走に成功しても戦闘後の回復は行う</span></div>
     <div class="hint"><strong>遮断符は指定の状態だけを防ぐ</strong><span>延焼・感電・感染・遅延のいずれかに対応。発動したラウンドの残り時間だけ、選んだ味方1体にその状態が新たに付くのを防ぐ。攻撃ダメージや付与済みの状態はそのまま</span></div>
-    <div class="hint"><strong>AIの行動パターン</strong><span>戦闘ログに固有行動やパターンの変化が出る。SPDの高い味方で先に行動すると発動前に止められる</span></div>
+    <div class="hint"><strong>AIの行動パターン</strong><span>戦闘ログに固有行動やパターンの変化が出る。SPDの高い味方で先に行動すると発動前に止められる。初戦の交戦確認にはヒントがなく、逃走を含む交戦後に同じAIへ挑むとGLITCHが弱点と耐性を表示する</span></div>
     <div class="hint"><strong>攻撃が命中したとき</strong><span>装甲や防御で軽減されても最低1ダメージを与える</span></div>
-    <div class="hint"><strong>戦闘後に全快できないとき</strong><span>報酬の確定後に自動帰還し、HPとエネルギーを全回復する</span></div>
+    <div class="hint"><strong>戦闘後の報酬と帰還</strong><span>戦闘結果で不要な候補は「全て見送る」でまとめて辞退できる。経験値や演算資源は通常どおり受け取る。戦闘後に全快できない場合は、報酬の確定後に自動帰還する</span></div>
   </article>
 
   <article id="save" class="chapter">
@@ -167,7 +183,7 @@
       <section class="panel">
         <h3><img class="menu-icon" src="media/gear.svg" alt="" width="22" height="22"> 左下の歯車</h3>
         <table><caption class="sr">設定画面の機能</caption><tbody>
-          <tr><th scope="row">セーブ</th><td>報酬などを確定した探索中に手動で1枠<br>今回の配分形式の導入前に保存したデータは読み込み対象外</td></tr>
+          <tr><th scope="row">セーブ</th><td>報酬などを確定した探索中に手動で1枠</td></tr>
           <tr><th scope="row">ロード</th><td>起動画面または設定から</td></tr>
           <tr><th scope="row">言語</th><td>システム設定／日本語／英語</td></tr>
         </tbody></table>
@@ -179,12 +195,16 @@
       <b>左メニューから収集結果を確認</b>
       <span>モジュール</span><span>プロトコル</span><span>トリガー</span><span>探索ログ</span><span>ユニット</span>
     </div>
-    <p class="small">ユニット図鑑では、機械やAIの背景と、撃破した敵の形状を「撃破パターン」で確認できる。戦闘中に受けた状態異常は記録しない。</p>
+    <p class="small">ユニット図鑑では、味方の紹介、能力とスキル、敵の姿を確認できる。「撃破パターン」は実際に撃破した敵の姿で、下の3行は攻撃属性、付与効果、耐性の順。敵が戦闘中に受けた状態異常は記録しない。</p>
+    <figure class="game-shot">
+      <a class="figure-link" href="media/catalog.png" aria-label="ユニット図鑑の画面を原寸で見る"><img src="media/catalog.png" width="1200" height="800" loading="lazy" alt="ユニット図鑑。監視ドローンの撃破パターンと、その下に並ぶ攻撃属性、付与効果、耐性のアイコン"></a>
+      <figcaption>ユニット図鑑の画面 · タップで拡大</figcaption>
+    </figure>
   </article>
 
   <aside class="quick-use" aria-labelledby="quick">
     <p class="kicker">QUICK REFERENCE</p><h2 id="quick">困ったときの3つ</h2>
-    <ul><li><b>すぐ帰還になる</b><span>エネルギー配分を増やす</span></li><li><b>武器を使わない</b><span>採用済みか、プロトコルに設定したか確認</span></li><li><b>演算資源が足りない</b><span>残周期を見て敵とも交戦する</span></li></ul>
+    <ul><li><b>すぐ帰還になる</b><span>エネルギー配分を増やす</span></li><li><b>武器を使わない</b><span>接続済みか、プロトコルに設定したか確認</span></li><li><b>演算資源が足りない</b><span>残周期を見て敵とも交戦する</span></li></ul>
   </aside>
 </main>
 <footer><a href="#top">先頭へ ↑</a><small>操作アイコン：<a href="../licenses/lucide/LICENSE">Lucide</a> / <a href="../licenses/lucide/NOTICE.md">NOTICE</a></small></footer>
