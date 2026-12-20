@@ -451,8 +451,8 @@
       "question": "仕事が減ったのに\n残った人はなぜもっと働かなければならなかったのか",
       "origin": [25,0],
       "level_cap": 20,
-      "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":1.5,"enemy_attack_bonus":24,"enemy_hp_bonus":11,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":25,"compute":{"enemy_amount":11,"chest_amount":11},"module_drops":{"one_percent":6,"two_percent":1}},
-      "released": {"chance":0.3,"groups":[["patrol"],["warden","drone"],["sentinel","runner"],["sentinel","warden"]],"drops":["phase_lance","reinforced_mesh","repair_cache","mesh","actions","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":2.4,"enemy_attack_bonus":10,"enemy_hp_bonus":16,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":41,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "normal": {"chance":0.24,"groups":[["drone","runner"],["sentinel"],["warden"],["sentinel","scout"]],"drops":["clock","coil","reinforced_mesh","actions","repair_cache","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":1.5,"enemy_attack_bonus":24,"enemy_hp_bonus":11,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":25,"compute":{"enemy_amount":9,"chest_amount":11},"module_drops":{"one_percent":6,"two_percent":1}},
+      "released": {"chance":0.3,"groups":[["patrol"],["warden","drone"],["sentinel","runner"],["sentinel","warden"]],"drops":["phase_lance","reinforced_mesh","repair_cache","mesh","actions","armor_cut_heavy","armor_cut_shock","armor_bullet_light","spd_disruptor","purge_shock"],"enemy_scale":2.4,"enemy_attack_bonus":10,"enemy_hp_bonus":16,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":41,"compute":{"enemy_amount":11,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         "............####.....#.",
         "##.#.#.###.#####.#####.",
@@ -591,8 +591,8 @@
       "question": "足りないのは物資ではなかった\nならば、何があれば争いを終えられたのか",
       "origin": [25,25],
       "level_cap": 30,
-      "normal": {"chance":0.25,"groups":[["sentinel","runner"],["warden"],["warden","scout"],["drone","drone"]],"drops":["reinforced_mesh","flux_core","clock","mesh","repair_cache","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2,"enemy_attack_bonus":34,"enemy_hp_bonus":15,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":40,"compute":{"enemy_amount":12,"chest_amount":12},"module_drops":{"one_percent":6,"two_percent":1}},
-      "released": {"chance":0.28,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","drone"]],"drops":["phase_lance","flux_core","mesh","repair_cache","cells","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2.25,"enemy_attack_bonus":8,"enemy_hp_bonus":13,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":39,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "normal": {"chance":0.25,"groups":[["sentinel","runner"],["warden"],["warden","scout"],["drone","drone"]],"drops":["reinforced_mesh","flux_core","clock","mesh","repair_cache","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2,"enemy_attack_bonus":34,"enemy_hp_bonus":15,"patrol_chance":0.07,"patrol_group":["patrol"],"xp_per_win":40,"compute":{"enemy_amount":10,"chest_amount":12},"module_drops":{"one_percent":6,"two_percent":1}},
+      "released": {"chance":0.28,"groups":[["patrol"],["warden","runner"],["sentinel","drone"],["warden","drone"]],"drops":["phase_lance","flux_core","mesh","repair_cache","cells","armor_impact_delay","armor_bullet_heavy","armor_bullet_burn","cyb_uplink","purge_virus"],"enemy_scale":2.25,"enemy_attack_bonus":8,"enemy_hp_bonus":13,"patrol_chance":0.08,"patrol_group":["patrol"],"xp_per_win":39,"compute":{"enemy_amount":11,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         ".....#......#..........",
         "..##.#.#####.#########.",
@@ -732,8 +732,8 @@
       "question": "何を残し、何を切り捨てるか\n決めるのが人間なら、結末は変わるのか",
       "origin": [0,25],
       "level_cap": 50,
-      "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","mesh","repair_cache","phase_lance","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.25,"enemy_attack_bonus":49,"enemy_hp_bonus":19,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":60,"compute":{"enemy_amount":13,"chest_amount":13},"module_drops":{"one_percent":7,"two_percent":1}},
-      "released": {"chance":0.25,"groups":[["sentinel","warden"],["patrol","runner"],["warden","drone"],["warden","runner"]],"drops":["phase_lance","flux_core","mesh","repair_cache","reinforced_mesh","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.35,"enemy_attack_bonus":49,"enemy_hp_bonus":18,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":42,"compute":{"enemy_amount":13,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
+      "normal": {"chance":0.24,"groups":[["sentinel","drone"],["warden","scout"],["patrol"],["warden","runner"]],"drops":["reinforced_mesh","flux_core","mesh","repair_cache","phase_lance","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.25,"enemy_attack_bonus":49,"enemy_hp_bonus":19,"patrol_chance":0.05,"patrol_group":["patrol"],"xp_per_win":60,"compute":{"enemy_amount":11,"chest_amount":13},"module_drops":{"one_percent":7,"two_percent":1}},
+      "released": {"chance":0.25,"groups":[["sentinel","warden"],["patrol","runner"],["warden","drone"],["warden","runner"]],"drops":["phase_lance","flux_core","mesh","repair_cache","reinforced_mesh","armor_cyber_heavy","armor_cyber_virus","cyb_disruptor","purge_delay"],"enemy_scale":2.35,"enemy_attack_bonus":49,"enemy_hp_bonus":18,"patrol_chance":0.06,"patrol_group":["patrol"],"xp_per_win":42,"compute":{"enemy_amount":11,"chest_amount":14},"module_drops":{"one_percent":7,"two_percent":1}},
       "maze": [
         "#......................",
         "....#######..###.#####.",
