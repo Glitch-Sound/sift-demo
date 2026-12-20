@@ -179,6 +179,17 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 		var block := block_number(point)
 		var kind: Variant = site.get("kind")
 		var stage: Variant = site.get("stage")
+		for field in ["neutral_damage_factor","neutral_status_chance_factor","status_chance_factor","favored_unexposed_damage_factor"]:
+			if site.has(field) and ((kind != "optional" and not _int_between(stage,1,5)) \
+				or not _decimal_between(site[field],0.0,1.0)):
+				return _error("専用AIの相性・状態補正が不正: " + str(site.get("name","")))
+		for field in ["favored_level_curve","favored_level_accuracy_curve","favored_level_status_curve"]:
+			if not site.has(field):
+				continue
+			var curve: Variant = site[field]
+			if (kind != "optional" and not _int_between(stage,1,4)) or not curve is Array or curve.size() != 2 \
+					or not curve.all(func(factor): return _decimal_between(factor,0.0,1.0)) or float(curve[1]) > float(curve[0]):
+				return _error("専用AIのレベル差補正が不正: " + str(site.get("name","")))
 		var key := _key(point)
 		if block == 0 or _tile(world,point) not in [".","A"] or sites.has(key) or release_archives.has(key) \
 				or not site.get("name") is String or not _int_between(stage,0,5) or not _scale(site.get("enemy_scale",1.0)) \

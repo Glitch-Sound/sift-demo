@@ -1016,16 +1016,32 @@ func _action_chance(actor: Dictionary, target: Dictionary, effect: Dictionary) -
 	var bonus := 8 if _switch_bonus(actor,effect) else 0
 	if effect.get("trigger_action",false) and _has_passive(actor,"sync_chance"):
 		bonus += 10
-	return clampi(roundi(float(base) - _status_total(actor,"shock") + exposed)+bonus,0,100)
+	var result := clampi(roundi(float(base) - _status_total(actor,"shock") + exposed)+bonus,0,100)
+	var level_factor := float(target.get("favored_level_accuracy_factor",1.0))
+	if level_factor < 1.0 and effect.get("rate_key","") == "weapon" and _is_favored_player_weapon(actor,target,str(effect.get("attribute",""))):
+		return roundi(result*level_factor)
+	return result
 
-func _status_chance(actor: Dictionary,target: Dictionary,kind: String,maximum := 100) -> int:
+func _is_favored_player_weapon(actor: Dictionary,target: Dictionary,attribute: String) -> bool:
+	return actor.team == "ally" and target.team == "enemy" and not attribute.is_empty() \
+		and Modules.multiplier(attribute,str(target.get("armor_attribute","")),data.get("combat_modules",{})) > 1.0
+
+func _status_chance(actor: Dictionary,target: Dictionary,kind: String,maximum := 100,weapon_attribute := "") -> int:
 	var base := cyb_effect_chance(data.get("cyb_rules",DEFAULT_CYB_RULES),_stat(actor,"cyb"),"status_base")
 	var exposed := _status_total(target,"virus",true) if kind != "virus" else 0.0
 	var chance := clampi(roundi(float(base) + exposed),0,maximum)
 	if target.team != "enemy":
 		return chance
 	var factor := AI_STATUS_CHANCE_FACTOR if target.get("named_ai",false) else ENEMY_STATUS_CHANCE_FACTOR
-	return roundi(chance * float(target.get("status_chance_factor",factor)))
+	var resisted := roundi(chance * float(target.get("status_chance_factor",factor)))
+	var neutral_factor := float(target.get("neutral_status_chance_factor",1.0))
+	if actor.team == "ally" and neutral_factor < 1.0 and not weapon_attribute.is_empty() \
+		and is_equal_approx(Modules.multiplier(weapon_attribute,str(target.get("armor_attribute","")),data.get("combat_modules",{})),1.0):
+		return roundi(resisted * neutral_factor)
+	var level_factor := float(target.get("favored_level_status_factor",1.0))
+	if level_factor < 1.0 and _is_favored_player_weapon(actor,target,weapon_attribute):
+		return roundi(resisted*level_factor)
+	return resisted
 
 func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary, hit_confirmed := false) -> void:
 	if effect.effect == "heal" and _is_heal_locked(target):
@@ -1057,7 +1073,7 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 				protocol_observations[attribute] = true
 			var status: String = effect.get("status","")
 			if target.hp > 0 and not status.is_empty():
-				var chance := _status_chance(actor,target,status)
+				var chance := _status_chance(actor,target,status,100,attribute if effect.get("rate_key","") == "weapon" else "")
 				if event.get("required_ai_disadvantage",false):
 					event.resisted_status = Locale.text(Modules.STATUS_NAMES[status])
 				elif _roll(chance):
@@ -1132,6 +1148,25 @@ func _apply_field_statuses(actor: Dictionary,target: Dictionary,effect: Dictiona
 			event.get_or_add("passive_names",[]).append_array(detail.passive_names)
 	event.field_statuses = applied
 
+func _only_disadvantaged_weapons(actor: Dictionary, target: Dictionary) -> bool:
+	var profiles: Dictionary = actor.get("weapon_profiles",{})
+	if profiles.is_empty():
+		return false
+	var armor := str(target.get("armor_attribute",""))
+	var affinity_rules: Dictionary = data.get("combat_modules",{})
+	for profile: Dictionary in profiles.values():
+		if Modules.multiplier(str(profile.get("attribute","")),armor,affinity_rules) >= 1.0:
+			return false
+	return true
+
+func _best_weapon_affinity(actor: Dictionary, target: Dictionary) -> float:
+	var best := 0.0
+	var armor := str(target.get("armor_attribute",""))
+	var affinity_rules: Dictionary = data.get("combat_modules",{})
+	for profile: Dictionary in actor.get("weapon_profiles",{}).values():
+		best = maxf(best,Modules.multiplier(str(profile.get("attribute","")),armor,affinity_rules))
+	return best
+
 func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Dictionary,
 		control: Dictionary, cyb: float) -> void:
 	var state: Dictionary = actor.passive_state
@@ -1139,6 +1174,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 	var reduction := int(data.guard_reduction) if target.guard else 0
 	var armor := _stat(target,"armor")
 	var ratio := Modules.multiplier(str(effect.get("attribute","")),str(target.get("armor_attribute","")),data.get("combat_modules",{}))
+	var base_ratio := ratio
 	var affinity := minf(1.0,ratio+cyb*float(control.disadvantage_relief)) if ratio < 1.0 else ratio
 	if ratio < 1.0:
 		if _has_passive(actor,"proxy_neutral") and state.get("neutral_round",0) != round_number:
@@ -1155,23 +1191,40 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 		event.field_protected = true
 	event.attack_impacts = [{"team":target.team,"row":target.row,"armored":event.get("field_protected",false)}]
 	var disadvantage_factor := float(target.get("disadvantage_damage_factor",1.0))
-	if ratio < 1.0 and actor.team == "ally" and effect.get("rate_key","") == "weapon" and disadvantage_factor < 1.0:
-		affinity *= disadvantage_factor
-		event.required_ai_disadvantage = true
+	var attack_kind := str(effect.get("rate_key",""))
+	var untyped_skill := attack_kind == "attack_skill" and str(effect.get("attribute","")).is_empty()
+	if actor.team == "ally" and disadvantage_factor < 1.0:
+		var poor_weapon := attack_kind == "weapon" and ratio < 1.0
+		var untyped_without_counter := untyped_skill and _only_disadvantaged_weapons(actor,target)
+		if poor_weapon or untyped_without_counter:
+			affinity *= disadvantage_factor
+			event.required_ai_disadvantage = true
+		else:
+			var neutral_factor := float(target.get("neutral_damage_factor",1.0))
+			if neutral_factor < 1.0 and ((attack_kind == "weapon" and is_equal_approx(base_ratio,1.0)) \
+				or (untyped_skill and is_equal_approx(_best_weapon_affinity(actor,target),1.0))):
+				affinity *= neutral_factor
 	if actor.team == "enemy" and ratio > 1.0:
 		affinity *= float(actor.get("advantage_damage_factor",1.0))
 	# 各戦の [有利, 等倍, 状態中の有利への追加] は本体だけが持つ。
 	var matchup: Array = target.get("required_ai_matchup",[])
-	var neutral_damage := 0
+	var neutral_damage := 0.0
 	if not matchup.is_empty() and actor.team == "ally" and effect.get("rate_key","") == "weapon" and ratio >= 1.0:
 		var pierce := int(matchup[0] if ratio > 1.0 else matchup[1])
 		if ratio > 1.0:
-			neutral_damage = maxi(0,int(effect.power)+_stat(actor,"attack")-maxi(0,armor-int(matchup[1]))-reduction)
+			neutral_damage = float(maxi(0,int(effect.power)+_stat(actor,"attack")-maxi(0,armor-int(matchup[1]))-reduction)) \
+				* float(target.get("neutral_damage_factor",1.0))
 		if ratio > 1.0 and not target.statuses.is_empty():
 			pierce += int(matchup[2])
 		armor = maxi(0,armor-pierce)
 	var raw := maxi(0,int(effect.power)+_stat(actor,"attack")-armor-reduction)
-	var power := maxf(raw*affinity,float(neutral_damage))*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
+	var matched_damage := raw * affinity
+	if actor.team == "ally" and disadvantage_factor < 1.0 and attack_kind == "weapon" and base_ratio > 1.0 and target.statuses.is_empty():
+		matched_damage *= float(target.get("favored_unexposed_damage_factor",1.0))
+	if actor.team == "ally" and attack_kind == "weapon" and base_ratio > 1.0:
+		matched_damage *= float(target.get("favored_level_damage_factor",1.0))
+	# 弱点武器の防壁軽減で、同じ武器の等倍ダメージを下回らない。
+	var power := maxf(matched_damage,float(neutral_damage))*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
 	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
 		power *= 1.25
 		_mark_passive(event,"rush_full")

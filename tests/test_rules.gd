@@ -99,6 +99,9 @@ func _run() -> void:
 	_test_minimum_damage()
 	_test_required_ai_build_balance()
 	_test_required_ai_status_matchups()
+	_test_untyped_attack_against_named_ai()
+	_test_neutral_attack_against_named_ai()
+	_test_favored_status_window_against_required_ai()
 	_test_optional_ai_balance()
 	_test_ai_firmware()
 	_test_action_effect()
@@ -2221,6 +2224,184 @@ func _test_required_ai_status_matchups() -> void:
 	_expect(int(neutral_hit.damage) > 1 and favored_hit.damage >= neutral_hit.damage,
 		"状態のない本体でも同じ武器の有利属性を等倍属性より弱くしない")
 
+
+# REQ-051-S15
+func _test_untyped_attack_against_named_ai() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	var poor_by_armor := {"cut":"cyber","impact":"cut","bullet":"impact","cyber":"bullet"}
+	for point in [Vector2i(24,2),Vector2i(2,9)]:
+		var game = session_script.new(config,7419)
+		game.position = point
+		var site: Dictionary = game.encounter_site(point)
+		if not game.start_battle(site.group,false,site):
+			_expect(false,"相性補正を持つ本体と交戦する")
+			continue
+		var battle = game.combat
+		var actor: Dictionary = battle.allies[0]
+		var body: Dictionary = battle.enemies[0]
+		var skill := {"effect":"attack","rate_key":"attack_skill","power":90}
+		var unarmed := {}
+		actor.weapon_profiles.clear()
+		battle._apply(actor,body,skill,unarmed,true)
+		body.hp = body.max_hp
+		var poor := {}
+		actor.weapon_profiles = {"gear:1":{"attribute":poor_by_armor[body.armor_attribute]}}
+		battle._apply(actor,body,skill,poor,true)
+		_expect(poor.get("required_ai_disadvantage",false) and poor.damage >= 1 and poor.damage < unarmed.damage,
+			"不利な武器だけの無属性スキルは本体の既存補正を受ける")
+		body.hp = body.max_hp
+		var mixed := {}
+		actor.weapon_profiles["gear:2"] = {"attribute":body.armor_attribute}
+		battle._apply(actor,body,skill,mixed,true)
+		_expect(mixed.damage == unarmed.damage and not mixed.has("required_ai_disadvantage"),
+			"等倍武器も装備していれば無属性スキルへの新補正はない")
+		if battle.enemies.size() > 1:
+			var escort: Dictionary = battle.enemies[1]
+			actor.weapon_profiles.clear()
+			var escort_base := {}
+			battle._apply(actor,escort,skill,escort_base,true)
+			escort.hp = escort.max_hp
+			actor.weapon_profiles = {"gear:1":{"attribute":poor_by_armor[escort.armor_attribute]}}
+			var escort_poor := {}
+			battle._apply(actor,escort,skill,escort_poor,true)
+			_expect(escort_poor.damage == escort_base.damage,"護衛は無属性スキルへの補正を持たない")
+
+# REQ-051-S16
+func _test_neutral_attack_against_named_ai() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	var game = session_script.new(config,7419)
+	game.position = Vector2i(24,2)
+	var site: Dictionary = game.encounter_site(game.position).duplicate(true)
+	site.neutral_damage_factor = 0.5
+	site.neutral_status_chance_factor = 0.3
+	if not game.start_battle(site.group,false,site):
+		_expect(false,"等倍軽減を持つAIと交戦する")
+		return
+	var battle = game.combat
+	var actor: Dictionary = battle.allies[0]
+	var body: Dictionary = battle.enemies[0]
+	var untyped := {"effect":"attack","rate_key":"attack_skill","power":140}
+	var unarmed := {}
+	actor.weapon_profiles.clear()
+	battle._apply(actor,body,untyped,unarmed,true)
+	body.hp = body.max_hp
+	actor.weapon_profiles = {"gear:1":{"attribute":body.armor_attribute}}
+	var neutral_skill := {}
+	battle._apply(actor,body,untyped,neutral_skill,true)
+	_expect(neutral_skill.damage >= 1 and neutral_skill.damage < unarmed.damage,"武器相性が等倍なら無属性スキルも本体の等倍軽減を受ける")
+	body.hp = body.max_hp
+	var weapon := {"effect":"attack","rate_key":"weapon","power":140,"attribute":body.armor_attribute}
+	var neutral_weapon := {}
+	battle._apply(actor,body,weapon,neutral_weapon,true)
+	body.hp = body.max_hp
+	var attributed_skill := {}
+	untyped.attribute = body.armor_attribute
+	battle._apply(actor,body,untyped,attributed_skill,true)
+	_expect(neutral_weapon.damage < attributed_skill.damage,"等倍武器は軽減し、同属性の固有スキルには等倍軽減を追加しない")
+	body.hp = body.max_hp
+	var favored_by_armor := {"cut":"impact","impact":"bullet","bullet":"cyber","cyber":"cut"}
+	actor.weapon_profiles["gear:2"] = {"attribute":favored_by_armor[body.armor_attribute]}
+	untyped.erase("attribute")
+	var favored_skill := {}
+	battle._apply(actor,body,untyped,favored_skill,true)
+	_expect(favored_skill.damage == unarmed.damage,"有利武器を持つ編成の無属性スキルは軽減しない")
+	var status_base: int = battle._status_chance(actor,body,"burn")
+	var neutral_status: int = battle._status_chance(actor,body,"burn",100,body.armor_attribute)
+	var favored_status: int = battle._status_chance(actor,body,"burn",100,favored_by_armor[body.armor_attribute])
+	_expect(status_base > 0 and neutral_status == roundi(status_base*0.3),"等倍武器の追加効果に個体の発動率補正をかける")
+	_expect(favored_status == status_base,"弱点武器の追加効果の発動率は維持する")
+
+# REQ-051-S17, REQ-051-S18
+func _test_favored_status_window_against_required_ai() -> void:
+	_expect(is_equal_approx(session_script._ai_favored_level_factor(10,10,[0.75,0.5]),1.0),"上限は弱点のレベル補正なし")
+	_expect(is_equal_approx(session_script._ai_favored_level_factor(7.5,10,[0.75,0.5]),0.75),"クラスタ平均が中レベルなら中の倍率")
+	_expect(is_equal_approx(session_script._ai_favored_level_factor(5,10,[0.75,0.5]),0.5),"クラスタ平均が低レベルなら低の倍率")
+	_expect(is_equal_approx(session_script._ai_favored_level_factor(1,10,[0.75,0.5]),0.5),"低レベル以下でもこれ以上は弱めない")
+	var config: Dictionary = tuning_script.read_campaign().data
+	var game = session_script.new(config,7419)
+	game.position = Vector2i(24,2)
+	var site: Dictionary = game.encounter_site(game.position).duplicate(true)
+	site.status_chance_factor = 0.85
+	site.favored_unexposed_damage_factor = 0.65
+	site.favored_level_curve = [0.75,0.5]
+	site.favored_level_accuracy_curve = [0.85,0.70]
+	site.favored_level_status_curve = [0.75,0.55]
+	if not game.start_battle(site.group,false,site):
+		_expect(false,"弱点と状態異常の調整を持つ必須AIと交戦する")
+		return
+	var battle = game.combat
+	var actor: Dictionary = battle.allies[0]
+	var body: Dictionary = battle.enemies[0]
+	var favored_by_armor := {"cut":"impact","impact":"bullet","bullet":"cyber","cyber":"cut"}
+	var favored: String = favored_by_armor[body.armor_attribute]
+	_expect(is_equal_approx(float(body.favored_level_damage_factor),0.5),"戦闘開始時のクラスタ平均をAI本体に反映")
+	_expect(is_equal_approx(float(battle.enemies[1].favored_level_damage_factor),1.0),"護衛に弱点のレベル補正を付けない")
+	_expect(is_equal_approx(float(body.favored_level_accuracy_factor),0.7) and is_equal_approx(float(body.favored_level_status_factor),0.55),"指定した本体にだけ命中と付与の補正を渡す")
+	_expect(is_equal_approx(float(battle.enemies[1].favored_level_accuracy_factor),1.0) and is_equal_approx(float(battle.enemies[1].favored_level_status_factor),1.0),"護衛に命中や状態付与の補正を付けない")
+	body.favored_level_damage_factor = 1.0
+	body.favored_level_accuracy_factor = 1.0
+	body.favored_level_status_factor = 1.0
+	var real_chance: int = battle._status_chance(actor,body,"burn",100,favored)
+	body.erase("status_chance_factor")
+	var legacy_chance: int = battle._status_chance(actor,body,"burn",100,favored)
+	_expect(real_chance > legacy_chance,"本体が持つ状態異常の付与率を反映する")
+	var weapon := {"effect":"attack","rate_key":"weapon","power":155,"attribute":favored}
+	var closed := {}
+	battle._apply(actor,body,weapon,closed,true)
+	body.hp = body.max_hp
+	body.favored_unexposed_damage_factor = 1.0
+	var open_baseline := {}
+	battle._apply(actor,body,weapon,open_baseline,true)
+	_expect(closed.damage < open_baseline.damage,"有利でも本体に状態異常がなければ先に軽減する")
+	body.hp = body.max_hp
+	var status_event := {}
+	battle._apply_status(actor,body,"burn",0,status_event)
+	var with_status_baseline := {}
+	battle._apply(actor,body,weapon,with_status_baseline,true)
+	body.hp = body.max_hp
+	body.favored_unexposed_damage_factor = 0.65
+	var with_status := {}
+	battle._apply(actor,body,weapon,with_status,true)
+	_expect(with_status.damage == with_status_baseline.damage,"状態異常中は弱点武器への追加軽減を解除する")
+	body.hp = body.max_hp
+	body.statuses.clear()
+	body.neutral_damage_factor = 0.5
+	body.favored_unexposed_damage_factor = 0.0
+	var matching := weapon.duplicate()
+	matching.attribute = body.armor_attribute
+	var actual_neutral := {}
+	battle._apply(actor,body,matching,actual_neutral,true)
+	body.hp = body.max_hp
+	var lower_bound := {}
+	battle._apply(actor,body,weapon,lower_bound,true)
+	_expect(lower_bound.damage == actual_neutral.damage,"弱点武器の最低値も実際の等倍軽減を含める")
+	body.favored_unexposed_damage_factor = 1.0
+	body.hp = body.max_hp
+	var high_favored := {}
+	battle._apply(actor,body,weapon,high_favored,true)
+	var normal_hit: int = battle._action_chance(actor,body,weapon)
+	var neutral_hit: int = battle._action_chance(actor,body,matching)
+	var before_status: int = battle._status_chance(actor,body,"burn",100,favored)
+	var before_neutral_status: int = battle._status_chance(actor,body,"burn",100,body.armor_attribute)
+	body.favored_level_accuracy_factor = 0.65
+	body.favored_level_status_factor = 0.45
+	_expect(battle._action_chance(actor,body,weapon) < normal_hit,"弱点武器の命中補正はレベル差がある場合だけ働く")
+	_expect(battle._action_chance(actor,body,matching) == neutral_hit,"等倍武器の命中は変えない")
+	_expect(battle._status_chance(actor,body,"burn",100,body.armor_attribute) == before_neutral_status,"等倍の状態付与は弱点のレベル補正を受けない")
+	_expect(absi(battle._status_chance(actor,body,"burn",100,favored)-roundi(before_status*0.45)) <= 1,"弱点武器の状態付与率も本体のレベル差設定に従う")
+	body.favored_level_accuracy_factor = 1.0
+	body.favored_level_status_factor = 1.0
+	body.favored_level_damage_factor = 0.55
+	body.hp = body.max_hp
+	var low_favored := {}
+	battle._apply(actor,body,weapon,low_favored,true)
+	body.hp = body.max_hp
+	var low_neutral := {}
+	battle._apply(actor,body,matching,low_neutral,true)
+	_expect(low_favored.damage < high_favored.damage and low_favored.damage >= low_neutral.damage,"低レベルの弱点攻撃を抑え、等倍未満にはしない")
+	_expect(low_neutral.damage == actual_neutral.damage,"低レベル補正は等倍武器に適用しない")
+	if battle.enemies.size() > 1:
+		_expect(not battle.enemies[1].has("status_chance_factor") and float(battle.enemies[1].get("favored_unexposed_damage_factor",1.0)) == 1.0,"専用補正を護衛に流用しない")
 
 # REQ-048-S04, REQ-051-S13
 func _test_optional_ai_balance() -> void:

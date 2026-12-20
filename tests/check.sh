@@ -4,7 +4,7 @@ set -eu
 
 project_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/sift-check.XXXXXX")
-trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log" "$test_dir/boss_balance.log" "$test_dir/save_slot.log" "$test_dir/demo_settings.log" "$test_dir/demo_metrics.log" "$test_dir/controller.log" "$test_dir/expedition_progress.log" "$test_dir/protocol_analysis.log" "$test_dir/clusters.log"; rmdir "$test_dir"' EXIT
+trap 'rm -f "$test_dir/import.log" "$test_dir/rules.log" "$test_dir/playthrough.log" "$test_dir/campaign.log" "$test_dir/campaign_ui.log" "$test_dir/guard_onboarding.log" "$test_dir/save_slot.log" "$test_dir/demo_settings.log" "$test_dir/demo_metrics.log" "$test_dir/controller.log" "$test_dir/expedition_progress.log" "$test_dir/protocol_analysis.log" "$test_dir/clusters.log"; rmdir "$test_dir"' EXIT
 
 run_case() {
     test_name=$1
@@ -35,6 +35,6 @@ run_case demo_metrics 'プレイ集計: 成功' 1600
 run_case controller 'コントローラー: 成功' 1600
 run_case protocol_analysis '戦闘ログ解析: 成功' 1600
 run_case expedition_progress '探索の達成率: 成功' 1600
-run_case boss_balance '編成別ボス検証: 成功' 1800
+run_case guard_onboarding '初回警備検証: 成功' 1800
 # 最終AI戦と取込結果の各分岐を操作したあとも、残りの画面検証を完走できるようにする。
 run_case playthrough '起動画面から走破: 成功' 4200

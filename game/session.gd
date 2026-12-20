@@ -1592,6 +1592,13 @@ func return_to_base() -> bool:
 	_return(false)
 	return true
 
+## 低・中の目安を滑らかにつなぎ、上限では追加補正しない。
+static func _ai_favored_level_factor(average: float, cap: float, curve: Array) -> float:
+	var gap := clampf(cap-average,0.0,5.0)
+	if gap <= 2.5:
+		return lerpf(1.0,float(curve[0]),gap/2.5)
+	return lerpf(float(curve[0]),float(curve[1]),(gap-2.5)/2.5)
+
 ## 敵の種別リストを現在地での戦闘に変える。is_boss は走破の決着戦を示す。
 func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, intrusion_index := -1) -> bool:
 	if not _can_explore() or group.is_empty() or group.size() > Formation.ENEMY_LIMIT:
@@ -1620,6 +1627,19 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 		optional_ai = true
 		balance_index = Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1])))-1
 		body_matchup = site.matchup
+	var favored_level_damage_factor := 1.0
+	var favored_level_accuracy_factor := 1.0
+	var favored_level_status_factor := 1.0
+	if not ai_balance.is_empty() and stage != 5 and (site.has("favored_level_curve") or site.has("favored_level_accuracy_curve") or site.has("favored_level_status_curve")):
+		var total := 0.0
+		for member: String in active:
+			total += float(_levels.get(member,1))
+		var block := Campaign.block_number(Vector2i(int(site.at[0]),int(site.at[1])))
+		var average := total / maxf(1.0,active.size())
+		var cap := float(campaign.blocks[block-1].level_cap)
+		favored_level_damage_factor = _ai_favored_level_factor(average,cap,site.get("favored_level_curve",[1.0,1.0]))
+		favored_level_accuracy_factor = _ai_favored_level_factor(average,cap,site.get("favored_level_accuracy_curve",[1.0,1.0]))
+		favored_level_status_factor = _ai_favored_level_factor(average,cap,site.get("favored_level_status_curve",[1.0,1.0]))
 	for index in active.size():
 		var character: String = active[index]
 		var values := stats(character)
@@ -1699,6 +1719,12 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 			"disadvantage_damage_factor": float(rules.disadvantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
 			"advantage_damage_factor": float(rules.enemy_advantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
 			"required_ai_matchup": body_matchup if index == 0 else [],
+			"neutral_damage_factor": float(site.get("neutral_damage_factor",1.0)) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"neutral_status_chance_factor": float(site.get("neutral_status_chance_factor",1.0)) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"favored_unexposed_damage_factor": float(site.get("favored_unexposed_damage_factor",1.0)) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"favored_level_damage_factor": favored_level_damage_factor if index == 0 else 1.0,
+			"favored_level_accuracy_factor": favored_level_accuracy_factor if index == 0 else 1.0,
+			"favored_level_status_factor": favored_level_status_factor if index == 0 else 1.0,
 			"status_effect_factors": rules.status_effect_factors if index == 0 and not body_matchup.is_empty() else {},
 			"guard_limit_visual":index == 0 and key == "guard" and site.get("kind") == "rematch",
 			"rematch_limit_visual":index == 0 and site.get("kind") == "rematch",
@@ -1711,7 +1737,9 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 			"machine":def.get("machine",true),
 			"cyb":values.cyb,"skills":[],"lines":[{"target":"enemy","action":Combat.ENEMY_ATTACK}],
 		})
-		if optional_ai and index == 0:
+		if index == 0 and not ai_balance.is_empty() and site.has("status_chance_factor"):
+			opponents.back()["status_chance_factor"] = float(site.status_chance_factor)
+		elif optional_ai and index == 0:
 			opponents.back()["status_chance_factor"] = ai_balance.status_chance_factor
 		if field_encounter and not is_boss and index == intrusion_index and sector_number(position) in FieldEncounters.INTRUSION_CHANCE:
 			FieldEncounters.intrusion_stats(opponents.back())

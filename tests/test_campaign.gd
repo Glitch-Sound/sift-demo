@@ -836,12 +836,15 @@ func _check_level_and_rematches(config: Dictionary) -> void:
 		game.recruited.append(unit)
 		game._init_character(unit)
 		game.active.append(unit)
+	var guard_body := {}
 	for point in [first,_point(major[1].at),_point(major[2].at),Vector2i(4,3)]:
 		game.position = point
 		_expect(game.interact() and game.try_retreat() and _confirm(game) and not game.encounter_site(point).is_empty(),
 			"逃走後も復活した強敵には挑戦できる")
 		if not _expect(game.interact(),"復活後の固定戦を開始する"):
 			return
+		if point == Vector2i(4,3):
+			guard_body = game.combat.enemies[0].duplicate(true)
 		for i in 1000:
 			if game.combat == null:
 				break
@@ -849,11 +852,23 @@ func _check_level_and_rematches(config: Dictionary) -> void:
 		_expect(game.summary.get("result") == "win" and _confirm(game) and game.campaign_stage == 4 and game.story_notice.get("ai_defeat",false) and game.dismiss_story()
 			and game.encounter_site(point).is_empty() and not game.gate_locked(Vector2i(25,2)),
 			"再戦の精算は一度だけで、物語とゲートの進行を変更しない")
-	var final: Dictionary = game.data.campaign.site_index["2,47"]
-	var guard: Dictionary = game.data.campaign.rematch_index["4,3"]
-	_expect(guard.primary.hp == final.primary.hp and guard.primary.armor == final.primary.armor
-		and int(guard.primary.attack)+roundi(float(config.enemies.guard.attack_power)*float(guard.enemy_scale))
-		== int(final.primary.attack)+roundi(float(config.enemies.inheritance.attack_power)*float(final.enemy_scale)), "復活した警備機の耐久と基本火力は最終戦の主敵と同等")
+	var alternate := config.duplicate(true)
+	for candidate: Dictionary in alternate.campaign.sites:
+		if int(candidate.stage) == 5:
+			candidate.primary.hp += 40
+			candidate.primary.attack += 10
+			alternate.campaign.site_index["2,47"] = candidate
+	var comparison := Session.new(alternate,int(config.seed))
+	comparison.campaign_stage = 4
+	for unit in ["patch","pulse"]:
+		comparison.recruited.append(unit)
+		comparison._init_character(unit)
+		comparison.active.append(unit)
+	comparison.position = Vector2i(4,3)
+	if _expect(comparison.interact(),"最終戦の本体設定を変えても警備AIと再戦できる"):
+		var after: Dictionary = comparison.combat.enemies[0]
+		_expect(["max_hp","armor","attack","attack_power","speed","cyb"].all(func(stat): return after.get(stat) == guard_body.get(stat)),
+			"最終戦の本体設定は再戦の高出力警備AIの能力を変えない")
 	game._furthest_block = 4
 	game._levels.sift = 49
 	_expect(game.stats("sift").xp_next > 0,"旧ブロックに戻ってもLv50まで育成できる")

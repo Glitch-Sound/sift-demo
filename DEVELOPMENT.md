@@ -37,7 +37,7 @@ PowerShell 5.1で配列引数を渡せない場合は、`npx --no-install opensp
 | ルール、画面、両系統の進行、文書とOpenSpecの全体検証 | `npm run check` |
 | 本編の期待値を確認する | `node scripts/campaign-balance.mjs --steps 100` |
 | 固定シードで本編を通常ルールで試走する | `godot --headless --path . --script res://tests/playtest_campaign.gd -- 7419 7420 7421 7422 7423 7424 7425 7426 7427 7428` |
-| 必須戦のレベル・装備別の勝数を比較する | `godot --headless --path . --script res://tests/test_boss_balance.gd -- --scan` |
+| 任意・必須AIの勝率ヒートマップを再計測 | `node scripts/ai-heatmap/run.mjs /tmp/sift-ai-heatmap` |
 
 期待値と指定ルートの結果は、プレイヤー全体の勝率ではない。試走は未走破もJSONで出すため、終了コードだけでクリアと判定しない。接続ノードで、取得したモジュールだけを使って居住認証AIに備える試走は `--fit-first-relay` を加える。通常戦のラウンド合計・戦闘不能・全滅・回復エネルギーは `field_combat_by_block` を参照する。維持を選ぶ試走は `playtest_campaign.gd` の引数に `--preserve` を加える。期待値の新旧比較には `--baseline-tuning` と `--baseline-campaign` を使う。
 
@@ -64,3 +64,29 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory ../sift-web-build
 [ローカル試遊版](http://127.0.0.1:8000/)で起動と画面を確認する。ゲームを動かすためにFirebaseへの接続は不要で、プレイ集計は公開URLのみで有効になる。全体検証を通過したソースをGitHubの `main` に反映する。Web版は同じ版から書き出し、配布物だけを `gh-pages` のルートに置き、`source-commit.txt` に元のコミットを記録する。配布後はPCとスマホ幅で起動、主要画面とガイドを確認する。エンジンと素材の権利表示は配布物の `licenses/` に含まれる。
 
 集計の設定と公開時の確認は [telemetry/README.md](telemetry/README.md) を参照する。キーや認証情報はリポジトリに書かない。
+
+## AI勝率ヒートマップ
+
+公開版の `source-commit.txt` に記録されたソース、または検証したいチェックアウトで、Godotを導入して次を実行する。
+
+```sh
+node scripts/ai-heatmap/run.mjs /tmp/sift-ai-heatmap
+```
+
+3人編成の回復とトリガー、レベルで解放される技能を固定し、武器相性3種と状態異常5条件を同じシードで試す。\
+データと、レベルや状態異常の表示を切り替えるHTMLは指定したディレクトリに書く。\
+ソースの版はHTMLの「シミュレーション条件」に記載する。\
+ヒートマップのためにゲームの設定やセーブを変更しない。
+
+不利側の検証だけを行う場合は、同じコマンドに `--gate` を付ける。\
+低レベルで0%、高レベルで10%以下でなければ失敗とする。\
+実行を並行する件数は、メモリに合わせて `--jobs 4` のように指定できる。
+
+
+勝率の合否は以前の別編成ではなく、ヒートマップに生成した同じ試行を使う。図の生成と判定を分けるので、調整途中の結果も確認できる。
+
+```sh
+npm run check:ai-balance -- /tmp/sift-ai-heatmap/ai-heatmap.json
+```
+
+通常の `npm run check` は戦闘の仕組み、進行と初回の高出力警備AIを検証する。勝率の調整と配布前は上記の勝率判定も確認する。
