@@ -1608,15 +1608,32 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 	var allies: Array = []
 	var gear_names := {}
 	var ally_positions := ally_formation()
+	var stage := int(site.get("stage",0))
+	var ai_balance: Dictionary = data.get("campaign",{}).get("required_ai_balance",{}) if stage in [1,2,3,4,5] else {}
 	for index in active.size():
 		var character: String = active[index]
 		var values := stats(character)
+		var exploration_max := int(values.hp)
+		var exploration_hp := int(hp[character])
+		if not ai_balance.is_empty():
+			var reference := int(ai_balance.reference_levels[stage-1])
+			var definition: Dictionary = data.characters[character]
+			# Scale only the level-derived part. Module and protocol bonuses retain their full values.
+			for stat: String in Combat.UNIT_STAT_KEYS:
+				var actual := Combat.grown_unit_stat(definition,stat,int(values.level))
+				var center := Combat.grown_unit_stat(definition,stat,reference)
+				values[stat] += roundi(lerpf(float(center),float(actual),float(ai_balance.level_factors[stage-1])))-actual
 		for action in values.gear_attacks:
 			gear_names[action] = action_name(action)
 		for action in values.support_actions:
 			gear_names[action] = action_name(action)
+		var battle_hp := exploration_hp
+		if not ai_balance.is_empty() and exploration_hp > 0:
+			battle_hp = clampi(roundi(float(exploration_hp)*int(values.hp)/exploration_max),1,int(values.hp))
 		allies.append({
-			"key":character,"name":values.name,"hp":hp[character],"max_hp":values.hp,"row":index,
+			"key":character,"name":values.name,"hp":battle_hp,"max_hp":values.hp,"row":index,
+			"exploration_hp":exploration_hp,"exploration_max_hp":exploration_max,"entry_battle_hp":battle_hp,
+
 			"formation_cell":ally_positions[character],
 			"attack":values.attack,"armor":values.armor,"speed":values.speed,"gear_attacks":values.gear_attacks,
 			"skills":values.skills,"passives":_unit_passive_ids(character),"lines":_combat_protocols(character),"triggers":triggers[character],
@@ -1670,6 +1687,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 			"attack_power":roundi(float(def.attack_power)*scale),"gear_attacks":{},
 			"attack_attribute":attack_attribute,"attack_status":str(site.get("attack_status","")) if index == 0 else "",
 			"named_ai":index == 0 and (not site.is_empty() or is_guard or is_boss),
+			"disadvantage_damage_factor": float(ai_balance.disadvantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"advantage_damage_factor": float(ai_balance.enemy_advantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
 			"guard_limit_visual":index == 0 and key == "guard" and site.get("kind") == "rematch",
 			"rematch_limit_visual":index == 0 and site.get("kind") == "rematch",
 			"required_ai_visual":index == 0 and (int(site.get("stage",0)) in [1,2,3,4]
@@ -2015,6 +2034,11 @@ func _settle_battle() -> void:
 	combat = null
 	for actor in battle.allies:
 		hp[actor.key] = actor.hp
+		if int(actor.hp) > 0 and int(actor.get("exploration_max_hp",actor.max_hp)) != int(actor.max_hp):
+			var delta := roundi(float(int(actor.hp)-int(actor.entry_battle_hp))*int(actor.exploration_max_hp)/int(actor.max_hp))
+			hp[actor.key] = clampi(int(actor.exploration_hp)+delta,1,int(actor.exploration_max_hp))
+			if int(actor.hp) == int(actor.max_hp) and int(actor.hp) != int(actor.entry_battle_hp):
+				hp[actor.key] = int(actor.exploration_max_hp)
 	if battle.result == "win":
 		if _guard_battle:
 			_defeated_guard_posts[position] = true

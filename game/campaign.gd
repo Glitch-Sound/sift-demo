@@ -75,6 +75,9 @@ static func compose(base: Dictionary, layout: Variant) -> Dictionary:
 				or not _int_between(row.get("hp"),1,ENEMY_STAT_INPUT_MAX) \
 				or not _int_between(row.get("attack_bonus"),0,ENEMY_STAT_INPUT_MAX):
 			return _error(Locale.text("外周区の通常敵に有効なHPと攻撃加算を指定する"))
+	var required_balance: Variant = config.get("required_ai_balance",{})
+	if not required_balance is Dictionary or (not required_balance.is_empty() and not _required_ai_balance_valid(required_balance)):
+		return _error("必須AIの基準レベルと戦闘補正が不正")
 	var protection: Variant = config.get("field_protection",{})
 	if not protection is Dictionary:
 		return _error(Locale.text("通常敵の装甲倍率の定義が不正"))
@@ -750,6 +753,16 @@ static func _group_fits(values: Variant, enemies: Dictionary, ai_rear := false) 
 	for key in values:
 		sizes.append(Formation.enemy_size(enemies[key]))
 	return not Formation.enemy_layout(sizes,null,ai_rear).is_empty()
+
+static func _required_ai_balance_valid(rules: Dictionary) -> bool:
+	var levels: Variant = rules.get("reference_levels")
+	var factors: Variant = rules.get("level_factors")
+	return levels is Array and levels.size() == 5 \
+		and levels.all(func(level): return _int_between(level,1,50)) \
+		and factors is Array and factors.size() == levels.size() \
+		and factors.all(func(factor): return _decimal_between(factor,0.0,1.0)) \
+		and _decimal_between(rules.get("disadvantage_damage_factor"),0.0,1.0) \
+		and _decimal_between(rules.get("enemy_advantage_damage_factor"),1.0,2.0)
 
 static func _scale(value: Variant) -> bool:
 	return _decimal_between(value,0.1,8.0)

@@ -1,5 +1,5 @@
 extends SceneTree
-## 各レベルで満HP・同シードの対策編成と初期武器寄りの編成を比較する。
+## 同じシードで、必須AIに対するレベル・属性・行動設定の差を比較する。
 
 const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
@@ -24,32 +24,31 @@ func _run() -> void:
 		return
 	var sites: Array = config.campaign.sites.filter(func(site): return int(site.stage) > 0)
 	var failures := 0
-	var scan := OS.get_cmdline_user_args().has("--scan")
-	for index in sites.size():
-		var site: Dictionary = sites[index]
-		var levels: Array = ([[5,6,7,8,9,10],[14,15,16,17,18,19,20],[24,25,26,27,28,29,30],[30,31,32,33,34,35,36,37,38],[35,36,37,38,39,40,41,42,43,44,45,46,47,50]] if scan else [[8,9,10],[18,19,20],[28,29,30],[30,32,35,36],[38,40,45,50]])[index]
-		var matches := {}
-		var mismatches := {}
-		for level in levels:
-			matches[level] = _wins(config,site,level,true)
-			mismatches[level] = _wins(config,site,level,false)
-		if index < 3:
-			var cap := (index+1)*10
-			var stacked := _wins(config,site,cap,false,true)
-			print(JSON.stringify({"boss":site.name,"firepower_only":stacked}))
-			if int(matches[cap-2]) > TRIALS / 10 or int(matches[cap-1]) > TRIALS / 10 \
-					or int(matches[cap]) < TRIALS / 2 or int(mismatches[cap]) > TRIALS / 10 or stacked > TRIALS / 10:
-				push_error("第%dブロックは上限かつ対策編成に攻略の勝機を置く" % (index+1))
-				failures += 1
-		elif index == 3:
-			if int(matches[30]) >= TRIALS / 2 or int(matches[32]) < TRIALS / 2 or int(mismatches[36]) < TRIALS / 2:
-				push_error("文明維持AIは対策ありLv32付近、なしLv36付近が目安")
-				failures += 1
-		elif index == 4:
-			if int(matches[38]) >= TRIALS / 2 or int(matches[40]) < TRIALS / 2 or int(mismatches[50]) > TRIALS / 5:
-				push_error("最終戦は対策ありLv40で勝機があり、初期武器寄りではLv50でも厳しい")
-				failures += 1
-		print(JSON.stringify({"boss":site.name,"fit":matches,"poor":mismatches}))
+	for site: Dictionary in sites:
+		var stage := int(site.stage)
+		var cap := stage*10 if stage < 4 else 50
+		var lower: int = [7,17,27,32,38][stage-1]
+		var early := _measure_required(config,site,lower,"fit")
+		var high := _measure_required(config,site,cap,"fit")
+		var poor := _measure_required(config,site,cap,"bad_matchup_boosted")
+		var boosted := _measure_required(config,site,cap,"fit_boosted")
+		var loose := _measure_required(config,site,lower,"same_gear_bad_rules")
+		var level_delta := absi(int(high.wins)-int(early.wins))
+		var action_delta := int(early.wins)-int(loose.wins)
+		var equipment_delta := int(high.wins)-int(poor.wins)
+		print(JSON.stringify({"boss":site.name,"lower":lower,"cap":cap,"fit_lower":early,"fit_cap":high,
+			"poor_cap":poor.wins,"loose_lower":loose.wins,"boosted_cap":boosted.wins}))
+		if early.wins < TRIALS * 0.4 or level_delta > TRIALS * 0.20 or equipment_delta <= level_delta or poor.wins != 0:
+			push_error("レベル中心ではなく相性と編成が勝機を作る: " + str(site.name))
+			failures += 1
+		# 120戦で約110勝、補助まで揃えた編成では全勝を目安にする。
+		if int(high.wins) < 105 or int(high.wins) > 118 or boosted.wins != TRIALS:
+			push_error("上限の対策編成に安定した勝機を残し、補助で詰め切る: " + str(site.name))
+			failures += 1
+		# 文明維持AIは編成で攻略を学ぶ中継戦。他の必須戦は同じ装備の行動差も比較する。
+		if stage != 4 and action_delta <= level_delta:
+			push_error("同じ装備でも行動の改善が育成より効く: " + str(site.name))
+			failures += 1
 	var guard := [_guard_wins(config,1,false),_guard_wins(config,3,false),_guard_wins(config,4,false),_guard_wins(config,1,true)]
 	if guard[0] > TRIALS / 5 or guard[1] >= TRIALS / 2 or guard[2] < TRIALS / 4 or guard[3] < TRIALS / 2:
 		push_error("本編の高出力警備AIは初期武器寄りLv4、攻撃調整ありLv1が目安")
@@ -153,12 +152,9 @@ func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matche
 		"before_primary_turn":before_primary_turn,"median_primary_round":0 if rounds.is_empty() else rounds[rounds.size()/2]}
 
 # REQ-051-S02
-func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stacked := false, optional := {}, mixed_levels := false) -> int:
+func _measure_required(config: Dictionary, site: Dictionary, level: int, variant: String) -> Dictionary:
 	var wins := 0
-	var clean := 0
-	var before_enemy_turn := 0
 	var rounds: Array[int] = []
-	var opening_optional: bool = site.kind == "optional"
 	for trial in TRIALS:
 		var game := Session.new(config,7419+trial)
 		game.campaign_stage = maxi(int(site.stage)-1,0)
@@ -169,27 +165,27 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 		game.active.assign(MEMBERS)
 		for index in MEMBERS.size():
 			var member: String = MEMBERS[index]
-			game._levels[member] = level + (1-index if mixed_levels else 0)
-			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 or opening_optional else ["phase_lance","coil","phase_lance"]
+			game._levels[member] = level
+			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 else ["phase_lance","coil","phase_lance"]
 			if int(site.stage) == 3:
 				weapons[2] = "coil"
-			# 生産配分AIには衝撃を合わせ、味方の対電脳防具も見直す。
-			if int(site.stage) == 2 and index == 0:
-				weapons[0] = "striker_6"
-			var weapon := game.grant(weapons[index] if matched else "cutter",member)
-			var second := "reinforced_mesh" if matched else ("clock" if int(site.stage) == 5 and member == "sift" else "mesh")
-			if matched and index == 2:
+			if int(site.stage) < 5 and (index == 0 or (index == 2 and int(site.stage) == 4)):
+				weapons[index] = "striker_7"
+			if variant == "bad_matchup_boosted":
+				weapons[index] = "striker_7" if int(site.stage) == 5 else "intruder_7"
+			var weapon := game.grant(weapons[index],member)
+			var second := "reinforced_mesh"
+			if index == 2:
 				# 命中が重要な後衛だけ照準を補い、前衛は防具を維持する。
-				second = "focus_lens" if int(site.stage) == 1 or opening_optional else "focus_core"
-			if matched and ((index == 1 and int(site.stage) == 2) or (index == 0 and int(site.stage) == 5)):
+				second = "focus_lens" if int(site.stage) == 1 else "focus_core"
+			if (index == 1 and int(site.stage) == 2) or (index == 0 and int(site.stage) == 5):
 				second = "armor_cut_hunger_shock"
 			game.grant(second,member)
-			if matched and int(site.stage) == 5 and member == "sift":
+			if int(site.stage) == 4 and member == "patch":
+				game.grant("armor_cyber_heavy",member)
+			if int(site.stage) == 5 and member == "sift":
 				game.grant("force",member)
-			if stacked and index != 1:
-				for _chip in range(3):
-					game.grant("force" if int(site.stage) == 1 or opening_optional else "flux_core",member)
-			if matched and index != 1 and (index != 0 or int(site.stage) not in [1,5]):
+			if index != 1 and (index != 0 or int(site.stage) not in [1,5]):
 				game.grant("force" if int(site.stage) == 1 else "flux_core",member)
 			if member == "patch":
 				game.grant("repair_cache","patch")
@@ -200,14 +196,41 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 			if member == "patch":
 				game.protocols[member].push_front({"target":"low","action":"skill:restore"})
 			game.hp[member] = int(game.stats(member).hp)
-		if matched and not opening_optional:
-			_fit_frontline(game,int(site.stage))
+		_fit_frontline(game,int(site.stage))
+		if variant == "same_gear_bad_rules":
+			game.triggers.sift.clear()
+			game.protocols.patch.reverse()
+		if variant == "fit_boosted":
+			for member: String in MEMBERS:
+				if int(site.stage) == 4:
+					game.grant("armor_cyber_heavy",member)
+					game.grant("cells_hunger",member)
+				elif member != "patch":
+					game.grant("flux_core",member)
+					game.grant("focus_core",member)
+					game.grant("focus_core",member)
+				else:
+					game.grant("cells_hunger",member)
+					game.grant("clock_hunger",member)
+				game.grant("cells_hunger",member)
+				game.hp[member] = int(game.stats(member).hp)
+		if variant == "bad_matchup_boosted":
+			var defense := "armor_bullet_heavy" if int(site.stage) < 3 else ("armor_cyber_heavy" if int(site.stage) == 3 else "armor_impact_heavy" if int(site.stage) == 4 else "armor_cyber_heavy")
+			for inst: Dictionary in game.inventory.duplicate():
+				if game.module_values(inst).get("stat","") == "armor":
+					game.inventory.erase(inst)
+			for member: String in MEMBERS:
+				game.grant(defense,member)
+				game.grant("flux_core",member)
+				game.grant("focus_core",member)
+				game.grant("cells_hunger",member)
+				game.hp[member] = int(game.stats(member).hp)
 		# 所持容量を越えた架空の編成やエネルギーを使わない。
 		var budget := game.budget_minimum()
 		budget.maintenance += game.total_capacity() - int(budget.maintenance) - int(budget.storage) - int(budget.facility)
 		if not game.apply_capacity_plan(budget):
 			push_error("ボス検証編成の予算が成立しない")
-			return -1
+			return {"wins":-1,"median_rounds":0}
 		game.maintenance = mini(START_ENERGY,game.maintenance_limit())
 		game.position = Vector2i(int(site.at[0]),int(site.at[1]))
 		if not game.start_battle(site.group,int(site.stage) == 5,site):
@@ -215,14 +238,10 @@ func _wins(config: Dictionary, site: Dictionary, level: int, matched: bool, stac
 		var battle := game.combat
 		var victory := _victory(battle)
 		wins += int(victory)
-		if opening_optional and victory:
+		if victory:
 			rounds.append(battle.round_number)
-			clean += int(MEMBERS.all(func(member): return int(battle.metrics[member].taken) == 0))
-			before_enemy_turn += int(not battle.history.any(func(event): return event.get("team") == "enemy"))
-	if opening_optional:
-		rounds.sort()
-		optional.merge({"wins":wins,"clean":clean,"before_enemy_turn":before_enemy_turn,"median_rounds":0 if rounds.is_empty() else rounds[rounds.size()/2]},true)
-	return wins
+	rounds.sort()
+	return {"wins":wins,"median_rounds":rounds[rounds.size()/2] if not rounds.is_empty() else 0}
 
 ## 防御を前衛に寄せ、後衛に武器と最低限の対属性防具を割り当てる。
 func _fit_frontline(game: Session, stage: int) -> void:

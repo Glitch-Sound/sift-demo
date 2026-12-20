@@ -1058,7 +1058,9 @@ func _apply(actor: Dictionary, target: Dictionary, effect: Dictionary, event: Di
 			var status: String = effect.get("status","")
 			if target.hp > 0 and not status.is_empty():
 				var chance := _status_chance(actor,target,status)
-				if _roll(chance):
+				if event.get("required_ai_disadvantage",false):
+					event.resisted_status = Locale.text(Modules.STATUS_NAMES[status])
+				elif _roll(chance):
 					_apply_status(actor,target,status,int(effect.get("status_bonus",0)),event)
 			if target.hp > 0 and effect.has("field_effects"):
 				_apply_field_statuses(actor,target,effect,event)
@@ -1152,6 +1154,12 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 		affinity *= protection
 		event.field_protected = true
 	event.attack_impacts = [{"team":target.team,"row":target.row,"armored":event.get("field_protected",false)}]
+	var disadvantage_factor := float(target.get("disadvantage_damage_factor",1.0))
+	if ratio < 1.0 and actor.team == "ally" and effect.get("rate_key","") == "weapon" and disadvantage_factor < 1.0:
+		affinity *= disadvantage_factor
+		event.required_ai_disadvantage = true
+	if actor.team == "enemy" and ratio > 1.0:
+		affinity *= float(actor.get("advantage_damage_factor",1.0))
 	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
 	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
 		power *= 1.25

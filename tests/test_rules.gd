@@ -97,6 +97,7 @@ func _run() -> void:
 	_test_no_growth()
 	_test_action_miss()
 	_test_minimum_damage()
+	_test_required_ai_build_balance()
 	_test_ai_firmware()
 	_test_action_effect()
 	_test_protocol_expansion()
@@ -2113,6 +2114,44 @@ func _test_minimum_damage() -> void:
 		_expect(event.team == attacker_team and event.kind == "attack" and not event.get("failed",true)
 			and event.guarded and event.damage == 1 and targets[0].hp == 23,
 			"命中した攻撃は装甲と防御で威力が消えても対象のHPを1減らす: "+attacker_team)
+
+# REQ-051-S12, REQ-051-S13
+func _test_required_ai_build_balance() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	var game = session_script.new(config,7419)
+	game.position = Vector2i(24,2)
+	game._levels.sift = 7
+	game.hp.sift = 15
+	var gear: int = game.grant("intruder_7","sift")
+	var site: Dictionary = game.encounter_site(game.position)
+	if not game.start_battle(site.group,false,site):
+		_expect(false,"必須AIの編成検証で交戦する")
+		return
+	var battle = game.combat
+	var actor: Dictionary = battle.allies[0]
+	var target: Dictionary = battle.enemies[0]
+	_expect(actor.max_hp > game.stats("sift").hp and actor.hp < actor.max_hp,"基準HPでも探索時の負傷を引き継ぐ")
+	var effect: Dictionary = battle._effect(actor,"gear:%d" % gear)
+	var event: Dictionary = {}
+	battle._apply(actor,target,effect,event,true)
+	_expect(event.get("affinity","") == "不利" and event.get("resisted_status","") == "延焼"
+		and target.statuses.is_empty(),"不利な武器の状態を必須AI本体だけが遮断する")
+	var escort: Dictionary = battle.enemies[1]
+	battle._apply(actor,escort,effect,{},true)
+	_expect(escort.hp < escort.max_hp,"護衛には従来どおりダメージが通る")
+	game.maintenance = 0
+	battle.maintenance = 0
+	battle.result = "retreat"
+	game._settle_battle()
+	_expect(game.hp.sift == 15,"戦闘でHPが変化せず回復もなければ探索HPを変えない")
+	var ordinary = session_script.new(config,7419)
+	ordinary._levels.sift = 7
+	ordinary.hp.sift = 15
+	if ordinary.start_battle(["scout"],false):
+		_expect(ordinary.combat.allies[0].hp == 15 and ordinary.combat.allies[0].max_hp == ordinary.stats("sift").hp,
+			"通常戦に基準HPやレベル補正を持ち込まない")
+	else:
+		_expect(false,"通常の検証戦を開始できる")
 
 # REQ-081-S01, REQ-081-S02, REQ-081-S03, REQ-081-S04
 func _test_ai_firmware() -> void:
