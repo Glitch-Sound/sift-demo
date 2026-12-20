@@ -5,6 +5,7 @@ const Tuning := preload("res://game/tuning.gd")
 const Session := preload("res://game/session.gd")
 const Campaign := preload("res://game/campaign.gd")
 const TRIALS := 120
+const STATUS_EFFECTS := ["none","burn","shock","virus","delay"]
 const START_ENERGY := 120
 const MEMBERS := ["sift","patch","pulse"]
 const FRONTLINE_ARMOR := {1:"reinforced_mesh",2:"armor_cut_hunger_shock",3:"armor_impact_hunger_burn",5:"armor_cut_hunger_shock"}
@@ -19,12 +20,18 @@ func _run() -> void:
 		quit(1)
 		return
 	var config: Dictionary = setup.data
-	if OS.get_cmdline_user_args().has("--endurance-only"):
+	var args := OS.get_cmdline_user_args()
+	if args.has("--matrix"):
+		_run_matrix(config,args)
+		return
+	if args.has("--endurance-only"):
 		quit(int(_check_optional_ai(config) > 0))
 		return
 	var sites: Array = config.campaign.sites.filter(func(site): return int(site.stage) > 0)
 	var failures := 0
 	for site: Dictionary in sites:
+		if args.has("--stage") and int(site.stage) != int(args[args.find("--stage")+1]):
+			continue
 		var stage := int(site.stage)
 		var cap := stage*10 if stage < 4 else 50
 		var lower: int = [7,17,27,32,38][stage-1]
@@ -36,19 +43,31 @@ func _run() -> void:
 		var level_delta := absi(int(high.wins)-int(early.wins))
 		var action_delta := int(early.wins)-int(loose.wins)
 		var equipment_delta := int(high.wins)-int(poor.wins)
+		var base := int(_measure_required(config,site,cap,"fit","favored","none").wins)
+		var neutral := int(_measure_required(config,site,cap,"fit","neutral","none").wins)
+		var effects: Array = STATUS_EFFECTS.slice(1) if stage in [1,4] else [STATUS_EFFECTS[stage-1]]
+		var status_wins := {}
+		for effect in effects:
+			status_wins[effect] = int(_measure_required(config,site,cap,"fit","favored",effect).wins)
 		print(JSON.stringify({"boss":site.name,"lower":lower,"cap":cap,"fit_lower":early,"fit_cap":high,
-			"poor_cap":poor.wins,"loose_lower":loose.wins,"boosted_cap":boosted.wins}))
+			"poor_cap":poor.wins,"loose_lower":loose.wins,"boosted_cap":boosted.wins,"favored_no_effect":base,"neutral_no_effect":neutral,"favored_status":status_wins}))
 		if early.wins < TRIALS * 0.4 or level_delta > TRIALS * 0.20 or equipment_delta <= level_delta or poor.wins != 0:
 			push_error("レベル中心ではなく相性と編成が勝機を作る: " + str(site.name))
 			failures += 1
-		# 120戦で約110勝、補助まで揃えた編成では全勝を目安にする。
-		if int(high.wins) < 105 or int(high.wins) > 118 or boosted.wins != TRIALS:
-			push_error("上限の対策編成に安定した勝機を残し、補助で詰め切る: " + str(site.name))
+		# 対策・追加効果なしは約8割、状態異常つきは約9割以上、補助を揃えれば全勝。
+		if int(high.wins) < 105 or boosted.wins != TRIALS or base < 84 or base > 106 \
+			or neutral * 100 < base * 35 or neutral * 100 > base * 65 \
+			or status_wins.values().min() < 108 or status_wins.values().min() <= base \
+			or status_wins.values().max() - status_wins.values().min() > 9:
+			push_error("上限でも属性と状態異常の差があり、補助で詰め切る: " + str(site.name))
 			failures += 1
 		# 文明維持AIは編成で攻略を学ぶ中継戦。他の必須戦は同じ装備の行動差も比較する。
 		if stage != 4 and action_delta <= level_delta:
 			push_error("同じ装備でも行動の改善が育成より効く: " + str(site.name))
 			failures += 1
+	if args.has("--stage"):
+		quit(int(failures > 0))
+		return
 	var guard := [_guard_wins(config,1,false),_guard_wins(config,3,false),_guard_wins(config,4,false),_guard_wins(config,1,true)]
 	if guard[0] > TRIALS / 5 or guard[1] >= TRIALS / 2 or guard[2] < TRIALS / 4 or guard[3] < TRIALS / 2:
 		push_error("本編の高出力警備AIは初期武器寄りLv4、攻撃調整ありLv1が目安")
@@ -152,7 +171,29 @@ func _optional_outcomes(config: Dictionary, site: Dictionary, level: int, matche
 		"before_primary_turn":before_primary_turn,"median_primary_round":0 if rounds.is_empty() else rounds[rounds.size()/2]}
 
 # REQ-051-S02
-func _measure_required(config: Dictionary, site: Dictionary, level: int, variant: String) -> Dictionary:
+func _measure_required(config: Dictionary, site: Dictionary, level: int, variant: String, affinity := "", status := "") -> Dictionary:
+	var stage := int(site.stage)
+	var weapons := ["striker_7","cutter","phase_lance"] if stage == 1 else ["striker_7","coil","phase_lance"]
+	if stage == 3:
+		weapons[2] = "coil"
+	elif stage == 4:
+		weapons[2] = "striker_7"
+	elif stage == 5:
+		weapons[0] = "phase_lance"
+	if not affinity.is_empty():
+		# 同じ威力・命中・容量を使い、属性と攻撃役の武器の追加効果だけを比較する。
+		config = config.duplicate(true)
+		var by_armor := {"cut":{"favored":"impact","neutral":"cut","poor":"cyber"},
+			"bullet":{"favored":"cyber","neutral":"bullet","poor":"impact"}}
+		var armor: String = config.enemies[site.group[0]].armor_attribute
+		for index in MEMBERS.size():
+			var key := "comparison_weapon_%d" % index
+			config.items[key] = config.items[weapons[index]].duplicate(true)
+			config.items[key].weapon.attribute = by_armor[armor][affinity]
+			config.items[key].effect = status if index == (2 if stage == 4 else 0) and status != "none" else ""
+			weapons[index] = key
+	elif variant == "bad_matchup_boosted":
+		weapons.fill("striker_7" if stage == 5 else "intruder_7")
 	var wins := 0
 	var rounds: Array[int] = []
 	for trial in TRIALS:
@@ -166,13 +207,6 @@ func _measure_required(config: Dictionary, site: Dictionary, level: int, variant
 		for index in MEMBERS.size():
 			var member: String = MEMBERS[index]
 			game._levels[member] = level
-			var weapons := ["coil","cutter","phase_lance"] if int(site.stage) == 1 else ["phase_lance","coil","phase_lance"]
-			if int(site.stage) == 3:
-				weapons[2] = "coil"
-			if int(site.stage) < 5 and (index == 0 or (index == 2 and int(site.stage) == 4)):
-				weapons[index] = "striker_7"
-			if variant == "bad_matchup_boosted":
-				weapons[index] = "striker_7" if int(site.stage) == 5 else "intruder_7"
 			var weapon := game.grant(weapons[index],member)
 			var second := "reinforced_mesh"
 			if index == 2:
@@ -242,6 +276,18 @@ func _measure_required(config: Dictionary, site: Dictionary, level: int, variant
 			rounds.append(battle.round_number)
 	rounds.sort()
 	return {"wins":wins,"median_rounds":rounds[rounds.size()/2] if not rounds.is_empty() else 0}
+
+# REQ-051-S14
+func _run_matrix(config: Dictionary, args: PackedStringArray) -> void:
+	var stage := int(args[1]) if args.size() >= 2 else 1
+	var level := int(args[2]) if args.size() >= 3 else mini(stage*10,50)
+	var affinity := args[3] if args.size() >= 4 else "favored"
+	var status := args[4] if args.size() >= 5 else "none"
+	var variant := args[5] if args.size() >= 6 else "fit"
+	var site: Dictionary = config.campaign.sites.filter(func(entry): return int(entry.stage) == stage).front()
+	var result := _measure_required(config,site,level,variant,affinity,status)
+	print(JSON.stringify({"boss":site.name,"stage":stage,"level":level,"affinity":affinity,"status":status,"build":variant,"result":result}))
+	quit(int(result.wins < 0))
 
 ## 防御を前衛に寄せ、後衛に武器と最低限の対属性防具を割り当てる。
 func _fit_frontline(game: Session, stage: int) -> void:

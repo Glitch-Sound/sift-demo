@@ -98,6 +98,7 @@ func _run() -> void:
 	_test_action_miss()
 	_test_minimum_damage()
 	_test_required_ai_build_balance()
+	_test_required_ai_status_matchups()
 	_test_ai_firmware()
 	_test_action_effect()
 	_test_protocol_expansion()
@@ -2152,6 +2153,72 @@ func _test_required_ai_build_balance() -> void:
 			"通常戦に基準HPやレベル補正を持ち込まない")
 	else:
 		_expect(false,"通常の検証戦を開始できる")
+
+
+# REQ-051-S14
+func _test_required_ai_status_matchups() -> void:
+	var config: Dictionary = tuning_script.read_campaign().data
+	var game = session_script.new(config,7419)
+	game.position = Vector2i(24,2)
+	var weapon: int = game.grant("striker_7","sift")
+	var site: Dictionary = game.encounter_site(game.position)
+	if not game.start_battle(site.group,false,site):
+		_expect(false,"必須AIの状態検証で交戦する")
+		return
+	var battle = game.combat
+	var actor: Dictionary = battle.allies[0]
+	var boss: Dictionary = battle.enemies[0]
+	var escort: Dictionary = battle.enemies[1]
+	var effect: Dictionary = battle._effect(actor,"gear:%d" % weapon)
+	effect.power = 60
+	effect.status = ""
+	effect.attribute = "impact"
+	boss.hp = boss.max_hp
+	var clean := {}
+	battle._apply(actor,boss,effect,clean,true)
+	boss.hp = boss.max_hp
+	battle._apply_status(actor,boss,"virus",0,{})
+	var exposed := {}
+	battle._apply(actor,boss,effect,exposed,true)
+	_expect(int(exposed.damage) > int(clean.damage),"感染でも弱点武器が本体の装甲を抜きやすくなる")
+	effect.attribute = "cut"
+	boss.hp = boss.max_hp
+	var neutral_exposed := {}
+	battle._apply(actor,boss,effect,neutral_exposed,true)
+	boss.hp = boss.max_hp
+	boss.statuses.clear()
+	var neutral := {}
+	battle._apply(actor,boss,effect,neutral,true)
+	_expect(neutral_exposed.damage == neutral.damage,"等倍武器に状態による装甲補正は付かない")
+	for kind in ["burn","shock"]:
+		battle._apply_status(actor,boss,kind,0,{})
+		battle._apply_status(actor,escort,kind,0,{})
+		_expect(float(boss.statuses[kind][0].amount) < float(escort.statuses[kind][0].amount)
+			and escort.statuses[kind][0].amount == config.combat_modules.statuses[kind].amount,
+			"延焼と感電の量は必須AI本体だけ抑える: "+kind)
+
+
+	# 文明維持AIは等倍にも装甲補正がある。低威力では有利と逆転しない。
+	var branch = session_script.new(config,7419)
+	branch.campaign_stage = 3
+	branch.position = Vector2i(12,37)
+	var branch_site: Dictionary = branch.encounter_site(branch.position)
+	if not branch.start_battle(branch_site.group,false,branch_site):
+		_expect(false,"文明維持AIの低威力武器を検証する")
+		return
+	var special = branch.combat
+	var attacker: Dictionary = special.allies[0]
+	var primary: Dictionary = special.enemies[0]
+	attacker.attack = 20
+	var same_weapon := {"effect":"attack","rate_key":"weapon","power":36,"rate":100,"attribute":"cut"}
+	var neutral_hit := {}
+	special._apply(attacker,primary,same_weapon,neutral_hit,true)
+	primary.hp = primary.max_hp
+	same_weapon.attribute = "impact"
+	var favored_hit := {}
+	special._apply(attacker,primary,same_weapon,favored_hit,true)
+	_expect(int(neutral_hit.damage) > 1 and favored_hit.damage >= neutral_hit.damage,
+		"状態のない本体でも同じ武器の有利属性を等倍属性より弱くしない")
 
 # REQ-081-S01, REQ-081-S02, REQ-081-S03, REQ-081-S04
 func _test_ai_firmware() -> void:

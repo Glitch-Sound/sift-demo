@@ -1689,6 +1689,8 @@ func start_battle(group: Array, is_boss: bool, site := {}, is_guard := false, in
 			"named_ai":index == 0 and (not site.is_empty() or is_guard or is_boss),
 			"disadvantage_damage_factor": float(ai_balance.disadvantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
 			"advantage_damage_factor": float(ai_balance.enemy_advantage_damage_factor) if index == 0 and not ai_balance.is_empty() else 1.0,
+			"required_ai_matchup": ai_balance.matchups[stage-1] if index == 0 and not ai_balance.is_empty() else [],
+			"status_effect_factors": ai_balance.status_effect_factors if index == 0 and not ai_balance.is_empty() else {},
 			"guard_limit_visual":index == 0 and key == "guard" and site.get("kind") == "rematch",
 			"rematch_limit_visual":index == 0 and site.get("kind") == "rematch",
 			"required_ai_visual":index == 0 and (int(site.get("stage",0)) in [1,2,3,4]

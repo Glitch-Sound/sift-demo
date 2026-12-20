@@ -757,12 +757,19 @@ static func _group_fits(values: Variant, enemies: Dictionary, ai_rear := false) 
 static func _required_ai_balance_valid(rules: Dictionary) -> bool:
 	var levels: Variant = rules.get("reference_levels")
 	var factors: Variant = rules.get("level_factors")
+	var matchups: Variant = rules.get("matchups")
+	var status_factors: Variant = rules.get("status_effect_factors")
 	return levels is Array and levels.size() == 5 \
 		and levels.all(func(level): return _int_between(level,1,50)) \
 		and factors is Array and factors.size() == levels.size() \
 		and factors.all(func(factor): return _decimal_between(factor,0.0,1.0)) \
 		and _decimal_between(rules.get("disadvantage_damage_factor"),0.0,1.0) \
-		and _decimal_between(rules.get("enemy_advantage_damage_factor"),1.0,2.0)
+		and _decimal_between(rules.get("enemy_advantage_damage_factor"),1.0,2.0) \
+		and matchups is Array and matchups.size() == levels.size() \
+		and matchups.all(func(values): return values is Array and values.size() == 3 \
+			and _int_between(values[0],-30,50) and _int_between(values[1],-30,50) and _int_between(values[2],0,50)) \
+		and status_factors is Dictionary and status_factors.size() == 2 \
+		and _decimal_between(status_factors.get("burn"),0.01,1.0) and _decimal_between(status_factors.get("shock"),0.01,1.0)
 
 static func _scale(value: Variant) -> bool:
 	return _decimal_between(value,0.1,8.0)

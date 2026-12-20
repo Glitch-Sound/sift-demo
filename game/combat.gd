@@ -1137,7 +1137,7 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 	var state: Dictionary = actor.passive_state
 	var target_state: Dictionary = target.passive_state
 	var reduction := int(data.guard_reduction) if target.guard else 0
-	var raw := maxi(0,int(effect.power)+_stat(actor,"attack")-_stat(target,"armor")-reduction)
+	var armor := _stat(target,"armor")
 	var ratio := Modules.multiplier(str(effect.get("attribute","")),str(target.get("armor_attribute","")),data.get("combat_modules",{}))
 	var affinity := minf(1.0,ratio+cyb*float(control.disadvantage_relief)) if ratio < 1.0 else ratio
 	if ratio < 1.0:
@@ -1160,7 +1160,18 @@ func _attack_damage(actor: Dictionary, target: Dictionary, effect: Dictionary, e
 		event.required_ai_disadvantage = true
 	if actor.team == "enemy" and ratio > 1.0:
 		affinity *= float(actor.get("advantage_damage_factor",1.0))
-	var power := raw*affinity*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
+	# 各戦の [有利, 等倍, 状態中の有利への追加] は本体だけが持つ。
+	var matchup: Array = target.get("required_ai_matchup",[])
+	var neutral_damage := 0
+	if not matchup.is_empty() and actor.team == "ally" and effect.get("rate_key","") == "weapon" and ratio >= 1.0:
+		var pierce := int(matchup[0] if ratio > 1.0 else matchup[1])
+		if ratio > 1.0:
+			neutral_damage = maxi(0,int(effect.power)+_stat(actor,"attack")-maxi(0,armor-int(matchup[1]))-reduction)
+		if ratio > 1.0 and not target.statuses.is_empty():
+			pierce += int(matchup[2])
+		armor = maxi(0,armor-pierce)
+	var raw := maxi(0,int(effect.power)+_stat(actor,"attack")-armor-reduction)
+	var power := maxf(raw*affinity,float(neutral_damage))*(1.0+cyb*float(control.damage_gain))*float(effect.get("field_damage",1.0))
 	if _has_passive(actor,"rush_full") and (effect.get("protocol_turn",false) or effect.get("rush_opening",false)) and target.hp == target.max_hp:
 		power *= 1.25
 		_mark_passive(event,"rush_full")
@@ -1280,7 +1291,11 @@ func _status_total(actor: Dictionary, kind: String, secondary := false) -> float
 	var total := 0.0
 	for layer: Dictionary in _status_effect_layers(actor,kind,key):
 		total += float(layer.get(key,0))
-	return minf(total,float(_status_rule(kind).get("secondary_maximum" if secondary else "maximum",100)))
+	var cap := float(_status_rule(kind).get("secondary_maximum" if secondary else "maximum",100))
+	return minf(total,cap if secondary else cap * _status_effect_factor(actor,kind))
+
+func _status_effect_factor(target: Dictionary, kind: String) -> float:
+	return float(target.get("status_effect_factors",{}).get(kind,1.0))
 
 func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: int, event: Dictionary, can_spread := true) -> void:
 	var rule := _status_rule(kind)
@@ -1307,7 +1322,7 @@ func _apply_status(actor: Dictionary, target: Dictionary, kind: String, bonus: i
 		var family: String = TRIGGER_STATUSES.find_key(kind)
 		_pending_triggers.append({"target":target,"family":family,"owner":0})
 	var layers: Array = target.statuses.get_or_add(kind,[])
-	layers.append({"turns":Modules.STATUS_TURNS,"amount":(int(rule.amount) + bonus) * factor,
+	layers.append({"turns":Modules.STATUS_TURNS,"amount":(int(rule.amount) + bonus) * factor * _status_effect_factor(target,kind),
 		"secondary":int(rule.get("secondary",0)) * factor,"source":{"team":actor.team,"key":actor.key}})
 	event.resisted = resistant
 	event.status = kind
@@ -1371,7 +1386,7 @@ func _tick_damage(target: Dictionary) -> Dictionary:
 		"round":round_number,"target":"","line":0,"action":Locale.text(Modules.STATUS_NAMES.burn),"damage":0,"heal":0,"spend":0,"skips":[]}
 	if target.has("crest_key"):
 		event.crest_key = target.crest_key
-	var cap := float(_status_rule("burn").maximum)
+	var cap := float(_status_rule("burn").maximum) * _status_effect_factor(target,"burn")
 	var total := 0.0
 	var applied := 0
 	for layer: Dictionary in layers:
