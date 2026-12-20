@@ -916,21 +916,15 @@
       "weak": [
         ["field_weak_01","端末回収屋","scout","bullet","cut",[],0,1],
         ["field_weak_02","裏道配送屋","scout","impact","bullet",[],1,1],
-        ["field_weak_03","工具回収屋","scout","cut","cyber",[],-1,1],
         ["field_weak_04","認証抜き","scout","cyber","impact",[],0,1],
-        ["field_weak_05","抜け道の追跡屋","runner","cut","cut",[],0,1],
         ["field_weak_06","経路封鎖屋","runner","impact","impact",[],-2,1],
         ["field_weak_07","死角の追跡屋","runner","bullet","bullet",[],0,1],
         ["field_weak_08","信号追跡屋","runner","cyber","cyber",[],-1,1],
         ["field_weak_09","与信番","scout","cyber","bullet",[],0,1],
         ["field_weak_10","救急配車屋","runner","impact","cut",[],-1,1],
-        ["field_weak_11","水質監査員","scout","bullet","cyber",[],0,1],
-        ["field_weak_12","中古義体屋","runner","cut","impact",[],-1,1],
-        ["field_weak_13","夜間管制屋","runner","cyber","cut",[],-1,1],
         ["field_weak_14","記憶保全屋","scout","cyber","impact",[],0,1],
         ["field_weak_15","索引屋","scout","bullet","impact",[],0,1],
         ["field_weak_16","順番管理屋","runner","impact","bullet",[],-1,1],
-        ["field_weak_17","電力仲介屋","scout","impact","cyber",[],0,1],
         ["field_weak_18","閉域案内屋","runner","cut","bullet",[],-1,1]
       ],
       "middle": [
@@ -949,7 +943,10 @@
         ["field_middle_13","刻送り機","drone","bullet","impact",["delay"],1,1],
         ["field_middle_14","監視ドローン","drone","cut","impact",["shock"],0,1],
         ["field_middle_15","監視ドローン","drone","impact","bullet",["virus"],0,1],
-        ["field_middle_16","監視ドローン","drone","cyber","cut",["delay"],0,1]
+        ["field_middle_16","監視ドローン","drone","cyber","cut",["delay"],0,1],
+        ["field_weak_03","工具回収屋","scout","cut","cyber",["burn"],-1,1],
+        ["field_weak_05","抜け道の追跡屋","runner","cut","cut",["delay"],-1,2],
+        ["field_weak_11","水質監査員","scout","bullet","cyber",["virus"],0,1]
       ],
       "strong": [
         ["field_strong_01","焼印監視機","sentinel","bullet","bullet",["burn","delay"],0,1],
@@ -980,7 +977,10 @@
         ["field_strong_26","中枢警備機","warden","bullet","cyber",["virus","delay"],-1,2],
         ["field_strong_27","重装監視機","sentinel","cyber","bullet",["burn","shock"],0,2],
         ["field_strong_28","中枢警備機","warden","cyber","cut",["burn","virus"],-1,1],
-        ["field_strong_29","重装監視機","sentinel","cyber","impact",["burn","delay"],0,1]
+        ["field_strong_29","重装監視機","sentinel","cyber","impact",["burn","delay"],0,1],
+        ["field_weak_12","中古義体屋","runner","cut","impact",["virus","delay"],-1,2],
+        ["field_weak_13","夜間管制屋","runner","cyber","cut",["delay","shock"],-1,2],
+        ["field_weak_17","電力仲介屋","scout","impact","cyber",["shock","burn"],-1,2]
       ],
       "extreme": [
         ["field_extreme_01","極大機・灰炉","patrol","cut","cyber",["burn","virus"],0,2],

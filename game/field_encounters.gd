@@ -8,7 +8,8 @@ const INTRUSION_CHANCE := {2:10,3:15,4:20}
 const TIERS := ["weak","middle","strong","extreme"]
 const TITLES := {"weak":"弱","middle":"中","strong":"強","extreme":"極大"}
 const STATUS_RATES := {"weak":18,"middle":26,"strong":38,"extreme":52}
-const BASES := {"weak":["scout","runner"],"middle":["drone"],"strong":["warden","sentinel","patrol"],"extreme":["patrol"]}
+const BASES := {"weak":["scout","runner"],"middle":["drone","scout","runner"],
+	"strong":["warden","sentinel","patrol","scout","runner"],"extreme":["patrol"]}
 
 static func configure(data: Dictionary, options: Variant) -> bool:
 	if not options is Dictionary:

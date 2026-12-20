@@ -28,6 +28,11 @@ func _run() -> void:
 		return
 	var config: Dictionary = setup.data
 	var campaign: Dictionary = config.campaign
+	if OS.get_cmdline_user_args().has("--probe-survivor-roles"):
+		_check_survivor_field_roles(config)
+		print("生存者の通常遭遇: %d件、失敗%d件" % [checks,failures])
+		quit(int(failures > 0))
+		return
 	_check_ai_rear_positions(config)
 	if OS.get_cmdline_user_args().has("--probe-ai-rear"):
 		print("AI後方配置: %d 件、失敗 %d 件" % [checks,failures])
@@ -81,6 +86,7 @@ func _run() -> void:
 	_check_progression_and_drop_floor(config)
 	_check_field_protection(config)
 	_check_field_patterns(config)
+	_check_survivor_field_roles(config)
 	_check_enemy_follow_ups(config)
 	_expect(not original.data.has("campaign") and original.data.progression.level_cap == 10,"従来の読み込みは従来の区画と上限を維持する")
 	var dimensions_valid: bool = config.map.size() == 50 and config.map.all(func(row): return row.length() == 50)
@@ -1138,6 +1144,56 @@ func _check_field_protection(config: Dictionary) -> void:
 		"専用戦には通常遭遇の装甲を追加しない")
 	print("通常戦の装甲比較: "+JSON.stringify(result))
 
+
+
+# REQ-051-S20
+func _check_survivor_field_roles(config: Dictionary) -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(Tuning.CAMPAIGN_PATH))
+	var expected_names: Dictionary = data.field_encounters.survivor_intros
+	var catalog := {}
+	var lookup := Session.new(config,7419)
+	for entry: Dictionary in lookup.collection_entries("units",true):
+		if entry.family == "faction":
+			catalog[entry.key] = entry
+	var encountered := {}
+	var counts := {"weak":0,"middle":0,"strong":0,"extreme":0}
+	for tier: String in counts:
+		for id: String in config.field_encounters.pools[tier]:
+			var enemy: Dictionary = config.enemies[id]
+			if enemy.get("machine",true):
+				continue
+			counts[tier] += 1
+			_expect(not encountered.has(id) and expected_names.has(id) and catalog.has("enemy_"+id)
+				and catalog["enemy_"+id].title == enemy.name and enemy.intro == expected_names[id],
+				"生存者は同じ識別子、紹介文、名前の1件として残る: "+id)
+			encountered[id] = true
+	_expect(encountered.size() == expected_names.size() and catalog.size() == expected_names.size()+2,
+		"通常遭遇18人と既存の初期2人から図鑑の件数を増やさない")
+	if not _expect(counts.weak > 0 and counts.middle > 0 and counts.strong > 0 and counts.extreme == 0,
+			"生存者は弱だけでなく中と強にも現れる"):
+		return
+	for tier: String in ["middle","strong"]:
+		var ids: Array = config.field_encounters.pools[tier].filter(func(id): return encountered.has(id))
+		var probe_id: String = ids.back()
+		for id: String in ids:
+			var tactic: Dictionary = config.enemies[id].field_tactics
+			_expect(tactic.effects.size() == (1 if tier == "middle" else 2),"強さに合う異常を使う: "+id)
+			if int(tactic.actions) == 2:
+				probe_id = id
+		var probe := Session.new(config,7419)
+		if not _expect(probe.start_battle([probe_id],false),"中・強の生存者と交戦できる: "+probe_id):
+			continue
+		var actor: Dictionary = probe.combat.enemies[0]
+		var shape := Combat.enemy_identity_form(actor)
+		var tactics: Dictionary = actor.tactics
+		_expect(shape.actions == 2 and tactics.effects.all(func(key): return key in shape.offense),
+			"使える状態異常と2回行動が戦闘の図柄に出る: "+probe_id)
+		probe.combat._damage(probe.combat.allies[0],actor,int(actor.hp),{})
+		probe.combat.result = "win"
+		probe._settle_battle()
+		var matching: Array = probe.collection_entries("units").filter(func(row): return row.key == "enemy_"+probe_id)
+		_expect(matching.size() == 1 and matching[0].family == "faction" and matching[0].collected
+			and matching[0].forms.has(shape),"撃破時は同じ生存者の図鑑に戦闘の図柄が残る: "+probe_id)
 
 # REQ-051-S08, REQ-051-S09
 func _check_field_patterns(config: Dictionary) -> void:
