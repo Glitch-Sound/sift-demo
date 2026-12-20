@@ -187,7 +187,9 @@ func _run() -> void:
 	screen._interact()
 	await _frames()
 	var decline := screen.find_child("DeclineBoss",true,false) as Button
-	if _expect(decline != null and _text_present("居住認証AI") and _text_present("このAIを倒すと次のブロックへ進める"),"境界にいる必須AIの交戦確認を開く"):
+	# REQ-048-S06
+	_expect(not _text_present("このAIを倒すと次のブロックへ進める"),"居住認証AIの交戦前に進行を予告しない")
+	if _expect(decline != null and _text_present("居住認証AI"),"境界にいる必須AIの交戦確認を開く"):
 		await _capture("block-guard")
 		decline.pressed.emit()
 		await _frames()
@@ -621,12 +623,15 @@ func _check_ai_retry_readout() -> void:
 		screen._encounter_confirm_open = true
 		screen._render()
 		await _frames()
+		# REQ-048-S06
+		_expect(not _text_present("このAIを倒すと次のブロックへ進める"),"生産配分AIの再戦前も進行を予告しない")
 		var hint := screen.find_child("AiRetryReadout",true,false) as Label
 		_expect(hint != null and hint.text == "GLITCH解析　弱点：衝撃・耐性：電脳 / 感電"
 			and hint.get_line_count() == 1,"BURSTなしの再戦で本体の属性と個別状態耐性を1行に出す")
 		TestLocale.apply("en")
 		screen._render()
 		await _frames()
+		_expect(not _text_present("Defeat this AI to reach the next block"),"英語の再戦前も進行を予告しない")
 		hint = screen.find_child("AiRetryReadout",true,false) as Label
 		_expect(hint != null and hint.text == "GLITCH analysis  |  Weakness: Impact · Resistance: Cyber / Shock"
 			and hint.get_line_count() == 1,"英語でも再戦解析の1行を翻訳する")

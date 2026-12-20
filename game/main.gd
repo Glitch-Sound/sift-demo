@@ -2926,8 +2926,6 @@ func _encounter_confirmation() -> void:
 		_ai_retry_hint(panel,{"kind":"guard","group":[post.enemy]})
 	else:
 		var site := game.encounter_site(game.position)
-		if site.get("kind") == "relay":
-			_wrap(panel,DemoLocale.text("このAIを倒すと次のブロックへ進める"),16,MUTED).name = "BlockGuardHint"
 		if site.get("kind") == "capstone":
 			_wrap(panel,DemoLocale.text("解放　%s / %s") % [game.data.characters[site.unit].name,_passive_text(game.data.campaign.capstones[site.unit])],15,ACCENT)
 		_ai_retry_hint(panel,site)
