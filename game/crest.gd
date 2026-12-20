@@ -90,7 +90,12 @@ const ROLE_OPEN_PANEL := "2.1,9.1 2.1,6.5 6.3,2.8 9.9,2.8 8.6,4.8 6.9,4.8 4.0,7.
 const ROLE_CLOSED_PANEL := "4,6.3 6.5,4.0 17.5,4.0 20,6.3 18.5,7.7 16.5,5.9 7.5,5.9 5.5,7.7|20,17.7 17.5,20 6.5,20 4,17.7 5.5,16.3 7.5,18.1 16.5,18.1 18.5,16.3"
 const ROLE_OPEN_AUX := "1.7,9.8 4.8,9.8 6.2,11.2 8.2,11.2|3.7,16.4 6.7,16.4 8.0,14.7|22.3,14.2 19.2,14.2 17.8,12.8 15.8,12.8|20.3,7.6 17.3,7.6 16.0,9.3|6.8,1.6 9.2,1.6 10.0,2.4|17.2,22.4 14.8,22.4 14.0,21.6"
 const ROLE_CLOSED_AUX := "1.5,8.5 3.7,8.5 5,9.7 7.7,9.7|1.5,14.7 4.4,14.7 5.7,16 7.8,16|22.5,9.3 19.6,9.3 18.3,8 16.2,8|22.5,15.5 20.3,15.5 19,14.3 16.3,14.3|3.6,3.1 4.8,1.9 7,1.9|20.4,20.9 19.2,22.1 17,22.1"
+enum Motion { PLANAR, DEPTH, SLIDE }
 const MACHINE_PERIOD := 2.5
+const MACHINE_SMALL_SHARE := 0.38
+const MACHINE_ASPECT := 1.3
+const MACHINE_TRAVEL := [0.35,0.25,0.125]
+const MACHINE_GAP := 0.005
 # 大型盤面でだけ、主要AIの仕事に合わせた輪郭を使う。
 const AI_PROFILE := {
 	"guard":0,"site_24_2":1,"site_38_24":2,"site_25_38":3,"site_12_37":4,"site_2_47":5,
@@ -159,11 +164,9 @@ var polygons: Array
 var accents: Dictionary = {}
 var ai_board_detail: Dictionary = {}
 var intrusion_visual := false
-var rotating_part := -1
-var _rotor_center := Vector2.ZERO
+var _machine_parts: Dictionary = {}
 var _rotor_time := 0.0
 var _rotor_tick := 0.0
-var _rotor_axial := false
 var capstone_detail: Dictionary = {}
 var _ink: Color
 
@@ -294,80 +297,104 @@ func enable_capstone_form(key: String) -> void:
 			"ink":Color("#e0e1e4"),"opacity":0.26}}
 	queue_redraw()
 
-## 戦闘盤面の機械で、既存の中くらいの部品を1つだけ回す。
+## 既存の小部品にだけ動きを割り当て、大きい面と外周記号を固定する。
 func enable_machine_rotation() -> void:
+	var bounds: Array[Rect2] = []
 	var areas: Array[float] = []
+	var used: Array[Rect2] = []
+	var largest := 0.0
 	var total := 0.0
 	for polygon: PackedVector2Array in polygons:
+		var extent := Rect2(polygon[0],Vector2.ZERO)
 		var sum := 0.0
 		for i in polygon.size():
+			extent = extent.expand(polygon[i])
 			sum += polygon[i].cross(polygon[(i+1)%polygon.size()])
 		var area := absf(sum)*0.5
+		bounds.append(extent)
 		areas.append(area)
 		total += area
-	var best := INF
-	var backup := INF
-	var backup_index := -1
-	var backup_center := Vector2.ZERO
-	for i in polygons.size():
-		var ratio := areas[i]/maxf(total,0.0001)
-		if ratio > 0.5 or ratio < 0.08:
+		largest = maxf(largest,area)
+	_machine_parts.clear()
+	for i in bounds.size():
+		if is_equal_approx(areas[i],largest) or areas[i] > total*MACHINE_SMALL_SHARE:
 			continue
-		var part: PackedVector2Array = polygons[i]
-		var extent := Rect2(part[0],Vector2.ZERO)
-		for point: Vector2 in part:
-			extent = extent.expand(point)
-		var center := extent.get_center()
-		var radius := 0.0
-		for point: Vector2 in part:
-			radius = maxf(radius,point.distance_to(center))
-		var safe := true
-		for j in polygons.size():
-			if j == i:
-				continue
-			var other: PackedVector2Array = polygons[j]
-			if Geometry2D.is_point_in_polygon(center,other):
-				safe = false
-			for k in other.size():
-				var closest := Geometry2D.get_closest_point_to_segment(center,other[k],other[(k+1)%other.size()])
-				if closest.distance_to(center) < radius:
-					safe = false
-		var score := absf(ratio-0.22)
-		if score < backup:
-			backup = score
-			backup_index = i
-			backup_center = center
-		if safe and score < best:
-			best = score
-			rotating_part = i
-			_rotor_center = center
-	if rotating_part < 0:
-		rotating_part = backup_index
-		_rotor_center = backup_center
-		# 近接した部品は奥行き方向の軸で回し、隣の部品に重ねない。
-		_rotor_axial = true
+		var extent := bounds[i]
+		var pivot := extent.get_center()
+		var direction := 1.0 if i%2 == 0 else -1.0
+		if extent.size.y > extent.size.x*MACHINE_ASPECT:
+			var radius := 0.0
+			for point: Vector2 in polygons[i]:
+				radius = maxf(radius,pivot.distance_to(point))
+			var sweep := Rect2(pivot-Vector2.ONE*radius,Vector2.ONE*radius*2.0)
+			if _machine_space_clear(sweep,bounds,used,i):
+				_machine_parts[i] = {"mode":Motion.PLANAR,"pivot":pivot,"direction":direction}
+				used.append(sweep)
+		elif extent.size.x > extent.size.y*MACHINE_ASPECT:
+			# 横軸の投影は元の外接矩形に収まり、近くの部品に近づかない。
+			_machine_parts[i] = {"mode":Motion.DEPTH,"pivot":pivot,"direction":direction}
+			used.append(extent)
+		else:
+			var short_edge := minf(extent.size.x,extent.size.y)
+			for fraction in MACHINE_TRAVEL:
+				if _machine_parts.has(i):
+					break
+				for axis in [Vector2.RIGHT,Vector2.DOWN]:
+					var distance: Vector2 = axis*short_edge*float(fraction)
+					var sweep := extent.grow_individual(distance.x,distance.y,distance.x,distance.y)
+					if _machine_space_clear(sweep,bounds,used,i):
+						_machine_parts[i] = {"mode":Motion.SLIDE,"travel":distance*direction}
+						used.append(sweep)
+						break
 	_rotor_time = float(Time.get_ticks_msec())*0.001
-	set_process(rotating_part >= 0)
+	set_process(not _machine_parts.is_empty())
 	queue_redraw()
 
-## 指定した表示時刻(秒)の図形を返す。選ばなかった部品は変形しない。
+func _machine_space_clear(sweep: Rect2, bounds: Array[Rect2], used: Array[Rect2], index: int) -> bool:
+	var clearance := sweep.grow(MACHINE_GAP)
+	if not Rect2(-Vector2.ONE,Vector2.ONE*2.0).encloses(clearance):
+		return false
+	var box := PackedVector2Array([clearance.position,Vector2(clearance.end.x,clearance.position.y),
+		clearance.end,Vector2(clearance.position.x,clearance.end.y)])
+	for i in bounds.size():
+		if i != index and clearance.intersects(bounds[i]) and not Geometry2D.intersect_polygons(box,polygons[i]).is_empty():
+			return false
+	for reserved in used:
+		if clearance.intersects(reserved):
+			return false
+	return true
+
+## 動かせる小部品を持つかを返す。
+func has_machine_motion() -> bool:
+	return not _machine_parts.is_empty()
+
+## 指定した表示時刻(秒)の部品の頂点を返す。割り当てがなければ元の図形を返す。
 func machine_polygon_at(index: int, seconds: float) -> PackedVector2Array:
 	var polygon: PackedVector2Array = polygons[index]
-	if index != rotating_part:
+	if not _machine_parts.has(index):
 		return polygon
-	var result := PackedVector2Array()
+	var motion: Dictionary = _machine_parts[index]
 	var angle := fposmod(seconds,MACHINE_PERIOD)*TAU/MACHINE_PERIOD
+	var result := PackedVector2Array()
 	for point: Vector2 in polygon:
-		var local := point-_rotor_center
-		if _rotor_axial:
-			local.x *= cos(angle)
+		if motion.mode == Motion.SLIDE:
+			result.append(point+Vector2(motion.travel)*sin(angle))
+			continue
+		var pivot: Vector2 = motion.pivot
+		var local := point-pivot
+		if motion.mode == Motion.PLANAR:
+			local = local.rotated(angle*float(motion.direction))
 		else:
-			local = local.rotated(angle)
-		result.append(_rotor_center+local)
+			var facing := cos(angle)
+			# 真横でも細い面を残し、塗りつぶしの退化を避ける。
+			local.y *= maxf(absf(facing),0.075)*(1.0 if facing >= 0.0 else -1.0)
+			local.y += local.x*sin(angle*float(motion.direction))*0.055*(1.0-absf(facing))
+			local.y = clampf(local.y,-absf(point.y-pivot.y),absf(point.y-pivot.y))
+		result.append(pivot+local)
 	return result
 
 func _process(delta: float) -> void:
-	if rotating_part < 0:
+	if _machine_parts.is_empty() or not is_visible_in_tree():
 		return
 	_rotor_tick += delta
 	if _rotor_tick >= Pulse.REDRAW_INTERVAL:
@@ -420,9 +447,10 @@ func _draw() -> void:
 		_draw_shapes(polygons,Color(0.015,0.02,0.028,0.38),
 			center+Vector2(0.65,1.0)*lift,core_radius,0.5)
 	var base := polygons
-	if rotating_part >= 0:
+	if not _machine_parts.is_empty():
 		base = polygons.duplicate()
-		base[rotating_part] = machine_polygon_at(rotating_part,_rotor_time)
+		for index: int in _machine_parts:
+			base[index] = machine_polygon_at(index,_rotor_time)
 	_draw_shapes(base,_ink,center,core_radius)
 	for accent: Dictionary in accents.values():
 		_draw_shapes(accent.polygons,accent.ink,center,radius,0.23)

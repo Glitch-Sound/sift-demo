@@ -573,7 +573,7 @@ func _check_intrusion_forms() -> void:
 	portrait.apply_enemy_form(Battle.enemy_identity_form(new.combat.enemies[1]))
 	_expect(portrait.intrusion_visual and portrait.polygons == canonical,"図鑑の基本図柄は変えずに背面を重ねる")
 	portrait.enable_machine_rotation()
-	_expect(portrait.rotating_part >= 0,"侵食された機械も部品が回る")
+	_expect(portrait.has_machine_motion(),"侵食された機械も部品が回る")
 	portrait.free()
 	var key := "enemy_drone"
 	var saved := TestSaveSlot._restore_defeated_forms({key:[old_form,Battle.enemy_identity_form(new.combat.enemies[1])]}, {key:true})
@@ -1368,25 +1368,49 @@ func _check_machine_board_rotation() -> void:
 	var drone := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
 	var survivor := fixture.find_child("FormationCrest_enemy_1",true,false) as Crest
 	var heading := fixture.find_child("EnemyCrest_0",true,false) as Crest
-	if _expect(drone != null and survivor != null and heading != null and "rotating_part" in drone,
-		"機械の盤面で回転する部品を1つ持つ"):
-		var part: int = drone.get("rotating_part")
-		_expect(part >= 0 and part < drone.polygons.size()
-			and survivor.get("rotating_part") == -1 and heading.get("rotating_part") == -1
+	if _expect(drone != null and survivor != null and heading != null,"戦闘盤面に機械と生存者の記号がある"):
+		_expect(drone.has_machine_motion() and not survivor.has_machine_motion() and not heading.has_machine_motion()
 			and drone.ai_board_detail.is_empty() and drone.polygons == heading.polygons,
-			"機械の盤面だけ回転し、背景や基本形のデータは変えない")
-		if part >= 0:
-			_expect(drone.call("machine_polygon_at",part,0.0) != drone.call("machine_polygon_at",part,0.45)
-				and drone.call("machine_polygon_at",(part+1)%drone.polygons.size(),0.0)
-					== drone.call("machine_polygon_at",(part+1)%drone.polygons.size(),0.45),
-				"時間が進んでも選択した部品以外は動かない")
-			var old: PackedVector2Array = drone.call("machine_polygon_at",part,0.45)
-			fixture._render()
-			await _frames()
-			var next := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
-			_expect(next != null and next.get("rotating_part") == part
-				and next.call("machine_polygon_at",part,0.45) == old,"再描画の前後で同一時刻の回転角を維持する")
+			"機械の盤面だけ動き、背景や基本形のデータは変えない")
+		var old := drone.machine_polygon_at(2,0.55)
+		_expect(old != drone.machine_polygon_at(2,0.0) and drone.machine_polygon_at(0,0.55) == drone.polygons[0]
+			and drone.machine_polygon_at(1,0.55) == drone.polygons[1],"監視ドローンは中央の小片だけ動き、大きな板は固定する")
+		fixture._render()
+		await _frames()
+		var next := fixture.find_child("FormationCrest_enemy_0",true,false) as Crest
+		_expect(next != null and next.machine_polygon_at(2,0.55) == old,"再描画の前後で同一時刻の位相を維持する")
+	_check_machine_part_axes()
 	fixture.queue_free()
+
+# REQ-024-S08
+func _check_machine_part_axes() -> void:
+	var icon := Crest.new("drone",Crest.Kind.ENEMY,Color.WHITE,64)
+	icon.polygons = [
+		_motion_rect(Vector2(-0.72,-0.78),Vector2(0.33,1.56)),
+		_motion_rect(Vector2(-0.13,-0.62),Vector2(0.13,0.40)),
+		_motion_rect(Vector2(0.31,-0.64),Vector2(0.43,0.14)),
+		_motion_rect(Vector2(0.40,0.29),Vector2(0.17,0.17)),
+	]
+	icon.enable_machine_rotation()
+	var tall := icon.machine_polygon_at(1,0.55)
+	var wide := icon.machine_polygon_at(2,0.55)
+	var square := icon.machine_polygon_at(3,0.55)
+	_expect(icon.machine_polygon_at(0,0.55) == icon.polygons[0],"大きい部品は固定する")
+	_expect(not is_equal_approx(tall[0].x,tall[1].x) and not is_equal_approx(tall[0].y,tall[1].y)
+		and is_equal_approx(tall[0].distance_to(tall[1]),0.13),"縦長部品は長さを保って画面内で回る")
+	_expect(is_equal_approx(wide[0].x,0.31) and not is_equal_approx(wide[0].y,-0.64),
+		"横長部品は横軸を保って奥行き方向に回る")
+	var offset: Vector2 = square[0]-icon.polygons[3][0]
+	_expect((is_zero_approx(offset.x) != is_zero_approx(offset.y))
+		and square[2].is_equal_approx(icon.polygons[3][2]+offset),"正方形に近い部品は空きへ平行移動する")
+	var cycle := Crest.MACHINE_PERIOD
+	_expect(icon.machine_polygon_at(3,cycle*0.25) != icon.machine_polygon_at(3,cycle*0.75)
+		and icon.machine_polygon_at(3,cycle) == icon.machine_polygon_at(3,0.0),
+		"小片は往復して同じ位置に戻る")
+	icon.free()
+
+func _motion_rect(at: Vector2, extent: Vector2) -> PackedVector2Array:
+	return PackedVector2Array([at,at+Vector2(extent.x,0),at+extent,at+Vector2(0,extent.y)])
 
 # REQ-024-S09, REQ-024-S12
 func _check_final_ai_layers() -> void:
@@ -3326,15 +3350,15 @@ func _check_catalog_forms() -> void:
 		entry.pressed.emit()
 		await _frames()
 		var mark := screen.find_child("UnitCatalogCrest",true,false) as Crest
-		_expect(mark != null and mark.custom_minimum_size.x > 76 and (mark.ai_board_detail.is_empty() and mark.get("rotating_part") == -1 if sample[0] == "machine"
-			else not mark.ai_board_detail.is_empty()),"図鑑は機械の静止形とAIの背景を拡大する: "+sample[1])
+		_expect(mark != null and mark.custom_minimum_size.x > 76 and (mark.ai_board_detail.is_empty() and mark.has_machine_motion() if sample[0] == "machine"
+			else not mark.ai_board_detail.is_empty()),"図鑑は動く機械の部品とAIの背景を拡大する: "+sample[1])
 		if sample[1] == "site_28_26":
 			_expect(mark != null and mark.accents.has("virus") and mark.accents.has("shock") and not mark.accents.has("delay"),
 				"配給ブロックの敵は所属ブロックの攻撃手段を図鑑の基本形に描く")
 		var label := screen.find_child("CatalogDefeatedTitle",true,false) as Label
 		_expect(label == null if sample[0] == "ai" else label != null and label.text == "撃破パターン","撃破パターンの見出しに件数を表示しない")
 		var variant := screen.find_child("CatalogDefeatedCrest_0",true,false) as Crest
-		_expect((variant != null and variant.accents.has("cut") and variant.accents.has("virus") and not variant.accents.has("shock")
+		_expect((variant != null and variant.has_machine_motion() and variant.accents.has("cut") and variant.accents.has("virus") and not variant.accents.has("shock")
 			and screen.find_child("CatalogOffense_0",true,false) == null
 			and screen.find_child("CatalogDefense_0",true,false) == null) if sample[0] == "machine" and records is Dictionary
 			else variant == null,"撃破した姿だけに戦闘の輪郭と攻防の図形がある: "+sample[1])

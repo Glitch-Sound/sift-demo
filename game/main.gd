@@ -2226,6 +2226,8 @@ func _catalog_portrait(parent: Control, row: Dictionary, identifier: String, edg
 		mark.enable_capstone_form(key)
 	elif row.family == "ai":
 		mark.enable_ai_board(key,limit,false,_ai_crest_role(str(row.get("base_key","")),bool(row.get("required_ai_visual",false))))
+	elif row.family == "machine":
+		mark.enable_machine_rotation()
 	if not ally:
 		var silhouette: Dictionary = form if not form.is_empty() else row.get("catalog_form",{})
 		if not silhouette.is_empty():
