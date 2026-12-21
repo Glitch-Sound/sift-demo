@@ -20,3 +20,7 @@ table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}caption
 [hidden]{display:none!important}.top button{font-family:inherit;background:transparent;cursor:pointer}.top button:hover{background:#202822}.return-guide{font-size:13px;color:var(--sub);margin:12px 0 0;line-height:1.55}
 
 .game-shot{margin:16px 0}.game-shot .figure-link{max-width:900px}.game-shot img{aspect-ratio:3 / 2}
+
+/* ゲーム中に参照する説明を読みやすくする。 */
+p.small{font-size:14px}
+.hint span{font-size:14px}
