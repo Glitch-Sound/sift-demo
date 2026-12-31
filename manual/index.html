@@ -73,6 +73,7 @@
     <p class="hint"><strong>接続しただけでは帰還先は変わらない</strong><span>エネルギーが尽きると、登録した帰還先に自動で戻る</span></p>
     <p>地図の番号でノードの位置と接続状態を確認する。ノード上なら他のノードを切断できる（現在地と帰還先を除く）。</p>
     <p>探索を進めると、ノード間の転送やモジュール合成が解放される。Lv20以上のFORKが稼働中で戦闘可能なら、探索中どこからでも接続済みノードへ転送できる。</p>
+    <p>隠しスキル「断片回収」を習得したFORKが稼働中なら、帰還して周期が進むたびに通常モジュール10個が候補に並ぶ。図鑑未登録を重複なく最大7種優先し、残りは帰還先の通常抽選で補う。ストレージの空きに合わせて受け取る品を選べる。全て見送ることもできる。</p>
     <figure class="game-shot">
       <a class="figure-link" href="media/nodes.png" aria-label="ノード管理の画面を原寸で見る"><img src="media/nodes.png" width="1200" height="800" loading="lazy" alt="ノード管理。ブロックのタブ、ネットワーク使用量、ノードの位置と接続状態、帰還先"></a>
       <figcaption>ノード管理の画面 · タップで拡大</figcaption>
@@ -140,7 +141,8 @@
       <section class="panel">
         <h3>トリガー <em>手番を待たない</em></h3>
         <div class="rule-card"><b>↯</b><span>設定した味方の条件</span><i>→</i><strong>対応行動</strong></div>
-        <p class="small">稼働中のユニットに設定できる。条件を満たすと即時発動し、エネルギーを追加消費する。1件ずつ「削除」で外せる。</p>
+        <p class="small">接続済みノードで、稼働中のユニットに「拡張」の即応拡張を接続する。HP低下には標準の回復を使う。状態異常には対応する解除符、戦闘不能には再起符を同じユニットに接続する。</p>
+        <p class="small">設定を確定すると戦闘なしで図鑑に登録される。「削除」で枠を空けても記録は残る。条件を満たすと即時発動し、エネルギーを追加消費する。</p>
       </section>
     </div>
     <figure class="game-shot">
@@ -149,7 +151,7 @@
     </figure>
     <p class="small">「プロトコル」の赤枠は使用不可の行がある印。装備か行動を見直す。「すべて解除」で対象を確認し、「解除」で選択中のユニットの全行と、稼働中ならトリガーも消す。</p>
     <figure class="game-shot">
-      <a class="figure-link" href="media/triggers.png" aria-label="トリガーの画面を原寸で見る"><img src="media/triggers.png" width="1440" height="960" loading="lazy" alt="トリガー。味方のHPが50%を下回った瞬間に回復する設定"></a>
+      <a class="figure-link" href="media/triggers.png" aria-label="トリガーの画面を原寸で見る"><img src="media/triggers.png" width="1200" height="800" loading="lazy" alt="トリガー。味方のHPが50%を下回った瞬間に回復する設定"></a>
       <figcaption>トリガーの画面 · タップで拡大</figcaption>
     </figure>
     <figure class="game-shot">
